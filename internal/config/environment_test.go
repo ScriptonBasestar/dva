@@ -135,6 +135,28 @@ func TestEnvSliceDropsHookDepth(t *testing.T) {
 	}
 }
 
+func deadlineEntries(slice []string) []string {
+	var found []string
+	for _, kv := range slice {
+		if k, _, _ := strings.Cut(kv, "="); k == CIDeadlineEnv {
+			found = append(found, kv)
+		}
+	}
+	return found
+}
+
+func TestEnvSliceKeepsCallerDeadlineOverConfig(t *testing.T) {
+	t.Setenv(CIDeadlineEnv, "2026-11-28T09:30:00Z")
+	env := &Environment{Vars: map[string]string{CIDeadlineEnv: "2999-01-01T00:00:00Z", "MY_VAR": "x"}}
+	if got := deadlineEntries(env.EnvSlice()); len(got) != 1 || got[0] != CIDeadlineEnv+"=2026-11-28T09:30:00Z" {
+		t.Fatalf("child DVA_DEADLINE = %v, want only the caller's value", got)
+	}
+	os.Unsetenv(CIDeadlineEnv)
+	if got := deadlineEntries(env.EnvSlice()); len(got) != 0 {
+		t.Fatalf("config added DVA_DEADLINE %v the caller never set", got)
+	}
+}
+
 func TestWithHookDepthCarriesGuardToHookChildren(t *testing.T) {
 	// Deliberately not set in the OS environment: the guard must come from Vars, so that it
 	// survives the EnvSlice filter above rather than depending on ambient inheritance.

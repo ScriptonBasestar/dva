@@ -45,6 +45,12 @@ idle 예약 실행·CI·사용자만 실행한다(long run: agents do not run; i
 deadline 도달은 실패다. 종료 신호와 강제 종료 사이 짧은 정리 시간이 필요할 수
 있다. 제한을 맞추려고 검사를 생략하지 않는다.
 
+호출자가 RFC 3339 절대 시각 `DVA_DEADLINE`을 주면 모든 step은 min(자기 예산, `DVA_DEADLINE`)
+안에서 실행된다. 예산을 줄이기만 하고 늘리지 않는다. 지난 값은 시작 전에, 잘못된 값은
+즉시 거부한다. 도달하면 오류와 영수증이 `DVA_DEADLINE`을 binding limit으로 기록한다.
+설정은 이 값을 바꿀 수 없고 자식은 호출자 값을 그대로 받는다.
+상세: [CI budget](ci-budget.md#external-deadline).
+
 CI는 프로필을 소유한 설정 디렉터리를 자동으로 배타 잠근다. 경로는 심볼릭 링크를
 해석한 절대 경로이므로, 같은 root의 서로 다른 프로필·호출 경로·심볼릭 링크 별칭은
 같은 락을 쓴다. Parent의 `--project child` 호출과 child에서 직접 시작한 CI도 child의

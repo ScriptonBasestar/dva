@@ -35,6 +35,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if opts.ProfileName == "" {
 		return report, errors.New("ci profile name is required")
 	}
+	// DVA_DEADLINE: refused before anything starts, else bounds the whole run.
+	parent, cancelExternal, err := bindExternalDeadline(parent, &opts)
+	if err != nil {
+		return report, err
+	}
+	defer cancelExternal()
 	declared := &config.Config{CI: &config.CIConfig{Profiles: map[string]config.CIProfile{opts.ProfileName: opts.Profile}}}
 	resolved, resolveErr := declared.ResolveCIProfile(opts.ProfileName)
 	if resolveErr != nil {
@@ -248,6 +254,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		startedAt, observation = admissionAttempt.StartedAt, admissionAttempt.Admission
 	}
 	report = Report{ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, Admission: observation}
+	report.ExternalDeadline = externalDeadlineReport(ctx, nil)
 	if err := os.MkdirAll(filepath.Dir(report.LogPath), 0o700); err != nil {
 		return report, err
 	}
@@ -289,7 +296,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		if err == nil {
 			deadline, _ := compositionDeadline(grant.Deadline) // validated by admission
 			var cancel context.CancelFunc
-			ctx, cancel = context.WithDeadline(ctx, deadline)
+			ctx, cancel = withGrantDeadline(ctx, deadline)
 			defer cancel()
 			locks, grant, err = acquireComposition(ctx, lockState, root, id, state, parentValue, grantValue, opts.Profile.Locks)
 		}
@@ -449,6 +456,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if retErr != nil {
 		report.Error = retErr.Error()
 	}
+	report.ExternalDeadline = externalDeadlineReport(ctx, retErr)
 	admissionFinalWritten = admissionAttempt != nil
 	if e := writeReport(state, report); e != nil {
 		if report.Status == "succeeded" || report.Status == "skipped" {

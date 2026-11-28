@@ -40,6 +40,11 @@ All notable changes to DVA are documented here.
 
 ### Added
 
+- 호출자가 RFC 3339 절대 시각 `DVA_DEADLINE`을 주면 CI step·`dva resource run`·lifecycle 하위 명령이
+  min(자기 예산, `DVA_DEADLINE`) 안에서 실행됩니다. 지난 값은 시작 전에, 잘못된 값은 즉시 거부하고,
+  도달하면 오류와 영수증(`external_deadline`)이 `DVA_DEADLINE`을 binding limit으로 기록합니다.
+  `dva ci --dry-run`은 `budget_sources.deadline`을 보여 줍니다. 이 값이 있으면 `exec`로 바꿔 실행하던
+  명령은 감독되는 자식으로 실행됩니다.
 - `dva target`: 현재 저장소의 worktree 후보(default·task·snapshot, dirty·locked)를 표 또는 `--json`으로
   보여 줍니다. 저장하는 것은 없습니다. `target`은 예약 명령 이름이 되어 같은 이름의 interaction은 거부됩니다.
 - `dva target <id> up|down|status|stop [args...]`: 그 worktree에서 해당 동사를 실행합니다. 실행 직전 경로·저장소·

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/deadline"
 	dvaexec "github.com/ScriptonBasestar/dva/internal/exec"
 	"github.com/ScriptonBasestar/dva/internal/lifecycle"
 	"github.com/ScriptonBasestar/dva/internal/logger"
@@ -248,9 +250,24 @@ func Execute() {
 		}
 	}
 
-	if err := rootCmd.Execute(); err != nil {
+	// A set but unparseable DVA_DEADLINE fails before any command runs. Expiry is
+	// refused by each path that starts work, so read-only commands stay usable.
+	ext, err := deadline.FromEnvironment()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+		os.Exit(1)
+	}
+	ctx, cancel := ext.Bound(context.Background())
+	err = rootCmd.ExecuteContext(ctx)
+	cancel()
+	if err != nil {
 		if childExit, ok := errors.AsType[*resourceChildExit](err); ok {
 			os.Exit(childExit.code)
+		}
+		// A command DVA supervised instead of exec-replacing itself (DVA_DEADLINE
+		// set) exits with the child's status and no extra message, as exec would.
+		if childExit, ok := errors.AsType[*dvaexec.ChildExitError](err); ok {
+			os.Exit(childExit.Code)
 		}
 		errMsg := err.Error()
 		emitFailureJSONFor(err)

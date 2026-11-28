@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/deadline"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 	"github.com/spf13/cobra"
 )
@@ -34,6 +35,16 @@ type resourceReport struct {
 	Outcome           string  `json:"outcome"`
 	ExitCode          *int    `json:"exit_code"`
 	ClaimID           string  `json:"claim_id,omitempty"`
+	// ExternalDeadline records DVA_DEADLINE when the caller set it; Binding says
+	// it, not --execution-timeout or --wait-timeout, ended the run.
+	ExternalDeadline *resourceExternalDeadline `json:"external_deadline,omitempty"`
+}
+
+// resourceExternalDeadline is the DVA_DEADLINE record of a resource run.
+type resourceExternalDeadline struct {
+	Value     string `json:"value"`
+	Canonical string `json:"canonical"`
+	Binding   bool   `json:"binding"`
 }
 
 var resourceStateDirectory = resourceadmission.DefaultDirectory
@@ -70,6 +81,12 @@ func newResourceCommand() *cobra.Command {
 		if err != nil || execution <= 0 {
 			return errors.New("execution timeout must be positive")
 		}
+		// DVA_DEADLINE refuses before admission when invalid or expired, and
+		// otherwise shortens both the admission wait and the execution timeout.
+		ext, err := deadline.Start(time.Now())
+		if err != nil {
+			return err
+		}
 		dir, err := resourceStateDirectory()
 		if err != nil {
 			return err
@@ -88,6 +105,9 @@ func newResourceCommand() *cobra.Command {
 			}()
 		}
 		result := resourceReport{Schema: "dva-resource-run/1", PolicyFingerprint: digest, Class: class, Priority: priority, Outcome: "waiting"}
+		if ext != nil {
+			result.ExternalDeadline = &resourceExternalDeadline{Value: ext.Value, Canonical: ext.Canonical()}
+		}
 		writeReport := func() error {
 			if report == nil {
 				return nil
@@ -99,6 +119,8 @@ func newResourceCommand() *cobra.Command {
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		ctx, cancelExternal := ext.Bound(ctx)
+		defer cancelExternal()
 		waitCtx, cancel := context.WithTimeout(ctx, wait)
 		started := time.Now()
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "resource waiting class=%s priority=%s\n", class, priority)
@@ -121,6 +143,10 @@ func newResourceCommand() *cobra.Command {
 		<-waitDone
 		waitDuration := time.Since(started).String()
 		result.WaitDuration = &waitDuration
+		if err != nil && deadline.Binding(ctx, nil) {
+			result.ExternalDeadline.Binding = true
+			err = errors.Join(err, context.Cause(ctx))
+		}
 		if err != nil {
 			result.Outcome = "admission_failed"
 			return errors.Join(err, writeReport())
@@ -212,6 +238,10 @@ func newResourceCommand() *cobra.Command {
 		if err != nil && errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			code = 124
 			result.Outcome = "timed_out"
+			if deadline.Binding(execCtx, nil) {
+				result.ExternalDeadline.Binding = true
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), context.Cause(execCtx))
+			}
 		} else if errors.As(err, &exitErr) {
 			code = resourceSignalExit(exitErr)
 			result.Outcome = "child_failed"

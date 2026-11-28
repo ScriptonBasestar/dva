@@ -9,8 +9,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
 
 // ExecReplace replaces the current process with the given command.
@@ -26,6 +28,10 @@ func ExecReplace(env *config.Environment, cmd string, args []string, shell bool)
 }
 
 // ExecReplaceArgv preserves already-parsed arguments, without shell or config interpolation.
+//
+// Under DVA_DEADLINE the process is not replaced: DVA cannot bound a program it has become.
+// It supervises the command as a child instead (see Run) and returns *ChildExitError for a
+// non-zero exit, which the CLI turns into the exit status syscall.Exec would have left.
 func ExecReplaceArgv(cmdLine, environ []string) error {
 	if len(cmdLine) == 0 {
 		return fmt.Errorf("empty command")
@@ -34,7 +40,35 @@ func ExecReplaceArgv(cmdLine, environ []string) error {
 	if err != nil {
 		return fmt.Errorf("command not found: %s", cmdLine[0])
 	}
+	d, err := deadline.Start(time.Now())
+	if err != nil {
+		return err
+	}
+	if d != nil {
+		return replaceSupervised(d, binary, cmdLine, environ)
+	}
+	return replaceProcess(binary, cmdLine, environ)
+}
 
+// ReplaceProcessArgv always replaces the process, even under DVA_DEADLINE, after refusing an
+// invalid or expired DVA_DEADLINE. Use it only when the replacement target is itself a DVA
+// supervisor that honours DVA_DEADLINE from the inherited environment (the CI supervisor
+// hand-off), so the deadline is enforced by the process that owns the run.
+func ReplaceProcessArgv(cmdLine, environ []string) error {
+	if len(cmdLine) == 0 {
+		return fmt.Errorf("empty command")
+	}
+	binary, err := exec.LookPath(cmdLine[0])
+	if err != nil {
+		return fmt.Errorf("command not found: %s", cmdLine[0])
+	}
+	if _, err := deadline.Start(time.Now()); err != nil {
+		return err
+	}
+	return replaceProcess(binary, cmdLine, environ)
+}
+
+func replaceProcess(binary string, cmdLine, environ []string) error {
 	// Test-integrity guard (TASK-144). syscall.Exec replaces the running process image and never
 	// returns, so a test that reaches this line in-process is gone the instant syscall.Exec runs:
 	// the substituted program's exit status becomes the test binary's, and `go test` reports the
@@ -90,7 +124,8 @@ func ExecSubprocessInDir(env *config.Environment, dir, cmd string, args []string
 	c.Stderr = os.Stderr
 	c.Env = env.EnvSlice()
 
-	if err := c.Run(); err != nil {
+	// Run is c.Run() unless DVA_DEADLINE is set; then the command is bounded by it.
+	if err := Run(c); err != nil {
 		return fmt.Errorf("command '%s' executed with error: %w", strings.Join(cmdLine, " "), err)
 	}
 	return nil
@@ -123,10 +158,19 @@ func ExecSubprocessCaptureInDirContext(ctx context.Context, env *config.Environm
 		slog.Debug("exec subprocess (capture)", "dir", dir, "command", strings.Join(cmdLine, " "))
 	}
 
+	d, err := deadline.Start(time.Now())
+	if err != nil {
+		return "", err
+	}
+	// The caller's ctx keeps its own cancellation; supervise owns DVA_DEADLINE so the
+	// deadline, not a racing leader-only kill, is what gets reported.
 	c := exec.CommandContext(ctx, cmdLine[0], cmdLine[1:]...)
 	c.Dir = dir
 	c.Env = env.EnvSlice()
 
+	if d != nil {
+		return captureSupervised(d, c, true)
+	}
 	out, err := c.CombinedOutput()
 	return string(out), err
 }
@@ -134,6 +178,14 @@ func ExecSubprocessCaptureInDirContext(ctx context.Context, env *config.Environm
 // ExecSubprocessOutput runs a command and captures output.
 func ExecSubprocessOutput(cmd string, args ...string) (string, error) {
 	c := exec.Command(cmd, args...)
+	d, err := deadline.Start(time.Now())
+	if err != nil {
+		return "", err
+	}
+	if d != nil {
+		out, err := captureSupervised(d, c, false)
+		return strings.TrimSpace(out), err
+	}
 	out, err := c.Output()
 	return strings.TrimSpace(string(out)), err
 }

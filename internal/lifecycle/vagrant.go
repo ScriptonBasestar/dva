@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	dvaexec "github.com/ScriptonBasestar/dva/internal/exec"
 )
 
 // VagrantPlugin manages VMs via Vagrant.
@@ -42,7 +44,7 @@ func (p *VagrantPlugin) runInDir(pctx *PluginContext, args []string) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Env = pctx.Env.EnvSlice()
-	return cmd.Run()
+	return dvaexec.Run(cmd) // bounded by DVA_DEADLINE when set
 }
 
 func (p *VagrantPlugin) Up(ctx context.Context, pctx *PluginContext) (*Result, error) {

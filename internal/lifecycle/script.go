@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	dvaexec "github.com/ScriptonBasestar/dva/internal/exec"
 )
 
 // ScriptPlugin executes arbitrary shell scripts for lifecycle events.
@@ -73,5 +75,5 @@ func runScript(ctx context.Context, script string, pctx *PluginContext) error {
 	cmd.Stderr = os.Stderr
 	cmd.Env = pctx.Env.EnvSlice()
 
-	return cmd.Run()
+	return dvaexec.Run(cmd) // bounded by DVA_DEADLINE when set
 }

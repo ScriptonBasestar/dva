@@ -62,6 +62,7 @@ type StepReport struct {
 	Condition         *ConditionReport      `json:"condition,omitempty"`
 	Reuse             *ReuseReport          `json:"reuse,omitempty"`
 	CompositionBudget *CompositionBudget    `json:"composition_budget,omitempty"`
+	ExternalDeadline  string                `json:"external_deadline,omitempty"`
 	OCI               *ociexec.Report       `json:"oci,omitempty"`
 	Name              string                `json:"name"`
 	Status            string                `json:"status"`
@@ -103,6 +104,15 @@ type ReuseReport struct {
 type CompositionBudget struct {
 	Deadline  string `json:"deadline"`
 	JobsLimit int    `json:"jobs_limit"`
+}
+
+// ExternalDeadline records the caller-owned DVA_DEADLINE a run honoured. Value
+// is the caller's text, Canonical its UTC RFC3339Nano form, and Binding is true
+// when DVA_DEADLINE, not a DVA-declared timeout, ended the run.
+type ExternalDeadline struct {
+	Value     string `json:"value"`
+	Canonical string `json:"canonical"`
+	Binding   bool   `json:"binding"`
 }
 
 type CompositionParent struct {
@@ -162,6 +172,7 @@ type Report struct {
 	Parent                             *CompositionParent
 	CompositionDepth                   int
 	Fresh                              bool
+	ExternalDeadline                   *ExternalDeadline
 }
 
 func (r Report) MarshalJSON() ([]byte, error) {
@@ -186,13 +197,14 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		Parent           *CompositionParent      `json:"parent,omitempty"`
 		CompositionDepth int                     `json:"composition_depth,omitempty"`
 		Fresh            bool                    `json:"fresh,omitempty"`
+		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
 	}
 	var duration *string
 	if r.Status != "waiting" {
 		value := r.Duration.String()
 		duration = &value
 	}
-	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh})
+	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline})
 }
 
 func (r *Report) UnmarshalJSON(data []byte) error {
@@ -217,6 +229,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		Parent           *CompositionParent      `json:"parent,omitempty"`
 		CompositionDepth int                     `json:"composition_depth,omitempty"`
 		Fresh            bool                    `json:"fresh,omitempty"`
+		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
 	}
 	var in wire
 	if err := json.Unmarshal(data, &in); err != nil {
@@ -234,7 +247,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh}
+	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline}
 	return nil
 }
 

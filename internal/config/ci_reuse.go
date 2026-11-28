@@ -11,6 +11,10 @@ import (
 // CIFreshEnv is supervisor-owned. Projects use it to bypass language test caches.
 const CIFreshEnv = "DVA_CI_FRESH"
 
+// CIDeadlineEnv is the caller-owned absolute deadline (internal/deadline.Env). Step
+// environment cannot set it: a configuration layer must never lengthen the caller's budget.
+const CIDeadlineEnv = "DVA_DEADLINE"
+
 // CIReuse declares the complete inputs of a deterministic native check. Omission
 // always executes the check. Artifacts must still exist and match Outputs on a hit.
 type CIReuse struct {

@@ -336,7 +336,7 @@ func runProvisionComposeTo(e *config.Environment, c *config.Config, stepName str
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.Env = e.EnvSlice()
-	if err := cmd.Run(); err != nil {
+	if err := dvaexec.Run(cmd); err != nil { // bounded by DVA_DEADLINE when set
 		return fmt.Errorf("provision step '%s' failed: %w", stepName, err)
 	}
 	return nil
@@ -368,5 +368,5 @@ func runShellCommandTo(e *config.Environment, cmdStr string, stdout, stderr io.W
 		c.Dir = e.WorkDir()
 		c.Env = e.EnvSlice()
 	}
-	return c.Run()
+	return dvaexec.Run(c) // bounded by DVA_DEADLINE when set
 }

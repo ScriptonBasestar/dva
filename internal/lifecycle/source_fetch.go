@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	dvaexec "github.com/ScriptonBasestar/dva/internal/exec"
 )
 
 var fullGitCommitRE = regexp.MustCompile(`^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
@@ -152,7 +153,7 @@ func runSourceGit(dir string, args ...string) error {
 	c.Dir = dir
 	c.Stdout = os.Stderr
 	c.Stderr = os.Stderr
-	return c.Run()
+	return dvaexec.Run(c) // bounded by DVA_DEADLINE when set
 }
 
 func sourceGitOutput(dir string, args ...string) (string, error) {

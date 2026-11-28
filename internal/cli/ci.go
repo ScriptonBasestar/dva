@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -21,7 +22,10 @@ var ciProject, ciSubproject string
 var ciFresh bool
 var ciLookup bool
 var runCI = cirun.Run
-var replaceCIProcess = dvaexec.ExecReplaceArgv
+
+// The supervisor runs this same DVA binary, which honours DVA_DEADLINE itself, so the hand-off
+// replaces the process even under DVA_DEADLINE (after refusing an invalid or expired value).
+var replaceCIProcess = dvaexec.ReplaceProcessArgv
 
 const ciSupervisorEnv = "DVA_CI_SUPERVISOR"
 
@@ -88,11 +92,16 @@ var ciCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
+			external, err := ciExternalDeadlinePreview(&profile, time.Now())
+			if err != nil {
+				return err
+			}
 			return output.PrintJSON(struct {
 				config.CIProfile
-				Subproject string              `json:"subproject,omitempty"`
-				Workers    []cirun.StepWorkers `json:"workers"`
-			}{profile, opts.Subproject, workers})
+				Subproject       string              `json:"subproject,omitempty"`
+				Workers          []cirun.StepWorkers `json:"workers"`
+				ExternalDeadline *ciDeadlinePreview  `json:"external_deadline,omitempty"`
+			}{profile, opts.Subproject, workers, external})
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer stop()

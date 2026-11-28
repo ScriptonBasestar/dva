@@ -44,8 +44,9 @@ heavy 가중치는 light 이상이어야 한다. 정책은 현재 사용자 소�
 
 `--report-file`은 0700 현재 사용자 소유 디렉터리 아래 새 파일에 0600으로 실행 결과를
 기록한다. `dva-resource-run/1`은 정책 fingerprint·class·priority·대기/실행 시간·
-결과·자식 종료 코드·claim ID를 담고 명령이나 환경값은 저장하지 않는다. 미실행 값은
-null이다. 비어 있는 보고 파일은 완료 증거가 아니다.
+결과·자식 종료 코드·claim ID를 담고 명령이나 환경값은 저장하지 않는다. 예외로 호출자의
+`DVA_DEADLINE`이 있으면 `external_deadline`(값·UTC 시각·`binding`)을 기록한다
+([CI budget](ci-budget.md#external-deadline)). 미실행 값은 null이다. 비어 있는 보고 파일은 완료 증거가 아니다.
 
 CI profile의 `admission`은 `class`, `priority`, `wait_timeout`을 명시한 경우에만
 같은 host 정책에 참가한다. 선언하지 않은 기존 프로필은 바뀌지 않는다. OCI 단계와
