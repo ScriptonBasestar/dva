@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -128,6 +129,50 @@ func TestExecReplaceArgvKeepsExecForInteractiveStdin(t *testing.T) {
 	r := panicOf(func() { err = ExecReplaceArgv([]string{"true"}, []string{"PATH=/usr/bin:/bin"}) })
 	if msg, _ := r.(string); !strings.Contains(msg, "TASK-144") {
 		t.Fatalf("panic = %v, err = %v; an interactive command must keep the syscall.Exec path", r, err)
+	}
+}
+
+func captureBypassNotice(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := bypassNotice
+	bypassNotice = &buf
+	t.Cleanup(func() { bypassNotice = prev })
+	return &buf
+}
+
+const wantBypassNotice = "dva: DVA_DEADLINE not enforced: interactive terminal command\n"
+
+func TestInteractiveBypassNoticeOnlyWhenDeadlineSet(t *testing.T) {
+	setExternalDeadline(t, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	setInteractive(t, true)
+	notice := captureBypassNotice(t)
+	if err := Run(exec.Command("true")); err != nil {
+		t.Fatal(err)
+	}
+	if notice.String() != wantBypassNotice {
+		t.Fatalf("notice with DVA_DEADLINE set = %q, want %q", notice, wantBypassNotice)
+	}
+
+	clearExternalDeadline(t)
+	setInteractive(t, true)
+	notice.Reset()
+	if err := Run(exec.Command("true")); err != nil {
+		t.Fatal(err)
+	}
+	if notice.Len() != 0 {
+		t.Fatalf("notice without DVA_DEADLINE = %q, want none", notice)
+	}
+}
+
+func TestExecReplaceArgvInteractiveBypassPrintsNotice(t *testing.T) {
+	setExternalDeadline(t, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	setInteractive(t, true)
+	t.Setenv("DVA_EXEC_REPLACE_OK", "")
+	notice := captureBypassNotice(t)
+	_ = panicOf(func() { _ = ExecReplaceArgv([]string{"true"}, []string{"PATH=/usr/bin:/bin"}) })
+	if notice.String() != wantBypassNotice {
+		t.Fatalf("notice = %q, want %q before the exec", notice, wantBypassNotice)
 	}
 }
 

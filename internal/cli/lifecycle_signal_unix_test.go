@@ -22,7 +22,9 @@ func TestLifecycleCommandContextReceivesSignals(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLifecycleSignalHelper$")
-			cmd.Env = append(os.Environ(), "DVA_LIFECYCLE_SIGNAL_HELPER=1")
+			// The helper must see no deadline, so the signal is the only thing
+			// that can end its context.
+			cmd.Env = append(withoutDeadlineEnv(os.Environ()), "DVA_LIFECYCLE_SIGNAL_HELPER=1")
 			cmd.Stderr = os.Stderr
 			pipe, err := cmd.StdoutPipe()
 			if err != nil {
@@ -63,8 +65,11 @@ func TestLifecycleSignalHelper(t *testing.T) {
 	if os.Getenv("DVA_LIFECYCLE_SIGNAL_HELPER") != "1" {
 		return
 	}
-	ctx, stop := lifecycleCommandContext(&cobra.Command{})
-	defer stop()
+	ctx, finish, err := lifecycleCommandContext(&cobra.Command{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer finish(nil)
 	fmt.Println("ready")
 	select {
 	case <-ctx.Done():

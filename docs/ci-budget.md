@@ -22,8 +22,10 @@ full, lint, compile, and build. A custom kind is supported when policy or the pr
 
 A caller that owns a per-task budget (for example an agent runtime) exports
 `DVA_DEADLINE` as an absolute RFC 3339 time, such as `2026-11-28T09:30:00Z`.
-DVA keeps owning termination: every CI step, `dva resource run` command and
-lifecycle subprocess runs under min(its own budget, `DVA_DEADLINE`). The value
+DVA keeps owning termination: every CI step, `dva resource run` command,
+lifecycle subprocess and in-process lifecycle wait of `dva up`, `dva stop` and
+`dva restart` (composition readiness, tunnel readiness, `--wait`) runs under
+min(its own budget, `DVA_DEADLINE`). The value
 only shortens a budget; a later deadline never lengthens a DVA timeout, and on a
 tie the DVA limit stays the reported cause.
 
@@ -40,9 +42,12 @@ every child environment, so nested DVA processes never restart the clock.
 - A deadline already in the past is refused before anything starts; the
   message names `DVA_DEADLINE`. Only paths that start work check it (CI runs,
   `dva resource run`, lifecycle subprocesses and `exec` hand-offs, `dva up`
-  process starts), so read-only commands such as `dva ci --lookup`, resource
-  status and recovery, compare status and `dva target <id> status` still work.
-  With neither variable set, DVA behaves exactly as without this feature.
+  process starts), so read-only commands such as `dva ci --lookup`, `dva
+  status`, resource status and recovery, compare status and `dva target <id>
+  status` still work. `dva up`, `dva stop` and `dva restart` do not refuse an
+  expired value up front, so `--dry-run` still prints; their waits end at once
+  and each process they would start refuses it. With neither variable set, DVA
+  behaves exactly as without this feature.
 - When the deadline ends a step, the step is `timed_out`, the error names the
   binding input (`DVA_DEADLINE <time>`, or `DVA_TIME_BUDGET_SECONDS=<n> budget
   (DVA_DEADLINE <time>)`), and the receipt records it in `external_deadline`
@@ -52,7 +57,8 @@ every child environment, so nested DVA processes never restart the clock.
   nested DVA sees only the converted absolute value and reports
   `source: DVA_DEADLINE`.
 - Exit status: an expired-deadline refusal or work the external deadline ended
-  exits 124, the `timeout(1)` convention `dva resource run` already used. `dva
+  (including a lifecycle wait) exits 124, the `timeout(1)` convention `dva
+  resource run` already used. `dva
   ci` has no distinct timeout status, so a profile or step timeout that
   `DVA_DEADLINE` did not cause still exits 1.
 - `dva ci --dry-run` sets `budget_sources.deadline` to the source
@@ -79,8 +85,10 @@ every child environment, so nested DVA processes never restart the clock.
   is DVA's controlling terminal, DVA refuses an expired deadline and otherwise
   runs (or `exec`s into) the command as before, in the terminal's foreground
   group: a separate group would stop on a terminal read with SIGTTIN and lose
-  Ctrl-C, Ctrl-Z and window-size signals. Agent and hook callers, which
-  `DVA_DEADLINE` exists for, do not run commands on a terminal.
+  Ctrl-C, Ctrl-Z and window-size signals. DVA then prints one stderr line,
+  `dva: DVA_DEADLINE not enforced: interactive terminal command`, so the run is
+  never mistaken for a bounded one. The agent hook that sets `DVA_DEADLINE`
+  never targets interactive commands.
 - Under a deadline, a non-interactive command DVA would otherwise `exec` into
   runs as a supervised child instead, and DVA exits with its status (128 +
   signal number for a signalled child). Detached background services (`dva up`

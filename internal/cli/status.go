@@ -30,7 +30,7 @@ reported and the command exits non-zero without querying runtime state.
 
 See USAGE.md's "named execution entry" section for status usage alongside up/down/stop.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		ctx, cancel := lifecycleCommandContext(cmd)
+		ctx, cancel := lifecycleSignalContext(cmd)
 		defer cancel()
 		if statusAll && len(args) > 0 {
 			return fmt.Errorf("--all queries the whole stack and takes no NAME, got %q", args[0])

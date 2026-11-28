@@ -129,15 +129,18 @@ Plan-path flags (only when a plan is being run, e.g. 'dva stop <plan>'):
   dva stop local-dev            # Stop a named plan without removing resources
   dva stop local-dev --dry-run  # Print what would stop, without executing`,
 	DisableFlagParsing: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (retErr error) {
 		if helpRequested(args) {
 			return cmd.Help()
 		}
 		if err := rejectRemovedModeFlags(args); err != nil {
 			return err
 		}
-		ctx, stop := lifecycleCommandContext(cmd)
-		defer stop()
+		ctx, finish, ctxErr := lifecycleCommandContext(cmd)
+		if ctxErr != nil {
+			return ctxErr
+		}
+		defer finish(&retErr)
 		c := mustLoadConfig()
 		el := rootEnvLoad(c)
 		if planName, extraArgs, ok := detectPlanRoute(c, args); ok {
@@ -227,7 +230,7 @@ Whole-stack-path flags (rejected, not ignored, once a plan is named):
   dva restart api web      # Restart only these stack entries (no plan route)
   dva restart -- --oddname # Everything after -- is read as a name, never a flag`,
 	DisableFlagParsing: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (retErr error) {
 		if helpRequested(args) {
 			return cmd.Help()
 		}
@@ -236,8 +239,11 @@ Whole-stack-path flags (rejected, not ignored, once a plan is named):
 		}
 		c := mustLoadConfig()
 		el := rootEnvLoad(c)
-		ctx, stop := lifecycleCommandContext(cmd)
-		defer stop()
+		ctx, finish, ctxErr := lifecycleCommandContext(cmd)
+		if ctxErr != nil {
+			return ctxErr
+		}
+		defer finish(&retErr)
 		if planName, extraArgs, ok := detectPlanRoute(c, args); ok {
 			if isCompositionPlan(c, planName) {
 				return runCompositionRestart(ctx, c, el, planName, extraArgs)

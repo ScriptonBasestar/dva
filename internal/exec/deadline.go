@@ -47,10 +47,24 @@ func Run(c *exec.Cmd) error {
 	if err != nil {
 		return err
 	}
-	if d == nil || interactiveStdin(c.Stdin) {
+	if d == nil {
+		return c.Run()
+	}
+	if interactiveStdin(c.Stdin) {
+		noteInteractiveBypass()
 		return c.Run()
 	}
 	return supervise(d, c)
+}
+
+// bypassNotice receives the one-line notice that a set deadline is not
+// enforced for an interactive command. A variable so tests can capture it.
+var bypassNotice io.Writer = os.Stderr
+
+// noteInteractiveBypass says, once per command, that DVA_DEADLINE is set but
+// not enforced, so the caller never mistakes the run for a bounded one.
+func noteInteractiveBypass() {
+	_, _ = fmt.Fprintf(bypassNotice, "dva: %s not enforced: interactive terminal command\n", deadline.Env)
 }
 
 // interactiveStdin reports whether stdin is DVA's controlling terminal. A

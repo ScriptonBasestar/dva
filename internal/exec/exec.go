@@ -47,8 +47,11 @@ func ExecReplaceArgv(cmdLine, environ []string) error {
 	if err != nil {
 		return err
 	}
-	if d != nil && !interactiveStdin(os.Stdin) {
-		return replaceSupervised(d, binary, cmdLine, environ)
+	if d != nil {
+		if !interactiveStdin(os.Stdin) {
+			return replaceSupervised(d, binary, cmdLine, environ)
+		}
+		noteInteractiveBypass()
 	}
 	return replaceProcess(binary, cmdLine, environ)
 }

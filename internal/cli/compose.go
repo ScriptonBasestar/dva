@@ -117,7 +117,7 @@ Plan-path flags (only when a plan is being run, e.g. 'dva up <plan>'):
   dva up local-dev --var PORT=8080  # Override a plan variable
   dva up --dry-run                  # Print what would run without executing`,
 	DisableFlagParsing: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (retErr error) {
 		if helpRequested(args) {
 			return cmd.Help()
 		}
@@ -126,8 +126,11 @@ Plan-path flags (only when a plan is being run, e.g. 'dva up <plan>'):
 		}
 		c := mustLoadConfig()
 		el := rootEnvLoad(c)
-		ctx, stop := lifecycleCommandContext(cmd)
-		defer stop()
+		ctx, finish, ctxErr := lifecycleCommandContext(cmd)
+		if ctxErr != nil {
+			return ctxErr
+		}
+		defer finish(&retErr)
 		if planName, extraArgs, ok := detectPlanRoute(c, args); ok {
 			if isCompositionPlan(c, planName) {
 				return runCompositionUp(ctx, c, el, planName, extraArgs)
