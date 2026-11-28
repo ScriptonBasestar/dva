@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -33,23 +34,44 @@ func (e *ChildExitError) Unwrap() error { return e.Err }
 // leads its own process group, DVA forwards INT/TERM/HUP to that group, and at
 // the deadline the group is terminated with the same TERM→grace→KILL sequence
 // CI steps use. Descendants left in the group are swept when c exits, so a
-// bounded run leaks no processes. Supervision is for non-interactive runs: c
-// is not in the terminal's foreground group, so a terminal read can SIGTTIN.
-// DVA_TIME_BUDGET_SECONDS was already converted to DVA_DEADLINE by Start.
+// bounded run leaks no processes. DVA_TIME_BUDGET_SECONDS was already
+// converted to DVA_DEADLINE by Start.
+//
+// Interactive commands are not deadline-supervised: when c reads DVA's
+// controlling terminal, c.Run() runs it in the terminal's foreground group as
+// before (an expired deadline is still refused). A separate group would stop
+// it with SIGTTIN on a terminal read and send Ctrl-C/Ctrl-Z/SIGWINCH to DVA.
+// The agent hook that sets DVA_DEADLINE never targets interactive commands.
 func Run(c *exec.Cmd) error {
 	d, err := deadline.Start(time.Now())
 	if err != nil {
 		return err
 	}
-	if d == nil {
+	if d == nil || interactiveStdin(c.Stdin) {
 		return c.Run()
 	}
 	return supervise(d, c)
 }
 
+// interactiveStdin reports whether stdin is DVA's controlling terminal. A
+// variable so tests do not depend on how `go test` was started.
+var interactiveStdin = func(stdin io.Reader) bool {
+	f, ok := stdin.(*os.File)
+	return ok && procgroup.ControllingTerminal(f)
+}
+
+// notifySignals registers the signals supervise forwards. A variable so a test
+// can deliver a signal without signalling its own process.
+var notifySignals = signal.Notify
+
 // supervise runs c under the external deadline d. The returned error is
 // c.Wait's result, or an error wrapping *deadline.ExceededError when d was the
 // binding limit.
+//
+// Limitation: c leads its own process group, so it is outside DVA's group. If
+// DVA itself is killed with SIGKILL it cannot forward or terminate anything,
+// and c keeps running until its own end; macOS has no Pdeathsig to tie c to
+// DVA. Every catchable signal (INT/TERM/HUP) is forwarded to c's group.
 func supervise(d *deadline.Deadline, c *exec.Cmd) error {
 	ctx, cancel := d.Bound(context.Background())
 	defer cancel()
@@ -63,13 +85,15 @@ func supervise(d *deadline.Deadline, c *exec.Cmd) error {
 	if c.WaitDelay == 0 {
 		// A background descendant holding output pipes must not keep Wait
 		// blocked after the leader exited; the group is swept afterwards.
+		// Wait then reports exec.ErrWaitDelay for a leader that succeeded,
+		// which the wait branch below treats as the success it is.
 		c.WaitDelay = time.Second
 	}
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 	signals := make(chan os.Signal, 4)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	notifySignals(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
 	if err := c.Start(); err != nil {
 		return err
@@ -81,6 +105,12 @@ func supervise(d *deadline.Deadline, c *exec.Cmd) error {
 		select {
 		case err := <-waited:
 			procgroup.Cleanup(pid)
+			// Wait returns ErrWaitDelay only when the leader itself exited 0
+			// and a descendant still held an output pipe; that descendant
+			// was just swept, so the command succeeded.
+			if errors.Is(err, exec.ErrWaitDelay) && c.ProcessState != nil && c.ProcessState.Success() {
+				return nil
+			}
 			return err
 		case sig := <-signals:
 			procgroup.Signal(pid, sig)

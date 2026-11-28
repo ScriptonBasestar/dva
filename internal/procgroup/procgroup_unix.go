@@ -7,7 +7,22 @@ import (
 	"os/exec"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+// ControllingTerminal reports whether f is this process's controlling terminal
+// (TIOCGPGRP succeeds only there). A child moved into its own process group
+// would leave that terminal's foreground group: a terminal read stops it with
+// SIGTTIN, and Ctrl-C, Ctrl-Z and SIGWINCH reach DVA instead of the child. So a
+// command reading such a terminal must never be placed in a separate group.
+func ControllingTerminal(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	_, err := unix.IoctlGetInt(int(f.Fd()), unix.TIOCGPGRP)
+	return err == nil
+}
 
 // Supported reports whether whole-group termination is available.
 const Supported = true

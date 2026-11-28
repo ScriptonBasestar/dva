@@ -289,10 +289,12 @@ type contextKey struct{}
 // Bound returns ctx limited by the external deadline. When ctx already ends at
 // or before the external deadline, that earlier limit stays binding and the
 // returned context only records d. Otherwise the returned context ends with an
-// *ExceededError cause. A nil d returns a cancelable copy of ctx.
+// *ExceededError cause. A nil d returns ctx itself and a no-op cancel, so a
+// caller without DVA_DEADLINE keeps exactly the context it had (a nil
+// ctx.Done() stays nil).
 func (d *Deadline) Bound(ctx context.Context) (context.Context, context.CancelFunc) {
 	if d == nil {
-		return context.WithCancel(ctx)
+		return ctx, func() {}
 	}
 	ctx = context.WithValue(ctx, contextKey{}, d)
 	if current, ok := ctx.Deadline(); ok && !current.After(d.At) {

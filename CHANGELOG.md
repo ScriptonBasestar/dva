@@ -44,7 +44,8 @@ All notable changes to DVA are documented here.
   min(자기 예산, `DVA_DEADLINE`) 안에서 실행됩니다. 지난 값은 시작 전에, 잘못된 값은 즉시 거부하고,
   도달하면 오류와 영수증(`external_deadline`)이 `DVA_DEADLINE`을 binding limit으로 기록합니다.
   `dva ci --dry-run`은 `budget_sources.deadline`을 보여 줍니다. 이 값이 있으면 `exec`로 바꿔 실행하던
-  명령은 감독되는 자식으로 실행됩니다. 상대 예산 `DVA_TIME_BUDGET_SECONDS`(양의 정수 초)는 가장 바깥
+  비대화형 명령은 감독되는 자식으로 실행됩니다. 터미널 stdin을 쓰는 대화형 명령은 감독하지 않고, 지난
+  값은 작업을 시작하는 경로만 거부하므로 읽기 전용 명령은 계속 동작합니다. 상대 예산 `DVA_TIME_BUDGET_SECONDS`(양의 정수 초)는 가장 바깥
   dva가 시작할 때 절대 시각으로 바꿔 `DVA_DEADLINE`과 min으로 합치고 자식 환경에서는 지웁니다. 외부
   deadline이 거부하거나 끝낸 실행은 종료 코드 124로 끝나고, 영수증과 dry-run은 `source`로 어느 입력이
   binding이었는지 기록합니다.

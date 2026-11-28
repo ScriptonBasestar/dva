@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -259,18 +258,17 @@ func Execute() {
 		}
 	}
 
-	// A set but unparseable DVA_DEADLINE fails before any command runs. Expiry is
-	// refused by each path that starts work, so read-only commands stay usable;
-	// that refusal and a run the deadline ended both exit 124 (deadlineExitCode).
-	ext, err := deadline.FromEnvironment()
-	if err != nil {
+	// A set but unparseable DVA_DEADLINE fails before any command runs. The
+	// deadline is not bound to the root context: each path that starts work calls
+	// deadline.Start (refusing an expired value) and bounds only its own context,
+	// so read-only commands (lookup, status, recovery) stay usable after expiry and
+	// a run with neither variable set executes exactly as before. A refusal and a
+	// run the deadline ended both exit 124 (deadlineExitCode).
+	if _, err := deadline.FromEnvironment(); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 		os.Exit(1)
 	}
-	ctx, cancel := ext.Bound(context.Background())
-	err = rootCmd.ExecuteContext(ctx)
-	cancel()
-	if err != nil {
+	if err := rootCmd.Execute(); err != nil {
 		if childExit, ok := errors.AsType[*resourceChildExit](err); ok {
 			os.Exit(childExit.code)
 		}

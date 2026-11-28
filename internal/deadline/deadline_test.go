@@ -141,6 +141,16 @@ func TestBoundReportsExternalDeadlineAsBindingCause(t *testing.T) {
 	}
 }
 
+func TestBoundWithoutDeadlineReturnsContextUnchanged(t *testing.T) {
+	var d *Deadline
+	parent := context.Background()
+	ctx, cancel := d.Bound(parent)
+	cancel()
+	if ctx != parent || ctx.Done() != nil {
+		t.Fatalf("Bound(nil) = %v, want the parent itself (nil Done channel kept)", ctx)
+	}
+}
+
 func TestBoundKeepsEarlierDVALimitBinding(t *testing.T) {
 	parent, parentCancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer parentCancel()

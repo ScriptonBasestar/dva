@@ -12,6 +12,10 @@ import (
 // started are not tracked.
 const Supported = false
 
+// ControllingTerminal is false here: Configure never moves a command out of
+// the terminal foreground group on this operating system.
+func ControllingTerminal(*os.File) bool { return false }
+
 // Configure leaves cmd unchanged: process groups are unavailable here.
 func Configure(*exec.Cmd) {}
 

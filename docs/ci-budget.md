@@ -38,7 +38,11 @@ every child environment, so nested DVA processes never restart the clock.
 - An unparseable or empty value of either variable fails before any command
   runs.
 - A deadline already in the past is refused before anything starts; the
-  message names `DVA_DEADLINE`. Read-only commands still work.
+  message names `DVA_DEADLINE`. Only paths that start work check it (CI runs,
+  `dva resource run`, lifecycle subprocesses and `exec` hand-offs, `dva up`
+  process starts), so read-only commands such as `dva ci --lookup`, resource
+  status and recovery, compare status and `dva target <id> status` still work.
+  With neither variable set, DVA behaves exactly as without this feature.
 - When the deadline ends a step, the step is `timed_out`, the error names the
   binding input (`DVA_DEADLINE <time>`, or `DVA_TIME_BUDGET_SECONDS=<n> budget
   (DVA_DEADLINE <time>)`), and the receipt records it in `external_deadline`
@@ -64,11 +68,21 @@ every child environment, so nested DVA processes never restart the clock.
 - Bounded commands run in their own process group: at the deadline DVA sends
   TERM to the group, waits 750 ms, then sends KILL. When a bounded command exits
   normally, DVA still sweeps its group, so background descendants it left
-  behind are terminated; a bounded run leaks no processes.
-- Supervision under a deadline is for non-interactive runs. The command leads
-  its own process group, which is not the terminal's foreground group, so a
-  command that reads the terminal can stop with SIGTTIN.
-- Under a deadline, a command DVA would otherwise `exec` into runs as a
-  supervised child instead, and DVA exits with its status. Detached background
-  services (`dva up` process entries) and short internal probes are not
-  bounded.
+  behind are terminated; a bounded run leaks no processes. A descendant that
+  still holds the captured output after a successful command does not turn the
+  success into a failure; it is swept with the group.
+- DVA forwards INT, TERM and HUP to the bounded group. It cannot forward
+  SIGKILL: if DVA itself is killed with SIGKILL, the bounded command, which is
+  outside DVA's process group, keeps running until it ends on its own. macOS has
+  no parent-death signal (Linux `Pdeathsig`) to tie it to DVA.
+- Interactive commands are not deadline-supervised. When the command's stdin
+  is DVA's controlling terminal, DVA refuses an expired deadline and otherwise
+  runs (or `exec`s into) the command as before, in the terminal's foreground
+  group: a separate group would stop on a terminal read with SIGTTIN and lose
+  Ctrl-C, Ctrl-Z and window-size signals. Agent and hook callers, which
+  `DVA_DEADLINE` exists for, do not run commands on a terminal.
+- Under a deadline, a non-interactive command DVA would otherwise `exec` into
+  runs as a supervised child instead, and DVA exits with its status (128 +
+  signal number for a signalled child). Detached background services (`dva up`
+  process entries) refuse an expired deadline before starting but are not
+  bounded once started; short internal probes are not bounded.

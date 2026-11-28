@@ -32,6 +32,9 @@ func ExecReplace(env *config.Environment, cmd string, args []string, shell bool)
 // Under DVA_DEADLINE the process is not replaced: DVA cannot bound a program it has become.
 // It supervises the command as a child instead (see Run) and returns *ChildExitError for a
 // non-zero exit, which the CLI turns into the exit status syscall.Exec would have left.
+// An interactive command (stdin is DVA's controlling terminal) keeps syscall.Exec after an
+// expired deadline is refused: it stays in the terminal's foreground group and is not
+// deadline-supervised (see Run).
 func ExecReplaceArgv(cmdLine, environ []string) error {
 	if len(cmdLine) == 0 {
 		return fmt.Errorf("empty command")
@@ -44,7 +47,7 @@ func ExecReplaceArgv(cmdLine, environ []string) error {
 	if err != nil {
 		return err
 	}
-	if d != nil {
+	if d != nil && !interactiveStdin(os.Stdin) {
 		return replaceSupervised(d, binary, cmdLine, environ)
 	}
 	return replaceProcess(binary, cmdLine, environ)

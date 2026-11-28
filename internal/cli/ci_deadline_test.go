@@ -16,7 +16,7 @@ import (
 func TestCIExternalDeadlinePreviewRecordsBudgetSource(t *testing.T) {
 	now := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	shared := map[string]string{"timeout": "builtin"}
-	t.Setenv(deadline.Env, "2026-11-28T18:05:00+09:00") // 09:05Z
+	setExternalDeadline(t, "2026-11-28T18:05:00+09:00") // 09:05Z
 	profile := config.CIProfile{Timeout: "10m", BudgetSources: shared}
 	got, err := ciExternalDeadlinePreview(&profile, now)
 	if err != nil {
@@ -45,7 +45,7 @@ func TestCIExternalDeadlinePreviewRecordsBudgetSource(t *testing.T) {
 }
 
 func TestCIExternalDeadlinePreviewRejectsInvalidValue(t *testing.T) {
-	t.Setenv(deadline.Env, "soon")
+	setExternalDeadline(t, "soon")
 	profile := config.CIProfile{Timeout: "10m"}
 	if _, err := ciExternalDeadlinePreview(&profile, time.Now()); err == nil {
 		t.Fatal("an unparseable DVA_DEADLINE must fail the dry run")
@@ -88,4 +88,14 @@ func TestExternalDeadlineFailureSelectsExitCode(t *testing.T) {
 			t.Fatalf("%v: a failure DVA_DEADLINE did not cause took exit %d", err, deadlineExitCode)
 		}
 	}
+}
+
+// setExternalDeadline sets DVA_DEADLINE and clears DVA_TIME_BUDGET_SECONDS, so
+// a budget exported by whoever runs the tests cannot shorten the value under
+// test. Cleanup restores both.
+func setExternalDeadline(t *testing.T, value string) {
+	t.Helper()
+	t.Setenv(deadline.BudgetEnv, "")
+	os.Unsetenv(deadline.BudgetEnv)
+	t.Setenv(deadline.Env, value)
 }

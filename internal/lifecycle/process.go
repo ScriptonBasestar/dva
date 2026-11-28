@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
 
 // haltExitTimeout bounds the wait for a SIGTERM'd process in Stop and Down.
@@ -271,7 +272,13 @@ func (p *ProcessPlugin) removeProcess(ctx context.Context, pctx *PluginContext) 
 }
 
 // startLocalProcess starts a command in background, saves PID and redirects output to log.
+//
+// An invalid or expired DVA_DEADLINE is refused before anything starts. A started service is
+// not bounded by it: a detached service outlives the dva that started it by design.
 func startLocalProcess(name, command, dir string, pctx *PluginContext) error {
+	if _, err := deadline.Start(time.Now()); err != nil {
+		return fmt.Errorf("local background process %q: %w", name, err)
+	}
 	cmd := exec.Command("sh", "-c", command)
 	if err := configureProcessGroup(cmd); err != nil {
 		return fmt.Errorf("local background process %q: %w", name, err)

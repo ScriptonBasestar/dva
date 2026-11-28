@@ -30,7 +30,8 @@ Never treat a reused result or an unrun external check as a new execution.
 A caller-owned task budget is passed as `DVA_DEADLINE` (absolute RFC 3339 time)
 or `DVA_TIME_BUDGET_SECONDS` (seconds, counted from the outermost dva's start).
 Every step runs under min(its own budget, the deadline); an expired value is
-refused before starting. A failure (exit 124) naming `DVA_DEADLINE` or
+refused before starting work (read-only commands such as `--lookup` still run,
+and interactive commands on a terminal are not supervised). A failure (exit 124) naming `DVA_DEADLINE` or
 `DVA_TIME_BUDGET_SECONDS` as the binding limit means the external budget ran
 out: report "not verified", never a pass. See
 [external deadline](../../docs/ci-budget.md#external-deadline).

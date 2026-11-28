@@ -15,7 +15,7 @@ import (
 )
 
 func TestRunRefusesExpiredExternalDeadlineBeforeStarting(t *testing.T) {
-	t.Setenv(deadline.Env, time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano))
+	setExternalDeadline(t, time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano))
 	root, state := t.TempDir(), t.TempDir()
 	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(config.CIStep{Name: "never", Run: "touch executed"})})
 	if _, ok := errors.AsType[*deadline.ExpiredError](err); !ok {
@@ -33,7 +33,7 @@ func TestRunRefusesExpiredExternalDeadlineBeforeStarting(t *testing.T) {
 }
 
 func TestRunRefusesInvalidExternalDeadline(t *testing.T) {
-	t.Setenv(deadline.Env, "in five minutes")
+	setExternalDeadline(t, "in five minutes")
 	root, state := t.TempDir(), t.TempDir()
 	_, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(config.CIStep{Name: "never", Run: "touch executed"})})
 	if _, ok := errors.AsType[*deadline.InvalidError](err); !ok {
@@ -43,7 +43,7 @@ func TestRunRefusesInvalidExternalDeadline(t *testing.T) {
 
 func TestExternalDeadlineShortensStepAndIsReportedBinding(t *testing.T) {
 	value := time.Now().Add(400 * time.Millisecond).UTC().Format(time.RFC3339Nano)
-	t.Setenv(deadline.Env, value)
+	setExternalDeadline(t, value)
 	root, state := t.TempDir(), t.TempDir()
 	started := time.Now()
 	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(config.CIStep{Name: "slow", Run: `printf %s "$DVA_DEADLINE" > seen; sleep 30`, Timeout: "4s"})})
@@ -80,7 +80,7 @@ func TestExternalDeadlineShortensStepAndIsReportedBinding(t *testing.T) {
 }
 
 func TestExternalDeadlineNeverLengthensStepTimeout(t *testing.T) {
-	t.Setenv(deadline.Env, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	setExternalDeadline(t, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
 	root, state := t.TempDir(), t.TempDir()
 	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(config.CIStep{Name: "slow", Run: "sleep 5", Timeout: "50ms"})})
 	if err == nil || r.Steps[0].Status != "timed_out" {
@@ -143,4 +143,14 @@ func TestRelativeTimeBudgetBecomesInheritedDeadline(t *testing.T) {
 	if string(seen) != got.Value+"|unset" {
 		t.Fatalf("step saw %q, want %q", seen, got.Value+"|unset")
 	}
+}
+
+// setExternalDeadline sets DVA_DEADLINE and clears DVA_TIME_BUDGET_SECONDS, so
+// a budget exported by whoever runs the tests cannot shorten the value under
+// test. Cleanup restores both.
+func setExternalDeadline(t *testing.T, value string) {
+	t.Helper()
+	t.Setenv(deadline.BudgetEnv, "")
+	os.Unsetenv(deadline.BudgetEnv)
+	t.Setenv(deadline.Env, value)
 }
