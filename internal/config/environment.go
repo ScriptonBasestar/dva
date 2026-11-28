@@ -351,21 +351,27 @@ func (e *Environment) EnvSlice() []string {
 		if key == EnvHookDepthKey {
 			continue
 		}
-		// DVA_DEADLINE belongs to the caller of this process: it passes through
-		// unchanged and no config var can replace or add it (below), so a nested DVA
-		// always inherits exactly the caller's deadline and config never extends it.
-		if _, overridden := e.Vars[key]; !overridden || key == CIDeadlineEnv {
+		// DVA_DEADLINE and DVA_TIME_BUDGET_SECONDS belong to the caller of this
+		// process: they pass through unchanged and no config var can replace or add
+		// them (below), so a nested DVA always inherits exactly the caller's deadline
+		// and config never extends it.
+		if _, overridden := e.Vars[key]; !overridden || callerOwnedDeadline(key) {
 			result = append(result, kv)
 		}
 	}
 
-	// Append config vars (these take priority, except the caller-owned DVA_DEADLINE)
+	// Append config vars (these take priority, except the caller-owned deadline inputs)
 	for k, v := range e.Vars {
-		if k == CIDeadlineEnv {
+		if callerOwnedDeadline(k) {
 			continue
 		}
 		result = append(result, fmt.Sprintf("%s=%s", k, v))
 	}
 
 	return result
+}
+
+// callerOwnedDeadline reports the deadline inputs only the caller may set.
+func callerOwnedDeadline(key string) bool {
+	return key == CIDeadlineEnv || key == CITimeBudgetEnv
 }

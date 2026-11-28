@@ -27,10 +27,12 @@ declared scope and may reuse valid PASS evidence; a declared `audit` profile use
 `DVA_CI_FRESH=1`; project commands must also bypass their language test-result caches.
 Never treat a reused result or an unrun external check as a new execution.
 
-A caller-owned task budget is passed as `DVA_DEADLINE` (absolute RFC 3339 time).
-Every step runs under min(its own budget, `DVA_DEADLINE`); an expired value is
-refused before starting. A failure naming `DVA_DEADLINE` as the binding limit
-means the external budget ran out: report "not verified", never a pass. See
+A caller-owned task budget is passed as `DVA_DEADLINE` (absolute RFC 3339 time)
+or `DVA_TIME_BUDGET_SECONDS` (seconds, counted from the outermost dva's start).
+Every step runs under min(its own budget, the deadline); an expired value is
+refused before starting. A failure (exit 124) naming `DVA_DEADLINE` or
+`DVA_TIME_BUDGET_SECONDS` as the binding limit means the external budget ran
+out: report "not verified", never a pass. See
 [external deadline](../../docs/ci-budget.md#external-deadline).
 
 Use `dva ci <profile> --lookup` to inspect current per-step coverage without

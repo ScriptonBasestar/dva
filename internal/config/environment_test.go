@@ -157,6 +157,27 @@ func TestEnvSliceKeepsCallerDeadlineOverConfig(t *testing.T) {
 	}
 }
 
+func TestEnvSliceNeverLetsConfigSetTimeBudget(t *testing.T) {
+	t.Setenv(CITimeBudgetEnv, "")
+	os.Unsetenv(CITimeBudgetEnv)
+	env := &Environment{Vars: map[string]string{CITimeBudgetEnv: "99999"}}
+	for _, kv := range env.EnvSlice() {
+		if strings.HasPrefix(kv, CITimeBudgetEnv+"=") {
+			t.Fatalf("config added %s to the child environment", kv)
+		}
+	}
+	t.Setenv(CITimeBudgetEnv, "60")
+	var got []string
+	for _, kv := range env.EnvSlice() {
+		if strings.HasPrefix(kv, CITimeBudgetEnv+"=") {
+			got = append(got, kv)
+		}
+	}
+	if len(got) != 1 || got[0] != CITimeBudgetEnv+"=60" {
+		t.Fatalf("child %s = %v, want only the caller's value", CITimeBudgetEnv, got)
+	}
+}
+
 func TestWithHookDepthCarriesGuardToHookChildren(t *testing.T) {
 	// Deliberately not set in the OS environment: the guard must come from Vars, so that it
 	// survives the EnvSlice filter above rather than depending on ambient inheritance.

@@ -32,7 +32,10 @@ func (e *ChildExitError) Unwrap() error { return e.Err }
 // before starting and otherwise supervises c until the external deadline: c
 // leads its own process group, DVA forwards INT/TERM/HUP to that group, and at
 // the deadline the group is terminated with the same TERM→grace→KILL sequence
-// CI steps use. Descendants left in the group are swept when c exits.
+// CI steps use. Descendants left in the group are swept when c exits, so a
+// bounded run leaks no processes. Supervision is for non-interactive runs: c
+// is not in the terminal's foreground group, so a terminal read can SIGTTIN.
+// DVA_TIME_BUDGET_SECONDS was already converted to DVA_DEADLINE by Start.
 func Run(c *exec.Cmd) error {
 	d, err := deadline.Start(time.Now())
 	if err != nil {

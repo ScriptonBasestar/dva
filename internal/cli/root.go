@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -197,6 +198,14 @@ func wrapDirectHelp(cmd *cobra.Command) {
 
 // Execute is the main entry point for the CLI.
 func Execute() {
+	// The relative DVA_TIME_BUDGET_SECONDS starts counting here, at this
+	// process's start, and becomes the absolute DVA_DEADLINE every child
+	// inherits; an invalid value fails before anything else runs.
+	if err := deadline.ResolveBudget(time.Now()); err != nil {
+		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+		os.Exit(1)
+	}
+
 	// Group parents must be wired after every package init has registered their children
 	// (init file order is alphabetical, so a call from config_dump.go would miss later
 	// subcommands). SuggestionsFor needs the full set (TASK-148).
@@ -251,7 +260,8 @@ func Execute() {
 	}
 
 	// A set but unparseable DVA_DEADLINE fails before any command runs. Expiry is
-	// refused by each path that starts work, so read-only commands stay usable.
+	// refused by each path that starts work, so read-only commands stay usable;
+	// that refusal and a run the deadline ended both exit 124 (deadlineExitCode).
 	ext, err := deadline.FromEnvironment()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
@@ -272,6 +282,9 @@ func Execute() {
 		errMsg := err.Error()
 		emitFailureJSONFor(err)
 		fmt.Fprintf(os.Stderr, "\nERROR: %s\n", errMsg)
+		if externalDeadlineFailure(err) {
+			os.Exit(deadlineExitCode)
+		}
 
 		// Cobra already prints its own "Did you mean this?" block for an unknown command, so dva
 		// no longer prints a second one. The two disagreed: for `dva sta`, cobra offered five names

@@ -21,9 +21,8 @@ func bindExternalDeadline(parent context.Context, opts *Options) (context.Contex
 		return parent, func() {}, err
 	}
 	ctx, cancel := ext.Bound(parent)
-	if ext != nil {
-		opts.Env = setCIEnvironment(opts.Env, deadline.Env, ext.Value)
-	}
+	// Environ also drops DVA_TIME_BUDGET_SECONDS, so no step restarts the clock.
+	opts.Env = deadline.Environ(opts.Env, ext)
 	return ctx, cancel, nil
 }
 
@@ -46,5 +45,5 @@ func externalDeadlineReport(ctx context.Context, retErr error) *ExternalDeadline
 	if ext == nil {
 		return nil
 	}
-	return &ExternalDeadline{Value: ext.Value, Canonical: ext.Canonical(), Binding: deadline.Binding(ctx, retErr)}
+	return &ExternalDeadline{Value: ext.Value, Canonical: ext.Canonical(), Source: ext.SourceName(), Budget: ext.Budget, Binding: deadline.Binding(ctx, retErr)}
 }

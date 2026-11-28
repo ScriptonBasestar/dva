@@ -118,6 +118,7 @@ var ciCmd = &cobra.Command{
 		}
 		opts.Output = writer
 		report, runErr := runCI(ctx, opts)
+		runErr = markExternalDeadline(report, runErr)
 		if jsonOutput {
 			if err := output.PrintJSON(report); err != nil {
 				return err

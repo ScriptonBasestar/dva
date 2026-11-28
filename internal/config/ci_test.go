@@ -182,6 +182,7 @@ func TestValidateRejectsInvalidDuplicateLocksAndReservedStepEnvironment(t *testi
 		{"reserved environment", "", "environment must not set reserved DVA_CI_PARENT_RUN"},
 		{"reserved subproject environment", "", "environment must not set reserved DVA_CI_SUBPROJECT"},
 		{"reserved external deadline", "", "environment must not set reserved DVA_DEADLINE"},
+		{"reserved external time budget", "", "environment must not set reserved DVA_TIME_BUDGET_SECONDS"},
 		{"zero tool jobs", "tool_jobs: 0", "tool_jobs"},
 		{"negative tool jobs", "tool_jobs: -1", "tool_jobs"},
 	} {
@@ -194,6 +195,8 @@ func TestValidateRejectsInvalidDuplicateLocksAndReservedStepEnvironment(t *testi
 				stepEnvironment = "\n          environment: {DVA_CI_SUBPROJECT: spoofed}"
 			case "reserved external deadline":
 				stepEnvironment = "\n          environment: {DVA_DEADLINE: \"2999-01-01T00:00:00Z\"}"
+			case "reserved external time budget":
+				stepEnvironment = "\n          environment: {DVA_TIME_BUDGET_SECONDS: \"99999\"}"
 			}
 			content := "ci:\n  profiles:\n    full:\n      timeout: 20m\n      " + tc.content + "\n      steps:\n        - name: unit\n          run: true" + stepEnvironment + "\n"
 			err := loadCIConfig(t, content)

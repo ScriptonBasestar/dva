@@ -166,3 +166,107 @@ func TestEnvironReplacesInheritedValue(t *testing.T) {
 		t.Fatalf("nil deadline changed env: %v", out)
 	}
 }
+
+// withEnvMap backs every environment seam with vars and forgets any budget a
+// previous test resolved.
+func withEnvMap(t *testing.T, vars map[string]string) {
+	t.Helper()
+	previousLookup, previousSet, previousUnset := lookupEnv, setEnv, unsetEnv
+	lookupEnv = func(key string) (string, bool) {
+		v, ok := vars[key]
+		return v, ok
+	}
+	setEnv = func(key, value string) error { vars[key] = value; return nil }
+	unsetEnv = func(key string) error { delete(vars, key); return nil }
+	resolved = nil
+	t.Cleanup(func() {
+		lookupEnv, setEnv, unsetEnv = previousLookup, previousSet, previousUnset
+		resolved = nil
+	})
+}
+
+func TestParseBudgetAcceptsOnlyPositiveWholeSeconds(t *testing.T) {
+	if got, err := ParseBudget("600"); err != nil || got != 10*time.Minute {
+		t.Fatalf("ParseBudget(600) = %v, %v", got, err)
+	}
+	for _, value := range []string{"", "0", "-5", "+5", " 5", "5 ", "1.5", "10s", "1e3", "99999999999999999999"} {
+		_, err := ParseBudget(value)
+		invalid, ok := errors.AsType[*InvalidBudgetError](err)
+		if !ok || !strings.Contains(invalid.Error(), BudgetEnv) {
+			t.Fatalf("ParseBudget(%q) error = %v, want *InvalidBudgetError naming %s", value, err, BudgetEnv)
+		}
+	}
+}
+
+func TestResolveBudgetExportsAbsoluteDeadlineAndRemovesBudget(t *testing.T) {
+	now := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	vars := map[string]string{BudgetEnv: "300"}
+	withEnvMap(t, vars)
+	if err := ResolveBudget(now); err != nil {
+		t.Fatal(err)
+	}
+	if _, left := vars[BudgetEnv]; left {
+		t.Fatal("children would inherit the relative budget and restart the clock")
+	}
+	if vars[Env] != "2026-11-28T09:05:00Z" {
+		t.Fatalf("exported %s = %q, want now+300s", Env, vars[Env])
+	}
+	// A second resolution (a later path in the same process) changes nothing.
+	if err := ResolveBudget(now.Add(time.Minute)); err != nil || vars[Env] != "2026-11-28T09:05:00Z" {
+		t.Fatalf("second resolve moved the deadline: %q, %v", vars[Env], err)
+	}
+	d, err := FromEnvironment()
+	if err != nil || d.SourceName() != BudgetSource || d.Budget != "300" {
+		t.Fatalf("FromEnvironment = %+v, %v; want the budget source", d, err)
+	}
+	expired := d.Check(d.At)
+	if !strings.Contains(expired.Error(), BudgetEnv+"=300") || !strings.Contains(expired.Error(), Env) {
+		t.Fatalf("expiry message %q must name both the budget and %s", expired, Env)
+	}
+	ctx, cancel := (&Deadline{At: time.Now().Add(10 * time.Millisecond), Value: d.Value, Source: BudgetSource, Budget: "300"}).Bound(context.Background())
+	defer cancel()
+	<-ctx.Done()
+	if cause := context.Cause(ctx); !Binding(ctx, nil) || !strings.Contains(cause.Error(), BudgetEnv) {
+		t.Fatalf("binding cause %v does not name %s", cause, BudgetEnv)
+	}
+	if got := strings.Join(Environ([]string{BudgetEnv + "=300", "A=1"}, d), ","); got != "A=1,"+Env+"="+d.Value {
+		t.Fatalf("Environ = %s", got)
+	}
+}
+
+func TestResolveBudgetTakesEarlierOfBudgetAndAbsolute(t *testing.T) {
+	now := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, absolute, want, source string
+	}{
+		{"earlier absolute stays", "2026-11-28T18:01:00+09:00", "2026-11-28T18:01:00+09:00", Source},
+		{"tie keeps the absolute value", "2026-11-28T09:05:00Z", "2026-11-28T09:05:00Z", Source},
+		{"earlier budget wins", "2026-11-28T10:00:00Z", "2026-11-28T09:05:00Z", BudgetSource},
+	} {
+		vars := map[string]string{BudgetEnv: "300", Env: tc.absolute}
+		withEnvMap(t, vars)
+		if err := ResolveBudget(now); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		d, err := FromEnvironment()
+		if err != nil || vars[Env] != tc.want || d.SourceName() != tc.source {
+			t.Fatalf("%s: %s=%q source=%v err=%v", tc.name, Env, vars[Env], d, err)
+		}
+	}
+}
+
+func TestResolveBudgetFailsFastOnInvalidInput(t *testing.T) {
+	vars := map[string]string{BudgetEnv: "ten minutes"}
+	withEnvMap(t, vars)
+	if _, err := FromEnvironment(); err == nil {
+		t.Fatal("invalid budget was ignored")
+	}
+	if vars[BudgetEnv] != "ten minutes" || vars[Env] != "" {
+		t.Fatalf("a failed resolution changed the environment: %v", vars)
+	}
+	vars = map[string]string{BudgetEnv: "60", Env: "later"}
+	withEnvMap(t, vars)
+	if _, ok := errors.AsType[*InvalidError](ResolveBudget(time.Now())); !ok {
+		t.Fatal("an invalid DVA_DEADLINE beside a budget must fail")
+	}
+}

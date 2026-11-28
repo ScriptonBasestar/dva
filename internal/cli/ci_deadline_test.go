@@ -1,9 +1,14 @@
 package cli
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
@@ -47,5 +52,40 @@ func TestCIExternalDeadlinePreviewRejectsInvalidValue(t *testing.T) {
 	}
 	if _, ok := profile.BudgetSources["deadline"]; ok {
 		t.Fatal("invalid DVA_DEADLINE was recorded as a budget source")
+	}
+}
+
+func TestCIExternalDeadlinePreviewNamesRelativeBudget(t *testing.T) {
+	t.Setenv(deadline.Env, "")
+	os.Unsetenv(deadline.Env)
+	t.Setenv(deadline.BudgetEnv, "120")
+	profile := config.CIProfile{Timeout: "10m"}
+	got, err := ciExternalDeadlinePreview(&profile, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.BudgetSources["deadline"] != deadline.BudgetSource || got.Source != deadline.BudgetSource || got.Budget != "120" || !got.Binding {
+		t.Fatalf("budget_sources=%#v preview=%+v, want the binding relative budget", profile.BudgetSources, got)
+	}
+}
+
+func TestExternalDeadlineFailureSelectsExitCode(t *testing.T) {
+	ext := &deadline.Deadline{At: time.Now().Add(-time.Second), Value: "v"}
+	expired := ext.Check(time.Now())
+	ctx, cancel := (&deadline.Deadline{At: time.Now(), Value: "v"}).Bound(context.Background())
+	defer cancel()
+	<-ctx.Done()
+	exceeded := fmt.Errorf("step: %w", context.Cause(ctx))
+	bound := markExternalDeadline(cirun.Report{ExternalDeadline: &cirun.ExternalDeadline{Binding: true}}, errors.New("run failed"))
+	for _, err := range []error{expired, exceeded, bound, errors.Join(bound, errors.New("print"))} {
+		if !externalDeadlineFailure(err) {
+			t.Fatalf("%v: want exit %d", err, deadlineExitCode)
+		}
+	}
+	notBinding := markExternalDeadline(cirun.Report{ExternalDeadline: &cirun.ExternalDeadline{}}, errors.New("step timed out"))
+	for _, err := range []error{notBinding, context.DeadlineExceeded, errors.New("other")} {
+		if externalDeadlineFailure(err) {
+			t.Fatalf("%v: a failure DVA_DEADLINE did not cause took exit %d", err, deadlineExitCode)
+		}
 	}
 }

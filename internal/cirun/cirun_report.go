@@ -108,10 +108,15 @@ type CompositionBudget struct {
 
 // ExternalDeadline records the caller-owned DVA_DEADLINE a run honoured. Value
 // is the caller's text, Canonical its UTC RFC3339Nano form, and Binding is true
-// when DVA_DEADLINE, not a DVA-declared timeout, ended the run.
+// when DVA_DEADLINE, not a DVA-declared timeout, ended the run. Source names
+// the input that set it: DVA_DEADLINE, or DVA_TIME_BUDGET_SECONDS when this
+// DVA converted a relative budget (Budget keeps its text). A nested DVA sees
+// only the converted absolute value and reports DVA_DEADLINE.
 type ExternalDeadline struct {
 	Value     string `json:"value"`
 	Canonical string `json:"canonical"`
+	Source    string `json:"source"`
+	Budget    string `json:"budget_seconds,omitempty"`
 	Binding   bool   `json:"binding"`
 }
 

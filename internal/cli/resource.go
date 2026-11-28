@@ -44,6 +44,8 @@ type resourceReport struct {
 type resourceExternalDeadline struct {
 	Value     string `json:"value"`
 	Canonical string `json:"canonical"`
+	Source    string `json:"source"`
+	Budget    string `json:"budget_seconds,omitempty"`
 	Binding   bool   `json:"binding"`
 }
 
@@ -106,7 +108,7 @@ func newResourceCommand() *cobra.Command {
 		}
 		result := resourceReport{Schema: "dva-resource-run/1", PolicyFingerprint: digest, Class: class, Priority: priority, Outcome: "waiting"}
 		if ext != nil {
-			result.ExternalDeadline = &resourceExternalDeadline{Value: ext.Value, Canonical: ext.Canonical()}
+			result.ExternalDeadline = &resourceExternalDeadline{Value: ext.Value, Canonical: ext.Canonical(), Source: ext.SourceName(), Budget: ext.Budget}
 		}
 		writeReport := func() error {
 			if report == nil {

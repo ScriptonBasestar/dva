@@ -116,3 +116,31 @@ func TestWithGrantDeadlineKeepsEarlierLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeTimeBudgetBecomesInheritedDeadline(t *testing.T) {
+	// t.Setenv registers the restore; the unset leaves DVA_DEADLINE for the
+	// budget conversion to export, and cleanup removes what it exported.
+	t.Setenv(deadline.Env, "")
+	os.Unsetenv(deadline.Env)
+	t.Setenv(deadline.BudgetEnv, "1")
+	root, state := t.TempDir(), t.TempDir()
+	step := config.CIStep{Name: "slow", Run: `printf '%s|%s' "$DVA_DEADLINE" "${DVA_TIME_BUDGET_SECONDS-unset}" > seen; sleep 30`, Timeout: "4s"}
+	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(step)})
+	if err == nil || len(r.Steps) != 1 || r.Steps[0].Status != "timed_out" {
+		t.Fatalf("report=%#v err=%v", r, err)
+	}
+	if !strings.Contains(r.Steps[0].Error, deadline.BudgetEnv+"=1") {
+		t.Fatalf("step error %q does not name the relative budget as the binding limit", r.Steps[0].Error)
+	}
+	got := r.ExternalDeadline
+	if got == nil || !got.Binding || got.Source != deadline.BudgetSource || got.Budget != "1" {
+		t.Fatalf("run receipt external_deadline = %#v, want the binding relative budget", got)
+	}
+	if _, left := os.LookupEnv(deadline.BudgetEnv); left {
+		t.Fatal("the relative budget stayed in the environment; a nested dva would restart the clock")
+	}
+	seen, _ := os.ReadFile(filepath.Join(root, "seen"))
+	if string(seen) != got.Value+"|unset" {
+		t.Fatalf("step saw %q, want %q", seen, got.Value+"|unset")
+	}
+}

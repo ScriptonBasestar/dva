@@ -276,7 +276,7 @@ func validateCIProfile(name string, profile CIProfile) error {
 				return err
 			}
 		}
-		for _, key := range []string{CIParentRunEnv, CISubprojectEnv, CICompositionEnv, CIFreshEnv, CIDeadlineEnv} {
+		for _, key := range []string{CIParentRunEnv, CISubprojectEnv, CICompositionEnv, CIFreshEnv, CIDeadlineEnv, CITimeBudgetEnv} {
 			if _, reserved := step.Environment[key]; reserved {
 				return fmt.Errorf("ci profile %q step %q: environment must not set reserved %s", name, step.Name, key)
 			}

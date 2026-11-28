@@ -15,6 +15,10 @@ const CIFreshEnv = "DVA_CI_FRESH"
 // environment cannot set it: a configuration layer must never lengthen the caller's budget.
 const CIDeadlineEnv = "DVA_DEADLINE"
 
+// CITimeBudgetEnv is the caller-owned relative budget in seconds
+// (internal/deadline.BudgetEnv), reserved for the same reason as CIDeadlineEnv.
+const CITimeBudgetEnv = "DVA_TIME_BUDGET_SECONDS"
+
 // CIReuse declares the complete inputs of a deterministic native check. Omission
 // always executes the check. Artifacts must still exist and match Outputs on a hit.
 type CIReuse struct {
