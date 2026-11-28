@@ -51,7 +51,7 @@ deadline 도달은 실패다. 종료 신호와 강제 종료 사이 짧은 정�
 설정은 이 값을 바꿀 수 없고 자식은 호출자 값을 그대로 받는다. 상대 예산
 `DVA_TIME_BUDGET_SECONDS`(양의 정수 초)는 가장 바깥 dva가 시작 시각 기준 절대 시각으로 바꿔
 `DVA_DEADLINE`과 min으로 합친다. 이 실패는 종료 코드 124다. `dva up`·`stop`·`restart`의
-대기도 이 시각에 끝난다. 읽기 전용 명령은 지난 값에도 동작한다. 터미널 stdin을 쓰는 대화형
+대기도 이 시각에 끝나고, `--dry-run`에는 적용하지 않는다. 읽기 전용 명령은 지난 값에도 동작한다. 터미널 stdin을 쓰는 대화형
 명령은 감독하지 않고 stderr에 알린다. SIGKILL로 죽은 dva의 자식은 남는다.
 상세: [CI budget](ci-budget.md#external-deadline).
 

@@ -65,7 +65,7 @@ func TestLifecycleSignalHelper(t *testing.T) {
 	if os.Getenv("DVA_LIFECYCLE_SIGNAL_HELPER") != "1" {
 		return
 	}
-	ctx, finish, err := lifecycleCommandContext(&cobra.Command{})
+	ctx, finish, err := lifecycleCommandContext(&cobra.Command{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

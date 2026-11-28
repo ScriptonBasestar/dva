@@ -44,10 +44,11 @@ every child environment, so nested DVA processes never restart the clock.
   `dva resource run`, lifecycle subprocesses and `exec` hand-offs, `dva up`
   process starts), so read-only commands such as `dva ci --lookup`, `dva
   status`, resource status and recovery, compare status and `dva target <id>
-  status` still work. `dva up`, `dva stop` and `dva restart` do not refuse an
-  expired value up front, so `--dry-run` still prints; their waits end at once
-  and each process they would start refuses it. With neither variable set, DVA
-  behaves exactly as without this feature.
+  status` still work. `dva up`, `dva stop` and `dva restart` with `--dry-run`
+  start nothing and do not apply the deadline, so the preview still prints;
+  without `--dry-run` an expired value ends them with exit code 124 before
+  anything starts. With neither variable set, DVA behaves exactly as without
+  this feature.
 - When the deadline ends a step, the step is `timed_out`, the error names the
   binding input (`DVA_DEADLINE <time>`, or `DVA_TIME_BUDGET_SECONDS=<n> budget
   (DVA_DEADLINE <time>)`), and the receipt records it in `external_deadline`

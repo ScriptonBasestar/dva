@@ -126,7 +126,7 @@ Plan-path flags (only when a plan is being run, e.g. 'dva up <plan>'):
 		}
 		c := mustLoadConfig()
 		el := rootEnvLoad(c)
-		ctx, finish, ctxErr := lifecycleCommandContext(cmd)
+		ctx, finish, ctxErr := lifecycleCommandContext(cmd, args)
 		if ctxErr != nil {
 			return ctxErr
 		}

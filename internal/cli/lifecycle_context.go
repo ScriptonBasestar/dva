@@ -28,20 +28,25 @@ func lifecycleSignalContext(cmd *cobra.Command) (context.Context, context.Cancel
 // at the deadline like the subprocesses they wait on. Without either deadline
 // variable the context is exactly the signal context (Bound(nil) returns it).
 //
-// An expired value is not refused here, because the context also serves
-// --dry-run, which starts nothing (as `dva ci --dry-run` shows an expired value
-// instead of refusing it). The bound context is then already done, so every
-// wait ends at once, and every subprocess or process start refuses the expired
-// value itself (dvaexec.Run, startLocalProcess).
+// A dry run (--dry-run in args, or the dryRun global a hook wrapper already
+// consumed it into) starts nothing, so it gets the signal context only: an
+// expired value does not stop the preview, as `dva ci --dry-run` shows an
+// expired value instead of refusing it. Otherwise an expired value makes the
+// bound context already done, so the first ctx check or wait ends the command
+// before anything starts, and every subprocess or process start also refuses
+// the expired value itself (dvaexec.Run, startLocalProcess).
 //
 // finish must be deferred with the command's error. It stops both contexts
 // and, when the deadline ended the context and the command failed, attaches
 // the *deadline.ExceededError cause, so the CLI exits 124 (deadlineExitCode)
-// even when the failing wait returned only ctx.Err().
-func lifecycleCommandContext(cmd *cobra.Command) (ctx context.Context, finish func(*error), err error) {
+// even when the failing step returned only ctx.Err().
+func lifecycleCommandContext(cmd *cobra.Command, args []string) (ctx context.Context, finish func(*error), err error) {
 	ext, err := deadline.FromEnvironment()
 	if err != nil {
 		return nil, nil, err
+	}
+	if lifecycleDryRun(args) {
+		ext = nil
 	}
 	signalCtx, stop := lifecycleSignalContext(cmd)
 	ctx, cancel := ext.Bound(signalCtx)
@@ -53,4 +58,16 @@ func lifecycleCommandContext(cmd *cobra.Command) (ctx context.Context, finish fu
 		stop()
 	}
 	return ctx, finish, nil
+}
+
+// lifecycleDryRun reports whether the lifecycle command is a dry run. The
+// commands set DisableFlagParsing and parse --dry-run themselves later, so the
+// raw args are read here with the same reader the hook wrapper uses (it stops
+// at the -- terminator); a wrapper that already consumed the flag set dryRun.
+func lifecycleDryRun(args []string) bool {
+	if dryRun {
+		return true
+	}
+	_, found := consumeDryRunFlag(args)
+	return found
 }

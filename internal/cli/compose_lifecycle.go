@@ -136,7 +136,7 @@ Plan-path flags (only when a plan is being run, e.g. 'dva stop <plan>'):
 		if err := rejectRemovedModeFlags(args); err != nil {
 			return err
 		}
-		ctx, finish, ctxErr := lifecycleCommandContext(cmd)
+		ctx, finish, ctxErr := lifecycleCommandContext(cmd, args)
 		if ctxErr != nil {
 			return ctxErr
 		}
@@ -239,7 +239,7 @@ Whole-stack-path flags (rejected, not ignored, once a plan is named):
 		}
 		c := mustLoadConfig()
 		el := rootEnvLoad(c)
-		ctx, finish, ctxErr := lifecycleCommandContext(cmd)
+		ctx, finish, ctxErr := lifecycleCommandContext(cmd, args)
 		if ctxErr != nil {
 			return ctxErr
 		}
