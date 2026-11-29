@@ -192,6 +192,12 @@ func TestCIProjectAndDirectChildShareRoot(t *testing.T) {
 	// A surrounding dva ci run deliberately sets this for its steps. This test
 	// is a separate top-level invocation, so it must exercise root admission.
 	t.Setenv(config.CIParentRunEnv, "")
+	// A host that routes dva ci through a validation supervisor exports this;
+	// the test must reach admission in-process, not the supervisor hand-off.
+	t.Setenv(ciSupervisorEnv, "")
+	if err := os.Unsetenv(ciSupervisorEnv); err != nil {
+		t.Fatal(err)
+	}
 	oldContext := ciCmd.Context()
 	if oldContext == nil {
 		oldContext = context.Background()
