@@ -67,6 +67,33 @@ func TestLocalRunnerWorkdir(t *testing.T) {
 	}
 }
 
+// TestLocalRunnerEmptyWorkdirUsesEnvironment: a child-owned route records the child
+// directory on Environment.WorkDir and declares no interaction.workdir. The command
+// must run there even when dva itself was started somewhere else. An explicit workdir
+// still wins, which TestLocalRunnerWorkdir covers.
+func TestLocalRunnerEmptyWorkdirUsesEnvironment(t *testing.T) {
+	cfg, root := workdirFixture(t)
+	elsewhere := t.TempDir()
+	t.Chdir(elsewhere)
+	child := filepath.Join(root, "sub")
+	env := config.NewEnvironment(nil, child, root)
+	out := filepath.Join(root, "pwd-default.txt")
+	r := &LocalRunner{
+		Cmd:  &ResolvedCommand{CommandLines: []string{"pwd > " + out}, Shell: true},
+		Opts: RunOptions{Config: cfg},
+	}
+	if err := r.Execute(env); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("read pwd capture: %v", err)
+	}
+	if want := child; strings.TrimSpace(string(got)) != want {
+		t.Fatalf("local runner ran in %q, want environment workdir %q", strings.TrimSpace(string(got)), want)
+	}
+}
+
 // TestLocalRunnerWorkdirMissing: a workdir that does not exist is a config error named as
 // such, not a shell "No such file" from inside the command.
 func TestLocalRunnerWorkdirMissing(t *testing.T) {

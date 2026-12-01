@@ -42,7 +42,7 @@ func (r *LocalRunner) runForm(env *config.Environment, form execForm) error {
 		}
 	}
 
-	if err := r.enterWorkdir(); err != nil {
+	if err := r.enterWorkdir(env); err != nil {
 		return err
 	}
 
@@ -91,12 +91,17 @@ func (r *LocalRunner) executeSteps(env *config.Environment, steps []config.Provi
 // the caller's cwd: the same `dva run x` must land in the same directory from any subfolder,
 // which is what the `cd sub && …` chains this replaces were approximating by hand.
 //
+// An empty workdir is not "stay wherever dva was invoked" for a child-owned route.
+// newOwnedConfigEnvironment already sets Environment.WorkDir to the child config directory
+// (and a root route to the caller cwd). The local runner is the executor that has to apply
+// that directory; provision steps already do, through runShellCommand.
+//
 // A missing directory is an error here rather than a chdir failure from deep inside exec: the
 // message names the declared value and where it resolved to, so a typo is visible as a typo.
-func (r *LocalRunner) enterWorkdir() error {
+func (r *LocalRunner) enterWorkdir(env *config.Environment) error {
 	dir := strings.TrimSpace(r.Cmd.Workdir)
 	if dir == "" {
-		return nil
+		return chdirDefault(env)
 	}
 	resolved := dir
 	if !filepath.IsAbs(resolved) {
@@ -126,4 +131,58 @@ func (r *LocalRunner) enterWorkdir() error {
 		return fmt.Errorf("workdir %q: %w", dir, err)
 	}
 	return nil
+}
+
+// chdirDefault moves a host command into Environment.WorkDir when the interaction
+// declares no workdir. Root routes record the caller cwd there, so this is a no-op
+// for them. Child-owned routes record the child config directory.
+func chdirDefault(env *config.Environment) error {
+	if env == nil {
+		return nil
+	}
+	dir := strings.TrimSpace(env.WorkDir())
+	if dir == "" {
+		return nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("default workdir: resolving current directory: %w", err)
+	}
+	same, err := sameDirectory(cwd, dir)
+	if err != nil {
+		return err
+	}
+	if same {
+		return nil
+	}
+	info, err := os.Stat(dir)
+	switch {
+	case err != nil && os.IsNotExist(err):
+		return fmt.Errorf("default workdir %q: directory not found", dir)
+	case err != nil:
+		return fmt.Errorf("default workdir %q: %w", dir, err)
+	case !info.IsDir():
+		return fmt.Errorf("default workdir %q: not a directory", dir)
+	}
+	if err := os.Chdir(dir); err != nil {
+		return fmt.Errorf("default workdir %q: %w", dir, err)
+	}
+	return nil
+}
+
+func sameDirectory(left, right string) (bool, error) {
+	a, err := filepath.Abs(left)
+	if err != nil {
+		return false, fmt.Errorf("default workdir: %w", err)
+	}
+	b, err := filepath.Abs(right)
+	if err != nil {
+		return false, fmt.Errorf("default workdir: %w", err)
+	}
+	aResolved, aErr := filepath.EvalSymlinks(a)
+	bResolved, bErr := filepath.EvalSymlinks(b)
+	if aErr == nil && bErr == nil {
+		return aResolved == bResolved, nil
+	}
+	return a == b, nil
 }

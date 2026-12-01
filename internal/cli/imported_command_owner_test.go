@@ -83,11 +83,11 @@ func TestImportedInteractionAndProvisionOwnerIsolation(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(fx.childOut, "greet.out")); !os.IsNotExist(err) {
 			t.Fatalf("root interaction wrote into the child output dir: %v", err)
 		}
+		fx.wantCallerCwd(t, fx.parentOut)
 
-		// The working directory is deliberately not asserted against the config dir here.
-		// A root profile keeps running from the caller's cwd — newConfigEnvironment's
-		// os.Getwd — and that is the historical behavior TASK-264 must not change; only an
-		// owned route is rerooted, which is what wantChildProvision pins.
+		// A root interaction keeps the caller cwd. newConfigEnvironment records os.Getwd,
+		// and the local runner now applies that directory when workdir is empty. An owned
+		// route is rerooted at the child, which wantChildGreet pins via greet.cwd.
 		fx.runProvision(t, "setup")
 		record := fx.readOut(t, fx.parentOut, "provision.out")
 		if values, _, ok := strings.Cut(record, "|"+string(filepath.Separator)); !ok || values != "parent|parent-top|parent-file" {
@@ -244,6 +244,34 @@ func (f *ownerFixture) wantChildGreet(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.parentOut, "greet.out")); !os.IsNotExist(err) {
 		t.Fatalf("child interaction wrote into the parent output dir: %v", err)
 	}
+	f.wantChildCwd(t)
+}
+
+func (f *ownerFixture) wantChildCwd(t *testing.T) {
+	t.Helper()
+	if got := f.readOut(t, f.childOut, "greet.cwd"); got != f.child {
+		t.Fatalf("child interaction cwd = %q, want %q", got, f.child)
+	}
+}
+
+func (f *ownerFixture) wantCallerCwd(t *testing.T, outDir string) {
+	t.Helper()
+	got := f.readOut(t, outDir, "greet.cwd")
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(wd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := got
+	if real, err := filepath.EvalSymlinks(got); err == nil {
+		resolved = real
+	}
+	if resolved != want {
+		t.Fatalf("root interaction cwd = %q, want caller cwd %q", got, want)
+	}
 }
 
 func (f *ownerFixture) wantChildGreetNoRootEnvFile(t *testing.T) {
@@ -251,11 +279,12 @@ func (f *ownerFixture) wantChildGreetNoRootEnvFile(t *testing.T) {
 	if got, want := f.readOut(t, f.childOut, "greet.out"), "child|child-top|child-file"; got != want {
 		t.Fatalf("imported interaction env = %q, want %q", got, want)
 	}
+	f.wantChildCwd(t)
 }
 
-// wantChildProvision checks the value trio plus the working directory, which only the
-// provision path can witness: its steps run through runShellCommand, the one executor that
-// reads Environment.WorkDir.
+// wantChildProvision checks the value trio plus the working directory. Provision steps
+// run through runShellCommand, which sets the command directory from Environment.WorkDir.
+// Interaction cwd is witnessed separately by greet.cwd.
 func (f *ownerFixture) wantChildProvision(t *testing.T, profile string) {
 	t.Helper()
 	got := f.readOut(t, f.childOut, "provision.out")
@@ -347,7 +376,7 @@ provision:
 
 	// Same relative name on both sides. script_file resolves against the owning config's
 	// directory, so the name alone cannot say which one runs — only the owner can.
-	script := "#!/bin/sh\nprintf '%s|%s|%s' \"$OWNER\" \"$TOP_VALUE\" \"$ENV_FILE_VALUE\" > \"$OUTDIR/greet.out\"\n"
+	script := "#!/bin/sh\nprintf '%s|%s|%s' \"$OWNER\" \"$TOP_VALUE\" \"$ENV_FILE_VALUE\" > \"$OUTDIR/greet.out\"\npwd > \"$OUTDIR/greet.cwd\"\n"
 	for _, dir := range []string{parent, child} {
 		path := filepath.Join(dir, "greet.sh")
 		writeFile(t, path, script)
