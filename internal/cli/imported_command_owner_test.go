@@ -185,12 +185,28 @@ type ownerFixture struct {
 	child     string
 	parentOut string
 	childOut  string
+	// caller is the process directory before the interaction runs. The local
+	// runner chdirs the current process, so os.Getwd after the command is the
+	// command's directory and cannot witness where the caller was.
+	caller string
 }
 
 // runInteraction drives the real `dva run` entry point, including its namespace parsing and
 // its owner selection, rather than calling the helpers underneath it.
 func (f *ownerFixture) runInteraction(t *testing.T, setup func(), args ...string) {
 	t.Helper()
+	caller, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("caller cwd: %v", err)
+	}
+	f.caller = caller
+	// Restore before t.TempDir removes the fixture. The runner's chdir would
+	// otherwise leave the process inside a directory the next subtest deletes.
+	t.Cleanup(func() {
+		if err := os.Chdir(caller); err != nil {
+			t.Errorf("restore caller cwd %s: %v", caller, err)
+		}
+	})
 	f.withCLIState(t, setup)
 	if err := runCmd.RunE(runCmd, args); err != nil {
 		t.Fatalf("run %v: %v", args, err)
@@ -256,12 +272,11 @@ func (f *ownerFixture) wantChildCwd(t *testing.T) {
 
 func (f *ownerFixture) wantCallerCwd(t *testing.T, outDir string) {
 	t.Helper()
-	got := f.readOut(t, outDir, "greet.cwd")
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
+	if f.caller == "" {
+		t.Fatal("caller cwd was not recorded before the interaction")
 	}
-	want, err := filepath.EvalSymlinks(wd)
+	got := f.readOut(t, outDir, "greet.cwd")
+	want, err := filepath.EvalSymlinks(f.caller)
 	if err != nil {
 		t.Fatal(err)
 	}
