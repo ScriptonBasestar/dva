@@ -31,5 +31,5 @@ branch:
 # `branch.readiness`는 없다. gz-git 0.12.0이 그 키를 제거했고(저장소 코드를 실행하지
 # 않는다), 선언이 남아 있으면 `integrate run`이 rc=2로 거부한다. 통합 판정은 CE
 # task runtime이 소유한다: `.ce/task-runtime.yaml`의 `integration-judgment-runner`가
-# 같은 러너(`.gz-git/readiness/check`, 판정은 `ce task gate`에 위임)를 target 쪽에서
+# 같은 러너(`.gz-git/readiness/check`, 판정은 `ce validate readiness`에 위임)를 target 쪽에서
 # 실행한 뒤에야 gz-git을 부른다.
