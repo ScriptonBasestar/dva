@@ -47,6 +47,8 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 	if err != nil {
 		var blocked *resourceadmission.QuarantineBlockedError
 		switch {
+		case errors.Is(err, resourceadmission.ErrQueueFull):
+			obs.Outcome = "queue_full"
 		case errors.As(err, &blocked):
 			obs.Outcome = "quarantine_blocked"
 		case errors.Is(err, context.DeadlineExceeded):

@@ -168,6 +168,9 @@ func readEntries(dir string) ([]entry, error) {
 	return entries, nil
 }
 
+// ErrQueueFull means the request could not start and the waiting limit was reached.
+var ErrQueueFull = errors.New("resource admission queue full")
+
 // Acquire registers a cooperative request. Interrupted active requests remain
 // recorded and consume capacity until independently resolved by an operator.
 func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority string) (lease *Lease, retErr error) {
@@ -276,10 +279,6 @@ func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority 
 				}
 			}
 			if !created {
-				if err = writeEntry(dir, request); err != nil {
-					return err
-				}
-				created = true
 				entries = append(entries, request)
 			}
 			pick := func(excluded map[string]bool) (string, error) {
@@ -371,7 +370,22 @@ func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority 
 				if err = writeEntry(dir, request); err != nil {
 					return err
 				}
+				created = true
 				admitted = true
+			} else if !created {
+				waiting := 0
+				for _, e := range entries {
+					if e.State == "waiting" && e.ID != id {
+						waiting++
+					}
+				}
+				if p.MaxWaiting != nil && waiting >= *p.MaxWaiting {
+					return ErrQueueFull
+				}
+				if err = writeEntry(dir, request); err != nil {
+					return err
+				}
+				created = true
 			}
 			return nil
 		})

@@ -1,8 +1,10 @@
 package cirun
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +13,24 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
+
+func TestAdmissionReportsQueueFull(t *testing.T) {
+	_, _, dir, p, digest := bridgeFixture(t)
+	limit := 0
+	p.MaxWaiting = &limit
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	held, err := resourceadmission.Acquire(ctx, dir, p, digest, "heavy", "normal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Complete(context.Background()) }()
+	var out bytes.Buffer
+	_, obs, err := admissionWait(ctx, dir, p, digest, "heavy", "normal", "test", &out)
+	if !errors.Is(err, resourceadmission.ErrQueueFull) || obs.Outcome != "queue_full" || obs.ExecutionDuration != nil {
+		t.Fatalf("observation %+v, error %v", obs, err)
+	}
+}
 
 func TestAdmissionWaitingReceiptAndCancellation(t *testing.T) {
 	root, state, resource, p, digest := bridgeFixture(t)

@@ -35,6 +35,10 @@ func TestReadPolicyRejectsMalformedAndNormalizesDigest(t *testing.T) {
 	if _, _, err = ReadPolicy(path); err == nil {
 		t.Fatal("invalid age accepted")
 	}
+	write(`{"capacity":4,"max_running":3,"max_heavy":1,"max_waiting":-1,"weights":{"heavy":2,"light":1},"aging_interval":"5m"}`)
+	if _, _, err = ReadPolicy(path); err == nil {
+		t.Fatal("negative waiting limit accepted")
+	}
 	write(`{"capacity":2,"max_running":2,"max_heavy":2,"weights":{"heavy":1,"light":2},"aging_interval":"1s"}`)
 	if _, _, err = ReadPolicy(path); err == nil {
 		t.Fatal("heavy lighter than light accepted")

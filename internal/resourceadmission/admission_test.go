@@ -8,6 +8,58 @@ import (
 	"time"
 )
 
+func TestWaitingLimitConcurrentAndCancellation(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	limit := 5
+	p := Policy{Capacity: 2, MaxRunning: 2, MaxHeavy: 1, MaxWaiting: &limit, Weights: map[string]int{"heavy": 1, "light": 1}, AgingInterval: "1m"}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	held, err := Acquire(ctx, dir, p, "same", "heavy", "normal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Complete(context.Background()) }()
+	waitCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	results := make(chan error, 6)
+	for i := 0; i < 6; i++ {
+		go func() { _, err := Acquire(waitCtx, dir, p, "same", "heavy", "normal"); results <- err }()
+	}
+	select {
+	case err := <-results:
+		if !errors.Is(err, ErrQueueFull) {
+			t.Fatalf("expected queue full, got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("sixth waiter was not rejected")
+	}
+	entries, err := Status(ctx, dir, "same")
+	if err != nil || len(entries) != 6 {
+		t.Fatalf("expected one running and five waiting, got %+v, %v", entries, err)
+	}
+	light, err := Acquire(ctx, dir, p, "same", "light", "normal")
+	if err != nil {
+		t.Fatalf("immediately runnable request rejected: %v", err)
+	}
+	if err = light.Complete(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	for i := 0; i < 5; i++ {
+		if err = <-results; !errors.Is(err, context.Canceled) {
+			t.Fatalf("waiting cancellation: %v", err)
+		}
+	}
+	retry, stopRetry := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer stopRetry()
+	if _, err = Acquire(retry, dir, p, "same", "heavy", "normal"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("vacated queue must accept a waiter, got %v", err)
+	}
+}
+
 func TestCapacityAndCanceledWait(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {

@@ -18,6 +18,7 @@ type Policy struct {
 	Capacity      int            `json:"capacity"`
 	MaxRunning    int            `json:"max_running"`
 	MaxHeavy      int            `json:"max_heavy"`
+	MaxWaiting    *int           `json:"max_waiting,omitempty"`
 	Weights       map[string]int `json:"weights"`
 	WorkerLimits  map[string]int `json:"worker_limits,omitempty"`
 	AgingInterval string         `json:"aging_interval"`
@@ -59,6 +60,9 @@ func ReadPolicy(path string) (p Policy, digest string, retErr error) {
 	}
 	if p.Capacity < 1 || p.MaxRunning < 1 || p.MaxHeavy < 0 || p.MaxHeavy > p.MaxRunning || len(p.Weights) != 2 || p.Weights["light"] < 1 || p.Weights["heavy"] < p.Weights["light"] || p.Weights["light"] > p.Capacity || p.Weights["heavy"] > p.Capacity {
 		return p, "", errors.New("invalid resource capacity, limits or weights")
+	}
+	if p.MaxWaiting != nil && *p.MaxWaiting < 0 {
+		return p, "", errors.New("max_waiting must be non-negative")
 	}
 	for class, limit := range p.WorkerLimits {
 		if (class != "light" && class != "heavy") || limit < 1 {

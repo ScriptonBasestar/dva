@@ -151,6 +151,9 @@ func newResourceCommand() *cobra.Command {
 		}
 		if err != nil {
 			result.Outcome = "admission_failed"
+			if errors.Is(err, resourceadmission.ErrQueueFull) {
+				result.Outcome = "queue_full"
+			}
 			return errors.Join(err, writeReport())
 		}
 		result.ClaimID = lease.ID()

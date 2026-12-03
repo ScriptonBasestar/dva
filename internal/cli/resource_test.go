@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +12,50 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
+
+func TestResourceRunReportsQueueFull(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	policy := filepath.Join(dir, "policy.json")
+	data := `{"capacity":1,"max_running":1,"max_heavy":1,"max_waiting":0,"weights":{"heavy":1,"light":1},"aging_interval":"5m"}`
+	if err := os.WriteFile(policy, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, digest, err := resourceadmission.ReadPolicy(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	held, err := resourceadmission.Acquire(ctx, state, p, digest, "heavy", "normal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Complete(context.Background()) }()
+	old := resourceStateDirectory
+	resourceStateDirectory = func() (string, error) { return state, nil }
+	t.Cleanup(func() { resourceStateDirectory = old })
+	report := filepath.Join(dir, "report.json")
+	cmd := newResourceCommand()
+	cmd.SetArgs([]string{"run", "--policy", policy, "--class", "heavy", "--execution-timeout", "2s", "--report-file", report, "--", "/bin/true"})
+	if err = cmd.Execute(); !errors.Is(err, resourceadmission.ErrQueueFull) {
+		t.Fatalf("expected queue full, got %v", err)
+	}
+	b, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r resourceReport
+	if err = json.Unmarshal(b, &r); err != nil || r.Outcome != "queue_full" || r.ExecutionDuration != nil {
+		t.Fatalf("report %s, error %v", b, err)
+	}
+}
 
 func TestResourceStatusEmptyJSONIsArray(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {

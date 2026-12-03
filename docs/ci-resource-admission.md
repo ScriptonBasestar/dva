@@ -16,6 +16,9 @@ POSIX 호스트는 자동 검증을 시작하는 환경에 `DVA_CI_SUPERVISOR`�
 정책은 `capacity`, `max_running`, `max_heavy`, `weights`(`heavy`·`light`),
 `aging_interval`을 가진 JSON이다. 예를 들어 4·3·1·2/1·5m은 초기 실험값이며
 측정된 최적값이 아니다. `worker_limits`의 `heavy`·`light`는 선택적 양의 정수다.
+선택적 `max_waiting`은 실행 중인 요청을 제외한 대기 요청의 최대 개수다. 0이면
+즉시 시작할 수 없는 요청은 거부하며, 생략하면 대기 개수를 제한하지 않는다.
+정원이 찼을 때 자원 실행 보고서와 CI 입장 결과는 `queue_full`을 기록한다.
 heavy 가중치는 light 이상이어야 한다. 정책은 현재 사용자 소유 일반 파일이어야 하며
 0644 읽기 권한을 허용한다. 상태·보고 파일은 별도 0600 비공개 파일이다.
 입장 점수는 실제 CPU·RSS 강제가 아니다. worker 환경은 알려진 숫자만 협력적으로
