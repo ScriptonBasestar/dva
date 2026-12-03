@@ -8,18 +8,17 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
 
-// bindExternalDeadline applies the caller-owned DVA_DEADLINE to a CI run. An
-// invalid or already expired value is refused before anything starts. A live
-// value bounds parent, so the admission wait, the profile timeout, a child
-// composition grant and every step timeout all become min(own budget,
-// DVA_DEADLINE) through ordinary context derivation; DVA keeps owning process
-// group termination and cleanup. Steps and nested DVA runs receive exactly the
-// caller's value, and step configuration cannot set it (reserved key), so the
-// deadline can only shorten a budget.
-func bindExternalDeadline(parent context.Context, opts *Options) (context.Context, context.CancelFunc, error) {
-	ext, err := deadline.Start(time.Now())
-	if err != nil {
-		return parent, func() {}, err
+// BindDeadline selects the CI profile and caller deadlines before work begins.
+// A previously bound context keeps its existing timer when it is still earliest.
+func BindDeadline(parent context.Context, opts *Options) (context.Context, context.CancelFunc, error) {
+	inherited := deadline.FromContext(parent)
+	ext := inherited
+	if ext == nil {
+		var err error
+		ext, err = deadline.Start(time.Now())
+		if err != nil {
+			return parent, func() {}, err
+		}
 	}
 	if opts.Profile.EndToEndTimeout != "" {
 		budget, err := time.ParseDuration(opts.Profile.EndToEndTimeout)
@@ -38,6 +37,10 @@ func bindExternalDeadline(parent context.Context, opts *Options) (context.Contex
 		if err := ext.Check(time.Now()); err != nil {
 			return parent, func() {}, err
 		}
+	}
+	if ext != nil && ext == inherited {
+		opts.Env = deadline.Environ(opts.Env, ext)
+		return parent, func() {}, nil
 	}
 	ctx, cancel := ext.Bound(parent)
 	// Environ also drops DVA_TIME_BUDGET_SECONDS, so no step restarts the clock.

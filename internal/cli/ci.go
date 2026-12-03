@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -131,7 +132,21 @@ var ciCmd = &cobra.Command{
 		if ciPlan {
 			return printCIPlan(name, profile)
 		}
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		if !dryRun && !ciLookup {
+			deadlineOpts := cirun.Options{Profile: profile, StartedAt: startedAt}
+			var cancel context.CancelFunc
+			ctx, cancel, err = cirun.BindDeadline(ctx, &deadlineOpts)
+			if err != nil {
+				return err
+			}
+			defer cancel()
+		}
 		owned := newOwnedConfigEnvironment(c)
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
 		if err := envIncompleteError(owned.report); err != nil {
 			return err
 		}
@@ -159,8 +174,6 @@ var ciCmd = &cobra.Command{
 				ExternalDeadline *ciDeadlinePreview  `json:"external_deadline,omitempty"`
 			}{profile, opts.Subproject, workers, external})
 		}
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-		defer stop()
 		if ciLookup {
 			report, err := cirun.Lookup(ctx, opts)
 			if err != nil {

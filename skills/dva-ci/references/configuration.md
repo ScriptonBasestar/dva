@@ -37,7 +37,7 @@ ci:
 | --- | --- |
 | `profiles.<name>.description` | 목적 |
 | `timeout` | profile admission 이후 준비와 검사를 포함한 실행 제한 |
-| `end_to_end_timeout` | CI 설정 로딩, admission 대기와 검사를 포함한 제한. 생략하면 기존 동작 유지 |
+| `end_to_end_timeout` | CI 실행 함수 진입부터 계산한 취소 제한. 설정·환경 읽기는 완료 후 만료를 확인하고 admission과 검사에는 취소를 전달한다. 정리는 제한 이후 완료될 수 있다 |
 | `warn_after` | 권장 시간 초과 경고 시점 |
 | `max_parallel` | 동시에 실행할 준비 완료 단계 수, 기본 1 |
 | `fail_fast` | 단계 실패 때 다른 단계를 취소할지 여부. 생략하면 `true` |

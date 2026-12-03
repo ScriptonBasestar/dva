@@ -19,7 +19,7 @@ func TestProfileEndToEndDeadlineKeepsEarlierCallerLimit(t *testing.T) {
 	value := start.Add(time.Minute).UTC().Format(time.RFC3339Nano)
 	setExternalDeadline(t, value)
 	opts := Options{StartedAt: start, Env: os.Environ(), Profile: config.CIProfile{EndToEndTimeout: "2m"}}
-	ctx, cancel, err := bindExternalDeadline(context.Background(), &opts)
+	ctx, cancel, err := BindDeadline(context.Background(), &opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestProfileEndToEndDeadlineKeepsEarlierCallerLimit(t *testing.T) {
 	}
 
 	opts.Profile.EndToEndTimeout = "30s"
-	ctx, cancel, err = bindExternalDeadline(context.Background(), &opts)
+	ctx, cancel, err = BindDeadline(context.Background(), &opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +44,14 @@ func TestProfileEndToEndDeadlineKeepsEarlierCallerLimit(t *testing.T) {
 	report := externalDeadlineReport(ctx, nil)
 	if report.ProfileTimeout != "30s" || report.Budget != "" {
 		t.Fatalf("profile deadline receipt = %#v", report)
+	}
+	child, childCancel, err := BindDeadline(ctx, &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer childCancel()
+	if deadline.FromContext(child) != got {
+		t.Fatal("re-binding replaced the existing deadline")
 	}
 }
 

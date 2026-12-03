@@ -45,7 +45,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	}
 	opts.Profile = resolved
 	// One absolute deadline bounds setup, admission and every child step.
-	parent, cancelExternal, err := bindExternalDeadline(parent, &opts)
+	parent, cancelExternal, err := BindDeadline(parent, &opts)
 	if err != nil {
 		return report, err
 	}
