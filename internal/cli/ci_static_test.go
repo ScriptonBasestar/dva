@@ -45,7 +45,8 @@ func TestStaticProviderOutputIsBounded(t *testing.T) {
 
 func TestStaticResultBindsCandidateAndFullRequirement(t *testing.T) {
 	full := true
-	r := staticProviderResult{Schema: "dva-static-provider/1", Disposition: "passed", Base: "base", Head: "head", SnapshotDigest: strings.Repeat("a", 64), Checks: []string{"lint"}, SkippedChecks: []string{"tests"}, FullRequired: &full}
+	eligible := true
+	r := staticProviderResult{Schema: "dva-static-provider/1", Disposition: "passed", Base: "base", Head: "head", SnapshotDigest: strings.Repeat("a", 64), Checks: []string{"lint"}, SkippedChecks: []string{"tests"}, FullRequired: &full, Eligible: &eligible}
 	if err := validateStaticResult(r, "base", "head"); err != nil {
 		t.Fatal(err)
 	}
