@@ -25,7 +25,7 @@ func TestWaitingLimitConcurrentAndCancellation(t *testing.T) {
 	waitCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	results := make(chan error, 6)
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		go func() { _, err := Acquire(waitCtx, dir, p, "same", "heavy", "normal"); results <- err }()
 	}
 	select {
@@ -48,7 +48,7 @@ func TestWaitingLimitConcurrentAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	stop()
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if err = <-results; !errors.Is(err, context.Canceled) {
 			t.Fatalf("waiting cancellation: %v", err)
 		}
