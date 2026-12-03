@@ -2,6 +2,7 @@ package cirun
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/deadline"
@@ -19,6 +20,24 @@ func bindExternalDeadline(parent context.Context, opts *Options) (context.Contex
 	ext, err := deadline.Start(time.Now())
 	if err != nil {
 		return parent, func() {}, err
+	}
+	if opts.Profile.EndToEndTimeout != "" {
+		budget, err := time.ParseDuration(opts.Profile.EndToEndTimeout)
+		if err != nil || budget <= 0 {
+			return parent, func() {}, fmt.Errorf("invalid end_to_end_timeout %q", opts.Profile.EndToEndTimeout)
+		}
+		startedAt := opts.StartedAt
+		if startedAt.IsZero() {
+			startedAt = time.Now()
+		}
+		candidate := &deadline.Deadline{At: startedAt.Add(budget).UTC(), Source: deadline.ProfileSource, Budget: opts.Profile.EndToEndTimeout}
+		candidate.Value = candidate.Canonical()
+		if ext == nil || candidate.At.Before(ext.At) {
+			ext = candidate
+		}
+		if err := ext.Check(time.Now()); err != nil {
+			return parent, func() {}, err
+		}
 	}
 	ctx, cancel := ext.Bound(parent)
 	// Environ also drops DVA_TIME_BUDGET_SECONDS, so no step restarts the clock.
@@ -45,5 +64,11 @@ func externalDeadlineReport(ctx context.Context, retErr error) *ExternalDeadline
 	if ext == nil {
 		return nil
 	}
-	return &ExternalDeadline{Value: ext.Value, Canonical: ext.Canonical(), Source: ext.SourceName(), Budget: ext.Budget, Binding: deadline.Binding(ctx, retErr)}
+	report := &ExternalDeadline{Value: ext.Value, Canonical: ext.Canonical(), Source: ext.SourceName(), Binding: deadline.Binding(ctx, retErr)}
+	if ext.SourceName() == deadline.ProfileSource {
+		report.ProfileTimeout = ext.Budget
+	} else {
+		report.Budget = ext.Budget
+	}
+	return report
 }

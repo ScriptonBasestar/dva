@@ -14,6 +14,39 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
 
+func TestProfileEndToEndDeadlineKeepsEarlierCallerLimit(t *testing.T) {
+	start := time.Now()
+	value := start.Add(time.Minute).UTC().Format(time.RFC3339Nano)
+	setExternalDeadline(t, value)
+	opts := Options{StartedAt: start, Env: os.Environ(), Profile: config.CIProfile{EndToEndTimeout: "2m"}}
+	ctx, cancel, err := bindExternalDeadline(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	if got := deadline.FromContext(ctx); got == nil || got.Value != value {
+		t.Fatalf("caller deadline was not preserved: %#v", got)
+	}
+
+	opts.Profile.EndToEndTimeout = "30s"
+	ctx, cancel, err = bindExternalDeadline(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	got := deadline.FromContext(ctx)
+	if got == nil || got.SourceName() != deadline.ProfileSource || !got.At.Equal(start.Add(30*time.Second)) {
+		t.Fatalf("profile deadline = %#v", got)
+	}
+	if !strings.Contains(strings.Join(opts.Env, "\n"), deadline.Env+"="+got.Value) {
+		t.Fatal("profile deadline was not propagated to children")
+	}
+	report := externalDeadlineReport(ctx, nil)
+	if report.ProfileTimeout != "30s" || report.Budget != "" {
+		t.Fatalf("profile deadline receipt = %#v", report)
+	}
+}
+
 func TestRunRefusesExpiredExternalDeadlineBeforeStarting(t *testing.T) {
 	setExternalDeadline(t, time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano))
 	root, state := t.TempDir(), t.TempDir()

@@ -45,6 +45,11 @@ idle 예약 실행·CI·사용자만 실행한다(long run: agents do not run; i
 deadline 도달은 실패다. 종료 신호와 강제 종료 사이 짧은 정리 시간이 필요할 수
 있다. 제한을 맞추려고 검사를 생략하지 않는다.
 
+프로필의 선택 필드 `end_to_end_timeout`은 CI 명령 실행부터 설정 로딩, admission
+대기와 검사 실행까지 하나의 시간 제한을 적용한다. 기존 `timeout`은 admission 이후
+실행에 적용된다. 선언한 제한과 호출자의 deadline 중 더 이른 시각을 모든 자식에게
+전달한다. 프로세스 종료와 정리에는 제한 이후 짧은 시간이 추가될 수 있다.
+
 호출자가 RFC 3339 절대 시각 `DVA_DEADLINE`을 주면 모든 step은 min(자기 예산, `DVA_DEADLINE`)
 안에서 실행된다. 예산을 줄이기만 하고 늘리지 않는다. 지난 값은 시작 전에, 잘못된 값은
 즉시 거부한다. 도달하면 오류와 영수증이 `DVA_DEADLINE`을 binding limit으로 기록한다.

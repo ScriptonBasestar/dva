@@ -42,6 +42,9 @@ const Source = "DVA_DEADLINE"
 // DVA_TIME_BUDGET_SECONDS.
 const BudgetSource = "DVA_TIME_BUDGET_SECONDS"
 
+// ProfileSource identifies the declared end-to-end budget of a CI profile.
+const ProfileSource = "ci.end_to_end_timeout"
+
 // maxBudgetSeconds keeps now+N inside time.Duration.
 const maxBudgetSeconds = math.MaxInt64 / int64(time.Second)
 
@@ -81,6 +84,9 @@ func (d *Deadline) SourceName() string {
 
 // describe names the binding input in messages; both forms name DVA_DEADLINE.
 func (d *Deadline) describe() string {
+	if d.Source == ProfileSource {
+		return fmt.Sprintf("%s=%s (%s %s)", ProfileSource, d.Budget, Env, d.Value)
+	}
 	if d.Source == BudgetSource {
 		return fmt.Sprintf("%s=%s budget (%s %s)", BudgetEnv, d.Budget, Env, d.Value)
 	}

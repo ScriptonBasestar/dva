@@ -38,6 +38,8 @@ func (e *BusyError) Unwrap() error { return ErrBusy }
 
 type Options struct {
 	Root, ProfileName, StateDir string
+	// StartedAt is when the caller began the CI command, before loading its configuration.
+	StartedAt time.Time
 	// Subproject is the declared child named by `dva ci --subproject`. Run is
 	// the only source of config.CISubprojectEnv for steps and records it in the
 	// receipt, so the receipt names the scope the steps actually received.
@@ -113,11 +115,12 @@ type CompositionBudget struct {
 // DVA converted a relative budget (Budget keeps its text). A nested DVA sees
 // only the converted absolute value and reports DVA_DEADLINE.
 type ExternalDeadline struct {
-	Value     string `json:"value"`
-	Canonical string `json:"canonical"`
-	Source    string `json:"source"`
-	Budget    string `json:"budget_seconds,omitempty"`
-	Binding   bool   `json:"binding"`
+	Value          string `json:"value"`
+	Canonical      string `json:"canonical"`
+	Source         string `json:"source"`
+	Budget         string `json:"budget_seconds,omitempty"`
+	ProfileTimeout string `json:"profile_timeout,omitempty"`
+	Binding        bool   `json:"binding"`
 }
 
 type CompositionParent struct {

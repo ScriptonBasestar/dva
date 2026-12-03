@@ -41,18 +41,19 @@ type CIConfig struct {
 
 // CIProfile declares the ordered gates and shared budget for a CI invocation.
 type CIProfile struct {
-	Kind          string            `yaml:"kind,omitempty" json:"kind,omitempty"`
-	BudgetSources map[string]string `yaml:"-" json:"budget_sources,omitempty"`
-	Admission     *CIAdmission      `yaml:"admission,omitempty" json:"admission,omitempty"`
-	Fresh         bool              `yaml:"fresh,omitempty" json:"fresh,omitempty"`
-	Description   string            `yaml:"description" json:"description"`
-	Timeout       string            `yaml:"timeout" json:"timeout"`
-	WarnAfter     string            `yaml:"warn_after" json:"warn_after"`
-	MaxParallel   int               `yaml:"max_parallel" json:"max_parallel"`
-	FailFast      *bool             `yaml:"fail_fast,omitempty" json:"fail_fast,omitempty"`
-	ToolJobs      *int              `yaml:"tool_jobs,omitempty" json:"tool_jobs,omitempty"`
-	Locks         []string          `yaml:"locks" json:"locks"`
-	Steps         []CIStep          `yaml:"steps" json:"steps"`
+	Kind            string            `yaml:"kind,omitempty" json:"kind,omitempty"`
+	BudgetSources   map[string]string `yaml:"-" json:"budget_sources,omitempty"`
+	Admission       *CIAdmission      `yaml:"admission,omitempty" json:"admission,omitempty"`
+	Fresh           bool              `yaml:"fresh,omitempty" json:"fresh,omitempty"`
+	Description     string            `yaml:"description" json:"description"`
+	Timeout         string            `yaml:"timeout" json:"timeout"`
+	EndToEndTimeout string            `yaml:"end_to_end_timeout,omitempty" json:"end_to_end_timeout,omitempty"`
+	WarnAfter       string            `yaml:"warn_after" json:"warn_after"`
+	MaxParallel     int               `yaml:"max_parallel" json:"max_parallel"`
+	FailFast        *bool             `yaml:"fail_fast,omitempty" json:"fail_fast,omitempty"`
+	ToolJobs        *int              `yaml:"tool_jobs,omitempty" json:"tool_jobs,omitempty"`
+	Locks           []string          `yaml:"locks" json:"locks"`
+	Steps           []CIStep          `yaml:"steps" json:"steps"`
 }
 
 // CIAdmission opts a profile into the host-wide cooperative resource budget.
@@ -147,6 +148,11 @@ func (c *Config) validateCIProfiles() error {
 }
 
 func validateCIProfile(name string, profile CIProfile) error {
+	if profile.EndToEndTimeout != "" {
+		if _, err := parsePositiveCIDuration(name, "end_to_end_timeout", profile.EndToEndTimeout); err != nil {
+			return err
+		}
+	}
 	if a := profile.Admission; a != nil {
 		if a.Mode != "" && a.Mode != "required" && a.Mode != "when-policy-configured" {
 			return fmt.Errorf("ci profile %q: invalid admission mode", name)
@@ -370,6 +376,9 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	}
 	if other.Timeout != "" {
 		base.Timeout = other.Timeout
+	}
+	if other.EndToEndTimeout != "" {
+		base.EndToEndTimeout = other.EndToEndTimeout
 	}
 	if other.WarnAfter != "" {
 		base.WarnAfter = other.WarnAfter

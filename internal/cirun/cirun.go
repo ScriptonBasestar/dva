@@ -24,6 +24,9 @@ import (
 )
 
 func Run(parent context.Context, opts Options) (report Report, retErr error) {
+	if opts.StartedAt.IsZero() {
+		opts.StartedAt = time.Now()
+	}
 	defer func() {
 		if retErr != nil {
 			if report.Status == "" || report.Status == "running" || report.Status == "succeeded" || report.Status == "skipped" {
@@ -35,18 +38,18 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if opts.ProfileName == "" {
 		return report, errors.New("ci profile name is required")
 	}
-	// DVA_DEADLINE: refused before anything starts, else bounds the whole run.
-	parent, cancelExternal, err := bindExternalDeadline(parent, &opts)
-	if err != nil {
-		return report, err
-	}
-	defer cancelExternal()
 	declared := &config.Config{CI: &config.CIConfig{Profiles: map[string]config.CIProfile{opts.ProfileName: opts.Profile}}}
 	resolved, resolveErr := declared.ResolveCIProfile(opts.ProfileName)
 	if resolveErr != nil {
 		return report, resolveErr
 	}
 	opts.Profile = resolved
+	// One absolute deadline bounds setup, admission and every child step.
+	parent, cancelExternal, err := bindExternalDeadline(parent, &opts)
+	if err != nil {
+		return report, err
+	}
+	defer cancelExternal()
 	bridge, err := resolveHostSlotBridge(opts)
 	if err != nil {
 		return report, err
@@ -65,6 +68,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		}
 		attempt.FinishedAt = time.Now()
 		attempt.Duration = attempt.FinishedAt.Sub(attempt.StartedAt)
+		attempt.ExternalDeadline = externalDeadlineReport(parent, retErr)
 		switch {
 		case errors.Is(retErr, context.DeadlineExceeded):
 			attempt.Status = "timed_out"
@@ -125,6 +129,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				return report, rootErr
 			}
 			admissionAttempt = &Report{ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting"}}
+			if opts.Profile.EndToEndTimeout != "" {
+				admissionAttempt.StartedAt = opts.StartedAt
+			}
 			report = *admissionAttempt
 			if rootErr = writeReport(admissionState, report); rootErr != nil {
 				return report, fmt.Errorf("record waiting admission: %w", rootErr)
@@ -249,6 +256,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	}
 	fresh := opts.Fresh || opts.Profile.Fresh
 	startedAt := time.Now()
+	if opts.Profile.EndToEndTimeout != "" {
+		startedAt = opts.StartedAt
+	}
 	observation := unconfiguredAdmission
 	if admissionAttempt != nil {
 		startedAt, observation = admissionAttempt.StartedAt, admissionAttempt.Admission
