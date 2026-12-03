@@ -194,6 +194,12 @@ func runCIStatic(parent context.Context, plan bool) (retErr error) {
 				retErr = output.PrintJSON(receipt.Result)
 			}
 		}()
+	} else {
+		defer func() {
+			if retErr == nil && receipt.Result != nil {
+				retErr = output.PrintJSON(receipt.Result)
+			}
+		}()
 	}
 	external, err := deadline.Start(started)
 	if err != nil {
@@ -306,9 +312,6 @@ func runCIStatic(parent context.Context, plan bool) (retErr error) {
 	receipt.Result = &result
 	if err != nil || (plan && result.Disposition != "planned") || (!plan && result.Disposition != "passed") {
 		return errors.Join(err, fmt.Errorf("static provider disposition: %s (%s)", result.Disposition, result.ReasonCode))
-	}
-	if plan {
-		return output.PrintJSON(result)
 	}
 	return nil
 }
