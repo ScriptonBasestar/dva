@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/cirun/ociexec"
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
@@ -50,6 +51,7 @@ type reusePlan struct {
 	cache    string
 	outputs  []string
 	stepName string
+	oci      *ociexec.ReuseIdentity
 }
 
 // A cache integrity failure means the command's own declared contract could
@@ -65,7 +67,10 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	if step.Reuse == nil {
 		return reusePlan{}, nil
 	}
-	if step.OCI != nil || step.ChildCI != "" {
+	if step.OCI != nil {
+		return ociReuseFor(ctx, root, step)
+	}
+	if step.ChildCI != "" {
 		return reusePlan{}, fmt.Errorf("ci step %q: reuse is only supported by native run steps", step.Name)
 	}
 	if strings.TrimSpace(step.Reuse.MaxAge) == "" {

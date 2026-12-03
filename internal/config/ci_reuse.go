@@ -39,8 +39,19 @@ func validateCIReuse(step CIStep) error {
 	if r == nil {
 		return nil
 	}
-	if step.OCI != nil || step.ChildCI != "" {
-		return fmt.Errorf("reuse is supported only on native steps without child_ci")
+	if step.ChildCI != "" {
+		return fmt.Errorf("reuse is not supported with child_ci")
+	}
+	if step.OCI != nil {
+		if r.Scope != "repository" || len(r.Inputs) != 1 || r.Inputs[0] != step.OCI.Source ||
+			len(r.Tools) != 0 || len(r.Outputs) != 0 || len(r.Probes) != 0 ||
+			len(r.Environment) != 0 || len(r.UnlessEnvironment) != 0 {
+			return fmt.Errorf("OCI reuse requires repository scope, source as its only input and no tools, outputs, probes or environment")
+		}
+		if age, err := time.ParseDuration(r.MaxAge); err != nil || age <= 0 {
+			return fmt.Errorf("reuse.max_age must be a positive duration")
+		}
+		return nil
 	}
 	if r.Scope != "" && r.Scope != "checkout" && r.Scope != "repository" {
 		return fmt.Errorf("reuse.scope must be checkout or repository")

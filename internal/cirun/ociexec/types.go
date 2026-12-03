@@ -48,6 +48,9 @@ type Report struct {
 	DockerConfigPath string         `json:"docker_config_path,omitempty"`
 	Endpoint         string         `json:"endpoint,omitempty"`
 	DaemonID         string         `json:"daemon_id,omitempty"`
+	DaemonVersion    string         `json:"daemon_version,omitempty"`
+	KernelVersion    string         `json:"kernel_version,omitempty"`
+	Architecture     string         `json:"architecture,omitempty"`
 	Image            string         `json:"image"`
 	ImageID          string         `json:"image_id,omitempty"`
 	InputSHA256      string         `json:"input_sha256,omitempty"`
@@ -75,8 +78,9 @@ type intent struct {
 }
 
 type daemonInfo struct {
-	ID, OSType, CgroupVersion string
-	PidsLimit                 bool
+	ID, OSType, CgroupVersion                  string
+	ServerVersion, KernelVersion, Architecture string
+	PidsLimit                                  bool
 }
 
 type imageInfo struct {

@@ -43,11 +43,26 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	}
 	plan, err := reuseFor(stepCtx, root, step, actualEnv)
 	if err != nil {
+		if step.OCI != nil && stepCtx.Err() == nil {
+			_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=oci-identity-unavailable\n", step.Name)
+			r, ret = runStep(stepCtx, root, step, inherited, workers, source, out, startedAt)
+			r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "oci-identity-unavailable"}
+			return r, ret
+		}
 		return reusePreparationFailure(stepCtx, r, err)
 	}
 	maxAge, _ := time.ParseDuration(step.Reuse.MaxAge) // config validation guarantees this.
 	if stepCtx.Err() == nil {
 		if record, reason := loadReuse(plan, maxAge, time.Now(), root); record != nil {
+			if step.OCI != nil {
+				again, err := reuseFor(stepCtx, root, step, actualEnv)
+				if err != nil || again.key != plan.key {
+					_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=oci-identity-changed\n", step.Name)
+					r, ret = runStep(stepCtx, root, step, inherited, workers, source, out, startedAt)
+					r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "oci-identity-changed"}
+					return r, ret
+				}
+			}
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=REUSED original_run=%s\n", step.Name, record.RunID)
 			finishedAt := time.Now()
 			return StepReport{Name: step.Name, Status: "succeeded", StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt), Reuse: &ReuseReport{Key: plan.key, Disposition: "reused", OriginalRunID: record.RunID, FinishedAt: record.FinishedAt}}, nil
@@ -63,6 +78,9 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	}
 	if ret != nil {
 		return r, ret
+	}
+	if step.OCI != nil && !plan.oci.Matches(r.OCI) {
+		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q OCI execution identity differs from measured identity", step.Name)})
 	}
 	if step.HostSlot && step.Timeout != "" {
 		// The slot wait ran on the pre-budget context inside runStep, so the

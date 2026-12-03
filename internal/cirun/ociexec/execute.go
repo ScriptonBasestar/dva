@@ -124,6 +124,11 @@ func Run(ctx context.Context, opts Options) (result Report, retErr error) {
 		return result, err
 	}
 	result.DockerBinary, result.DockerSHA256, result.Endpoint, result.DaemonID = docker.binary, docker.binarySHA, docker.endpoint, docker.daemonID
+	daemon, err := docker.info(ctx)
+	if err != nil {
+		return result, err
+	}
+	result.DaemonVersion, result.KernelVersion, result.Architecture = daemon.ServerVersion, daemon.KernelVersion, daemon.Architecture
 	result.DockerConfigPath = docker.configDir
 	ownership.Endpoint, ownership.DaemonID = docker.endpoint, docker.daemonID
 	data, err := docker.metadata(ctx, "image", "inspect", opts.Config.Image)

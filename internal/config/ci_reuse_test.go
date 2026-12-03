@@ -51,6 +51,28 @@ func TestCIReuseValidationAndRoundTrip(t *testing.T) {
 	}
 }
 
+func TestOCIReuseRequiresHermeticContract(t *testing.T) {
+	base := CIReuse{Scope: "repository", Inputs: []string{"source"}, MaxAge: "1h"}
+	for name, mutate := range map[string]func(*CIReuse){
+		"valid":        func(*CIReuse) {},
+		"checkout":     func(r *CIReuse) { r.Scope = "checkout" },
+		"other source": func(r *CIReuse) { r.Inputs = []string{"other"} },
+		"tools":        func(r *CIReuse) { r.Tools = []string{"docker"} },
+		"outputs":      func(r *CIReuse) { r.Outputs = []string{"out"} },
+		"probe":        func(r *CIReuse) { r.Probes = []string{"true"} },
+		"environment":  func(r *CIReuse) { r.Environment = []string{"HOME"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := base
+			mutate(&r)
+			step := CIStep{Name: "oci", OCI: &CIOCI{Source: "source"}, Reuse: &r}
+			if err := validateCIReuse(step); (err == nil) != (name == "valid") {
+				t.Fatalf("validation: %v", err)
+			}
+		})
+	}
+}
+
 func TestLoadCIReuseAndFresh(t *testing.T) {
 	dir := t.TempDir()
 	text := "ci:\n  profiles:\n    audit:\n      fresh: true\n      timeout: 1m\n      steps:\n        - name: unit\n          run: true\n          reuse:\n            inputs: [src]\n            tools: [go]\n            max_age: 1h\n"

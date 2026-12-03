@@ -2,10 +2,10 @@
 
 ## 범위와 소유권
 
-DVA는 명시적으로 선언한 native 검사의 성공만 재사용한다. 프로젝트는 명령이 읽는
+DVA는 명시적으로 선언한 native 또는 격리 OCI 검사의 성공을 재사용한다. 프로젝트는 명령이 읽는
 입력, 실행 도구, 관련 환경과 산출물을 선언한다. DVA는 선언의 충분성을 추론하지
 않는다. 외부 서비스·설치 상태·시간 의존성을 지문화할 수 없는 검사는 reuse를 생략해
-매번 실행한다. OCI와 child_ci 단계는 재사용 대상이 아니다.
+매번 실행한다. child_ci 단계는 재사용 대상이 아니다.
 
 [조건부 native 단계](ci-step-conditions.md)는 조건을 먼저 평가한 뒤 본체 성공을 조회한다.
 조건 생략은 PASS가 아니며 lookup은 조건을 실행하지 않는다.
@@ -92,6 +92,15 @@ fresh는 overlay에서 true로 설정한 뒤 false로 약화하지 않는다. CL
 키, 원래 실행 ID와 시각을 통해 이번 실행과 재사용을 구분한다.
 
 ## 한계와 검증
+
+격리된 OCI 단계는 `reuse.scope: repository`, `inputs: [<oci.source>]`와 `max_age`를
+선언해 같은 저장소의 worktree 간 성공을 재사용할 수 있다. OCI의 단일 읽기 전용 source 전체를
+실제 실행과 같은 스냅샷 로직으로 해시한다. Docker 실행 파일·로컬 endpoint·daemon·실제 이미지
+ID와 OCI 설정 전체, DVA 실행 파일도 키에 묶는다. 재사용 직전 다시 측정하고 실제 실행 시
+실행 기록의 스냅샷·Docker·이미지 정체성과 비교한 다음 실행 후 다시 측정한다.
+측정이 불가능하면 캐시 없이 실제 OCI 검사를 실행한다. OCI는 별도 tool·output·probe·environment
+재사용 선언을 받지 않는다. 조회 전용 lookup은 이 실행 환경을 측정하지 않으므로 OCI를 covered로
+보고하지 않는다. 이 기능은 기존 OCI 제한과 프로필 admission 제한을 바꾸지 않는다.
 
 기본은 같은 canonical checkout 안에서만 재사용한다. 명시적 `scope: repository`와
 실행 없는 `--lookup`의 조건은 [조회·worktree 재사용](ci-reuse-lookup.md)을 따른다.
