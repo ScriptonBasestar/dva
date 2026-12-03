@@ -51,7 +51,11 @@ func TestSummaryRejectsFIFOAndUntrustedModes(t *testing.T) {
 	if err := unix.Mkfifo(filepath.Join(dir, strings.Repeat("a", 32)+".json"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, strings.Repeat("b", 32)+".json"), []byte("{}"), 0644); err != nil {
+	untrusted := filepath.Join(dir, strings.Repeat("b", 32)+".json")
+	if err := os.WriteFile(untrusted, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(untrusted, 0644); err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now()

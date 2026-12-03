@@ -16,9 +16,6 @@ import (
 func repositoryFixture(t *testing.T) (string, string, config.CIStep, Options) {
 	t.Helper()
 	root, step := reuseFixture(t)
-	if err := os.Chmod(filepath.Join(root, "source", "a"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	other, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -26,6 +23,13 @@ func repositoryFixture(t *testing.T) (string, string, config.CIStep, Options) {
 	other = filepath.Join(other, "worktree")
 	if err := runGit(root, "worktree", "add", "--detach", other, "HEAD"); err != nil {
 		t.Fatal(err)
+	}
+	// Git applies the caller's umask when materializing the second checkout.
+	// These inputs must be identical, including their file modes.
+	for _, checkout := range []string{root, other} {
+		if err := os.Chmod(filepath.Join(checkout, "source", "a"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	step.Reuse.Scope = "repository"
 	state := t.TempDir()
