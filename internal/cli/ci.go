@@ -21,6 +21,8 @@ import (
 var ciProject, ciSubproject string
 var ciFresh bool
 var ciLookup bool
+var ciPlan bool
+var ciStaticOnly bool
 var runCI = cirun.Run
 
 // The supervisor runs this same DVA binary, which honours DVA_DEADLINE itself, so the hand-off
@@ -35,10 +37,52 @@ var ciCmd = &cobra.Command{
 	Long:  "Run a declared ci.profiles entry. Commit checks warn after five minutes and have a ten-minute maximum. Full checks require an explicit timeout. A concurrent CI that has the same owning config directory or declared shared lock returns busy instead of starting. Use --dry-run to inspect the resolved profile without executing checks. --project runs a declared subproject's own profile in its directory; --subproject runs this root's profile and exports the declared subproject name to its steps as DVA_CI_SUBPROJECT.",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if ciPlan || ciStaticOnly {
+			for _, name := range []string{"plan", "static-only", "json"} {
+				count := 0
+				for _, arg := range os.Args[1:] {
+					if arg == "--" {
+						break
+					}
+					if arg == "--"+name || strings.HasPrefix(arg, "--"+name+"=") {
+						count++
+					}
+				}
+				if count > 1 {
+					return fmt.Errorf("--%s may only be specified once", name)
+				}
+			}
+		}
+		if cmd.Flags().Changed("static-only") && !ciStaticOnly {
+			return errors.New("--static-only=false is not supported")
+		}
+		if cmd.Flags().Changed("plan") && !ciPlan {
+			return errors.New("--plan=false is not supported")
+		}
+		if ciPlan && (ciLookup || dryRun || ciFresh || ciProject != "" || ciSubproject != "") {
+			return errors.New("--plan cannot be combined with CI execution or preview options")
+		}
+		if ciPlan {
+			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug"} {
+				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
+					return fmt.Errorf("--plan cannot be combined with --%s", name)
+				}
+			}
+		}
 		if ciLookup && dryRun {
 			return errors.New("--lookup and --dry-run are separate read-only operations")
 		}
-		if supervisor, configured := os.LookupEnv(ciSupervisorEnv); configured && !dryRun && !ciLookup {
+		if ciStaticOnly && (ciLookup || dryRun || ciFresh || ciProject != "" || ciSubproject != "") {
+			return errors.New("--static-only cannot be combined with CI execution or preview options")
+		}
+		if ciStaticOnly {
+			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug"} {
+				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
+					return fmt.Errorf("--static-only cannot be combined with --%s", name)
+				}
+			}
+		}
+		if supervisor, configured := os.LookupEnv(ciSupervisorEnv); configured && !dryRun && !ciLookup && !ciPlan {
 			if !filepath.IsAbs(supervisor) {
 				return fmt.Errorf("%s requires an absolute executable path", ciSupervisorEnv)
 			}
@@ -55,6 +99,14 @@ var ciCmd = &cobra.Command{
 				}
 			}
 			return replaceCIProcess(append([]string{supervisor, self}, os.Args[1:]...), environ)
+		}
+		if ciStaticOnly {
+			if len(args) > 0 && args[0] != "commit" {
+				return errors.New("--static-only supports only the commit profile")
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			defer stop()
+			return runCIStatic(ctx, ciPlan)
 		}
 		c, err := loadConfig(config.ForCI())
 		if err != nil {
@@ -74,6 +126,9 @@ var ciCmd = &cobra.Command{
 		profile, err := c.ResolveCIProfile(name)
 		if err != nil {
 			return err
+		}
+		if ciPlan {
+			return printCIPlan(name, profile)
 		}
 		owned := newOwnedConfigEnvironment(c)
 		if err := envIncompleteError(owned.report); err != nil {
@@ -166,6 +221,8 @@ func ciOwner(c *config.Config, project string) (*config.Config, error) {
 func init() {
 	ciCmd.GroupID = "core"
 	ciCmd.Flags().BoolVar(&ciLookup, "lookup", false, "Inspect current step reuse eligibility without executing checks or writing CI state")
+	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
+	ciCmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "Run the registered host static provider independently of project CI commands")
 	ciCmd.Flags().BoolVar(&ciFresh, "fresh", false, "Execute all steps without result reuse; exports DVA_CI_FRESH=1 for project-owned test caches")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
