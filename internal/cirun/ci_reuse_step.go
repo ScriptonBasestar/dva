@@ -10,11 +10,17 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
+var executeReusableOCI = runStep
+
 func runReusableStep(ctx context.Context, root string, step config.CIStep, inherited []string, workers int, source string, out io.Writer, startedAt time.Time) (r StepReport, ret error) {
 	if step.Reuse == nil {
 		return runStep(ctx, root, step, inherited, workers, source, out, startedAt)
 	}
 	r = StepReport{Name: step.Name, Status: "running", StartedAt: startedAt}
+	execute := runStep
+	if step.OCI != nil {
+		execute = executeReusableOCI
+	}
 	stepCtx := ctx
 	var cancel context.CancelFunc
 	if step.Timeout != "" {
@@ -28,7 +34,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	runtime, _ := ctx.Value(reuseRuntimeKey{}).(reuseRuntime)
 	if runtime.fresh {
 		_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=fresh\n", step.Name)
-		r, ret = runStep(stepCtx, root, step, inherited, workers, source, out, startedAt)
+		r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
 		r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "fresh"}
 		return r, ret
 	}
@@ -36,7 +42,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	for _, key := range step.Reuse.UnlessEnvironment {
 		if environmentMap(actualEnv)[key] != "" {
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=environment:%s\n", step.Name, key)
-			r, ret = runStep(stepCtx, root, step, inherited, workers, source, out, startedAt)
+			r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
 			r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "environment:" + key}
 			return r, ret
 		}
@@ -45,7 +51,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	if err != nil {
 		if step.OCI != nil && stepCtx.Err() == nil {
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=oci-identity-unavailable\n", step.Name)
-			r, ret = runStep(stepCtx, root, step, inherited, workers, source, out, startedAt)
+			r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
 			r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "oci-identity-unavailable"}
 			return r, ret
 		}
@@ -58,7 +64,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 				again, err := reuseFor(stepCtx, root, step, actualEnv)
 				if err != nil || again.key != plan.key {
 					_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=oci-identity-changed\n", step.Name)
-					r, ret = runStep(stepCtx, root, step, inherited, workers, source, out, startedAt)
+					r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
 					r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "oci-identity-changed"}
 					return r, ret
 				}
@@ -70,7 +76,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=EXECUTED reason=%s\n", step.Name, reason)
 		}
 	}
-	r, ret = runStep(stepCtx, root, step, inherited, workers, source, out, startedAt)
+	r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
 	if r.Reuse == nil {
 		disposition := "executed"
 		reason := ""

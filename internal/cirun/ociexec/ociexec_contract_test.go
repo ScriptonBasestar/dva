@@ -207,7 +207,8 @@ func startFakeDaemon(t *testing.T, statePath, scenario string) string {
 		if scenario == "daemon-change" && state.Created {
 			id = "daemon-b"
 		}
-		info := daemonInfo{ID: id, OSType: "linux", CgroupVersion: "2", PidsLimit: true}
+		info := daemonInfo{ID: id, OSType: "linux", CgroupVersion: "2", PidsLimit: true,
+			ServerVersion: "fixture-server", KernelVersion: "fixture-kernel", Architecture: "fixture-arch"}
 		if scenario == "controller-unsupported" {
 			info.CgroupVersion = "1"
 		}
@@ -411,6 +412,58 @@ func TestRunFakeDockerContracts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReuseIdentityMatchesFakeDockerExecutionAndSourceChanges(t *testing.T) {
+	root := t.TempDir()
+	input, stateDir := filepath.Join(root, "input"), filepath.Join(root, "state")
+	for _, dir := range []string{input, stateDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(input, "data")
+	if err := os.WriteFile(file, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(root, "state.json")
+	if err := os.WriteFile(state, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := startFakeDaemon(t, state, "")
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(os.Args[0], filepath.Join(bin, "docker")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("DVA_OCI_FAKE_DOCKER", "1")
+	t.Setenv("DVA_OCI_FAKE_STATE", state)
+	t.Setenv("DVA_OCI_FAKE_SOCKET", endpoint)
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cfg := config.CIOCI{Image: "example.test/ci@" + fakeImage, Argv: []string{"echo", "ok"},
+		Source: "input", PidsLimit: 8, MemoryBytes: 16 << 20, CPUs: 1, OutputLimitBytes: 1024}
+	before, err := MeasureReuseIdentity(ctx, root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := Run(ctx, Options{Root: root, StateDir: stateDir, RunID: "run", Step: "step", Config: cfg})
+	if err != nil || !before.Matches(&report) {
+		t.Fatalf("measured identity differs from fake Docker execution: %v", err)
+	}
+	if err := os.WriteFile(file, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := MeasureReuseIdentity(ctx, root, cfg)
+	if err != nil || after.InputSHA256 == before.InputSHA256 || after.Matches(&report) {
+		t.Fatalf("changed snapshot was not detected: %v", err)
 	}
 }
 
