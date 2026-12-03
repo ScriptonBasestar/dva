@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -116,7 +114,7 @@ var ciCmd = &cobra.Command{
 			if len(args) > 0 && args[0] != "commit" {
 				return errors.New("--static-only supports only the commit profile")
 			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			ctx, stop := lifecycleSignalContext(cmd)
 			defer stop()
 			return runCIStatic(ctx, ciPlan)
 		}
@@ -155,7 +153,7 @@ var ciCmd = &cobra.Command{
 			}
 			return printCIPlan(name, profile, selection, external)
 		}
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		ctx, stop := lifecycleSignalContext(cmd)
 		defer stop()
 		if !dryRun && !ciLookup {
 			deadlineOpts := cirun.Options{Profile: profile, StartedAt: startedAt}
