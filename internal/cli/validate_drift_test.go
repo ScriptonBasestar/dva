@@ -383,9 +383,14 @@ stack:
 	}
 }
 
+// Resolve once from the Go test package directory, before any test changes cwd.
+var sourceStackFixture, sourceStackFixtureErr = filepath.Abs(filepath.Join("..", "integration", "testdata", "fixtures", "source-stack"))
+
 func TestDetectConfigDriftWarnings_SourceStackFixtureHasNoFalseComposeWarnings(t *testing.T) {
-	fixture := filepath.Join("..", "integration", "testdata", "fixtures", "source-stack")
-	c, err := config.Load(fixture)
+	if sourceStackFixtureErr != nil {
+		t.Fatal(sourceStackFixtureErr)
+	}
+	c, err := config.Load(sourceStackFixture, config.FromFile(filepath.Join(sourceStackFixture, config.FileName)))
 	if err != nil {
 		t.Fatalf("load source-stack fixture: %v", err)
 	}

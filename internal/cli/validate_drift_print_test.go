@@ -12,12 +12,6 @@ import (
 
 func TestPrintConfigDriftWarnings(t *testing.T) {
 	tmpDir := t.TempDir()
-	oldWd, _ := os.Getwd()
-	defer os.Chdir(oldWd)
-	if err := os.Chdir(tmpDir); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
-
 	if err := os.WriteFile(filepath.Join(tmpDir, "docker-compose.yml"), []byte("services:\n  web:\n    image: nginx\n"), 0644); err != nil {
 		t.Fatalf("write compose: %v", err)
 	}
@@ -25,7 +19,7 @@ func TestPrintConfigDriftWarnings(t *testing.T) {
 		t.Fatalf("write dva.yml: %v", err)
 	}
 
-	c, err := config.Load(".")
+	c, err := config.Load(tmpDir)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
