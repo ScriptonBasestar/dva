@@ -50,6 +50,12 @@ func TestOCIReuseKeyBindsMeasuredIdentityAndConfig(t *testing.T) {
 	if err != nil || first.key == changed.key {
 		t.Fatalf("command changed without new key: %v", err)
 	}
+	step.OCI.Argv = []string{"run"}
+	step.Timeout = "30s"
+	changed, err = ociReuseFor(context.Background(), root, step)
+	if err != nil || first.key == changed.key {
+		t.Fatalf("timeout changed without new key: %v", err)
+	}
 	measureOCIReuseIdentity = func(context.Context, string, config.CIOCI) (ociexec.ReuseIdentity, error) {
 		return ociexec.ReuseIdentity{}, errors.New("unavailable")
 	}

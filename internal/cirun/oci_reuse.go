@@ -33,10 +33,10 @@ func ociReuseFor(ctx context.Context, root string, step config.CIStep) (reusePla
 		return reusePlan{}, err
 	}
 	body, err := json.Marshal(struct {
-		Config       config.CIOCI
-		Identity     ociexec.ReuseIdentity
-		Name, Engine string
-	}{*step.OCI, identity, step.Name, engineHash})
+		Config                config.CIOCI
+		Identity              ociexec.ReuseIdentity
+		Name, Engine, Timeout string
+	}{*step.OCI, identity, step.Name, engineHash, step.Timeout})
 	if err != nil {
 		return reusePlan{}, err
 	}

@@ -1,12 +1,42 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
+
+func TestOCIReuseSurvivesJSONAndYAMLRoundTrip(t *testing.T) {
+	step := CIStep{Name: "isolated", Timeout: "10s", OCI: &CIOCI{
+		Image: validOCIImage, Argv: []string{"echo"}, Source: "app", PidsLimit: 8,
+		MemoryBytes: 16 << 20, CPUs: 1, OutputLimitBytes: 1024,
+	}, Reuse: &CIReuse{Scope: "repository", Inputs: []string{"app"}, MaxAge: "1h"}}
+	for name, codec := range map[string]struct {
+		marshal   func(any) ([]byte, error)
+		unmarshal func([]byte, any) error
+	}{
+		"json": {json.Marshal, json.Unmarshal},
+		"yaml": {yaml.Marshal, yaml.Unmarshal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := codec.marshal(step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got CIStep
+			if err := codec.unmarshal(data, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Reuse == nil || got.Reuse.Scope != "repository" || len(got.Reuse.Inputs) != 1 ||
+				got.Reuse.Inputs[0] != "app" || got.Reuse.MaxAge != "1h" {
+				t.Fatalf("reuse lost during %s roundtrip: %s", name, data)
+			}
+		})
+	}
+}
 
 const validOCIImage = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
