@@ -6,7 +6,7 @@ import (
 )
 
 // printCIPlan reports declarations only. The output does not authorize execution.
-func printCIPlan(name string, profile config.CIProfile) error {
+func printCIPlan(name string, profile config.CIProfile, selection *config.CIStageBinding, external *ciDeadlinePreview) error {
 	profile.Steps = append([]config.CIStep(nil), profile.Steps...)
 	for i := range profile.Steps {
 		step := &profile.Steps[i]
@@ -18,10 +18,12 @@ func printCIPlan(name string, profile config.CIProfile) error {
 		}
 	}
 	return output.PrintJSON(struct {
-		Schema  string           `json:"schema"`
-		Name    string           `json:"name"`
-		Profile config.CIProfile `json:"profile"`
-	}{"dva-ci-plan/1", name, profile})
+		Schema           string                 `json:"schema"`
+		Selection        *config.CIStageBinding `json:"selection,omitempty"`
+		ExternalDeadline *ciDeadlinePreview     `json:"external_deadline,omitempty"`
+		Name             string                 `json:"name"`
+		Profile          config.CIProfile       `json:"profile"`
+	}{"dva-ci-plan/1", selection, external, name, profile})
 }
 
 func redactCIPlanEnvironment(env map[string]string) map[string]string {

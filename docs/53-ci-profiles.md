@@ -9,6 +9,25 @@ DVA는 `ci.profiles`의 검사와 시간 예산을 감독한다. 서비스 수�
 
 ## 명령
 
+### 이벤트로 검사 선택
+
+`ci.stages`와 `end_to_end_timeout`을 쓰는 설정은 루트에 `version: "0.6.0"` 이상을 선언한다. 이 버전은 설정을 읽을 수 있는 최소 DVA다. 0.5.2 실행기는 최소 버전을 보고 검사를 시작하기 전에 거부한다.
+
+```yaml
+version: "0.6.0"
+ci:
+  stages:
+    - {event: merge, target: develop, stage: integrate, profile: integration-check}
+  profiles:
+    integration-check:
+      timeout: 2m
+      end_to_end_timeout: 2m
+      steps:
+        - {name: integration, run: "make integration-check", timeout: 2m}
+```
+
+훅에서 `dva ci --event merge --target develop --plan`으로 연결을 확인한 뒤 같은 인자에서 `--plan`을 빼면 해당 검사를 실행한다. 브랜치·환경은 정확한 이름으로 매칭한다. 매핑 누락·중복은 오류다. 로컬 커밋은 대상 없이 `--event commit`을 사용한다. 릴리스 브랜치 병합은 `promote`, 배포 전 환경 검사는 `deploy`에 연결한다. 프로필 직접 호출과 인자 없는 기존 호출도 유지된다. 이벤트를 보내는 것은 훅의 책임이며, `deploy` 검사가 배포 승인을 부여하지 않는다.
+
 ```bash
 dva manifest -f json          # ci_profiles 확인
 dva ci                       # commit 프로필

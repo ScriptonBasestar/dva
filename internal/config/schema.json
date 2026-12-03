@@ -1837,6 +1837,7 @@
       "additionalProperties": false,
       "properties": {
         "family": { "type": "string" },
+        "stages": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["event", "stage", "profile"], "properties": { "event": { "enum": ["commit", "merge", "rebase", "deploy"] }, "target": { "type": "string" }, "stage": { "enum": ["commit", "integrate", "promote", "deploy"] }, "profile": { "type": "string", "minLength": 1 } } } },
         "profiles": {
           "type": "object",
           "patternProperties": {

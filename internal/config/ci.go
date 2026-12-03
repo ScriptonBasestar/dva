@@ -36,6 +36,7 @@ const CISubprojectEnv = "DVA_CI_SUBPROJECT"
 // CIConfig declares named CI gate profiles.
 type CIConfig struct {
 	Family   string               `yaml:"family,omitempty" json:"family,omitempty"`
+	Stages   []CIStageBinding     `yaml:"stages,omitempty" json:"stages,omitempty"`
 	Profiles map[string]CIProfile `yaml:"profiles" json:"profiles"`
 }
 
@@ -134,6 +135,12 @@ func (c *Config) validateCIProfiles() error {
 	if c == nil || c.CI == nil {
 		return nil
 	}
+	if err := c.validateCIReaderFloor(); err != nil {
+		return err
+	}
+	if err := c.validateCIStages(); err != nil {
+		return err
+	}
 	names := make([]string, 0, len(c.CI.Profiles))
 	for name := range c.CI.Profiles {
 		names = append(names, name)
@@ -211,6 +218,12 @@ func validateCIProfile(name string, profile CIProfile) error {
 		}
 		if warnAfter > profileTimeout {
 			return fmt.Errorf("ci profile %q: warn_after must not exceed timeout", name)
+		}
+		if profile.BudgetSources["warn_after"] == "project" && profile.EndToEndTimeout != "" {
+			endToEndTimeout, _ := time.ParseDuration(profile.EndToEndTimeout)
+			if warnAfter > endToEndTimeout {
+				return fmt.Errorf("ci profile %q: warn_after must not exceed end_to_end_timeout", name)
+			}
 		}
 		if name == defaultCIProfileName && warnAfter > defaultCICommitWarnAfter {
 			return fmt.Errorf("ci profile %q: warn_after must not exceed %s", name, defaultCICommitWarnAfter)

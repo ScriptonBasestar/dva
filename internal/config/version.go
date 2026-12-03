@@ -20,7 +20,7 @@ const MinScaffoldVersion = "0.1.44"
 
 var (
 	// Version is the current DVA version (bump manually for releases).
-	Version = "0.5.2"
+	Version = "0.6.0"
 	// Commit is the git commit hash, injected at build time via ldflags. Read it
 	// through ResolvedCommit, which falls back to build info when ldflags left it.
 	Commit = unstampedCommit
@@ -135,15 +135,19 @@ func isVersionCompatible(required string) (bool, error) {
 		// suggest editing `version:` — no edit to the config can fix this one.
 		return false, fmt.Errorf("this dva binary reports an unreadable version: %w. Reinstall dva or rebuild it with `make build`", err)
 	}
+	return versionAtLeast(cur, req), nil
+}
+
+func versionAtLeast(cur, req [3]int) bool {
 	for i := range 3 {
 		if cur[i] < req[i] {
-			return false, nil
+			return false
 		}
 		if cur[i] > req[i] {
-			return true, nil
+			return true
 		}
 	}
-	return true, nil
+	return true
 }
 
 // versionPattern is the accepted shape of a `version:` value. The optional patch
@@ -193,4 +197,24 @@ func parseVersion(v string) ([3]int, error) {
 // the right one at each call site.
 func malformedVersionError(v string) error {
 	return fmt.Errorf("version %q is not a version: expected MAJOR.MINOR.PATCH or MAJOR.MINOR, optionally v-prefixed (e.g. %q)", v, MinScaffoldVersion)
+}
+
+// validateCIReaderFloor checks the merged configuration so an override or a
+// module cannot enable a feature that older readers of the root would ignore.
+func (c *Config) validateCIReaderFloor() error {
+	if c.CI == nil {
+		return nil
+	}
+	required := len(c.CI.Stages) > 0
+	for _, profile := range c.CI.Profiles {
+		required = required || profile.EndToEndTimeout != ""
+	}
+	if !required {
+		return nil
+	}
+	declared, err := parseVersion(c.Version)
+	if err != nil || !versionAtLeast(declared, [3]int{0, 6, 0}) {
+		return fmt.Errorf("ci.stages and end_to_end_timeout require root version 0.6.0 or newer (declared %q)", c.Version)
+	}
+	return nil
 }

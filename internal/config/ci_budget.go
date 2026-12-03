@@ -103,6 +103,9 @@ func (c *Config) resolveCIBudget(profile CIProfile, family, name string) (CIProf
 	}
 
 	sources := map[string]string{}
+	if profile.EndToEndTimeout != "" {
+		sources["end_to_end_timeout"] = "project"
+	}
 	if profile.Timeout != "" {
 		sources["timeout"] = "project"
 	}

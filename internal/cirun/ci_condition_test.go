@@ -68,6 +68,9 @@ func TestConditionTrueUsesReuseAndFreshStillEvaluates(t *testing.T) {
 		if err != nil || r.Status != "succeeded" || r.Steps[0].Reuse == nil || r.Steps[0].Reuse.Disposition != disposition || r.Steps[0].Condition == nil || !*r.Steps[0].Condition.Selected {
 			t.Fatalf("%s report=%+v err=%v", disposition, r, err)
 		}
+		if disposition == "reused" && (r.Steps[0].Reuse.OriginalRunID == "" || r.Steps[0].Reuse.OriginalDuration == nil) {
+			t.Fatalf("missing original provenance: %+v", r.Steps[0].Reuse)
+		}
 	}
 }
 
@@ -200,6 +203,16 @@ func TestConditionConsumesStepDeadline(t *testing.T) {
 	started := time.Now()
 	r, err := runConditionedStep(context.Background(), root, step, os.Environ(), 1, "test", io.Discard, started)
 	if err == nil || r.Status != "timed_out" || time.Since(started) > time.Second {
+		t.Fatalf("report=%+v err=%v", r, err)
+	}
+}
+
+func TestSuccessfulStepWithoutReuseRecordsExecution(t *testing.T) {
+	root := t.TempDir()
+	state := t.TempDir()
+	step := config.CIStep{Name: "unit", Run: "true"}
+	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(step)})
+	if err != nil || r.Status != "succeeded" || len(r.Steps) != 1 || r.Steps[0].Reuse == nil || r.Steps[0].Reuse.Disposition != "executed" {
 		t.Fatalf("report=%+v err=%v", r, err)
 	}
 }

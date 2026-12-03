@@ -44,6 +44,33 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		return report, resolveErr
 	}
 	opts.Profile = resolved
+	if opts.Profile.EndToEndTimeout != "" && opts.Profile.WarnAfter != "" {
+		warningAfter, err := time.ParseDuration(opts.Profile.WarnAfter)
+		if err != nil {
+			return report, fmt.Errorf("profile warn_after: %w", err)
+		}
+		// Admission and execution share the output writer with the warning.
+		output := &lockedWriter{w: outputOrDiscard(opts.Output)}
+		opts.Output = output
+		warningCtx, stopWarning := context.WithCancel(context.Background())
+		warningDone := make(chan struct{})
+		go func() {
+			defer close(warningDone)
+			remaining := max(0, time.Until(opts.StartedAt.Add(warningAfter)))
+			timer := time.NewTimer(remaining)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				_, _ = fmt.Fprintf(output, "dva ci %s still running after %s\n", opts.ProfileName, warningAfter)
+			case <-warningCtx.Done():
+			}
+		}()
+		defer func() {
+			stopWarning()
+			<-warningDone
+			retErr = errors.Join(retErr, output.err)
+		}()
+	}
 	// One absolute deadline bounds setup, admission and every child step.
 	parent, cancelExternal, err := BindDeadline(parent, &opts)
 	if err != nil {
@@ -128,7 +155,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			if rootErr != nil {
 				return report, rootErr
 			}
-			admissionAttempt = &Report{ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting"}}
+			admissionAttempt = &Report{ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, FreshRecorded: true, Selection: opts.Selection, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting"}}
 			if opts.Profile.EndToEndTimeout != "" {
 				admissionAttempt.StartedAt = opts.StartedAt
 			}
@@ -263,7 +290,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if admissionAttempt != nil {
 		startedAt, observation = admissionAttempt.StartedAt, admissionAttempt.Admission
 	}
-	report = Report{ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, Admission: observation}
+	report = Report{ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, FreshRecorded: true, Selection: opts.Selection, Admission: observation}
 	report.ExternalDeadline = externalDeadlineReport(ctx, nil)
 	if err := os.MkdirAll(filepath.Dir(report.LogPath), 0o700); err != nil {
 		return report, err
@@ -368,7 +395,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	warningCtx, stopWarnings := context.WithCancel(ctx)
 	defer stopWarnings()
 	warnDone := make(chan struct{})
-	if opts.Profile.WarnAfter != "" {
+	if opts.Profile.WarnAfter != "" && opts.Profile.EndToEndTimeout == "" {
 		if d, e := time.ParseDuration(opts.Profile.WarnAfter); e == nil {
 			go func() { defer close(warnDone); warn(warningCtx, writer, d, id) }()
 		} else {

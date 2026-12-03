@@ -20,6 +20,7 @@ import (
 )
 
 var ciProject, ciSubproject string
+var ciEvent, ciTarget string
 var ciFresh bool
 var ciLookup bool
 var ciPlan bool
@@ -39,6 +40,15 @@ var ciCmd = &cobra.Command{
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		startedAt := time.Now()
+		if ciEvent == "" && ciTarget != "" {
+			return errors.New("--target requires --event")
+		}
+		if ciEvent != "" && len(args) != 0 {
+			return errors.New("--event cannot be combined with an explicit profile")
+		}
+		if ciStaticOnly && (ciEvent != "" || ciTarget != "") {
+			return errors.New("--static-only cannot be combined with --event or --target")
+		}
 		if ciPlan || ciStaticOnly {
 			for _, name := range []string{"plan", "static-only", "json"} {
 				count := 0
@@ -125,12 +135,25 @@ var ciCmd = &cobra.Command{
 		if len(args) != 0 {
 			name = args[0]
 		}
+		var selection *config.CIStageBinding
+		if ciEvent != "" {
+			binding, err := c.ResolveCIStage(ciEvent, ciTarget)
+			if err != nil {
+				return err
+			}
+			selection = &binding
+			name = binding.Profile
+		}
 		profile, err := c.ResolveCIProfile(name)
 		if err != nil {
 			return err
 		}
 		if ciPlan {
-			return printCIPlan(name, profile)
+			external, err := ciExternalDeadlinePreview(&profile, time.Now(), startedAt)
+			if err != nil {
+				return err
+			}
+			return printCIPlan(name, profile, selection, external)
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer stop()
@@ -152,7 +175,7 @@ var ciCmd = &cobra.Command{
 		}
 		// The preview prints the Options Run would receive, so the dry-run test
 		// also covers the flag-to-Options wiring.
-		opts := cirun.Options{Root: c.FileDir(), ProfileName: name, Subproject: ciSubproject, Profile: profile, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh, StartedAt: startedAt}
+		opts := cirun.Options{Root: c.FileDir(), ProfileName: name, Subproject: ciSubproject, Profile: profile, Selection: selection, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh, StartedAt: startedAt}
 		opts.WorkerEnvironment = map[string]bool{}
 		for _, key := range []string{"CARGO_BUILD_JOBS", "RUST_TEST_THREADS"} {
 			_, opts.WorkerEnvironment[key] = owned.env.Vars[key]
@@ -163,7 +186,7 @@ var ciCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			external, err := ciExternalDeadlinePreview(&profile, time.Now())
+			external, err := ciExternalDeadlinePreview(&profile, time.Now(), startedAt)
 			if err != nil {
 				return err
 			}
@@ -234,6 +257,8 @@ func ciOwner(c *config.Config, project string) (*config.Config, error) {
 
 func init() {
 	ciCmd.GroupID = "core"
+	ciCmd.Flags().StringVar(&ciEvent, "event", "", "Select a declared CI event (commit, merge, rebase, deploy)")
+	ciCmd.Flags().StringVar(&ciTarget, "target", "", "Exact target branch or deployment environment for --event")
 	ciCmd.Flags().BoolVar(&ciLookup, "lookup", false, "Inspect current step reuse eligibility without executing checks or writing CI state")
 	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
 	ciCmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "Run the registered host static provider independently of project CI commands")

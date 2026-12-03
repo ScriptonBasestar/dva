@@ -48,7 +48,9 @@ func markExternalDeadline(report cirun.Report, err error) error {
 // ciDeadlinePreview is the dry-run view of the caller-owned deadline. Source
 // is DVA_DEADLINE or DVA_TIME_BUDGET_SECONDS (converted by this dva at its
 // start). Binding reports whether, started now, it would end the run before
-// the profile timeout does; Expired means a real run would refuse to start.
+// the profile timeout started at the preview time or the end-to-end timeout
+// measured from the CI command start. Admission can change which timeout binds.
+// Expired means the external deadline would refuse to start.
 type ciDeadlinePreview struct {
 	Value     string `json:"value"`
 	Canonical string `json:"canonical"`
@@ -63,7 +65,7 @@ type ciDeadlinePreview struct {
 // budget_sources (key "deadline") and returns its preview, or nil when the
 // caller set none. An unparseable value is an error; an expired one is shown,
 // because a dry run starts nothing.
-func ciExternalDeadlinePreview(profile *config.CIProfile, now time.Time) (*ciDeadlinePreview, error) {
+func ciExternalDeadlinePreview(profile *config.CIProfile, now, startedAt time.Time) (*ciDeadlinePreview, error) {
 	ext, err := deadline.FromEnvironment()
 	if err != nil || ext == nil {
 		return nil, err
@@ -75,10 +77,15 @@ func ciExternalDeadlinePreview(profile *config.CIProfile, now time.Time) (*ciDea
 	sources["deadline"] = ext.SourceName()
 	profile.BudgetSources = sources
 	var own time.Time
-	timeout, parseErr := time.ParseDuration(profile.Timeout)
-	ownSet := profile.Timeout != "" && parseErr == nil
-	if ownSet {
-		own = now.Add(timeout)
+	var ownSet bool
+	if duration, parseErr := time.ParseDuration(profile.Timeout); profile.Timeout != "" && parseErr == nil {
+		own, ownSet = now.Add(duration), true
+	}
+	if duration, parseErr := time.ParseDuration(profile.EndToEndTimeout); profile.EndToEndTimeout != "" && parseErr == nil {
+		candidate := startedAt.Add(duration)
+		if !ownSet || candidate.Before(own) {
+			own, ownSet = candidate, true
+		}
 	}
 	_, _, binding := deadline.Min(own, ownSet, ext)
 	return &ciDeadlinePreview{

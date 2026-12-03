@@ -33,6 +33,7 @@ type HistoryStep struct {
 	Duration         *string `json:"duration"`
 	ReuseDisposition string  `json:"reuse_disposition"`
 	OriginalRunID    string  `json:"original_run_id,omitempty"`
+	OriginalDuration *string `json:"original_duration,omitempty"`
 }
 
 // AnalyzeHistory selects the exact recorded root and profile; an absent host,
@@ -67,6 +68,7 @@ func projectHistoryRun(r Report) HistoryRun {
 		if s.Reuse != nil {
 			step.ReuseDisposition = s.Reuse.Disposition
 			step.OriginalRunID = s.Reuse.OriginalRunID
+			step.OriginalDuration = s.Reuse.OriginalDuration
 			if step.ReuseDisposition == "" {
 				step.ReuseDisposition = "unknown"
 			}

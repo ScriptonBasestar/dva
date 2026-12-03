@@ -18,7 +18,7 @@ func TestCIExternalDeadlinePreviewRecordsBudgetSource(t *testing.T) {
 	shared := map[string]string{"timeout": "builtin"}
 	setExternalDeadline(t, "2026-11-28T18:05:00+09:00") // 09:05Z
 	profile := config.CIProfile{Timeout: "10m", BudgetSources: shared}
-	got, err := ciExternalDeadlinePreview(&profile, now)
+	got, err := ciExternalDeadlinePreview(&profile, now, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,12 +34,12 @@ func TestCIExternalDeadlinePreviewRecordsBudgetSource(t *testing.T) {
 
 	// A profile timeout shorter than DVA_DEADLINE stays the binding limit.
 	profile = config.CIProfile{Timeout: "1m"}
-	if got, err = ciExternalDeadlinePreview(&profile, now); err != nil || got.Binding {
+	if got, err = ciExternalDeadlinePreview(&profile, now, now); err != nil || got.Binding {
 		t.Fatalf("shorter profile timeout: preview = %+v, %v", got, err)
 	}
 
 	// Expired is shown, not refused: a dry run starts nothing.
-	if got, err = ciExternalDeadlinePreview(&profile, now.Add(time.Hour)); err != nil || !got.Expired || got.Remaining != "0s" {
+	if got, err = ciExternalDeadlinePreview(&profile, now.Add(time.Hour), now); err != nil || !got.Expired || got.Remaining != "0s" {
 		t.Fatalf("expired: preview = %+v, %v", got, err)
 	}
 }
@@ -47,7 +47,7 @@ func TestCIExternalDeadlinePreviewRecordsBudgetSource(t *testing.T) {
 func TestCIExternalDeadlinePreviewRejectsInvalidValue(t *testing.T) {
 	setExternalDeadline(t, "soon")
 	profile := config.CIProfile{Timeout: "10m"}
-	if _, err := ciExternalDeadlinePreview(&profile, time.Now()); err == nil {
+	if _, err := ciExternalDeadlinePreview(&profile, time.Now(), time.Now()); err == nil {
 		t.Fatal("an unparseable DVA_DEADLINE must fail the dry run")
 	}
 	if _, ok := profile.BudgetSources["deadline"]; ok {
@@ -60,7 +60,7 @@ func TestCIExternalDeadlinePreviewNamesRelativeBudget(t *testing.T) {
 	os.Unsetenv(deadline.Env)
 	t.Setenv(deadline.BudgetEnv, "120")
 	profile := config.CIProfile{Timeout: "10m"}
-	got, err := ciExternalDeadlinePreview(&profile, time.Now())
+	got, err := ciExternalDeadlinePreview(&profile, time.Now(), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,4 +98,33 @@ func setExternalDeadline(t *testing.T, value string) {
 	t.Setenv(deadline.BudgetEnv, "")
 	os.Unsetenv(deadline.BudgetEnv)
 	t.Setenv(deadline.Env, value)
+}
+
+func TestCIExternalDeadlinePreviewUsesEndToEndLimit(t *testing.T) {
+	now := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	setExternalDeadline(t, "2026-11-28T09:05:00Z")
+	profile := config.CIProfile{Timeout: "10m", EndToEndTimeout: "1m"}
+	got, err := ciExternalDeadlinePreview(&profile, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Binding {
+		t.Fatalf("external deadline must not appear earlier than the one-minute end-to-end limit: %+v", got)
+	}
+}
+
+func TestCIExternalDeadlinePreviewIncludesElapsedSetup(t *testing.T) {
+	startedAt := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	now := startedAt.Add(50 * time.Second)
+	profile := config.CIProfile{Timeout: "10m", EndToEndTimeout: "1m"}
+	setExternalDeadline(t, "2026-11-28T09:01:20Z")
+	got, err := ciExternalDeadlinePreview(&profile, now, startedAt)
+	if err != nil || got.Binding {
+		t.Fatalf("end-to-end limit should bind after elapsed setup: preview=%+v err=%v", got, err)
+	}
+	setExternalDeadline(t, "2026-11-28T09:00:55Z")
+	got, err = ciExternalDeadlinePreview(&profile, now, startedAt)
+	if err != nil || !got.Binding {
+		t.Fatalf("earlier caller deadline should bind: preview=%+v err=%v", got, err)
+	}
 }

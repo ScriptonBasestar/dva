@@ -12,7 +12,11 @@ import (
 
 func runReusableStep(ctx context.Context, root string, step config.CIStep, inherited []string, workers int, source string, out io.Writer, startedAt time.Time) (r StepReport, ret error) {
 	if step.Reuse == nil {
-		return runStep(ctx, root, step, inherited, workers, source, out, startedAt)
+		r, ret = runStep(ctx, root, step, inherited, workers, source, out, startedAt)
+		if ret == nil {
+			r.Reuse = &ReuseReport{Disposition: "executed"}
+		}
+		return r, ret
 	}
 	r = StepReport{Name: step.Name, Status: "running", StartedAt: startedAt}
 	stepCtx := ctx
@@ -50,7 +54,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		if record, reason := loadReuse(plan, maxAge, time.Now(), root); record != nil {
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=REUSED original_run=%s\n", step.Name, record.RunID)
 			finishedAt := time.Now()
-			return StepReport{Name: step.Name, Status: "succeeded", StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt), Reuse: &ReuseReport{Key: plan.key, Disposition: "reused", OriginalRunID: record.RunID, FinishedAt: record.FinishedAt}}, nil
+			return StepReport{Name: step.Name, Status: "succeeded", StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt), Reuse: &ReuseReport{Key: plan.key, Disposition: "reused", OriginalRunID: record.RunID, OriginalDuration: record.Duration, FinishedAt: record.FinishedAt}}, nil
 		} else {
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=EXECUTED reason=%s\n", step.Name, reason)
 		}
@@ -90,7 +94,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	if after.key != plan.key {
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q changed declared reuse inputs during execution", step.Name)})
 	}
-	if err := saveReuse(plan, root, runtime.runID, time.Now()); err != nil {
+	if err := saveReuse(plan, root, runtime.runID, time.Now(), r.Duration); err != nil {
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q cache successful result: %w", step.Name, err)})
 	}
 	return r, nil

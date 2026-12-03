@@ -45,6 +45,7 @@ type Options struct {
 	// receipt, so the receipt names the scope the steps actually received.
 	Subproject string
 	Profile    config.CIProfile
+	Selection  *config.CIStageBinding
 	// Fresh bypasses declared step result caches. The profile may also require it.
 	Fresh bool
 	Env   []string
@@ -96,11 +97,12 @@ type ConditionReport struct {
 // ReuseReport distinguishes a command that ran from a valid prior PASS. A
 // reused step remains succeeded so dependency handling stays unchanged.
 type ReuseReport struct {
-	Key           string    `json:"key,omitempty"`
-	Disposition   string    `json:"disposition"`
-	OriginalRunID string    `json:"original_run_id,omitempty"`
-	FinishedAt    time.Time `json:"finished_at,omitzero"`
-	Reason        string    `json:"reason,omitempty"`
+	Key              string    `json:"key,omitempty"`
+	Disposition      string    `json:"disposition"`
+	OriginalRunID    string    `json:"original_run_id,omitempty"`
+	OriginalDuration *string   `json:"original_duration,omitempty"`
+	FinishedAt       time.Time `json:"finished_at,omitzero"`
+	Reason           string    `json:"reason,omitempty"`
 }
 
 type CompositionBudget struct {
@@ -180,6 +182,8 @@ type Report struct {
 	Parent                             *CompositionParent
 	CompositionDepth                   int
 	Fresh                              bool
+	FreshRecorded                      bool
+	Selection                          *config.CIStageBinding
 	ExternalDeadline                   *ExternalDeadline
 }
 
@@ -204,7 +208,8 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		Conflict         *Conflict               `json:"conflict,omitempty"`
 		Parent           *CompositionParent      `json:"parent,omitempty"`
 		CompositionDepth int                     `json:"composition_depth,omitempty"`
-		Fresh            bool                    `json:"fresh,omitempty"`
+		Fresh            *bool                   `json:"fresh,omitempty"`
+		Selection        *config.CIStageBinding  `json:"selection,omitempty"`
 		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
 	}
 	var duration *string
@@ -212,7 +217,11 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		value := r.Duration.String()
 		duration = &value
 	}
-	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline})
+	var fresh *bool
+	if r.FreshRecorded || r.Fresh {
+		fresh = &r.Fresh
+	}
+	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, fresh, r.Selection, r.ExternalDeadline})
 }
 
 func (r *Report) UnmarshalJSON(data []byte) error {
@@ -236,7 +245,8 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		Conflict         *Conflict               `json:"conflict,omitempty"`
 		Parent           *CompositionParent      `json:"parent,omitempty"`
 		CompositionDepth int                     `json:"composition_depth,omitempty"`
-		Fresh            bool                    `json:"fresh,omitempty"`
+		Fresh            *bool                   `json:"fresh,omitempty"`
+		Selection        *config.CIStageBinding  `json:"selection,omitempty"`
 		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
 	}
 	var in wire
@@ -255,7 +265,11 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline}
+	fresh := false
+	if in.Fresh != nil {
+		fresh = *in.Fresh
+	}
+	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: fresh, FreshRecorded: in.Fresh != nil, Selection: in.Selection, ExternalDeadline: in.ExternalDeadline}
 	return nil
 }
 

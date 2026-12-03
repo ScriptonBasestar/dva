@@ -3,6 +3,8 @@ package cirun
 import (
 	"errors"
 	"testing"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 	"time"
 )
 
@@ -60,5 +62,60 @@ func TestSummaryKeepsUnknownConditionsAndReuseSeparate(t *testing.T) {
 	byID := SummarizeHistory([]Report{base, future}, "", "repo", "full", now, nil)
 	if byID.SelectionCount != 1 || byID.ExcludedByReason["repository_id_missing"] != 1 {
 		t.Fatalf("identity %+v", byID)
+	}
+}
+
+func TestReuseModeTimingExcludesUnknownAndIncompleteRuns(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	makeRun := func(id string, duration time.Duration, steps ...StepReport) Report {
+		return Report{ID: id, Root: "/a", Profile: "full", Status: "succeeded", StartedAt: now.Add(-duration), FinishedAt: now, Duration: duration, FreshRecorded: true, Steps: steps}
+	}
+	executed := StepReport{Name: "run", Status: "succeeded", Reuse: &ReuseReport{Disposition: "executed"}}
+	reused := StepReport{Name: "cached", Status: "succeeded", Reuse: &ReuseReport{Disposition: "reused"}}
+	skipped := StepReport{Name: "skipped", Status: "skipped"}
+	unknown := StepReport{Name: "legacy", Status: "succeeded"}
+	reports := []Report{
+		makeRun("first", time.Second, executed, skipped),
+		makeRun("second", 2*time.Second, executed),
+		makeRun("cached", 3*time.Second, reused),
+		makeRun("mixed", 4*time.Second, executed, reused),
+		makeRun("unknown", 5*time.Second, executed, unknown),
+		makeRun("skipped-only", 6*time.Second, skipped),
+	}
+	failed := makeRun("failed", 7*time.Second, executed)
+	failed.Status = "failed"
+	reports = append(reports, failed)
+	s := SummarizeHistory(reports, "/a", "", "full", now, nil)
+	if len(s.ReuseModeTiming) != 3 {
+		t.Fatalf("timings: %+v", s.ReuseModeTiming)
+	}
+	if got := s.ReuseModeTiming[0]; got.Mode != "all_executed" || got.SampleCount != 2 || got.P50 != "1s" || got.P95 != "2s" {
+		t.Fatalf("executed: %+v", got)
+	}
+	if s.ReuseModeTiming[1].SampleCount != 1 || s.ReuseModeTiming[2].SampleCount != 1 {
+		t.Fatalf("timings: %+v", s.ReuseModeTiming)
+	}
+}
+
+func TestReuseModeTimingSeparatesSelectionAndFresh(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	base := Report{ID: "one", Root: "/a", Profile: "gate", Status: "succeeded", StartedAt: now.Add(-time.Second), FinishedAt: now, Duration: time.Second, FreshRecorded: true, Selection: &config.CIStageBinding{Event: "merge", Target: "develop", Stage: "integrate", Profile: "gate"}, Steps: []StepReport{{Status: "succeeded", Reuse: &ReuseReport{Disposition: "executed"}}}}
+	other := base
+	other.ID = "two"
+	other.Selection = &config.CIStageBinding{Event: "merge", Target: "master", Stage: "promote", Profile: "gate"}
+	fresh := base
+	fresh.ID = "fresh"
+	fresh.Fresh = true
+	legacy := base
+	legacy.ID = "legacy"
+	legacy.FreshRecorded = false
+	summary := SummarizeHistory([]Report{base, other, fresh, legacy}, "/a", "", "gate", now, nil)
+	if len(summary.ReuseModeTiming) != 3 {
+		t.Fatalf("timings=%+v", summary.ReuseModeTiming)
+	}
+	for _, group := range summary.ReuseModeTiming {
+		if group.SampleCount != 1 {
+			t.Fatalf("timings=%+v", summary.ReuseModeTiming)
+		}
 	}
 }

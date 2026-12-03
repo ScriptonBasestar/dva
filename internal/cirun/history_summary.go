@@ -38,6 +38,22 @@ type HistorySummary struct {
 	EligibleSampleCount int                  `json:"eligible_sample_count"`
 	Cohorts             []any                `json:"cohorts"`
 	Sparse              bool                 `json:"sparse"`
+	ReuseModeTiming     []ReuseModeTiming    `json:"reuse_mode_timing"`
+	ReuseModeTimingNote string               `json:"reuse_mode_timing_note"`
+}
+
+// ReuseModeTiming is descriptive only. It does not establish comparability of
+// input fingerprints, cache state, host load, or caller-observed return time.
+type ReuseModeTiming struct {
+	Mode        string `json:"mode"`
+	Event       string `json:"event,omitempty"`
+	Target      string `json:"target,omitempty"`
+	Stage       string `json:"stage,omitempty"`
+	Profile     string `json:"profile"`
+	Fresh       bool   `json:"fresh"`
+	SampleCount int    `json:"sample_count"`
+	P50         string `json:"p50"`
+	P95         string `json:"p95"`
 }
 
 type SummaryCondition struct {
@@ -137,10 +153,16 @@ func SummarizeHistory(reports []Report, root, repositoryID, profile string, now 
 	s := HistorySummary{Schema: "dva-ci-history-summary/1", Root: root, RepositoryLocalID: repositoryID, Profile: profile,
 		StatusCounts: map[string]int{}, DispositionCounts: map[string]int{"executed": 0, "reused": 0, "unknown": 0},
 		ExcludedByReason: map[string]int{}, ReadExclusions: readExclusions, Conditions: []SummaryCondition{},
-		CurrentLongestSteps: []SummaryRun{}, Observations: []HistoryObservation{}, Cohorts: []any{}, Sparse: true}
+		CurrentLongestSteps: []SummaryRun{}, Observations: []HistoryObservation{}, Cohorts: []any{}, Sparse: true,
+		ReuseModeTiming: []ReuseModeTiming{}, ReuseModeTimingNote: "recorded run durations only; host, inputs, cache and caller return comparability is not established"}
 	if s.ReadExclusions == nil {
 		s.ReadExclusions = map[string]int{}
 	}
+	type timingKey struct {
+		mode, event, target, stage, profile string
+		fresh                               bool
+	}
+	timings := map[timingKey][]time.Duration{}
 	var selected []Report
 	for _, r := range reports {
 		if r.Profile != profile {
@@ -165,6 +187,18 @@ func SummarizeHistory(reports []Report, root, repositoryID, profile string, now 
 		s.Observations = append(s.Observations, projectHistoryObservation(r, &remaining))
 		s.SelectionCount++
 		s.StatusCounts[r.Status]++
+		// Only complete successful receipts with valid timestamps contribute.
+		// Duration is the recorded run duration, not proof of caller return.
+		if r.Status == "succeeded" && !r.StartedAt.IsZero() && !r.FinishedAt.IsZero() &&
+			!r.FinishedAt.Before(r.StartedAt) && !r.FinishedAt.After(now) && r.Duration >= 0 {
+			if mode := historyReuseMode(r.Steps); mode != "" && r.FreshRecorded && (r.Selection == nil || r.Selection.Profile == r.Profile) {
+				key := timingKey{mode: mode, profile: r.Profile, fresh: r.Fresh}
+				if r.Selection != nil {
+					key.event, key.target, key.stage = r.Selection.Event, r.Selection.Target, r.Selection.Stage
+				}
+				timings[key] = append(timings[key], r.Duration)
+			}
+		}
 		c := SummaryCondition{RunID: r.ID, Profile: r.Profile, Host: "unknown", OS: "unknown", Arch: "unknown", ConfigurationShape: "unknown", CacheCondition: "unknown", Exclusions: []string{}}
 		if o := r.Observability; o != nil {
 			if o.Host != "" {
@@ -223,5 +257,70 @@ func SummarizeHistory(reports []Report, root, repositoryID, profile string, now 
 			s.CurrentLongestSteps = append(s.CurrentLongestSteps, SummaryRun{RunID: r.ID, Status: r.Status, Steps: analysis.Runs[0].RecordedDurationRanking})
 		}
 	}
+	keys := make([]timingKey, 0, len(timings))
+	for key := range timings {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.profile != b.profile {
+			return a.profile < b.profile
+		}
+		if a.stage != b.stage {
+			return a.stage < b.stage
+		}
+		if a.event != b.event {
+			return a.event < b.event
+		}
+		if a.target != b.target {
+			return a.target < b.target
+		}
+		if a.fresh != b.fresh {
+			return !a.fresh
+		}
+		return a.mode < b.mode
+	})
+	for _, key := range keys {
+		values := timings[key]
+		sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+		// Nearest-rank percentiles; zero samples are omitted.
+		s.ReuseModeTiming = append(s.ReuseModeTiming, ReuseModeTiming{
+			Mode: key.mode, Event: key.event, Target: key.target, Stage: key.stage,
+			Profile: key.profile, Fresh: key.fresh, SampleCount: len(values),
+			P50: values[(50*len(values)+99)/100-1].String(),
+			P95: values[(95*len(values)+99)/100-1].String()})
+	}
 	return s
+}
+
+// Unknown dispositions cannot be classified as either execution or reuse.
+// Skipped steps have no outcome to classify and do not create a mode alone.
+func historyReuseMode(steps []StepReport) string {
+	executed, reused := false, false
+	for _, step := range steps {
+		if step.Status == "skipped" {
+			continue
+		}
+		if step.Status != "succeeded" || step.Reuse == nil {
+			return ""
+		}
+		switch step.Reuse.Disposition {
+		case "executed", "bypassed":
+			executed = true
+		case "reused":
+			reused = true
+		default:
+			return ""
+		}
+	}
+	if executed && reused {
+		return "mixed"
+	}
+	if executed {
+		return "all_executed"
+	}
+	if reused {
+		return "all_reused"
+	}
+	return ""
 }

@@ -73,6 +73,9 @@ func (c *Config) mergeFrom(other *Config) error {
 		if c.CI == nil {
 			c.CI = &CIConfig{Profiles: make(map[string]CIProfile)}
 		}
+		if other.CI.Stages != nil {
+			c.CI.Stages = append([]CIStageBinding{}, other.CI.Stages...)
+		}
 		if other.CI.Family != "" {
 			c.CI.Family = other.CI.Family
 		}

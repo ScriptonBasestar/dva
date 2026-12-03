@@ -39,6 +39,7 @@ type reuseRecord struct {
 	Key         string            `json:"key"`
 	RunID       string            `json:"run_id"`
 	FinishedAt  time.Time         `json:"finished_at"`
+	Duration    *string           `json:"duration,omitempty"`
 	OutputState map[string]string `json:"output_state,omitempty"`
 }
 
@@ -577,12 +578,16 @@ func sameReuseState(a, b map[string]string) bool {
 	return true
 }
 
-func saveReuse(plan reusePlan, root, runID string, now time.Time) (retErr error) {
+func saveReuse(plan reusePlan, root, runID string, now time.Time, durations ...time.Duration) (retErr error) {
 	outputs, err := reuseOutputState(root, plan.outputs)
 	if err != nil {
 		return err
 	}
 	record := reuseRecord{Schema: reuseSchema, StepName: plan.stepName, Key: plan.key, RunID: runID, FinishedAt: now, OutputState: outputs}
+	if len(durations) > 0 {
+		duration := durations[0].String()
+		record.Duration = &duration
+	}
 	b, err := json.Marshal(record)
 	if err != nil {
 		return err
