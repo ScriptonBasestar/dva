@@ -20,8 +20,8 @@ TASK-215 가 쓸 ADR-0013 이다.
 지금 DVA 에는 실행을 «요청만 기록» 하는 명령이 없다. `dva resource run` 과 `admission` 을 선언한 `dva ci`
 프로필은 입장을 기다린 뒤 그 자리에서 실행한다. `admission` 을 선언하지 않은 프로필과, `mode:
 when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장 없이 곧바로 실행한다
-(`docs/ci-resource-admission.md`). 어느 경로도 실행 없이 요청만 남기지 않는다. 이 카드는 명령 셋을 더한다. devenv
-가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-219, TASK-215 범위 3) 이름을 바꾸면 가드도 같이 바꾼다.
+(`docs/ci-resource-admission.md`). 어느 경로도 실행 없이 요청만 남기지 않는다. 이 카드는 명령 넷을 더한다. devenv
+가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220, TASK-215 범위 3) 이름을 바꾸면 가드도 같이 바꾼다.
 
 1. **요청 기록** `dva resource request <profile> --root <절대경로> --head <커밋> [--subproject <이름>] [--rerun]`:
    요청 레코드를 쓰거나 이미 있는 요청·결과를 돌려주고 곧바로 끝난다. 어떤 프로필 단계도 시작하지 않는다.
@@ -30,8 +30,10 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
 3. **대기 목록** `dva resource pending [--all]`: 요청 레코드만 읽어 대기·실행 중 요청을 요청 시각 순으로 보여
    준다. 요청마다 마지막 drain 시도 이유(예 `worktree_retained`)를 함께 보인다. `--all` 은 보존 기간 안의 끝난
    요청도 보여 준다. lease·작업 트리·요청 상태를 바꾸지 않는다.
+4. **결과 기다리기** `dva resource wait <요청 ID> [--timeout <기간>]`: 요청 레코드만 읽어 그 요청이 끝날 때까지
+   기다린다. 아래 «결과 기다리기» 를 따른다. 요청을 합쳐 받은 요청자도 같은 요청 ID 로 같은 결과를 받는다.
 
-세 명령 모두 루트의 전역 `--json` 으로 한 줄 JSON 을 낸다(`dva --json resource request …` 도 같은 꼴이다).
+네 명령 모두 루트의 전역 `--json` 으로 한 줄 JSON 을 낸다(`dva --json resource request …` 도 같은 꼴이다).
 
 역할 구분(사용자 결정 2026-12-04, «둘 다 유지»): foundation-devbox `docs/dev-loop-speed-direction.md` 의 D3·D7 은
 통합 검증 큐와 호스트 실행기를 pipechain 에 둔다(ce-agent-kit TASK-581 의 제출·재개 포트). 이 카드의 대기열은
@@ -47,10 +49,13 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
   (`internal/cirun/cirun_report.go` «sessions must share UID-owned resource locks»).
 - 요청 기록은 git 을 `ciretry` 의 `cleanEnv` 처럼 `GIT_*` 를 뺀 환경으로 부른다(훅이 물려준 `GIT_DIR` 이
   `git -C` 를 돌리지 못하게). root 는 `filepath.EvalSymlinks` 로 정규화한 git 작업 트리여야 한다. 그때
-  `rev-parse --show-toplevel`(작업 트리 꼭대기), root 의 꼭대기 기준 상대 경로(꼭대기 밖이면 거절),
+  `rev-parse --show-toplevel`(작업 트리 꼭대기, `filepath.EvalSymlinks` 로 푼다), root 의 꼭대기 기준 상대 경로
+  (`filepath.Rel`, 결과가 `..` 이거나 `../` 로 시작하면 꼭대기 밖이라 거절),
   `rev-parse --path-format=absolute --git-common-dir`(공통 디렉터리), `rev-parse --show-object-format` 를
   레코드에 남긴다. head 는 그 형식의 전체 16진수(sha1 40자, sha256 64자)이고 `cat-file -e <head>^{commit}` 를
-  통과해야 한다. profile 이 그 head 의 `dva.yml` 에 있는지는 drain 이 본다. 요청 때 root 에서 찾은 설정 파일을
+  통과해야 한다. root 의 상대 경로가 head 의 디렉터리여야 한다(아래와 같은 `cat-file` 질의의 답이 `tree`, 꼭대기면
+  묻지 않는다). 아니면(무시되었거나 커밋하지 않은 디렉터리) drain 이 시작 디렉터리를 찾지 못해 시도마다 heavy
+  슬롯을 쓰므로 `ignored_input`(그 경로)이다. profile 이 그 head 의 `dva.yml` 에 있는지는 drain 이 본다. 요청 때 root 에서 찾은 설정 파일을
   `filepath.EvalSymlinks` 로 푼 경로가 꼭대기 밖에 있으면 종료 코드 2(이유 `config_outside_head`)로 거절한다(drain
   과 같은 검사). 설정 파일 자체도 아래 덮어쓰기·모듈 파일과 같이 head 로 가린다. 작업 사본에만 있으면(새로
   만들었거나 무시된 `svc/dva.yml`) drain 의 `DiscoverFile` 이 조상의 다른 `dva.yml` 을 찾아 다른 프로필을 돌릴
@@ -73,7 +78,10 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
 - 꼭대기 안 L 은 작업 사본이 아니라 head 로 본다. `GIT_*` 뺀 환경에서 `git cat-file --batch-check
   --follow-symlinks` 에 `<head>:<L 의 꼭대기 기준 경로>` 를 준다(`git help cat-file`: `-e` 는 경로 중간의 커밋된
   디렉터리 링크를 따르지 않는다). drain 작업 트리에는 head 의 트리만 있으므로 이 답이 drain 이 볼 것이다.
-  - 답은 `-Z`(NUL 구분, 경로에 줄바꿈이 있어도 풀 수 있게)로 받는다. `blob` 이면 head 에 있다. 기록은 (꼭대기 기준 경로, 있음)이다. 작업 사본에서 지운 커밋된 파일도 같다.
+  - 질의는 `--batch-check -Z` 로 하고 입력도 `<head>:<경로>\0` 으로 준다(입력과 답 모두 NUL 구분, 경로에
+    줄바꿈이 있어도 풀 수 있게). 요청과 drain 은 시작할 때 이 옵션을 빈 입력으로 시험한다. git 이 옵션을
+    거절하면(`-Z` 가 없는 판) 설정 오류(`config_error`, 요청은 종료 코드 2, drain 은 «입장» 의 그 밖의 입장
+    오류처럼 멈춤)다. `blob` 이면 head 에 있다. 기록은 (꼭대기 기준 경로, 있음)이다. 작업 사본에서 지운 커밋된 파일도 같다.
   - `tree` 는 파일이 아니다. `commit`(gitlink, 대상이 객체 저장소에 있음)은 아래 `submodule` 과 같다. 둘 다
     head 에 없는 것으로 본다.
   - `symlink`(꼭대기 밖을 가리키거나 절대 경로인 커밋된 링크. 절대 경로 링크는 꼭대기 안을 가리켜도 여기
@@ -92,7 +100,8 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
   종료 코드 2 다.
 - 선언(`${VAR}` 를 푼 뒤)이 절대 경로인데 L 이 꼭대기 안이면(`${PWD}/.env`, 저장소 안의 글자 그대로의 경로)
   drain 에서도 요청자 쪽 트리를 가리키므로 «다르게 풀릴 입력» 이다.
-- 한 입력이 여러 규칙에 걸리면 이 순서로 하나만 쓴다: 꼭대기 밖 설정·덮어쓰기·모듈 파일
+- 한 입력이 여러 규칙에 걸리면 이 순서로 하나만 쓴다: 설정 오류(`config_error`, 2: 설정 읽기 실패, `env_file`
+  을 풀지 못함, `-Z` 가 없는 git), 꼭대기 밖 설정·덮어쓰기·모듈 파일
   (`config_outside_head`, 2), «head 에 없는 입력»·«다르게 풀릴 입력»(`ignored_input`, 1), `env_incomplete`(2).
   요청 전체도 이 순서로 처음 걸린 규칙의 종료 코드를 낸다.
 - «head 에 없는 입력» 이나 «다르게 풀릴 입력» 이 하나라도 있으면 레코드를 만들지 않고 `skipped`(이유
@@ -101,16 +110,23 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
 - 나머지 `env_file` 은 선언 순서로 (위치, 있음) 짝을 레코드에 남긴다. `${VAR}` 는 OS 환경을 읽어
   (`internal/config/environment.go`) launchd 환경에서 다른 파일로 풀릴 수 있고, 선택 파일은 없으면 조용히
   빠진다(`EnvInputCompleteWithSkips`). drain 은 작업 트리에서 같은 규칙(꼭대기는 작업 트리, head 는 같은
-  head)으로 목록을 만든다. 그 목록이 레코드와 다르거나, 거기서 «다르게 풀릴 입력» 이 나오면
-  `skipped`(이유 `env_file_drift`)다. 요청 root 가 회수되어도 이 목록으로 판정한다.
+  head)으로 목록을 만든다. 그 목록이 레코드와 다르거나, 거기서 «다르게 풀릴 입력» 이나 «head 에 없는
+  입력»(head 에서 `tree`·gitlink 인데 drain 작업 트리에 디렉터리로 있는 경로 등)이 나오면 `skipped`(이유
+  `env_file_drift`)다. 요청 root 가 회수되어도 이 목록으로 판정한다.
 - 요청은 작업 사본의 설정을, drain 은 head 의 설정을 읽는다. 두 설정의 `env_file` 선언이 다르면(커밋하지
   않은 설정 변경, head 에만 있는 선언) 목록이 달라 drain 에서 `env_file_drift` 다. 설정 파일·덮어쓰기·모듈
   파일은 drain 에서도 «cirun 변경» 의 `config_outside_head` 검사를 받는다. `.sb/dva/` 의 나머지는 DVA 의 실행
   상태라 입력이 아니다.
 - 레코드는 요청 ID(`<UTC yyyymmddThhmmssZ>-<임의 16진수 8자>`)·열쇠·profile·subproject·root·꼭대기·상대
   경로·공통 디렉터리·head·요청 시각·요청자 UID·상태·시도 횟수·결과 이유·결과 영수증 경로·지금 시도의 lease
-  claim ID·설정 파일의 꼭대기 기준 경로·`env_file` (위치, 있음) 목록·drain 시도 기록을 담는다. 열쇠는 JSON 배열 `["v1", root, subproject, profile, head]`(공백 없는
-  UTF-8)의 sha256 16진수다.
+  claim ID·설정 파일의 꼭대기 기준 경로·`env_file` (위치, 있음) 목록·drain 시도 기록을 담는다. 열쇠는 JSON 배열 `["v2", 공통 디렉터리, 상대 경로, subproject, profile, head,
+  설정 파일의 꼭대기 기준 경로, env_file (위치, 있음) 목록]`(공백 없는 UTF-8)의 sha256 16진수다. 요청한 작업
+  트리의 경로(root·꼭대기)는 넣지 않는다(사용자 결정 2026-12-04). 같은 저장소의 다른 작업 트리 10곳이 같은
+  커밋·프로필을 요청해도 실행은 한 번이고, 모두 같은 요청 ID 와 같은 결과를 받는다. drain 은 요청자 작업 트리를
+  쓰지 않으므로(공통 디렉터리·head·상대 경로로 자기 작업 트리를 만든다) 결과는 요청자와 무관하다. 다만 꼭대기
+  밖 `env_file` 과 `${VAR}` 는 요청 환경에 따라 달라질 수 있으므로 (위치, 있음) 목록을 열쇠에 넣는다. 꼭대기
+  안 항목의 위치는 꼭대기 기준 경로라 작업 트리마다 같다. 레코드의 root·꼭대기는 처음 요청자의 값이다(영수증의
+  `request` 객체도 그렇다). 합쳐진 요청자는 레코드에 남기지 않는다. 각자 돌려받은 요청 ID 로 결과를 찾는다.
 - 모든 쓰기는 `requests/lock` 에 배타 flock 을 잡고 임시 파일 + rename 으로 한다. 잠금은 상태 바꿈 한 번
   동안만 잡고 실행 내내 잡지 않는다. 잠금 대기는 5초까지이고, 넘으면 저장소 오류로 끝난다. 읽기(`pending`)는
   같은 파일에 공유 flock 을 잡는다. `requests/` 나
@@ -131,9 +147,9 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
 - 열쇠마다 살아 있는(`pending`·`running`) 요청은 하나뿐이다. 같은 열쇠의 요청이 살아 있으면 새로 만들지 않고
   그 요청을 돌려준다. 같은 열쇠의 마지막 요청이 끝났으면 새로 만들지 않고 그 결과를 돌려준다(`pass` 든
   아니든). 같은 head 의 같은 프로필은 같은 결과를 내므로 실패를 자동으로 다시 돌리지 않는다.
-- 순서: 요청은 먼저 root·head 를 검증하고 열쇠를 만든다(설정을 읽지 않는다). 그 다음 위의 중복 규칙과
-  `--rerun` 상한이 돌려줄 것을 정한다. 설정 읽기와 «요청 기록» 의 입력 검사는 새 요청을 만들 때만 한다(처음
-  요청과 `--rerun`). `ignored_input`·설정 오류는 레코드를 만들지 않으므로 `--rerun` 몫을 쓰지 않는다. 검사는
+- 순서: 요청은 root·head 를 검증하고, 설정을 읽고 «요청 기록» 의 입력 검사를 한 뒤 열쇠를 만든다(열쇠가 입력
+  목록을 담으므로 합쳐질 요청도 매번 검사한다). 그 다음 위의 중복 규칙과 `--rerun` 상한이 돌려줄 것을 정한다.
+  `ignored_input`·설정 오류는 열쇠를 만들기 전에 끝나 레코드를 만들지 않으므로 `--rerun` 몫을 쓰지 않는다. 검사는
   잠금 밖에서 하므로, 만들기는 배타 잠금을 잡은 뒤 rename 바로 앞에서 중복 규칙과 `--rerun` 상한을 다시 본다.
   그 사이 같은 열쇠의 요청이 생겼으면 만들지 않고 그 요청이나 결과를 돌려준다.
 - `--rerun` 은 마지막 결과가 `pass` 가 아닐 때 새 요청을 만든다. 열쇠마다 요청은 처음 1건과 `--rerun` 1건,
@@ -151,6 +167,21 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
   않고 루트의 실패 처리(`--json` 이면 실패 봉투)를 따른다. 그 밖의 종료는 drain 처럼 문서를 하나 내고(`--json` 이면 JSON, 실패 봉투 없음) `requestExit` 는 그 뒤에 끝낸다. 문서에는 요청 ID·상태·이유·영수증
   경로·`exit_code` 가 있다. 레코드 없이 끝나면(검증 실패, 설정 오류, `ignored_input`) 요청 ID·영수증 경로 없이
 상태(`skipped` 나 `rejected`)·이유·`exit_code` 와, `ignored_input` 이면 그 경로 목록(`paths`)을 낸다. 같은 입력과 상태에서 출력은 같다.
+
+### 결과 기다리기
+
+- `dva resource wait` 는 요청 레코드를 2초마다 공유 flock 아래에서 읽는다(쓰기 잠금을 잡지 않는다). 레코드가
+  끝난 상태(`pass`·`fail`·`skipped`·끝난 `unknown`)가 되면 `dva resource request` 가 끝난 요청에 내는 것과
+  같은 문서(요청 ID·상태·이유·영수증 경로·`exit_code`)를 내고 같은 종료 코드(0 은 `pass`, 1 은 그 밖)로
+  끝난다. 이미 끝났으면 곧바로 끝난다. 레코드·lease·작업 트리를 바꾸지 않고 어떤 단계도 시작하지 않는다.
+- 요청 ID 가 형식에 맞지 않거나 레코드가 없으면(`retention` 으로 지워진 것 포함) 종료 코드 2(이유
+  `unknown_request`)다. `--timeout`(Go 기간, 양수, 없으면 끝없이)이 지나면 그때의 상태(`pending`·`running`)와
+  종료 코드 4(이유 `wait_timeout`)로 끝난다. 레코드 저장소 오류는 5 다. SIGTERM·SIGINT·SIGHUP 이면 아무것도
+  바꾸지 않고 종료 코드 4(이유 `signaled`)로 끝난다. 2·4·5 는 `requestExit` 와 같은 방식으로 낸다.
+- 쓰임: 에이전트는 요청한 뒤 기다리지 않는다. 결과로 이어 할 일이 있는 에이전트 런타임은 이 명령을
+  백그라운드로 걸어 두고 다른 일을 한다(Claude Code 는 백그라운드 명령이 끝나면 세션을 다시 부른다). 에이전트가
+  `pending` 을 되풀이해 부르는 폴링 대신 이 명령 하나가 기다린다. 런타임별 연결은 devenv ADR-0013(TASK-215)이
+  정한다.
 
 ### schedule 파일
 
@@ -220,7 +251,8 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
      의 `RecoveryEvidence`, `workload_ended`)면 지울 수 있다.
    - 그 밖의 읽기·풀기 오류는 남기고, 그 오류를 drain 시도 기록의 이유로 남긴다.
    남긴 경로는 운영자가 지운다(`docs/ci-resource-recovery.md` 에 적는다. 쓰기와 rename 사이에 죽어 남은
-   임시 파일 `<h>.claim.tmp` 도 그 절차가 지운다). 그 경로는 «작업
+   임시 파일 `<h>.claim.tmp` 는 다음 쓰기가 덮으므로 drain 을 막지 않는다. 쌓이지 않도록 3 이 drain.lock 아래에서
+   지운다. 그 짝 경로의 판정은 `<h>.claim` 으로만 한다). 그 경로는 «작업
    트리» 의 지우기로 작업 트리를 지우고 짝 파일을 지운다. 짝 파일만 있고 경로가 없어도 같은 지우기로 등록을
    지운다. 그 밖의 경로는 둘 다 남긴다. 곧 `Liveness` 가 `Ended` 가 아닌 claim(`NeedsOperator` 포함,
    `sweepUnheldClaims` 가 quarantine 으로 보는 claim)과 `Liveness` 의 그 밖의 읽기 오류다. `drain_lost` 로
@@ -272,8 +304,9 @@ when-policy-configured` 인데 정책이 없는 호스트의 프로필은 입장
    끝내는 오류(형식이 잘못된 `DVA_DEADLINE`, cobra 인자 오류)와 타입 없는 내부 오류뿐이다. 1 일 때는 멈춤
    문서를 내지 않고 루트의 실패 처리(`--json` 이면 실패 봉투)를 따른다. 전역 `--dry-run` 은 잠금만 잡고, 작업 트리를 만들지 않고,
    창·부하 판정과 후보 목록을 보인다. 레코드에 남은 실행 제한(4.2)이 있는 후보는 그 값으로 꺼냄 조건을 보이고,
-   없는 후보는 작업 트리 없이 알 수 없으므로 `limit_unknown` 으로 보인다. 3 의 흔적 판정은 읽기만 하여 남길 경로를 `retained` 에, 그 때문에
-   바뀔 멈춤 상태를 `stop_reason` 과 함께 보인다. 상태·lease·작업 트리를 바꾸지 않는다.
+   없는 후보는 작업 트리 없이 알 수 없으므로 `limit_unknown` 으로 보인다. 3 의 흔적 판정은 읽기만 한다. 실제 실행이 지울 경로는 지운 것으로
+   보고, 실제 실행이 남길 경로만 `retained` 에 싣고, 그 때문에 바뀔 멈춤 상태를 `stop_reason` 과 함께 보인다(실제
+   실행과 같은 결과를 보이도록). 상태·lease·작업 트리를 바꾸지 않는다.
 6. drain 이 SIGTERM·SIGINT·SIGHUP 을 받으면(`dva ci` 와 같은 집합, `internal/cli/ci.go`) 실행 중 요청을 취소하고(첫 단계 전이면 `pending` 으로 되돌리고, 뒤면
    `unknown`), «cirun 변경» 의 정리 판정대로 lease 를 끝내거나 quarantine 하고, quarantine 이 아니면 작업
    트리를 지우고, 잠금을 놓고 `signaled` 로 끝난다.
@@ -365,8 +398,10 @@ drain 이 lease 를 직접 잡는다(`resourceadmission.Acquire`). `cirun` 의 �
 
 ### 작업 트리
 
-- 경로는 `HostRoot()/drain/worktrees/<sha256(root) 앞 16자>` 다. 같은 root 의 요청은 같은 경로를 쓰므로 실행
-  root 별 reuse cache(`internal/cirun/ci_reuse.go` 의 `sha256(root)` 디렉터리)가 root 마다 하나로 남고 다시 맞는다.
+- 경로는 `HostRoot()/drain/worktrees/<sha256(공통 디렉터리) 앞 16자>` 다. 요청 root 로 정하지 않는다. 열쇠가
+  root 를 담지 않아 합쳐진 요청의 root 는 처음 요청자의 것일 뿐이기 때문이다. 같은 저장소의 요청은 같은 경로를
+  쓰고 실행 root 는 그 아래 상대 경로이므로, 실행 root 별 reuse cache(`internal/cirun/ci_reuse.go` 의
+  `sha256(root)` 디렉터리)가 저장소·상대 경로마다 하나로 남고 어느 작업 트리가 요청했든 다시 맞는다.
   다만 `outputs` 를 선언한 단계는 출력 상태를 확인하므로(`loadReuse`) 작업 트리를 지운 뒤에는 다시 맞지 않는다.
   drain 은 한 번에 하나라 경로가 겹쳐 쓰이지 않는다.
 - 만들기: 먼저 짝 파일(아래)을 claim ID 없이 쓴다. 그 뒤 `git -c core.hooksPath=/dev/null --git-dir=<공통
@@ -376,6 +411,12 @@ drain 이 lease 를 직접 잡는다(`resourceadmission.Acquire`). `cirun` 의 �
   다음 요청을 `skipped` 로 만들지 않는다. 요청자의 작업 트리가
   이미 회수되어도 공통 디렉터리가 있으면 만든다. 공통 디렉터리나 head 에 닿을 수 없으면 `skipped`, 그 밖의
   실패는 `unknown`(이유 `worktree_add_failed`)이다(«drain 한 번» 4.1).
+- 새 작업 트리는 공통 디렉터리의 설정을 물려받는다. 만든 뒤 작업 트리에서 `config --type=bool
+  core.sparseCheckout` 가 참이면 head 의 파일이 빠진 트리라 단계가 `fail` 로 고정될 수 있으므로 작업 트리를
+  지우고 `skipped`(이유 `sparse_checkout`)다. partial clone 의 빠진 객체나 LFS 내용은 checkout 이 내려받는다.
+  launchd 환경에서 내려받지 못해 `add` 가 실패하면 위의 `worktree_add_failed` 이고 `max_attempts` 안에서만
+  다시 본다. LFS 포인터 파일이 내용 대신 남아 단계가 잘못 실패하지 않도록 `add` 에 `-c filter.lfs.required=true`
+  를 준다(smudge 를 하지 못하면 checkout 이 실패한다). LFS 를 쓰지 않는 저장소에는 영향이 없다.
 - 작업 트리에 없는 입력: 새 작업 트리에는 git 이 무시하는 파일과 서브모듈 내용이 없다. 그런 입력이 필요한
   요청은 단계가 실패해 `fail` 로 고정되지 않도록 꺼내기 전에 `skipped` 로 가린다. head 에 `.gitmodules` 가
   있으면 이유 `submodules`, `env_file` (위치, 있음) 목록이 레코드와 다르면 이유 `env_file_drift` 다(«요청 기록»).
@@ -384,7 +425,9 @@ drain 이 lease 를 직접 잡는다(`resourceadmission.Acquire`). `cirun` 의 �
   못한다. 그런 단계의 실패는 `fail` 이고, 요청자는 `--rerun` 이 아니라 무시된 입력을 없애는 것으로 고친다.
   `.gitmodules` 가 있는 head 를 모두 건너뛰는 것은 의도다. 서브모듈을 쓰는 단계를 가리지 못하기 때문이다.
 - 짝 파일: `worktree add` 앞에 `HostRoot()/drain/worktrees/<h>.claim`(claim ID, 공통 디렉터리, 요청 ID, 0600)을
-  claim ID 없이 쓰고, lease 를 받으면 `cirun.Run` 앞에 claim ID 를 채워 rename 으로 바꾼다. 쓰지 못하면 짝
+  claim ID 없이 쓰고, lease 를 받으면 `cirun.Run` 앞에 claim ID 를 채워 rename 으로 바꾼다. 임시 파일
+  `<h>.claim.tmp` 는 `O_CREAT|O_TRUNC|O_NOFOLLOW`(`O_EXCL` 아님)로 연다. 쓰기와 rename 사이에 죽어 남은 임시 파일이
+  다음 쓰기를 막지 않게 한다. rename 이 일어나지 않았으므로 `<h>.claim`(이나 그 없음)이 정본이다. 쓰지 못하면 짝
   파일이 없는 작업 트리를 만들지 않는다. lease 를 받은 뒤 채우지 못하면 lease 를 끝내고(`Complete`) 작업
   트리를 지우고 요청을 `pending` 으로 되돌리고 종료 코드 5 로 끝난다. 정리를 확인하고 작업 트리를 지운 뒤에만
   짝 파일을 지운다. 레코드는 지금
@@ -462,8 +505,9 @@ drain 이 lease 를 직접 잡는다(`resourceadmission.Acquire`). `cirun` 의 �
 
 ### 그 밖
 
-- 요청 기록과 대기 목록은 테스트를 시작하지 않으므로 devenv 가드가 고정 꼴로 허용할 수 있어야 한다.
-  `dva resource drain` 은 쌓인 테스트를 띄우므로 devenv 가드가 옵션과 상관없이 거절한다(devenv TASK-219 은
+- 요청 기록·대기 목록·결과 기다리기는 테스트를 시작하지 않으므로 devenv 가드가 고정 꼴로 허용할 수 있어야
+  한다.
+  `dva resource drain` 은 쌓인 테스트를 띄우므로 devenv 가드가 옵션과 상관없이 거절한다(devenv TASK-220 는
   cobra 가 하위 명령을 찾는 방식으로 읽는다). 에이전트는 drain 을 부르지 않는다.
 - MON-007 최초 기록에서 background `full` 94건 중 26건이 5분 `wait_timeout` 뒤 timed_out 이었다. drain 이 대기
   한계를 창에서 정하고 짧은 시도를 되풀이하는 이유다.
@@ -474,7 +518,7 @@ drain 이 lease 를 직접 잡는다(`resourceadmission.Acquire`). `cirun` 의 �
   admission `dva ci` 가 이 경로로 빠지지 않도록 drain 은 쓴 policy 경로를 단계 환경의 `DVA_RESOURCE_POLICY` 로
   넣는다(`--policy` 로만 받아도, `internal/cli/resource_policy_path.go`).
 
-관련: devenv TASK-215, devenv TASK-219, devenv MON-007, `decisions/621-host-slot-serialization.md`,
+관련: devenv TASK-215, devenv TASK-220, devenv MON-007, `decisions/621-host-slot-serialization.md`,
 `docs/ci-resource-admission.md`, `docs/ci-resource-recovery.md`, `docs/ci-budget.md`.
 
 ## Completion Criteria
@@ -482,8 +526,10 @@ drain 이 lease 를 직접 잡는다(`resourceadmission.Acquire`). `cirun` 의 �
 - [ ] 요청 기록 CLI 와 요청 레코드 형식이 문서에 적힌다 | verify: `rg -q -F 'dva resource request' docs/ci-resource-admission.md`
 - [ ] drain 의 CLI·schedule 형식·종료 코드가 문서에 적힌다 | verify: `rg -q -F 'dva resource drain' docs/ci-resource-admission.md`
 - [ ] 대기 목록 명령이 문서에 적힌다 | verify: `rg -q -F 'dva resource pending' docs/ci-resource-admission.md`
+- [ ] 결과 기다리기 명령이 문서에 적힌다 | verify: `rg -q -F 'dva resource wait' docs/ci-resource-admission.md`
+- [ ] `dva resource wait` 는 레코드를 바꾸지 않고, 끝난 요청이면 곧바로, 아니면 끝날 때 `dva resource request` 와 같은 문서·종료 코드로 끝나며, 없는 요청 ID 는 2(`unknown_request`), 시간 초과·신호는 4 다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
 - [ ] 요청 기록은 어떤 프로필 단계도 시작하지 않고, 레코드는 `statedir.HostRoot()` 아래에 잠금과 rename 으로 쓰인다 | verify: human — 단위 시험의 실행 기록을 확인한다(시험은 대기열·CI·사용자가 돌린다)
-- [ ] 같은 열쇠의 살아 있는 요청과 끝난 결과는 새 요청을 만들지 않고, `--rerun` 은 열쇠마다 1회뿐이다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
+- [ ] 같은 열쇠의 살아 있는 요청과 끝난 결과는 새 요청을 만들지 않고, `--rerun` 은 열쇠마다 1회뿐이며, 같은 저장소의 다른 작업 트리에서 같은 커밋·상대 경로·프로필을 요청하면 같은 요청 ID 를 받고 실행은 한 번이고, `${VAR}` 나 꼭대기 밖 파일로 `env_file` 목록이 다르면 다른 열쇠다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
 - [ ] schedule 파일의 스키마·파일 검사·검증 규칙(`version`·`timezone`, 창 덮음·겹치지 않음, `closed` 하나 이상, 유예 하한, 모든 기간 값 양수, `watchdog_interval` ≤ 30s, `max_attempts` ≥ 1, `try_wait` ≤ `aging_interval` − 2s, 두 번 있는·없는 시각의 Δ 부호와 `ZoneBounds` 시점)이 구현된다 | verify: human — schedule 검증 시험의 결과를 확인한다
 - [ ] drain 은 환경 변수(`DVA_FILE`·`DVA_CI_SUPERVISOR`·`DVA_RESOURCE_SUPERVISED`·`DVA_CI_PARENT_RUN` 포함)·policy·schedule 오류나 `max_heavy` < 1 이면 아무것도 바꾸지 않고, 두 번째 drain 은 `already_running` 이며, 멈춤 상태(`self_quarantined` 포함)와 종료 코드가 위와 같고, 멈춤 문서의 `exit_code` 가 종료 코드와 같고 요청 명령도 1·2·5 를 타입 종료로 내며, `--dry-run` 은 상태·lease·작업 트리를 바꾸지 않는다 | verify: human — 단위 시험의 실행 기록을 확인한다
 - [ ] drain 의 입장은 `background` 이고 class 가 위 규칙을 따르며, 대기 항목이 `try_wait` 보다 오래 남지 않는다 | verify: human — 입장 시험의 결과를 확인한다
@@ -495,8 +541,9 @@ drain 이 lease 를 직접 잡는다(`resourceadmission.Acquire`). `cirun` 의 �
 - [ ] 꺼냄 조건·입장 직후 재확인·벽시계 감시(B 에서만 끊음)가 위와 같다 | verify: human — 창·부하·경계 판정 시험의 결과를 확인한다
 - [ ] 결과 대응 표의 모든 줄과 `max_attempts` 처리가 구현된다 | verify: human — 결과 대응 시험의 결과를 확인한다
 - [ ] drain 작업 트리가 모든 결과 뒤 지워지고, 정리는 `HostRoot()/drain/worktrees/` 아래만 건드리며 quarantine 된 요청의 트리는 남긴다 | verify: human — 임시 저장소 시험의 결과를 확인한다
-- [ ] 죽은 drain 이 남긴 작업 트리 등록과 반쯤 만든 트리(짝 파일 쓰기 뒤, `worktree add` 중·뒤), git 이 지우지 못하는 트리(claim 이 비었거나 `Ended` 이거나 놓여 없는 것, 읽기 전용 디렉터리 포함)가 다음 요청을 `skipped` 로 만들거나 `pending` 에 묶지 않고, 남긴 경로의 요청은 `worktree_retained` 를 기록하고 drain 은 `worktree_retained`(3)로 멈추며, `workload_state` `unknown` 으로 복구된 claim 의 트리와 영수증을 읽지 못한 트리는 지우지 않되 스윕이 놓은 claim(기계 증거 영수증)·운영자 `recover`(`RecoveryEvidence`) 영수증이나 영수증 없는 claim 의 트리는 지우고, 영수증의 `schema` 가 다르거나 64 KiB 를 넘으면 남기고, `--dry-run` 은 남길 경로와 `stop_reason` 을 읽기만 해서 보이고, 3 에서 남기거나 4.0 에서 건너뛴 뒤 0 으로 멈출 상태는 `worktree_retained` 와 `stop_reason`·`retained` 가 되며, 꼴이 틀린 claim ID 와 이름이 다른 항목은 지우지 않으며, 실패한 `add`·`skipped` 의 트리는 다음 후보 전에 지워지고, `pending` 은 요청마다 마지막 시도 이유를 보이고, `docs/ci-resource-recovery.md` 가 남긴 트리를 지우는 운영자 절차를 적으며, `worktree add` 의 일시 실패는 시도 횟수 안의 `unknown` 이다 | verify: human — 충돌 복구 시험의 결과를 확인한다
-- [ ] 요청이 찾은 설정 파일이 head 에 없으면 `ignored_input` 이고, drain 이 찾은 설정 파일이 레코드의 글자 경로와 다르면(조상의 `dva.yml`) `config_drift` 로 `skipped` 이되 링크 아래의 `HostRoot()` 와 커밋된 설정 링크는 `config_drift` 가 아니며, head 기준 목록에서 없음인 필수 env 파일은 요청이 `env_incomplete`(2)로 거절하고(작업 사본에서 지웠거나 깨진 커밋된 파일은 받는다), 한 입력이 여러 규칙에 걸리면 정한 순서를 따르며, `cat-file -Z` 답의 `blob` 만 있음이고 `tree`·`commit`·`submodule` 은 없음이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
+- [ ] 죽은 drain 이 남긴 작업 트리 등록과 반쯤 만든 트리(짝 파일 쓰기 뒤, `worktree add` 중·뒤), git 이 지우지 못하는 트리(claim 이 비었거나 `Ended` 이거나 놓여 없는 것, 읽기 전용 디렉터리 포함)가 다음 요청을 `skipped` 로 만들거나 `pending` 에 묶지 않고, 남긴 경로의 요청은 `worktree_retained` 를 기록하고 drain 은 `worktree_retained`(3)로 멈추며, `workload_state` `unknown` 으로 복구된 claim 의 트리와 영수증을 읽지 못한 트리는 지우지 않되 스윕이 놓은 claim(기계 증거 영수증)·운영자 `recover`(`RecoveryEvidence`) 영수증이나 영수증 없는 claim 의 트리는 지우고, 영수증의 `schema` 가 다르거나 64 KiB 를 넘으면 남기고, `--dry-run` 은 실제 실행이 남길 경로만 `retained` 에, 그에 따른 `stop_reason` 을 읽기만 해서 보이고, 남은 `<h>.claim.tmp` 가 다음 짝 파일 쓰기를 막지 않고, 3 에서 남기거나 4.0 에서 건너뛴 뒤 0 으로 멈출 상태는 `worktree_retained` 와 `stop_reason`·`retained` 가 되며, 꼴이 틀린 claim ID 와 이름이 다른 항목은 지우지 않으며, 실패한 `add`·`skipped` 의 트리는 다음 후보 전에 지워지고, `pending` 은 요청마다 마지막 시도 이유를 보이고, `docs/ci-resource-recovery.md` 가 남긴 트리를 지우는 운영자 절차를 적으며, `worktree add` 의 일시 실패는 시도 횟수 안의 `unknown` 이다 | verify: human — 충돌 복구 시험의 결과를 확인한다
+- [ ] drain 작업 트리 경로는 공통 디렉터리로 정해지고, sparse-checkout 이 켜진 작업 트리는 `sparse_checkout` 으로 `skipped` 이며, LFS 내용을 받지 못한 `add` 는 `worktree_add_failed` 다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
+- [ ] 요청 root 가 head 의 디렉터리가 아니거나 요청이 찾은 설정 파일이 head 에 없으면 `ignored_input` 이고, drain 이 찾은 설정 파일이 레코드의 글자 경로와 다르면(조상의 `dva.yml`) `config_drift` 로 `skipped` 이되 링크 아래의 `HostRoot()` 와 커밋된 설정 링크는 `config_drift` 가 아니며, head 기준 목록에서 없음인 필수 env 파일은 요청이 `env_incomplete`(2)로 거절하고(작업 사본에서 지웠거나 깨진 커밋된 파일은 받는다), 한 입력이 여러 규칙에 걸리면 정한 순서를 따르며, `cat-file -Z` 답의 `blob` 만 있음이고 `tree`·`commit`·`submodule` 은 없음이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
 - [ ] 작업 트리 밖 설정(`config_outside_head`, 설정·덮어쓰기·모듈 파일의 심볼릭 링크 포함)·서브모듈·`env_file` (위치, 있음) 목록의 차이(`env_file_drift`, `${VAR}` 와 선택 파일의 있음 포함, 요청 root 가 회수된 뒤에도)는 꺼내기 전에 `skipped` 이고, head 에 없는 꼭대기 안 입력(`env_file`·끌어낸 덮어쓰기 파일·모듈 파일, 스테이지만 한 파일, 무시된 심볼릭 링크와 경로 중간의 무시된 디렉터리 링크 포함, `--follow-symlinks` 로 본 head 기준)과 drain 에서 다르게 풀릴 `env_file`(꼭대기를 벗어나는 상대 경로, 밖을 가리키는 커밋된 링크, 꼭대기 안을 가리키는 절대 경로)은 요청이 레코드 없이 `ignored_input` 으로 돌려주되 커밋된 디렉터리 링크를 거친 head 의 입력은 받아들이고, 중복 규칙이 먼저이고 잠금 안에서 다시 보며 `--rerun` 몫을 쓰지 않으며, 프로세스를 띄우기 전 실패한 단계(`launch_failed`)만 있는 결과는 `unknown` 이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
 - [ ] 요청 기록 명령의 종료 코드(설정 오류 2, 내부 오류 1 은 문서 없음)와 꼭대기 밖 설정 거절(심볼릭 링크를 푼 경로)이 위와 같다 | verify: human — 요청 시험의 결과를 확인한다
 - [ ] `pending` 은 상태를 바꾸지 않고, 보존 기간이 지난 끝난 레코드는 drain 이 지운다 | verify: human — 단위 시험의 실행 기록을 확인한다
