@@ -278,7 +278,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     digest 가 덮지 않으므로, 내용이 없으면 root 가 빠진 열쇠에서 `.env` 내용이 다른 두 작업 트리가 한 결과를
     나눠 가진다. 설정 파일 경로도 링크를 푼 뒤 꼭대기 기준이다(`:130–138`).
   - 새 내보낸 열쇠 함수는 없다. 요청 입구와 기다림 끝의 넘김은 `cirun.RequestKey{…}`(`:20–38`)를 채워
-    내보낸 `(RequestKey).Digest()` 를 부른다. Git 풀이(공통 디렉터리, 꼭대기, 상대 경로)는 636 이 1c1e5296
+    내보낸 `(RequestKey).Digest()` 를 부른다. Git 풀이(공통 디렉터리, 꼭대기, 상대 경로)는 636 이 API 커밋
     에서 내보낸 `cirun.KeyLocation(ctx, root) (commonDir, top, relPath string, err error)`
     (`:93–116`)로 얻는다
     («동기 경로와 같이 쓰는 것»). `Head` 는 요청이 푼 커밋이고, 비동기 요청은 커밋을 돌리므로 `DirtyDigest` 는
@@ -386,7 +386,7 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
   (`internal/cli/resource.go:286–291`)와 같다. 그래서 예약 실행기는 그 단계를 감쌀 `dva resource run` 에 줄
   값을 그대로 넘긴다. schedule 경로는 `--schedule`, 없으면 `DVA_CI_SCHEDULE`, policy 경로는 `--policy`,
   없으면 `DVA_RESOURCE_POLICY` 다(drain 과 같다).
-- 판정은 drain·`--wait` 와 같은 636 함수만 쓴다(636 1c1e5296, 아래 «동기 경로와 같이 쓰는 것»).
+- 판정은 drain·`--wait` 와 같은 636 함수만 쓴다(636 API 커밋, 아래 «동기 경로와 같이 쓰는 것»).
   1. `cirun.ReadSchedule(path)` 로 `*Schedule` 을 얻는다.
   2. policy 를 `resourceadmission.ReadPolicy` 로 읽어 `aging_interval` 로 `(*Schedule).CheckPolicy(aging)` 를
      부른다. `--wait` 도 같은 검사를 한다(636 `internal/cirun/queue.go:123`). 그래서 drain·`--wait` 가 거절할
@@ -412,7 +412,7 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
     쓰이지 않는다(2026-12-05 확인). dva 가 정해 내는 코드는 0·1·124 뿐이고(`internal/cli/root.go:205–330`·`:518`
     의 `os.Exit`, `internal/cli/ci_deadline.go:18` 의 `deadlineExitCode`), `:273`·`:278` 의 자식 종료 코드 전달은
     자식을 띄우는 `dva resource run`·`DVA_DEADLINE` 감독에만 있어 자식이 없는 `window` 에는 닿지 않는다. 이 카드
-    밑의 트렁크와 636 1c1e5296 의 `internal/`·`docs/` 를 grep 하면 6 은 시험 자료 `internal/cirun/testdata/oci/
+    밑의 트렁크와 636 브랜치의 `internal/`·`docs/` 를 grep 하면 6 은 시험 자료 `internal/cirun/testdata/oci/
     pids.c:22` 의 `_exit(6)` 뿐이다.
   - 2(상태 `rejected`): schedule·policy 를 읽지 못했거나 잘못됨, `CheckPolicy` 나 `EffectiveLimit` 가
     거절함(`config_error`, drain 의 «drain 한 번» 1 과 같은 이유 이름), `--class`·기간 값이 없거나
@@ -425,9 +425,10 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
 
 TASK-636 과 나눈 일이다(2026-12-04 합의, ADR-0013 1·9절, Consequences «dva 카드 정합»). 이 카드는 636 이
 `internal/cirun` 에 둔 함수를 부르고 같은 계산을 따로 두지 않는다. 아래 «636» 의 file:line 은 636 브랜치
-`dev/claude/mst/feat/ci-single-flight` 의 1c1e5296(2026-12-05 푸시, 아직 트렁크 밖)다. 트렁크에 들어오며
+`dev/claude/mst/feat/ci-single-flight` 의 API 커밋(«feat(ci): rekey queued joins and export schedule
+lookups», 2026-12-05, 아직 트렁크 밖)이다. 브랜치는 rebase 되므로 SHA 로 대지 않는다. 트렁크에 들어오며
 줄이 바뀔 수 있으므로 구현 때는 이름(`ReadSchedule`·`Gate`·`EffectiveLimit`·`CheckPolicy`·`SampleHost`·
-`RequestKey`)으로 다시 찾는다. 1c1e5296 이 내보낸 넷(`KeyLocation`·`ModeAt`·`NextFocusStart`·
+`RequestKey`)으로 다시 찾는다. 그 커밋이 내보낸 넷(`KeyLocation`·`ModeAt`·`NextFocusStart`·
 `LongestNonFocusSpan`, 아래 «636 이 내보낸 것»)도 이름으로 쓴다. 이 카드의 구현은 636 이 들어온 뒤에
 시작한다. 636 은 `--queue --wait <최대> [--schedule <경로>]` 만 맡고 `--wait` 없는 `--queue` 는
 TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동기 `--queue`, drain, CPU 몫, 창 질의는
@@ -473,7 +474,7 @@ TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동�
     `succeeded`·`failed` 이고, 끝난 시각이 `arrived` 뒤이고, attestation 전후가 같고, 부른 쪽 root 에서 잰
     digest 가 같고, 그 root 에서 다시 만든 열쇠의 `Digest()` 가 기다린 열쇠와 같아야 한다
 
-    (1c1e5296 부터, `:450–456`). drain 은 `root` 로 자기 작업 트리를, `arrived` 로 요청 시각을,
+    (636 API 커밋부터, `:450–456`). drain 은 `root` 로 자기 작업 트리를, `arrived` 로 요청 시각을,
 
     `source` 로 레코드의 설정 파일과 `env_file` 목록으로 채운 `KeySource` 를, `wantKey` 로 K 를 넘긴다.
 
@@ -491,7 +492,8 @@ TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동�
   drain 작업 트리를 지워도 영수증 경로는 남는다.
 - **CPU 몫 참가.** 636 의 동기 leader 는 프로필 입장 때 대기열 몫에 참가한다(`cirun.Options.QueueShare`,
   «CPU 몫»). 이 필드는 이 카드가 더하고 636 이 켠다.
-- **636 이 내보낸 것(1c1e5296).** foundation-devbox-24 와 합의한 이름이다. e6ba2e72 에는 없었다.
+- **636 이 내보낸 것(API 커밋).** foundation-devbox-24 와 합의한 이름이다. 그 앞 커밋(«feat(ci):
+  gate queued runs by schedule and share across worktrees»)에는 없었다.
   - `KeyLocation(ctx, root) (commonDir, top, relPath string, err error)`: 열쇠의 Git 풀이
     (`requestkey.go:93–116`). 요청 입구와 넘김이 `RequestKey{…}` 를 채울 때 쓴다. 열쇠 함수는 따로
     내보내지 않는다.
@@ -939,7 +941,7 @@ ADR-0013 1·2·5절을 따른다. 창 판정은 636 `Schedule.Gate`(«동기 경
 - heavy 의 max(L, `min_wait` + R)이 `(*Schedule).LongestNonFocusSpan(지금)`(지금부터 7일, 실제 시각, DST
   반영)보다 길면 영원히 맞지 않으므로 `skipped`(이유 `exceeds_window`)다(devenv 값이면 16:00 에서 다음 09:00
   까지 17시간). 636 의 동기 `--wait` 도 L 이 그 구간보다 긴 heavy 프로필을 같은 함수로 «can never start»
-  로 바로 거절한다(636 1c1e5296 `internal/cirun/queue.go:136–142`).
+  로 바로 거절한다(636 API 커밋 `internal/cirun/queue.go:136–142`).
 - 입장 대기 한계 W(ADR-0013 5절의 «명시적 대기 한계»). 지금 창은 `GateDecision.Mode` 다.
   - 열린 창: W = max(`wait_timeout`, `min_wait`, B − 지금 − R). 시도는 «입장» 의 `Acquire` 한 번이다.
   - 열린 창 밖: W = max(`wait_timeout`, `min_wait`)다. 시도는 «입장» 의 `try_wait`·`retry_interval`
