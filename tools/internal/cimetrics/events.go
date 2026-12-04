@@ -55,6 +55,8 @@ type Parser struct {
 	active          map[string]Progress
 	pendingPackages map[string]bool
 	buildPending    map[string]bool
+	retryFailures   []retryFailure
+	retryInvalid    bool
 }
 
 func NewParser(allowed map[string]map[string]bool, emit func(Progress)) *Parser {
@@ -203,6 +205,13 @@ func (p *Parser) consume(line []byte) {
 	if e.Elapsed != nil && (math.IsNaN(*e.Elapsed) || math.IsInf(*e.Elapsed, 0) || *e.Elapsed < 0) {
 		p.partial("invalid elapsed")
 		return
+	}
+	if e.Action == "fail" && e.Test != "" {
+		if len(e.Package) > 512 || len(e.Test) > 512 || len(p.retryFailures) >= 64 {
+			p.retryInvalid = true
+		} else {
+			p.retryFailures = append(p.retryFailures, retryFailure{Package: e.Package, Test: e.Test})
+		}
 	}
 	pkg, test := p.labels(e.Package, e.Test)
 	if test != "" || (e.Action != "pass" && e.Action != "fail" && e.Action != "skip") {
