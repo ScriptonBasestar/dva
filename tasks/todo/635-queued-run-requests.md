@@ -8,7 +8,7 @@ exec-tier: strong
 status: todo
 created: 2026-12-04
 ---
-<!-- size-limit: exempt, ceiling: 112000 bytes, 1000 lines -- 요청·drain·복구·636 경계의 설계 정본 하나다. 2026-12-04 ADR-0013 8580098·b00e346 의 코어·점수 몫, 기다림 끝 넘김, 636 함수 인용이 더해져 100000 에서 올렸다. 절들이 서로를 번호(«drain 한 번» 4.3 등)로 가리키고 Completion Criteria 가 그 규칙을 그대로 묶으므로, 나누면 상호 참조와 verify 범위가 갈라진다. 이 상한에 닿으면 구현을 단계 카드로 나눌 근거로 본다. -->
+<!-- size-limit: exempt, ceiling: 122000 bytes, 1040 lines -- 요청·drain·복구·636 경계의 설계 정본 하나다. 2026-12-04 ADR-0013 8580098·b00e346 의 코어·점수 몫, 기다림 끝 넘김, 636 함수 인용이 더해져 100000 에서, 같은 날 창 질의 명령·env 내용 열쇠·heavy 자리가 더해져 112000 에서 올렸다. 절들이 서로를 번호(«drain 한 번» 4.3 등)로 가리키고 Completion Criteria 가 그 규칙을 그대로 묶으므로, 나누면 상호 참조와 verify 범위가 갈라진다. 이 상한에 닿으면 구현을 단계 카드로 나눌 근거로 본다. -->
 
 ## Summary
 
@@ -64,7 +64,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
 
 ### 이름과 자리
 
-- 요청 입구는 사용자 결정대로 `dva ci` 의 `--queue` 다. 조회와 drain 도 `dva ci` 아래 한 묶음
+- 요청 입구는 사용자 결정대로 `dva ci` 의 `--queue` 다. 조회·창 질의·drain 도 `dva ci` 아래 한 묶음
   `dva ci queue` 에 둔다. 까닭은 셋이다.
   - 요청이 만드는 것은 CI 프로필 실행과 그 CI 영수증이다. 같은 성격의 읽기 전용 조회(`dva ci status`·
     `logs`·`history`)가 `dva ci` 아래 있고, ADR-0013 9절의 가드 예외 목록도 그 이름들이다.
@@ -85,7 +85,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
 - 가드(devenv TASK-215 범위 3)가 고정 꼴로 허용할 이름은 `dva ci … --queue`(`--wait` 없음),
   `dva ci queue list`, `dva ci queue show <요청 ID>` 다. `dva ci queue drain` 은 쌓인 테스트를 띄우므로 옵션과
   상관없이 거절한다(devenv TASK-220 은 cobra 가 하위 명령을 찾는 방식으로 읽는다). 에이전트는 drain 을
-  부르지 않는다.
+  부르지 않는다. `dva ci queue window`(아래 «창 질의»)는 읽기 전용이라 옵션과 상관없이 조회로 허용한다.
 
 ### 입구 `dva ci --queue`
 
@@ -271,6 +271,14 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   - 요청 입구와 기다림 끝의 넘김은 636 의 열쇠 함수(`requestKey`, `:91`)를 부른다. 그 함수가 지금 내보내지
     않고 attestation 에서 head 와 더러움을 읽으므로, 636 이 head 와 «깨끗함» 을 인자로 받는 내보낸 꼴을 둔다
     («동기 경로와 같이 쓰는 것»). 비동기 요청은 커밋을 돌리므로 10번째 원소가 없다.
+  - 열쇠의 `env_file` 내용은 drain 이 돌릴 내용이어야 한다. 636 `requestKey` 는 작업 사본의 파일을 읽는다
+    (`os.ReadFile`, `:136–141`). `--head` 없는 요청은 «입구» 의 6 이 추적 파일의 변경을 막아 작업 사본과 head
+    가 같다. `--head <커밋>` 이면 꼭대기 안 `env_file` 은 head 에 커밋된 파일만 받으므로(«head 에 없는 입력»
+    은 `ignored_input`), 그 내용은 `<head>:<꼭대기 기준 경로>` blob 의 sha256 이다(위 `cat-file` 질의의 blob
+    을 `cat-file blob` 으로 읽는다). 위치도 head 에서 링크를 따라간 경로다(`--follow-symlinks`). 꼭대기 밖 파일은
+    작업 사본에서 읽는다(drain 도 같은 파일을 읽는다). 그래서 내보낸 열쇠 꼴은 부르는 쪽이 `EnvFileState`
+    목록을 넘길 수 있어야 한다. 깨끗한 작업 트리에서 `--head` 가 HEAD 와 같으면 두 방법의 열쇠가 같아 동기
+    경로와 합쳐진다.
   - drain 은 열쇠를 다시 만들지 않고 레코드의 열쇠를 쓴다. 레코드의 설정 경로와 `env_file` 목록은 열쇠와
     따로 «요청 기록» 의 글자 경로 L 과 그때의 내용 sha256 으로 남긴다. 그것은 drain 의 `config_drift`·
     `env_file_drift` 판정용이다. 열쇠의 위치(링크를 푼 경로)와 판정의 위치(글자 경로)는 쓰임이 달라 둘 다
@@ -361,6 +369,33 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   2·5 는 `requestExit` 로 낸다(문서 하나, 실패 봉투 없음). cobra 인자 오류(`show` 의 인자 개수)는 지금처럼
   1 이고 루트의 실패 처리를 따른다.
 
+### 창 질의 `dva ci queue window`
+
+ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 창 판정을 dva 에 묻게 하고, 그 명령의
+이름을 이 카드에 맡겼다. devenv 가 창 표와 DST 규칙을 bash 로 다시 만들지 않게 하려는 것이다.
+
+- 꼴: `dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-timeout <기간>
+  [--schedule <경로>]`. 기간 플래그의 이름과 뜻은 `dva resource run` 의 같은 이름 플래그
+  (`internal/cli/resource.go:286–291`)와 같다. 그래서 예약 실행기는 그 단계를 감쌀 `dva resource run` 에 줄
+  값을 그대로 넘긴다. schedule 경로는 `--schedule`, 없으면 `DVA_CI_SCHEDULE` 다(drain 과 같다).
+- 판정은 drain·`--wait` 와 같은 636 함수다. `ReadSchedule` → `EffectiveLimit(ProfileLimits{Timeout:
+  execution-timeout, WaitTimeout: wait-timeout})` 로 L → `Gate(지금, class == heavy, L, SampleHost())`. 이
+  명령은 창·한계 계산을 따로 두지 않는다. `grace` 는 schedule 에서 오므로 예약 실행기는 그 값을 몰라도 된다.
+- 문서(`--json` 이면 한 줄 JSON): `start`, `mode`(`open`·`load`·`focus`), `reason`(보류 까닭, 시작 가능이면
+  없음), `effective_limit`(L), `next_focus_start`(B, 636 이 내보낼 함수, «636 에 필요한 것»), `host`
+  (`load5`·`cpus`·`swap_used`, 읽지 못했으면 오류 글).
+- 읽기 전용이다. policy·프로젝트 설정·요청 레코드를 읽지 않고, lease·상태·파일을 바꾸지 않으며, 단계를
+  띄우지 않고 기다리지 않는다. 읽는 것은 schedule 파일과 호스트 표본뿐이다. 그래서 가드가 조회로 허용한다
+  («이름과 자리»). 대답은 그 순간의 것이고 자리를 잡아 두지 않는다. 실제 입장은 그 뒤의 `dva resource run
+  --queue-share` 가 한다(«CPU 몫»).
+- 종료 코드(0 이 아니면 예약 실행기는 시작하지 않는다):
+  - 0: 지금 시작할 수 있음.
+  - 1: 보류(문서의 `reason`). 판정은 됐다.
+  - 2(상태 `rejected`): schedule 을 읽지 못했거나 잘못됨(`schedule_error`), `--class`·기간 값이 없거나
+    잘못됨(`invalid_request`). 플래그 값 검사는 `RunE` 안에서 해 타입 종료로 낸다.
+  1·2 는 `requestExit` 로 낸다(문서 하나). cobra 인자 오류만 타입 없는 1 이다.
+- 이름 `window` 는 ADR-0013 의 «창» 이다. `dva ci queue` 묶음 안이므로 예약 프로필 이름은 늘지 않는다.
+
 ### 동기 경로와 같이 쓰는 것
 
 TASK-636 과 나눈 일이다(2026-12-04 합의, ADR-0013 1·9절, Consequences «dva 카드 정합»). 이 카드는 636 이
@@ -410,9 +445,10 @@ TASK-636 과 나눈 일이다(2026-12-04 합의, ADR-0013 1·9절, Consequences 
   «CPU 몫»). 이 필드는 이 카드가 더하고 636 이 켠다.
 - **636 에 필요한 것(지금 없는 것).** 이름은 636 이 정한다.
   - 열쇠 함수의 내보낸 꼴: `requestKey`(`requestkey.go:91`)는 내보내지 않고 head·더러움을 attestation 에서
-    읽는다. 요청 입구(`--head` 포함)와 넘김이 head 와 «깨끗함» 을 인자로 줄 수 있어야 한다.
+    읽고, `env_file` 의 위치와 내용을 작업 사본에서 잰다. 요청 입구(`--head` 포함)와 넘김이 head, «깨끗함»,
+    `EnvFileState` 목록(«요청 기록» 의 `--head` 규칙)을 인자로 줄 수 있어야 한다. `Digest` 는 그대로 쓴다.
   - 다음 `focus` 시작 B: `nextFocusStart`(`schedule.go:307`)와 `modeAt`(`:286`)은 내보내지 않는다. drain 은
-    열린 창의 W(«창 경계»)와 벽시계 감시에 B 가 필요하다.
+    열린 창의 W(«창 경계»)와 벽시계 감시에, `dva ci queue window` 는 출력에 B 가 필요하다.
   - 가장 긴 연속 비-`focus` 구간: 없다. drain 의 `exceeds_window` 판정에 쓴다. drain 이 `Windows` 문자열로
     따로 계산하면 `wallInstant`(`:197–218`)의 DST 규칙을 베끼게 된다.
   - flight 함수: `waitLock`·`releaseLock`·`writeFlight`·`readFlight`·`joinFlight`·`flightRecord`·
@@ -455,7 +491,13 @@ admission 안에 셋을 더한다. 코어 수 선언, 코어 몫, 점수 몫이�
     플래그 옆). 대기열 몫에 참가하는 표시 `--queue-share` 도 더한다. `--cpu` 는 `--queue-share` 와 함께만
     받는다(사람 실행에는 상한이 없으므로 선언이 뜻이 없다). 예약 실행기의 dva 프로필이 아닌 단계
     (localisation·bindings)를 `dva resource run --queue-share --class <c> --cpu <n>` 로 감싸는 일은 devenv
-    TASK-215 범위 4 다(ADR-0013 1절).
+    TASK-215 범위 4 다(ADR-0013 1절). 시작 전에 `dva ci queue window` 로 창을 묻는다(«창 질의»).
+  - 중첩 입장 거절은 그대로 둔다. `dva resource run` lease 안에서 부른 `dva ci <profile>`(admission 이 있는
+    프로필)은 지금처럼 «nested resource admission is unsupported» 로 거절된다(`internal/cirun/cirun.go:97–99`,
+    `dva resource run` 안의 `dva resource run` 은 `internal/cli/resource.go:60–62`, ADR-0006 6항 «검증된 상속이
+    없는 중첩 admission … fail-closed로 거부»). 그래서 `--queue-share` 는 dva 프로필이 아닌 단계만 감싸고,
+    예약 실행기의 dva 프로필은 감싸지 않고 `dva ci <profile> --queue` 로 대기열에 넣는다. drain 은
+    `DVA_RESOURCE_SUPERVISED` 가 있으면 시작하지 않는다(«drain 한 번» 1).
   - 선언이 없으면 light 는 1코어, heavy 는 코어 몫 전체다(ADR-0013 3절). 작업마다 선언하므로 가벼운 작업은
     여럿, 무거운 작업은 적게 동시에 돈다(«작업스펙에 따라 조율»). 짧고 가벼운 프로필을 `class: light` 와 작은
     `cores` 로 다시 선언하는 일은 ADR-0013 Consequences «분류의 틈» 대로 이 카드의 후속이다.
@@ -924,13 +966,16 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 
 - [ ] 비동기 입구와 그 플래그·거절 순서가 문서에 적힌다 | verify: `rg -q -F 'dva ci <profile> --queue' docs/ci-queue.md`
 - [ ] 대기 목록 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue list' docs/ci-queue.md`
+- [ ] 창 질의 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue window' docs/ci-queue.md`
+- [ ] `dva ci queue window` 는 636 의 `ReadSchedule`·`EffectiveLimit`·`Gate`·`SampleHost` 로만 판정하고, schedule 과 호스트 표본 밖의 것을 읽지 않고 아무것도 바꾸지 않으며, 시작 가능 0·보류 1·schedule 이나 인자 오류 2 를 문서와 함께 낸다 | verify: human — 코드 검토와 창 질의 시험의 실행 기록을 확인한다
+- [ ] `dva resource run` lease 안의 admission `dva ci <profile>` 은 지금처럼 중첩 입장으로 거절된다 | verify: human — 중첩 입장 시험의 실행 기록을 확인한다
 - [ ] 요청 조회 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue show' docs/ci-queue.md`
 - [ ] drain 의 CLI·종료 코드가 문서에 적힌다 | verify: `rg -q -F 'dva ci queue drain' docs/ci-resource-admission.md`
 - [ ] 대기열의 코어 몫과 점수 몫이 문서에 적힌다 | verify: `rg -q -F 'QueueCoreShare' docs/ci-resource-admission.md`
 - [ ] 프로필의 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F 'admission.cores' docs/ci-resource-admission.md`
 - [ ] `dva resource run` 의 대기열 몫 참가와 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F -e '--cpu' docs/ci-resource-admission.md`
 - [ ] 기다림 끝의 넘김이 문서에 적힌다 | verify: `rg -q -F 'queue_wait_ended' docs/ci-queue.md`
-- [ ] 둘째 기다림 명령이 없다(요청 ID 로 기다리는 하위 명령을 두지 않음) | verify: human — `dva ci queue --help` 의 하위 명령이 `list`·`show`·`drain` 뿐이고 `dva resource --help` 에 `wait` 가 없음을 확인한다
+- [ ] 둘째 기다림 명령이 없다(요청 ID 로 기다리는 하위 명령을 두지 않음) | verify: human — `dva ci queue --help` 의 하위 명령이 `list`·`show`·`window`·`drain` 뿐이고 `dva resource --help` 에 `wait` 가 없음을 확인한다
 - [ ] `queue` 가 예약 프로필 이름이다 | verify: `rg -q -F '"queue"' internal/config/ci.go`
 - [ ] `--wait` 없는 `--queue` 는 어떤 프로필 단계도 시작하지 않고 supervisor 로 넘기지 않으며, 레코드는 `statedir.HostRoot()` 아래에 잠금과 rename 으로 쓰인다 | verify: human — 단위 시험의 실행 기록을 확인한다(시험은 대기열·CI·사용자가 돌린다)
 - [ ] 플래그 모양 오류(`--queue=false`, `--queue` 없는 `--wait`·`--head`·`--rerun`, `--queue` 와 `--lookup`·`--dry-run`·`--plan`·`--static-only`·`--project`, `--wait` 와 `--head`·`--rerun`)는 문서 없는 1 이고, `DVA_FILE`·중첩 표시는 `invalid_request`(2), `--head` 없이 추적 파일이 바뀐 작업 트리는 `dirty_worktree`(2), `admission` 블록이 없는 프로필은 `admission_required`(2)이며, root 는 현재 디렉터리에서 찾은 설정 파일의 디렉터리다 | verify: human — 입구 시험의 사례와 실행 기록을 확인한다
