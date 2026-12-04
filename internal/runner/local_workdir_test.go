@@ -75,6 +75,10 @@ func TestLocalRunnerEmptyWorkdirUsesEnvironment(t *testing.T) {
 	cfg, root := workdirFixture(t)
 	elsewhere := t.TempDir()
 	t.Chdir(elsewhere)
+	caller, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
 	child := filepath.Join(root, "sub")
 	env := config.NewEnvironment(nil, child, root)
 	out := filepath.Join(root, "pwd-default.txt")
@@ -84,6 +88,10 @@ func TestLocalRunnerEmptyWorkdirUsesEnvironment(t *testing.T) {
 	}
 	if err := r.Execute(env); err != nil {
 		t.Fatalf("Execute: %v", err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil || cwd != caller {
+		t.Fatalf("caller working directory changed from %q to %q: %v", caller, cwd, err)
 	}
 	got, err := os.ReadFile(out)
 	if err != nil {

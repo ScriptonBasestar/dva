@@ -138,9 +138,10 @@ func supervise(d *deadline.Deadline, c *exec.Cmd) error {
 // replaceSupervised stands in for syscall.Exec when DVA_DEADLINE is set: DVA
 // cannot bound a process image it has replaced itself with, so it stays the
 // parent and reports the child's exit status as its own.
-func replaceSupervised(d *deadline.Deadline, binary string, cmdLine, environ []string) error {
+func replaceSupervised(d *deadline.Deadline, binary, dir string, cmdLine, environ []string) error {
 	c := exec.Command(binary, cmdLine[1:]...)
 	c.Args = cmdLine
+	c.Dir = dir
 	c.Env = environ
 	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err := supervise(d, c)

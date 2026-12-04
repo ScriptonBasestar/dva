@@ -2,10 +2,12 @@ package exec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -18,13 +20,17 @@ import (
 // ExecReplace replaces the current process with the given command.
 // Equivalent to Ruby's Kernel.exec.
 func ExecReplace(env *config.Environment, cmd string, args []string, shell bool) error {
+	return ExecReplaceInDir(env, "", cmd, args, shell)
+}
+
+func ExecReplaceInDir(env *config.Environment, dir, cmd string, args []string, shell bool) error {
 	cmdLine := buildCommandLine(env, cmd, args, shell)
 
 	if Debug {
 		slog.Debug("exec replacing process", "command", strings.Join(cmdLine, " "))
 	}
 
-	return ExecReplaceArgv(cmdLine, env.EnvSlice())
+	return execReplaceArgvInDir(dir, cmdLine, env.EnvSlice())
 }
 
 // ExecReplaceArgv preserves already-parsed arguments, without shell or config interpolation.
@@ -36,22 +42,51 @@ func ExecReplace(env *config.Environment, cmd string, args []string, shell bool)
 // expired deadline is refused: it stays in the terminal's foreground group and is not
 // deadline-supervised (see Run).
 func ExecReplaceArgv(cmdLine, environ []string) error {
+	return execReplaceArgvInDir("", cmdLine, environ)
+}
+
+func execReplaceArgvInDir(dir string, cmdLine, environ []string) (err error) {
 	if len(cmdLine) == 0 {
 		return fmt.Errorf("empty command")
-	}
-	binary, err := exec.LookPath(cmdLine[0])
-	if err != nil {
-		return fmt.Errorf("command not found: %s", cmdLine[0])
 	}
 	d, err := deadline.Start(time.Now())
 	if err != nil {
 		return err
 	}
-	if d != nil {
-		if !interactiveStdin(os.Stdin) {
-			return replaceSupervised(d, binary, cmdLine, environ)
+	if d != nil && !interactiveStdin(os.Stdin) {
+		path := cmdLine[0]
+		if dir != "" && strings.ContainsRune(path, os.PathSeparator) && !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
 		}
+		binary, err := exec.LookPath(path)
+		if err != nil {
+			return fmt.Errorf("command not found: %s", cmdLine[0])
+		}
+		return replaceSupervised(d, binary, dir, cmdLine, environ)
+	}
+	if d != nil {
 		noteInteractiveBypass()
+	}
+	if dir != "" {
+		// syscall.Exec inherits the process directory. Restore it if replacement
+		// fails, using a directory descriptor in case the original path moved.
+		caller, err := os.Open(".")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = caller.Close() }()
+		if err := os.Chdir(dir); err != nil {
+			return fmt.Errorf("workdir %q: %w", dir, err)
+		}
+		defer func() {
+			if restoreErr := caller.Chdir(); restoreErr != nil {
+				err = errors.Join(err, fmt.Errorf("restore caller working directory: %w", restoreErr))
+			}
+		}()
+	}
+	binary, err := exec.LookPath(cmdLine[0])
+	if err != nil {
+		return fmt.Errorf("command not found: %s", cmdLine[0])
 	}
 	return replaceProcess(binary, cmdLine, environ)
 }
@@ -255,12 +290,16 @@ func SplitCommand(cmd string) []string {
 // ExecSequential runs multiple commands as subprocesses in order.
 // Stops and returns an error on first failure.
 func ExecSequential(env *config.Environment, cmds []string, shell bool) error {
+	return ExecSequentialInDir(env, "", cmds, shell)
+}
+
+func ExecSequentialInDir(env *config.Environment, dir string, cmds []string, shell bool) error {
 	for _, cmd := range cmds {
 		cmd = strings.TrimSpace(cmd)
 		if cmd == "" {
 			continue
 		}
-		if err := ExecSubprocess(env, cmd, nil, shell); err != nil {
+		if err := ExecSubprocessInDir(env, dir, cmd, nil, shell); err != nil {
 			return err
 		}
 	}
@@ -271,6 +310,10 @@ func ExecSequential(env *config.Environment, cmds []string, shell bool) error {
 // The temporary file is removed after execution.
 // If the script does not begin with a shebang (#!), #!/bin/sh is prepended automatically.
 func ExecScriptInline(env *config.Environment, script string) error {
+	return ExecScriptInlineInDir(env, "", script)
+}
+
+func ExecScriptInlineInDir(env *config.Environment, dir, script string) error {
 	f, err := os.CreateTemp("", "dva-script-*.sh")
 	if err != nil {
 		return fmt.Errorf("creating temp script: %w", err)
@@ -304,15 +347,18 @@ func ExecScriptInline(env *config.Environment, script string) error {
 		return fmt.Errorf("chmod temp script: %w", err)
 	}
 
-	return ExecSubprocess(env, f.Name(), nil, false)
+	return ExecSubprocessInDir(env, dir, f.Name(), nil, false)
 }
 
 // ExecScriptFile runs an external shell script file.
-func ExecScriptFile(env *config.Environment, path string) error {
+func ExecScriptFileInDir(env *config.Environment, dir, path string) error {
+	if !filepath.IsAbs(path) && dir != "" {
+		path = filepath.Join(dir, path)
+	}
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("script_file %q: %w", path, err)
 	}
-	return ExecSubprocess(env, path, nil, false)
+	return ExecSubprocessInDir(env, dir, path, nil, false)
 }
 
 // Debug enables debug logging for exec operations.

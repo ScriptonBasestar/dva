@@ -31,7 +31,7 @@ func (r *LocalRunner) Execute(env *config.Environment) error {
 func (r *LocalRunner) runForm(env *config.Environment, form execForm) error {
 	cmd := r.Cmd
 
-	// script_file is resolved before the chdir below so a relative path with no config in
+	// script_file is resolved before selecting the child directory so a relative path with no config in
 	// hand keeps meaning "relative to where dva was invoked", as it did before TASK-313.
 	scriptPath := cmd.ScriptFile
 	if form == formScriptFile && !filepath.IsAbs(scriptPath) {
@@ -42,30 +42,31 @@ func (r *LocalRunner) runForm(env *config.Environment, form execForm) error {
 		}
 	}
 
-	if err := r.enterWorkdir(env); err != nil {
+	dir, err := r.resolveWorkdir(env)
+	if err != nil {
 		return err
 	}
 
 	switch form {
 	case formSteps:
-		return r.executeSteps(env, cmd.Steps)
+		return r.executeSteps(env, dir, cmd.Steps)
 
 	case formScriptFile:
-		return dvaexec.ExecScriptFile(env, scriptPath)
+		return dvaexec.ExecScriptFileInDir(env, dir, scriptPath)
 
 	case formScript:
-		return dvaexec.ExecScriptInline(env, cmd.Script)
+		return dvaexec.ExecScriptInlineInDir(env, dir, cmd.Script)
 
 	case formCommandList:
 		// One subprocess per line, stopping at the first failure, and no arguments appended —
 		// this is the behaviour the other two runners are being brought to, so it is worth
 		// naming rather than leaving as whatever ExecSequential happens to do.
-		return dvaexec.ExecSequential(env, cmd.CommandLines, cmd.Shell)
+		return dvaexec.ExecSequentialInDir(env, dir, cmd.CommandLines, cmd.Shell)
 
 	case formCommand:
 		single := strings.TrimSpace(cmd.Command)
 		args := commandArgs(cmd)
-		return dvaexec.ExecReplace(env, single, args, cmd.Shell)
+		return dvaexec.ExecReplaceInDir(env, dir, single, args, cmd.Shell)
 
 	default:
 		return unhandledFormError("local", form)
@@ -75,114 +76,41 @@ func (r *LocalRunner) runForm(env *config.Environment, form execForm) error {
 // executeSteps runs ProvisionItems sequentially (reuses provision runner logic).
 // The loop lives in runStepLoop, shared with the compose and kubectl runners; this supplies only
 // the part that differs — how a step's run: commands reach the host.
-func (r *LocalRunner) executeSteps(env *config.Environment, steps []config.ProvisionItem) error {
-	return runStepLoop(env, r.Opts.Config, steps, func(cmds []string) error {
+func (r *LocalRunner) executeSteps(env *config.Environment, dir string, steps []config.ProvisionItem) error {
+	return runStepLoop(env, r.Opts.Config, dir, steps, func(cmds []string) error {
 		// Shell mode is unconditionally true here, as it has always been on this path: a step's
 		// run: string is written as a shell line, not as an argv.
-		return dvaexec.ExecSequential(env, cmds, true)
+		return dvaexec.ExecSequentialInDir(env, dir, cmds, true)
 	})
 }
 
-// enterWorkdir applies interaction.workdir for host execution (TASK-313).
-//
-// Every form ends in a subprocess or a process replacement, and the replacement (formCommand
-// via ExecReplace) cannot take a directory of its own, so the process's cwd is the one place
-// all five forms read it from. A relative workdir is anchored at the dva.yml directory, not at
-// the caller's cwd: the same `dva run x` must land in the same directory from any subfolder,
-// which is what the `cd sub && …` chains this replaces were approximating by hand.
-//
-// An empty workdir is not "stay wherever dva was invoked" for a child-owned route.
-// newOwnedConfigEnvironment already sets Environment.WorkDir to the child config directory
-// (and a root route to the caller cwd). The local runner is the executor that has to apply
-// that directory; provision steps already do, through runShellCommand.
-//
-// A missing directory is an error here rather than a chdir failure from deep inside exec: the
-// message names the declared value and where it resolved to, so a typo is visible as a typo.
-func (r *LocalRunner) enterWorkdir(env *config.Environment) error {
+// resolveWorkdir anchors explicit relative paths at the configuration directory.
+func (r *LocalRunner) resolveWorkdir(env *config.Environment) (string, error) {
 	dir := strings.TrimSpace(r.Cmd.Workdir)
 	if dir == "" {
-		return chdirDefault(env)
+		if env != nil {
+			dir = strings.TrimSpace(env.WorkDir())
+		}
+		if dir == "" {
+			return "", nil
+		}
 	}
 	resolved := dir
-	if !filepath.IsAbs(resolved) {
-		base := ""
-		if r.Opts.Config != nil {
-			base = r.Opts.Config.FileDir()
-		}
-		if base == "" || base == "." {
-			cwd, err := os.Getwd()
-			if err != nil {
-				return fmt.Errorf("workdir %q: resolving current directory: %w", dir, err)
-			}
-			base = cwd
-		}
-		resolved = filepath.Join(base, resolved)
+	if !filepath.IsAbs(resolved) && strings.TrimSpace(r.Cmd.Workdir) != "" && r.Opts.Config != nil {
+		resolved = filepath.Join(r.Opts.Config.FileDir(), resolved)
+	}
+	resolved, err := filepath.Abs(resolved)
+	if err != nil {
+		return "", fmt.Errorf("workdir %q: %w", dir, err)
 	}
 	info, err := os.Stat(resolved)
 	switch {
-	case err != nil && os.IsNotExist(err):
-		return fmt.Errorf("workdir %q: directory not found (resolved to %s)", dir, resolved)
+	case os.IsNotExist(err):
+		return "", fmt.Errorf("workdir %q: directory not found (resolved to %s)", dir, resolved)
 	case err != nil:
-		return fmt.Errorf("workdir %q: %w", dir, err)
+		return "", fmt.Errorf("workdir %q: %w", dir, err)
 	case !info.IsDir():
-		return fmt.Errorf("workdir %q: not a directory (resolved to %s)", dir, resolved)
+		return "", fmt.Errorf("workdir %q: not a directory (resolved to %s)", dir, resolved)
 	}
-	if err := os.Chdir(resolved); err != nil {
-		return fmt.Errorf("workdir %q: %w", dir, err)
-	}
-	return nil
-}
-
-// chdirDefault moves a host command into Environment.WorkDir when the interaction
-// declares no workdir. Root routes record the caller cwd there, so this is a no-op
-// for them. Child-owned routes record the child config directory.
-func chdirDefault(env *config.Environment) error {
-	if env == nil {
-		return nil
-	}
-	dir := strings.TrimSpace(env.WorkDir())
-	if dir == "" {
-		return nil
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("default workdir: resolving current directory: %w", err)
-	}
-	same, err := sameDirectory(cwd, dir)
-	if err != nil {
-		return err
-	}
-	if same {
-		return nil
-	}
-	info, err := os.Stat(dir)
-	switch {
-	case err != nil && os.IsNotExist(err):
-		return fmt.Errorf("default workdir %q: directory not found", dir)
-	case err != nil:
-		return fmt.Errorf("default workdir %q: %w", dir, err)
-	case !info.IsDir():
-		return fmt.Errorf("default workdir %q: not a directory", dir)
-	}
-	if err := os.Chdir(dir); err != nil {
-		return fmt.Errorf("default workdir %q: %w", dir, err)
-	}
-	return nil
-}
-
-func sameDirectory(left, right string) (bool, error) {
-	a, err := filepath.Abs(left)
-	if err != nil {
-		return false, fmt.Errorf("default workdir: %w", err)
-	}
-	b, err := filepath.Abs(right)
-	if err != nil {
-		return false, fmt.Errorf("default workdir: %w", err)
-	}
-	aResolved, aErr := filepath.EvalSymlinks(a)
-	bResolved, bErr := filepath.EvalSymlinks(b)
-	if aErr == nil && bErr == nil {
-		return aResolved == bResolved, nil
-	}
-	return a == b, nil
+	return resolved, nil
 }

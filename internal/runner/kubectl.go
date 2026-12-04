@@ -193,7 +193,7 @@ func (r *KubectlRunner) execPrefix(tty bool) []string {
 // and that difference is execEach, which a list `command:` runs through too. Steps and a list
 // are the same sequence with and without labels, so they had better not drift apart.
 func (r *KubectlRunner) executeSteps(env *config.Environment, steps []config.ProvisionItem) error {
-	return runStepLoop(env, r.Opts.Config, steps, func(cmds []string) error {
+	return runStepLoop(env, r.Opts.Config, "", steps, func(cmds []string) error {
 		return r.execEach(env, cmds)
 	})
 }

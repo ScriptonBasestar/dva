@@ -39,6 +39,10 @@ func hasStepKeys(step config.ProvisionItem) bool {
 // for it. provision.go returns immediately after each of these three, so a step that says "start
 // postgres" does not additionally fall through to some other key on the same item.
 func runComposeStepKeys(env *config.Environment, cfg *config.Config, step config.ProvisionItem) (bool, error) {
+	return runComposeStepKeysInDir(env, cfg, "", step)
+}
+
+func runComposeStepKeysInDir(env *config.Environment, cfg *config.Config, dir string, step config.ProvisionItem) (bool, error) {
 	var args []string
 	switch {
 	case len(step.ComposeUp) > 0:
@@ -57,12 +61,12 @@ func runComposeStepKeys(env *config.Environment, cfg *config.Config, step config
 	//
 	// No project override: these keys are reached from provision, which runs no container
 	// detection, so the config's project_name is the only name there is.
-	return true, execComposeStep(env, cfg, "", args)
+	return true, execComposeStepInDir(env, cfg, dir, "", args)
 }
 
 // runLegacyStepKeys executes `echo:` and then `cmd:`, matching provision.go's order. Neither key
 // short-circuits: an item may carry both, and provision.go runs both.
-func runLegacyStepKeys(env *config.Environment, step config.ProvisionItem) error {
+func runLegacyStepKeys(env *config.Environment, dir string, step config.ProvisionItem) error {
 	if step.Echo != "" {
 		fmt.Printf("    %s\n", step.Echo)
 	}
@@ -71,5 +75,5 @@ func runLegacyStepKeys(env *config.Environment, step config.ProvisionItem) error
 	}
 	fmt.Printf("    $ %s\n", step.Cmd)
 	// shell=true is what makes this equivalent to provision.go's runShellCommand (`sh -c`).
-	return dvaexec.ExecSequential(env, []string{step.Cmd}, true)
+	return dvaexec.ExecSubprocessInDir(env, dir, step.Cmd, nil, true)
 }

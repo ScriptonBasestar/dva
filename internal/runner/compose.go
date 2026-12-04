@@ -75,9 +75,13 @@ func execCompose(env *config.Environment, cfg *config.Config, projectOverride st
 // which replaced the process on the first command and left every later step unreachable —
 // silently, with exit 0. See TASK-091. LocalRunner has always drawn this same distinction.
 func execComposeStep(env *config.Environment, cfg *config.Config, projectOverride string, args []string) error {
+	return execComposeStepInDir(env, cfg, "", projectOverride, args)
+}
+
+func execComposeStepInDir(env *config.Environment, cfg *config.Config, dir, projectOverride string, args []string) error {
 	composeCmd, fullArgs, err := composeArgv(env, cfg, projectOverride, args)
 	if err != nil {
 		return err
 	}
-	return dvaexec.ExecSubprocess(env, composeCmd, fullArgs, false)
+	return dvaexec.ExecSubprocessInDir(env, dir, composeCmd, fullArgs, false)
 }

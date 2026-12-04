@@ -17,7 +17,7 @@ import (
 //
 // execCommands receives every non-empty `run:` string of the step at once; a runner that must
 // issue them one at a time loops inside its own callback.
-func runStepLoop(env *config.Environment, cfg *config.Config, steps []config.ProvisionItem, execCommands func(cmds []string) error) error {
+func runStepLoop(env *config.Environment, cfg *config.Config, hostDir string, steps []config.ProvisionItem, execCommands func(cmds []string) error) error {
 	// Said once, before any step runs, rather than once per marked step: the key is a property
 	// of how the list is scheduled, so repeating it per step would grow with the config while
 	// telling the author nothing new. It is printed here rather than left to `validate` because
@@ -66,7 +66,7 @@ func runStepLoop(env *config.Environment, cfg *config.Config, steps []config.Pro
 		}
 		// A compose key stands in for the entire step, exactly as it does on the provision path:
 		// provision.go returns immediately after each one rather than falling through.
-		handled, err := runComposeStepKeys(env, cfg, step)
+		handled, err := runComposeStepKeysInDir(env, cfg, hostDir, step)
 		if err != nil {
 			return fmt.Errorf("step %q failed: %w", label, err)
 		}
@@ -77,7 +77,7 @@ func runStepLoop(env *config.Environment, cfg *config.Config, steps []config.Pro
 			return fmt.Errorf("step %q failed: %w", label, err)
 		}
 		// After run:, matching provision.go's ordering — an item may carry both.
-		if err := runLegacyStepKeys(env, step); err != nil {
+		if err := runLegacyStepKeys(env, hostDir, step); err != nil {
 			return fmt.Errorf("step %q failed: %w", label, err)
 		}
 	}

@@ -92,7 +92,7 @@ func (r *DockerComposeRunner) executeSteps(env *config.Environment, steps []conf
 	// Ensure container state is detected once up front.
 	r.autoDetectComposeMethod(env)
 
-	return runStepLoop(env, r.Opts.Config, steps, func(cmds []string) error {
+	return runStepLoop(env, r.Opts.Config, "", steps, func(cmds []string) error {
 		return r.execEach(env, cmds)
 	})
 }
