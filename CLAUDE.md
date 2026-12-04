@@ -1,13 +1,13 @@
 # DVA — Dev Virtual Auto
 
 개발 환경 구성을 일관되게 선언하고, 암호화된 설정과 함께 가상환경부터 네이티브까지
-실행·테스트하는 도구. 기능 채택 기준은 `SOUL.md`, 제품 범위는 `PRODUCT.md`가 소유한다.
+실행·테스트하는 도구. 기능 채택 기준은 `SOUL.yaml`, 제품 범위는 `PRODUCT.md`가 소유한다.
 
 ## Documentation
 
 문서 또는 설계 작업 전 `AGENTS.md`의 **Documentation Ownership**을 따릅니다.
 
-- 철학과 판단 기준: `SOUL.md`
+- 철학과 판단 기준: `SOUL.yaml`
 - 제품 가치와 범위: `PRODUCT.md`
 - 구현 경계와 데이터 흐름: `ARCHITECTURE.md`
 

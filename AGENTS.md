@@ -6,7 +6,7 @@
 
 DVA는 개발 환경 구성을 일관되게 선언하고, 암호화된 설정과 함께 가상환경부터
 네이티브까지 실행·테스트하는 도구입니다. 새 기능의 채택은 먼저
-[SOUL.md의 기준](SOUL.md#기능을-채택하는-기준)과 [제품 범위](PRODUCT.md#product-boundaries)에
+[SOUL.yaml의 기능 채택 기준](SOUL.yaml)과 [제품 범위](PRODUCT.md#product-boundaries)에
 대조합니다. 아래 저장소 운영 규칙은 제품 기능이나 제품 목표를 정의하지 않습니다.
 
 - `stack` = 재사용 가능한 실행 대상 선언
@@ -23,8 +23,8 @@ DVA는 개발 환경 구성을 일관되게 선언하고, 암호화된 설정과
 
 | Need | Loading Order |
 |------|---------------|
-| 제품 판단 | `SOUL.md` → `PRODUCT.md` |
-| 아키텍처·구현 | `SOUL.md` → `PRODUCT.md` → `ARCHITECTURE.md` |
+| 제품 판단 | `SOUL.yaml` → `PRODUCT.md` |
+| 아키텍처·구현 | `SOUL.yaml` → `PRODUCT.md` → `ARCHITECTURE.md` |
 | 사용법 | `README.md` → `USAGE.md` |
 | 릴리스·작업 계획 | `PRODUCT.md` → `ROADMAP.md` → `tasks/README.md` |
 | 코드 작업 | `AGENTS.md` → `ARCHITECTURE.md` → 해당 소스 |
@@ -33,7 +33,7 @@ DVA는 개발 환경 구성을 일관되게 선언하고, 암호화된 설정과
 각 사실은 하나의 canonical document만 소유합니다.
 
 - `docs/README.md`: 설계 문서 분류와 읽는 순서
-- `SOUL.md`: Why, 핵심 신념, 변하지 않는 tradeoff
+- `SOUL.yaml`: Why, 핵심 신념, 변하지 않는 tradeoff
 - `PRODUCT.md`: What/Who, 사용자 가치, 제품 경계와 현재 상태
 - `ARCHITECTURE.md`: How, 컴포넌트 책임, 의존 방향, 데이터 흐름
 - `README.md`/`USAGE.md`: 설치, 시작, 사용자 레퍼런스
