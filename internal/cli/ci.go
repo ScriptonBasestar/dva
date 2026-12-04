@@ -23,7 +23,9 @@ var ciFresh bool
 var ciLookup bool
 var ciPlan bool
 var ciStaticOnly bool
+var ciQueue time.Duration
 var runCI = cirun.Run
+var runQueuedCI = cirun.RunQueued
 
 // The supervisor runs this same DVA binary, which honours DVA_DEADLINE itself, so the hand-off
 // replaces the process even under DVA_DEADLINE (after refusing an invalid or expired value).
@@ -63,7 +65,7 @@ var ciCmd = &cobra.Command{
 			return errors.New("--plan cannot be combined with CI execution or preview options")
 		}
 		if ciPlan {
-			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug"} {
+			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug", "queue"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--plan cannot be combined with --%s", name)
 				}
@@ -72,11 +74,17 @@ var ciCmd = &cobra.Command{
 		if ciLookup && dryRun {
 			return errors.New("--lookup and --dry-run are separate read-only operations")
 		}
+		if cmd.Flags().Changed("queue") && (ciLookup || dryRun) {
+			return errors.New("--queue applies to CI execution, not to --lookup or --dry-run")
+		}
+		if cmd.Flags().Changed("queue") && ciQueue <= 0 {
+			return errors.New("--queue requires a positive wait duration such as 30m")
+		}
 		if ciStaticOnly && (ciLookup || dryRun || ciFresh || ciProject != "" || ciSubproject != "") {
 			return errors.New("--static-only cannot be combined with CI execution or preview options")
 		}
 		if ciStaticOnly {
-			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug"} {
+			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug", "queue"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--static-only cannot be combined with --%s", name)
 				}
@@ -172,14 +180,24 @@ var ciCmd = &cobra.Command{
 			writer = cmd.ErrOrStderr()
 		}
 		opts.Output = writer
-		report, runErr := runCI(ctx, opts)
+		var report cirun.Report
+		var runErr error
+		if cmd.Flags().Changed("queue") {
+			report, runErr = runQueuedCI(ctx, opts, ciQueue)
+		} else {
+			report, runErr = runCI(ctx, opts)
+		}
 		runErr = markExternalDeadline(report, runErr)
 		if jsonOutput {
 			if err := output.PrintJSON(report); err != nil {
 				return err
 			}
 		} else if report.ID != "" {
-			_, printErr := fmt.Fprintf(cmd.OutOrStdout(), "CI %s: %s (%s)\n", report.ID, report.Status, report.Duration)
+			line := fmt.Sprintf("CI %s: %s (%s)", report.ID, report.Status, report.Duration)
+			if report.Queue != nil && report.Queue.Role == "joined" {
+				line += fmt.Sprintf(" joined after %s in queue", report.Queue.Waited)
+			}
+			_, printErr := fmt.Fprintln(cmd.OutOrStdout(), line)
 			runErr = errors.Join(runErr, printErr)
 		}
 		return runErr
@@ -224,6 +242,7 @@ func init() {
 	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
 	ciCmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "Run the registered host static provider independently of project CI commands")
 	ciCmd.Flags().BoolVar(&ciFresh, "fresh", false, "Execute all steps without result reuse; exports DVA_CI_FRESH=1 for project-owned test caches")
+	ciCmd.Flags().DurationVar(&ciQueue, "queue", 0, "Wait up to this long for the root and an identical run instead of failing busy; requires a profile with admission")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
 	ciCmd.AddCommand(&cobra.Command{

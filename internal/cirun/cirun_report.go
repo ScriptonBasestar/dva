@@ -178,6 +178,9 @@ type Report struct {
 	CompositionDepth                   int
 	Fresh                              bool
 	ExternalDeadline                   *ExternalDeadline
+	// Queue is set only on the report `dva ci --queue` returns; Run never sets it,
+	// so receipts on disk never carry it.
+	Queue *QueueObservation
 }
 
 func (r Report) MarshalJSON() ([]byte, error) {
@@ -203,13 +206,14 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		CompositionDepth int                     `json:"composition_depth,omitempty"`
 		Fresh            bool                    `json:"fresh,omitempty"`
 		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
+		Queue            *QueueObservation       `json:"queue,omitempty"`
 	}
 	var duration *string
 	if r.Status != "waiting" {
 		value := r.Duration.String()
 		duration = &value
 	}
-	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline})
+	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline, r.Queue})
 }
 
 func (r *Report) UnmarshalJSON(data []byte) error {
@@ -235,6 +239,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		CompositionDepth int                     `json:"composition_depth,omitempty"`
 		Fresh            bool                    `json:"fresh,omitempty"`
 		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
+		Queue            *QueueObservation       `json:"queue,omitempty"`
 	}
 	var in wire
 	if err := json.Unmarshal(data, &in); err != nil {
@@ -252,7 +257,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline}
+	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline, Queue: in.Queue}
 	return nil
 }
 
