@@ -59,7 +59,7 @@ var packagePattern = regexp.MustCompile(`^github\.com/ScriptonBasestar/dva/[A-Za
 var testPattern = regexp.MustCompile(`^Test[A-Za-z0-9_]+(?:/[A-Za-z0-9_.=,:+-]+)*$`)
 
 // Run executes one previously recorded failure or returns its stored verdict.
-func Run(ctx context.Context, id, root string, stdout, stderr io.Writer) (Result, error) {
+func Run(ctx context.Context, id, root string, stdout, stderr io.Writer) (result Result, retErr error) {
 	started := time.Now()
 	ctx, deadlineCancel := context.WithTimeout(ctx, budget)
 	defer deadlineCancel()
@@ -77,7 +77,7 @@ func Run(ctx context.Context, id, root string, stdout, stderr io.Writer) (Result
 	if err != nil {
 		return Result{}, err
 	}
-	defer lock.Close()
+	defer func() { retErr = errors.Join(retErr, lock.Close()) }()
 
 	var ev evidence
 	if err := readPrivateJSON(filepath.Join(host, "ci-retry-evidence", id+".json"), &ev); err != nil {
@@ -284,7 +284,7 @@ func (o *testObserver) Write(p []byte) (int, error) {
 	for len(p) > 0 {
 		line, rest, found := bytes.Cut(p, []byte{'\n'})
 		if o.pending.Len()+len(line) > 1024*1024 {
-			return 0, errors.New("Go test event exceeds 1 MiB")
+			return 0, errors.New("go test event exceeds 1 MiB")
 		}
 		o.pending.Write(line)
 		if !found {

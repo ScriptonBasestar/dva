@@ -22,13 +22,11 @@ func privateDir(path string) (*os.File, error) {
 	f := os.NewFile(uintptr(fd), path)
 	stat, err := f.Stat()
 	if err != nil {
-		f.Close()
-		return nil, err
+		return nil, errors.Join(err, f.Close())
 	}
 	owner, ok := stat.Sys().(*syscall.Stat_t)
 	if !ok || owner.Uid != uint32(os.Getuid()) || stat.Mode().Perm() != 0700 {
-		f.Close()
-		return nil, errors.New("retry directory is not private and owned")
+		return nil, errors.Join(errors.New("retry directory is not private and owned"), f.Close())
 	}
 	return f, nil
 }
@@ -41,7 +39,7 @@ func acquireLock(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	fd, err := unix.Openat(int(dir.Fd()), "retry.lock", unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, err
@@ -49,33 +47,30 @@ func acquireLock(path string) (*os.File, error) {
 	f := os.NewFile(uintptr(fd), path+"/retry.lock")
 	info, err := f.Stat()
 	if err != nil {
-		f.Close()
-		return nil, err
+		return nil, errors.Join(err, f.Close())
 	}
 	owner, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || owner.Uid != uint32(os.Getuid()) || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-		f.Close()
-		return nil, errors.New("invalid retry lock")
+		return nil, errors.Join(errors.New("invalid retry lock"), f.Close())
 	}
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("retry host slot unavailable: %w", err)
+		return nil, errors.Join(fmt.Errorf("retry host slot unavailable: %w", err), f.Close())
 	}
 	return f, nil
 }
 
-func readPrivateJSON(path string, target any) error {
+func readPrivateJSON(path string, target any) (retErr error) {
 	dir, err := privateDir(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { retErr = errors.Join(retErr, dir.Close()) }()
 	fd, err := unix.Openat(int(dir.Fd()), filepath.Base(path), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
 	}
 	f := os.NewFile(uintptr(fd), path)
-	defer f.Close()
+	defer func() { retErr = errors.Join(retErr, f.Close()) }()
 	info, err := f.Stat()
 	if err != nil {
 		return err
@@ -95,12 +90,12 @@ func readPrivateJSON(path string, target any) error {
 	return nil
 }
 
-func writePrivateJSON(path string, v any) error {
+func writePrivateJSON(path string, v any) (retErr error) {
 	dir, err := privateDir(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { retErr = errors.Join(retErr, dir.Close()) }()
 	payload, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -110,14 +105,16 @@ func writePrivateJSON(path string, v any) error {
 		return err
 	}
 	name := tmp.Name()
-	defer os.Remove(name)
+	defer func() {
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
 	if _, err := tmp.Write(payload); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {
 		return err
