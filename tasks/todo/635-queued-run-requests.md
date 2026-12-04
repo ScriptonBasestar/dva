@@ -272,9 +272,10 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     않고 attestation 에서 head 와 더러움을 읽으므로, 636 이 head 와 «깨끗함» 을 인자로 받는 내보낸 꼴을 둔다
     («동기 경로와 같이 쓰는 것»). 비동기 요청은 커밋을 돌리므로 10번째 원소가 없다.
   - 열쇠의 `env_file` 내용은 drain 이 돌릴 내용이어야 한다. 636 `requestKey` 는 작업 사본의 파일을 읽는다
-    (`os.ReadFile`, `:136–141`). `--head` 없는 요청은 «입구» 의 6 이 추적 파일의 변경을 막아 작업 사본과 head
-    가 같다. `--head <커밋>` 이면 꼭대기 안 `env_file` 은 head 에 커밋된 파일만 받으므로(«head 에 없는 입력»
-    은 `ignored_input`), 그 내용은 `<head>:<꼭대기 기준 경로>` blob 의 sha256 이다(위 `cat-file` 질의의 blob
+    (`os.ReadFile`, `:136–141`). 꼭대기 안 `env_file` 은 모든 요청에서 head 에 커밋된 파일만 받는다. 무시된
+    `.env` 처럼 head 에 없는 파일은 «head 에 없는 입력» 이라 `ignored_input` 이다(위 분류). `--head` 없는
+    요청은 «입구» 의 6 이 추적 파일의 변경을 막으므로 그 파일의 작업 사본과 head 가 같다. `--head <커밋>` 이면
+    작업 사본이 다를 수 있으므로 그 내용은 `<head>:<꼭대기 기준 경로>` blob 의 sha256 이다(위 `cat-file` 질의의 blob
     을 `cat-file blob` 으로 읽는다). 위치도 head 에서 링크를 따라간 경로다(`--follow-symlinks`). 꼭대기 밖 파일은
     작업 사본에서 읽는다(drain 도 같은 파일을 읽는다). 그래서 내보낸 열쇠 꼴은 부르는 쪽이 `EnvFileState`
     목록을 넘길 수 있어야 한다. 깨끗한 작업 트리에서 `--head` 가 HEAD 와 같으면 두 방법의 열쇠가 같아 동기
@@ -388,12 +389,17 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
   띄우지 않고 기다리지 않는다. 읽는 것은 schedule 파일과 호스트 표본뿐이다. 그래서 가드가 조회로 허용한다
   («이름과 자리»). 대답은 그 순간의 것이고 자리를 잡아 두지 않는다. 실제 입장은 그 뒤의 `dva resource run
   --queue-share` 가 한다(«CPU 몫»).
+- policy 를 읽지 않으므로 `CheckPolicy`(`try_wait` 와 `aging_interval`)는 하지 않는다. `try_wait` 는 drain 만
+  쓰므로 일부러 뺀다. 그래서 drain 이 2 로 거절할 schedule 에도 이 명령은 판정을 낼 수 있다.
 - 종료 코드(0 이 아니면 예약 실행기는 시작하지 않는다):
   - 0: 지금 시작할 수 있음.
-  - 1: 보류(문서의 `reason`). 판정은 됐다.
+  - 6: 보류(문서의 `reason`). 판정은 됐다. 1 은 cobra 오류와 루트 실패(`internal/cli/root.go`)의 타입 없는
+    코드이고, 3·4·5 는 drain·조회가 다른 뜻으로 쓰므로 쓰지 않는다. 보류를 1 로 내면 `window` 가 없는 옛 dva
+    의 실패를 매일 밤 «보류» 로 읽어 조용히 돌지 않게 된다(MON-007 과 같은 실패).
   - 2(상태 `rejected`): schedule 을 읽지 못했거나 잘못됨(`schedule_error`), `--class`·기간 값이 없거나
     잘못됨(`invalid_request`). 플래그 값 검사는 `RunE` 안에서 해 타입 종료로 낸다.
-  1·2 는 `requestExit` 로 낸다(문서 하나). cobra 인자 오류만 타입 없는 1 이다.
+  2·6 은 `requestExit` 로 낸다(문서 하나). 0·2·6 밖의 코드는 판정이 아니라 실패이므로 예약 실행기는 실패로
+  기록한다.
 - 이름 `window` 는 ADR-0013 의 «창» 이다. `dva ci queue` 묶음 안이므로 예약 프로필 이름은 늘지 않는다.
 
 ### 동기 경로와 같이 쓰는 것
@@ -967,7 +973,7 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 - [ ] 비동기 입구와 그 플래그·거절 순서가 문서에 적힌다 | verify: `rg -q -F 'dva ci <profile> --queue' docs/ci-queue.md`
 - [ ] 대기 목록 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue list' docs/ci-queue.md`
 - [ ] 창 질의 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue window' docs/ci-queue.md`
-- [ ] `dva ci queue window` 는 636 의 `ReadSchedule`·`EffectiveLimit`·`Gate`·`SampleHost` 로만 판정하고, schedule 과 호스트 표본 밖의 것을 읽지 않고 아무것도 바꾸지 않으며, 시작 가능 0·보류 1·schedule 이나 인자 오류 2 를 문서와 함께 낸다 | verify: human — 코드 검토와 창 질의 시험의 실행 기록을 확인한다
+- [ ] `dva ci queue window` 는 636 의 `ReadSchedule`·`EffectiveLimit`·`Gate`·`SampleHost` 로만 판정하고, schedule 과 호스트 표본 밖의 것을 읽지 않고 아무것도 바꾸지 않으며, 시작 가능 0·보류 6·schedule 이나 인자 오류 2 를 문서와 함께 내며 `CheckPolicy` 는 하지 않는다 | verify: human — 코드 검토와 창 질의 시험의 실행 기록을 확인한다
 - [ ] `dva resource run` lease 안의 admission `dva ci <profile>` 은 지금처럼 중첩 입장으로 거절된다 | verify: human — 중첩 입장 시험의 실행 기록을 확인한다
 - [ ] 요청 조회 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue show' docs/ci-queue.md`
 - [ ] drain 의 CLI·종료 코드가 문서에 적힌다 | verify: `rg -q -F 'dva ci queue drain' docs/ci-resource-admission.md`
