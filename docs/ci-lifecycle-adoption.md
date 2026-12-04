@@ -50,7 +50,7 @@ F의 일간·주간 자동 실행은 추가 보장이 없어 미채택이며 이
 | commit 전 | `commit`/`make ci`는 전체 core 검사이며 staged 전용이 아님 | 수동; 빠른 commit 목표는 미적용 |
 | commit 메시지 | [.githooks/commit-msg](../.githooks/commit-msg) | hook 설정 시 자동, 잘못된 subject의 commit 차단 |
 | 로컬 push 전 | 저장소 전용 pre-push hook 없음 | 미구현; host T2 규칙은 별도 적용 |
-| 원격 branch push | [.github/workflows/ci.yml](../.github/workflows/ci.yml), `master`·`dev/**` | 자동, 원격 검사 결과 생성 |
+| 원격 branch push | [.github/workflows/ci.yml](../.github/workflows/ci.yml), `master`·`develop`·`dev/**` | 자동, 원격 검사 결과 생성 |
 | pull/fetch 후 | 전용 hook·전체 CI 없음 | 자동 전체 CI 해당 없음; 준비 변경은 수동 확인 |
 | PR 갱신 | 같은 workflow의 `pull_request`, 대상 `master` | 자동; required-check 차단 설정은 미확인 |
 | 병합 직전 | [.gz-git/readiness/check](../.gz-git/readiness/check)는 `ce validate readiness` 런처 | CE가 대상 커밋 이후 카드·trailer·revert를 판정; 최신 병합 결과 CI 연결은 미구현 |

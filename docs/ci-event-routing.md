@@ -14,7 +14,7 @@ PR merge ref와 queue SHA 의미는 GitHub의
 
 | 이벤트 | 실제로 검사할 입력 | 정책 |
 |---|---|---|
-| master·dev/** push | push된 head SHA | 직접 CE 전달 경로이므로 유지 |
+| master·develop·dev/** push | push된 head SHA | 작업 브랜치와 CE로 통합된 develop을 검사하고 master도 계속 검사 |
 | master 대상 PR | GitHub가 준비한 merge ref와 SHA | 기존 기본 checkout 유지; PR head로 치환하지 않음 |
 | merge_group checks_requested | merge queue가 준비한 결합 SHA | 별도 이벤트를 연결해 required job 실행 가능하게 함 |
 | workflow_dispatch | 선택 ref의 GitHub SHA | 명시적 수동 실행 유지 |
