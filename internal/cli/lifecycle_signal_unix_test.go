@@ -9,12 +9,26 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
+
+// withoutDeadlineEnv drops both deadline inputs from env.
+func withoutDeadlineEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, deadline.Env+"=") && !strings.HasPrefix(entry, deadline.BudgetEnv+"=") {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
 
 func TestLifecycleCommandContextReceivesSignals(t *testing.T) {
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {

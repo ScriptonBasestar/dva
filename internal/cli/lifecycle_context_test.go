@@ -15,17 +15,6 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
 
-// withoutDeadlineEnv drops both deadline inputs from env.
-func withoutDeadlineEnv(env []string) []string {
-	out := make([]string, 0, len(env))
-	for _, entry := range env {
-		if !strings.HasPrefix(entry, deadline.Env+"=") && !strings.HasPrefix(entry, deadline.BudgetEnv+"=") {
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
 // pinDryRun sets the dryRun global for the test and restores it afterwards.
 func pinDryRun(t *testing.T, v bool) {
 	t.Helper()
