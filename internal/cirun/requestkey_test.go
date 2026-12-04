@@ -91,3 +91,20 @@ func TestRequestKeyIsSharedAcrossWorktrees(t *testing.T) {
 		t.Fatal("a config file outside the worktree was keyed")
 	}
 }
+
+func TestKeyLocationOfWorktrees(t *testing.T) {
+	f := newQueueFixture(t)
+	other := f.worktree(t)
+	common, top, rel, err := KeyLocation(context.Background(), f.root)
+	if err != nil || top != f.root || rel != "." {
+		t.Fatalf("root: %s %s %s %v", common, top, rel, err)
+	}
+	sub := filepath.Join(other, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	otherCommon, otherTop, otherRel, err := KeyLocation(context.Background(), sub)
+	if err != nil || otherCommon != common || otherTop != other || otherRel != "sub" {
+		t.Fatalf("other worktree: %s %s %s %v", otherCommon, otherTop, otherRel, err)
+	}
+}

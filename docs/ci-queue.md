@@ -65,8 +65,9 @@ devenv ADR-0013의 시간대별 실행 규칙을 담은 JSON 파일이다. 자�
 | `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` (모든 class) | 보류 |
 | 그 밖 | 시작 |
 
-유효 한도는 admission `wait_timeout` + 프로필 `timeout` + `grace`다. light 요청은 `focus`
-창에서도 시작한다. 보류된 요청은 30초마다 다시 판정하며, root 차례를 받은 직후에도 한 번 더
+유효 한도는 admission `wait_timeout` + 프로필 `timeout` + `grace`다. heavy 요청의 유효 한도가
+앞으로 7일 동안 `focus` 창 사이의 가장 긴 간격(실제 시간, 일광 절약 시간 반영)보다 길면 어느 창에서도
+시작할 수 없으므로, 기다리지 않고 바로 거부한다. light 요청은 `focus` 창에서도 시작한다. 보류된 요청은 30초마다 다시 판정하며, root 차례를 받은 직후에도 한 번 더
 판정한다.
 
 ## 같은 요청의 공유 (single-flight)
@@ -90,12 +91,15 @@ config 상대 경로, [[env_file 위치, 존재 여부, 내용 sha256], ...], fr
    - receipt가 이 요청이 도착한 뒤에 끝났다. 먼저 끝난 실행은 이 요청을 위한 것이 아니다.
    - attestation이 있고 실행 전후 digest가 같으며, 받는 시점에 이 root에서 다시 잰 digest와도
      같다.
-4. 하나라도 어긋나면(leader가 죽어 `pending`이 남음, timeout·취소·`stale`, 그 사이 입력 변경)
-   그 요청이 새 leader가 되어 직접 실행한다.
+   - 받는 시점에 이 요청의 키를 다시 만들어도 같다. 기다리는 사이 `env_file` 내용이나 HEAD가
+     바뀌었으면 합류하지 않는다.
+4. 하나라도 어긋나면(leader가 죽어 `pending`이 남음, timeout·취소·`skipped`·`stale`, 그 사이 입력
+   변경) 그 요청이 새 leader가 되어 직접 실행한다. 그래서 모든 step이 건너뛰어진 실행은 공유되지
+   않고 요청마다 따로 돈다.
 
 joined 요청은 leader의 report와 같은 종료 코드를 돌려주고 새 receipt를 쓰지 않는다. 출력의
-`queue` 필드(`role`: `leader`/`joined`, `waited`, `key`)로 구분하며, 이 필드는 명령 출력에만
-있고 receipt에는 없다. Git 밖 root처럼 attestation을 낼 수 없으면 대기열을 쓸 수 없다.
+`queue` 필드(`role`: `leader`/`joined`, `waited`, `key`)로 구분한다. 텍스트 출력은 `queue <role>
+after <waited> key <key>`, `--json`은 `queue` 객체다. 이 필드는 명령 출력에만 있고 receipt에는 없다. Git 밖 root처럼 attestation을 낼 수 없으면 대기열을 쓸 수 없다.
 
 키의 한계:
 
@@ -122,13 +126,17 @@ root나 `locks` 공유 락을 잡고 있으면 `busy`를 받은 뒤 같은 대�
 | 같은 root, 입력이 바뀜 | 키가 달라 차례로 각각 실행 |
 | 10:00 KST에 heavy 요청 | `focus`가 끝날 때까지 보류, 예산이 먼저 끝나면 실행 없이 종료 |
 | leader 실행이 timeout·취소 | 기다리던 요청이 직접 실행 |
+| 기다리는 사이 이 요청의 `.env`가 바뀜 | 합류하지 않고 직접 실행 |
+| 모든 step이 `skipped`인 같은 요청 5개 | 공유하지 않고 차례로 5회 실행 |
+| heavy 프로필의 유효 한도 > `focus` 사이 최장 간격 | 기다리지 않고 바로 거부 |
 
 ## 대기 예산
 
 `<max>`는 요청 키를 만든 뒤부터 대기열에서 보내는 시간만 제한한다. 실행이 시작되면 프로필
 `timeout`과 admission `wait_timeout`이 그대로 적용된다. 예산이 끝나면 그 요청만 실행 없이
 "queue wait ended" 오류(종료 코드 1)로 끝나고, 실행 창 때문이었다면 그 이유를 덧붙인다. 이미
-시작한 다른 요청의 실행은 계속된다. `DVA_DEADLINE`·`DVA_TIME_BUDGET_SECONDS`가 먼저 끝나면
+시작한 다른 요청의 실행은 계속된다. 대기열 밖 실행이 root를 쥐고 있어 예산이 끝났을 때도 그
+실행의 ID를 이 요청의 결과로 내지 않는다. `DVA_DEADLINE`·`DVA_TIME_BUDGET_SECONDS`가 먼저 끝나면
 대기 예산이 아니라 그 기한 오류로 끝난다.
 
 예산이 끝난 요청을 비동기 대기열로 넘겨 요청 ID를 주는 일은 dva TASK-635가 생긴 뒤에 한다.

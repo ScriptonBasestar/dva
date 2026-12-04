@@ -73,7 +73,7 @@ func TestScheduleWindowBoundaries(t *testing.T) {
 		{"01:59", modeLoad}, {"02:00", modeOpen}, {"07:59", modeOpen}, {"08:00", modeLoad},
 		{"08:59", modeLoad}, {"09:00", modeFocus}, {"15:59", modeFocus}, {"16:00", modeLoad},
 	} {
-		if mode := s.modeAt(kst(t, tc.at)); mode != tc.mode {
+		if mode := s.ModeAt(kst(t, tc.at)); mode != tc.mode {
 			t.Errorf("%s: mode %s, want %s", tc.at, mode, tc.mode)
 		}
 	}
@@ -134,11 +134,47 @@ func TestScheduleDaylightSavingTime(t *testing.T) {
 	}
 	s := mustSchedule(t, strings.Replace(adrSchedule, "Asia/Seoul", "America/New_York", 1))
 	// 08:00 EDT on the spring-forward day is load; 01:59 EST is load too.
-	if mode := s.modeAt(time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)); mode != modeLoad {
+	if mode := s.ModeAt(time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)); mode != modeLoad {
 		t.Errorf("08:00 EDT mode %s, want load", mode)
 	}
-	if mode := s.modeAt(time.Date(2026, 3, 8, 7, 0, 0, 0, time.UTC)); mode != modeOpen {
+	if mode := s.ModeAt(time.Date(2026, 3, 8, 7, 0, 0, 0, time.UTC)); mode != modeOpen {
 		t.Errorf("03:00 EDT mode %s, want open", mode)
+	}
+}
+
+// In the repeated hour a window starting at 01:30 starts at the earlier 01:30,
+// so the second 01:15 is already inside it.
+func TestScheduleModeInTheRepeatedHour(t *testing.T) {
+	s := mustSchedule(t, `{"version":1,"timezone":"America/New_York","windows":[
+	  {"start":"01:30","end":"02:00","mode":"open"},{"start":"02:00","end":"09:00","mode":"load"},
+	  {"start":"09:00","end":"16:00","mode":"focus"},{"start":"16:00","end":"01:30","mode":"load"}],
+	  "load":{"max_load5_per_cpu":0.25,"max_swap_used_bytes":8589934592},"grace":"5s","min_wait":"1m",
+	  "try_wait":"30s","retry_interval":"1m","watchdog_interval":"10s","retention":"168h","max_attempts":3}`)
+	// 2026-11-01 01:15 EDT is 05:15 UTC; 01:15 EST is 06:15 UTC.
+	if mode := s.ModeAt(time.Date(2026, 11, 1, 5, 15, 0, 0, time.UTC)); mode != modeLoad {
+		t.Errorf("first 01:15 mode %s, want load", mode)
+	}
+	if mode := s.ModeAt(time.Date(2026, 11, 1, 6, 15, 0, 0, time.UTC)); mode != modeOpen {
+		t.Errorf("second 01:15 mode %s, want open", mode)
+	}
+}
+
+func TestScheduleFocusLookahead(t *testing.T) {
+	s := mustSchedule(t, adrSchedule)
+	if got, want := s.NextFocusStart(kst(t, "10:00")), kst(t, "09:00").AddDate(0, 0, 1); !got.Equal(want) {
+		t.Errorf("next focus from 10:00 = %s, want %s", got, want)
+	}
+	if got := s.LongestNonFocusSpan(kst(t, "10:00")); got != 17*time.Hour {
+		t.Errorf("longest non-focus span = %s, want 17h", got)
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 16:00 EDT on 2026-10-31 to 09:00 EST on 2026-11-01 is 18 real hours.
+	s = mustSchedule(t, strings.Replace(adrSchedule, "Asia/Seoul", "America/New_York", 1))
+	if got := s.LongestNonFocusSpan(time.Date(2026, 10, 31, 12, 0, 0, 0, ny)); got != 18*time.Hour {
+		t.Errorf("fall-back span = %s, want 18h", got)
 	}
 }
 

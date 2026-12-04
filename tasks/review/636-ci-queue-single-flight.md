@@ -40,6 +40,13 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
   잰다. flight 락 → 실행 창 → root queue 락 → 실행 창 재판정 → `Run`. 기록은 JSON(`state`, receipt 절대
   경로, 해석된 프로필 digest). 합류는 receipt가 도착 뒤에 끝났을 때만 한다.
 - 예산 초과는 실행 없이 `ErrQueueWait`(실행 창 이유 포함), 상위 기한이 먼저면 그 기한 오류.
+- 2차 Grok 리뷰(e6ba2e72, PASS, NIT 5) 반영: 합류 직전에 키를 다시 만들어 비교(`.env`·HEAD 변경 시
+  직접 실행), 텍스트 출력에 `key`, busy로 예산이 끝나면 남의 run ID를 내지 않음, `skipped`·`stale`
+  비공유를 문서화, 반복 시각·창 보류 중 기한·재키 시험 추가.
+- TASK-635와 합의한 공개 API: `KeyLocation`, `Schedule.ModeAt`, `Schedule.NextFocusStart`(7일
+  앞까지), `Schedule.LongestNonFocusSpan`. 유효 한도가 최장 비-focus 간격보다 긴 heavy 프로필은
+  기다리지 않고 거부한다. drain은 같은 패키지(`internal/cirun/drain.go`)에 두어 락 함수는 공개하지
+  않는다.
 - 문서: `docs/ci-queue.md`, `docs/53-ci-profiles.md` busy 문단, CHANGELOG.
 
 ### 시나리오 대응
@@ -52,6 +59,8 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
 | 같은 root, 입력 변경 | 키가 달라 차례로 각각 실행 |
 | focus 창의 heavy 요청 | 보류, 예산이 먼저 끝나면 실행 없이 종료 |
 | leader가 죽거나 timeout·취소 | 기다리던 요청이 직접 실행 |
+| 기다리는 사이 `.env` 변경 | 합류하지 않고 직접 실행 |
+| heavy 유효 한도 > focus 사이 최장 간격 | 바로 거부 |
 
 ### 후속(이 카드 범위 밖)
 

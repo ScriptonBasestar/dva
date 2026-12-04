@@ -323,7 +323,7 @@ func TestJoinFlightRefusesAReceiptForOtherInputs(t *testing.T) {
 	if err := writeFlight(held, flightRecord{State: "done", Receipt: filepath.Join(f.state, id+".json"), Profile: profile}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, time.Now().Add(-time.Minute)); err != nil || ok {
+	if _, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, time.Now().Add(-time.Minute), f.request(f.root, 0).Key, f.key(t, f.root, opts)); err != nil || ok {
 		t.Fatalf("joined a receipt for other inputs: ok=%v err=%v", ok, err)
 	}
 }
@@ -348,6 +348,9 @@ func TestRunQueuedRefusals(t *testing.T) {
 	}
 	agingPolicy := f.options("true")
 	agingPolicy.Env = append(hostEnvironment(), "DVA_RESOURCE_POLICY="+tightAging)
+	// 17h + 10s wait + 5s grace exceeds the 17h between focus windows.
+	neverFits := f.options("true")
+	neverFits.Profile.Timeout = "17h"
 	for name, tc := range map[string]struct {
 		opts Options
 		req  QueueRequest
@@ -361,6 +364,7 @@ func TestRunQueuedRefusals(t *testing.T) {
 		"composed":          {composed, f.request(f.root, time.Second), "composed child"},
 		"no admission wait": {noAdmissionWait, f.request(f.root, time.Second), "wait_timeout"},
 		"try_wait vs aging": {agingPolicy, f.request(f.root, time.Second), "aging_interval"},
+		"heavy never fits":  {neverFits, f.request(f.root, time.Second), "can never start"},
 	} {
 		if _, err := RunQueued(context.Background(), tc.opts, tc.req); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
@@ -550,5 +554,67 @@ func TestRunQueuedWaitsForAResourceHolder(t *testing.T) {
 	r, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
 	if err != nil || r.Status != "succeeded" {
 		t.Fatalf("queued run did not wait for the resource: %+v %v", r, err)
+	}
+}
+
+// A waiter keys itself again when it joins: an env_file that changed while it
+// waited makes it run the profile itself. The env file is outside the worktree,
+// so only the key, not the Git digest, sees the change.
+func TestJoinFlightKeysTheRequestAgain(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	env := filepath.Join(t.TempDir(), "x.env")
+	if err := os.WriteFile(env, []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	req := f.request(f.root, 30*time.Second)
+	req.Key.EnvFiles = []EnvFileLocation{{Path: env, Present: true}}
+	leader, err := RunQueued(context.Background(), opts, req)
+	if err != nil || leader.Status != "succeeded" {
+		t.Fatalf("leader: %+v %v", leader, err)
+	}
+	held, _, err := waitLock(context.Background(), f.state, "flight", "rekey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLock(held)
+	profile, err := resolvedProfileDigest(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFlight(held, flightRecord{State: "done", Receipt: filepath.Join(f.state, leader.ID+".json"), Profile: profile}); err != nil {
+		t.Fatal(err)
+	}
+	join := func() bool {
+		t.Helper()
+		_, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, leader.StartedAt, req.Key, leader.Queue.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !join() {
+		t.Fatal("an unchanged request did not join")
+	}
+	if err := os.WriteFile(env, []byte("A=2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if join() {
+		t.Fatal("joined after the env_file changed")
+	}
+}
+
+// DVA_DEADLINE ends a request the gate holds with the deadline, not a queue wait.
+func TestRunQueuedDeadlineEndsAGateHold(t *testing.T) {
+	f := newQueueFixture(t)
+	focus := kst(t, "10:00")
+	queueNow = func() time.Time { return focus }
+	t.Setenv(deadline.Env, time.Now().Add(2*time.Second).UTC().Format(time.RFC3339Nano))
+	_, err := RunQueued(context.Background(), f.options("true"), f.request(f.root, 30*time.Second))
+	if _, ok := errors.AsType[*deadline.ExceededError](err); !ok || errors.Is(err, ErrQueueWait) {
+		t.Fatalf("err = %v, want the DVA_DEADLINE cause", err)
+	}
+	if got := f.executions(t); got != 0 {
+		t.Fatalf("executions = %d, want 0", got)
 	}
 }

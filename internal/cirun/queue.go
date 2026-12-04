@@ -131,6 +131,16 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	if err != nil {
 		return report, err
 	}
+	if heavy {
+		// The gate starts heavy work only when now + limit stays before the
+		// next focus start; a limit longer than every non-focus span would
+		// wait out the whole budget for nothing. The span depends only on the
+		// calendar week ahead, so it reads the real clock: queueNow is the gate
+		// clock, consulted once the request waits.
+		if span := req.Schedule.LongestNonFocusSpan(time.Now()); limit > span {
+			return report, fmt.Errorf("heavy profile %q can never start: its effective limit %s exceeds the longest time between focus windows, %s", opts.ProfileName, limit, span)
+		}
+	}
 	profileDigest, err := resolvedProfileDigest(opts)
 	if err != nil {
 		return report, err
@@ -205,7 +215,7 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	}
 	defer releaseLock(flight)
 	if contended {
-		joined, ok, err := joinFlight(ctx, flight, root, opts, profileDigest, started)
+		joined, ok, err := joinFlight(ctx, flight, root, opts, profileDigest, started, req.Key, digest)
 		if err != nil {
 			return report, err
 		}
@@ -242,7 +252,8 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 		// within the --wait budget; Run never waits on its own.
 		select {
 		case <-waitCtx.Done():
-			return report, errors.Join(retErr, waitErr(waitCtx.Err(), ""))
+			// The busy report names the other run; this request ran nothing.
+			return Report{}, errors.Join(retErr, waitErr(waitCtx.Err(), ""))
 		case <-time.After(queuePoll):
 		}
 	}
@@ -395,8 +406,9 @@ func readFlight(f *os.File) (flightRecord, error) {
 // of a finished verdict on the inputs this request has now means run it again:
 // a dead leader leaves "pending", a timed-out, canceled or busy run is not a
 // verdict on the inputs, and a run that finished before this request arrived
-// was not in flight for it.
-func joinFlight(ctx context.Context, flight *os.File, root string, opts Options, profileDigest string, arrived time.Time) (Report, bool, error) {
+// was not in flight for it. The request is keyed again at join time, so an
+// env_file or HEAD that changed while it waited makes it run itself.
+func joinFlight(ctx context.Context, flight *os.File, root string, opts Options, profileDigest string, arrived time.Time, source KeySource, wantKey string) (Report, bool, error) {
 	record, err := readFlight(flight)
 	if err != nil {
 		return Report{}, false, err
@@ -434,6 +446,13 @@ func joinFlight(ctx context.Context, flight *os.File, root string, opts Options,
 	}
 	if !now.Available || now.Before != r.Attestation.Before {
 		return Report{}, false, nil
+	}
+	key, err := requestKey(ctx, root, opts, source, now)
+	if err != nil {
+		return Report{}, false, fmt.Errorf("key the request again before joining: %w", err)
+	}
+	if digest, err := key.Digest(); err != nil || digest != wantKey {
+		return Report{}, false, err
 	}
 	return r, true, nil
 }

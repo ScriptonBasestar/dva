@@ -57,7 +57,8 @@ All notable changes to DVA are documented here.
   기다렸다가 실행합니다. 같은 저장소·HEAD·프로필·입력의 요청은 다른 worktree에서 왔어도 한 번만
   실행하고 모든 요청이 같은 결과와 종료 코드를 받습니다(출력 `queue.role`: `leader`/`joined`,
   `queue.key`). 실행 창 파일(`--schedule` 또는 `DVA_CI_SCHEDULE`)이 heavy 요청을 집중 시간에
-  보류하고 부하·swap 조건을 봅니다. admission을 선언하고 `DVA_RESOURCE_POLICY`가 있는 프로필에서만
+  보류하고 부하·swap 조건을 봅니다. 유효 한도가 집중 시간 사이 최장 간격보다 긴 heavy 프로필은
+  기다리지 않고 거부합니다. admission을 선언하고 `DVA_RESOURCE_POLICY`가 있는 프로필에서만
   쓸 수 있고, nested·composition child에서는 거부합니다. `--wait` 없는 `--queue`는 비동기
   대기열(TASK-635) 자리라 거부합니다. 예산이 끝나면 실행 없이 "queue wait ended"로 끝나며 요청 ID는
   아직 없습니다. 플래그 없는 `dva ci`는 그대로 기다리지 않습니다([CI 대기열](docs/ci-queue.md),

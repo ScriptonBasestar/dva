@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"time"
 	_ "time/tzdata" // window times must not depend on the host's zoneinfo.
 
@@ -246,14 +247,14 @@ type GateDecision struct {
 // 5-minute load per CPU below the limit, for every class, at start only. Swap
 // use must be below the limit in every window.
 func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host HostSample) GateDecision {
-	mode := s.modeAt(now)
+	mode := s.ModeAt(now)
 	d := GateDecision{Mode: mode}
 	if heavy && mode == modeFocus {
 		d.Reason = "heavy work is held in the focus window"
 		return d
 	}
 	if heavy {
-		next := s.nextFocusStart(now)
+		next := s.NextFocusStart(now)
 		if now.Add(limit).After(next) {
 			d.Reason = fmt.Sprintf("now + effective limit %s reaches the focus window at %s", limit, next.In(s.location).Format("2006-01-02 15:04 MST"))
 			return d
@@ -282,8 +283,8 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 	return d
 }
 
-// modeAt returns the mode of the window containing now.
-func (s *Schedule) modeAt(now time.Time) string {
+// ModeAt returns the mode of the window containing now.
+func (s *Schedule) ModeAt(now time.Time) string {
 	for back := 1; back >= 0; back-- {
 		day := now.In(s.location).AddDate(0, 0, -back)
 		for _, w := range s.windows {
@@ -303,10 +304,12 @@ func (s *Schedule) modeAt(now time.Time) string {
 	return modeFocus
 }
 
-// nextFocusStart is the first focus window start after now.
-func (s *Schedule) nextFocusStart(now time.Time) time.Time {
+// NextFocusStart is the first focus window start after now. Windows repeat
+// daily, so seven days ahead always holds one; the zero time means the schedule
+// has no focus window, which ReadSchedule refuses.
+func (s *Schedule) NextFocusStart(now time.Time) time.Time {
 	var next time.Time
-	for ahead := 0; ahead <= 2; ahead++ {
+	for ahead := 0; ahead <= 7; ahead++ {
 		day := now.In(s.location).AddDate(0, 0, ahead)
 		for _, w := range s.windows {
 			if w.mode != modeFocus {
@@ -319,6 +322,53 @@ func (s *Schedule) nextFocusStart(now time.Time) time.Time {
 		}
 	}
 	return next
+}
+
+// LongestNonFocusSpan is the longest time between the end of a focus period and
+// the start of the next one among those that end in the seven days from from,
+// measured in real time, so a daylight-saving change lengthens or shortens it.
+// Adjacent focus windows form one period. A heavy request starts only when its
+// effective limit fits before the next focus start, so a limit above this span
+// can never start.
+func (s *Schedule) LongestNonFocusSpan(from time.Time) time.Duration {
+	type period struct{ start, end time.Time }
+	var focus []period
+	for ahead := -1; ahead <= 8; ahead++ {
+		day := from.In(s.location).AddDate(0, 0, ahead)
+		for _, w := range s.windows {
+			if w.mode != modeFocus {
+				continue
+			}
+			endDay := day
+			if w.end <= w.start {
+				endDay = day.AddDate(0, 0, 1)
+			}
+			focus = append(focus, period{wallInstant(day, w.start, s.location), wallInstant(endDay, w.end, s.location)})
+		}
+	}
+	slices.SortFunc(focus, func(a, b period) int { return a.start.Compare(b.start) })
+	merged := focus[:0]
+	for _, p := range focus {
+		if n := len(merged); n > 0 && !p.start.After(merged[n-1].end) {
+			if p.end.After(merged[n-1].end) {
+				merged[n-1].end = p.end
+			}
+			continue
+		}
+		merged = append(merged, p)
+	}
+	horizon := from.Add(7 * 24 * time.Hour)
+	var longest time.Duration
+	for i := 0; i+1 < len(merged); i++ {
+		end := merged[i].end
+		if end.Before(from) || !end.Before(horizon) {
+			continue
+		}
+		if span := merged[i+1].start.Sub(end); span > longest {
+			longest = span
+		}
+	}
+	return longest
 }
 
 // EffectiveLimit is admission wait_timeout + profile timeout + schedule grace.

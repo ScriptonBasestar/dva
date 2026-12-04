@@ -203,7 +203,7 @@ var ciCmd = &cobra.Command{
 		} else if report.ID != "" {
 			line := fmt.Sprintf("CI %s: %s (%s)", report.ID, report.Status, report.Duration)
 			if report.Queue != nil {
-				line += fmt.Sprintf(" queue %s after %s", report.Queue.Role, report.Queue.Waited)
+				line += fmt.Sprintf(" queue %s after %s key %s", report.Queue.Role, report.Queue.Waited, report.Queue.Key)
 			}
 			_, printErr := fmt.Fprintln(cmd.OutOrStdout(), line)
 			runErr = errors.Join(runErr, printErr)

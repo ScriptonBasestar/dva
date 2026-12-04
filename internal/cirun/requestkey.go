@@ -86,31 +86,44 @@ type EnvFileLocation struct {
 	Present bool
 }
 
+// KeyLocation resolves where root sits for a RequestKey: the canonical Git
+// common directory, the canonical worktree top, and root relative to that top
+// (slash-separated, "." for the top itself). The asynchronous drain (TASK-635)
+// uses it to key a request the same way this package does.
+func KeyLocation(ctx context.Context, root string) (commonDir, top, relPath string, err error) {
+	root, err = canonicalPath(root)
+	if err != nil {
+		return "", "", "", fmt.Errorf("ci root: %w", err)
+	}
+	commonOut, err := gitStdout(ctx, root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", "", "", fmt.Errorf("read git common dir: %w", gitError(err))
+	}
+	topOut, err := gitStdout(ctx, root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", "", fmt.Errorf("read git worktree top: %w", gitError(err))
+	}
+	if commonDir, err = canonicalPath(strings.TrimSpace(string(commonOut))); err != nil {
+		return "", "", "", err
+	}
+	if top, err = canonicalPath(strings.TrimSpace(string(topOut))); err != nil {
+		return "", "", "", err
+	}
+	if relPath, err = insideTop(top, root); err != nil {
+		return "", "", "", fmt.Errorf("ci root: %w", err)
+	}
+	return commonDir, top, relPath, nil
+}
+
 // requestKey builds the key for root from Git and the resolved configuration.
 // attestation supplies HEAD, the dirty flag and the input digest.
 func requestKey(ctx context.Context, root string, opts Options, source KeySource, attestation Attestation) (RequestKey, error) {
 	if attestation.Commit == "" {
 		return RequestKey{}, errors.New("the queue needs a Git HEAD commit for the request key")
 	}
-	commonOut, err := gitStdout(ctx, root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return RequestKey{}, fmt.Errorf("read git common dir: %w", gitError(err))
-	}
-	topOut, err := gitStdout(ctx, root, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return RequestKey{}, fmt.Errorf("read git worktree top: %w", gitError(err))
-	}
-	common, err := canonicalPath(strings.TrimSpace(string(commonOut)))
+	common, top, rel, err := KeyLocation(ctx, root)
 	if err != nil {
 		return RequestKey{}, err
-	}
-	top, err := canonicalPath(strings.TrimSpace(string(topOut)))
-	if err != nil {
-		return RequestKey{}, err
-	}
-	rel, err := insideTop(top, root)
-	if err != nil {
-		return RequestKey{}, fmt.Errorf("ci root: %w", err)
 	}
 	if source.ConfigFile == "" {
 		return RequestKey{}, errors.New("the queue needs the loaded config file for the request key")
