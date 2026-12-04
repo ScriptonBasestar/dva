@@ -8,14 +8,14 @@ exec-tier: strong
 status: todo
 created: 2026-12-04
 ---
-<!-- size-limit: exempt, ceiling: 122000 bytes, 1040 lines -- 요청·drain·복구·636 경계의 설계 정본 하나다. 2026-12-04 ADR-0013 8580098·b00e346 의 코어·점수 몫, 기다림 끝 넘김, 636 함수 인용이 더해져 100000 에서, 같은 날 창 질의 명령·env 내용 열쇠·heavy 자리가 더해져 112000 에서 올렸다. 절들이 서로를 번호(«drain 한 번» 4.3 등)로 가리키고 Completion Criteria 가 그 규칙을 그대로 묶으므로, 나누면 상호 참조와 verify 범위가 갈라진다. 이 상한에 닿으면 구현을 단계 카드로 나눌 근거로 본다. -->
+<!-- size-limit: exempt, ceiling: 126000 bytes, 1080 lines -- 요청·drain·복구·636 경계의 설계 정본 하나다. 2026-12-04 ADR-0013 8580098·b00e346 의 코어·점수 몫, 기다림 끝 넘김, 636 함수 인용이 더해져 100000 에서, 같은 날 창 질의 명령·env 내용 열쇠·heavy 자리가 더해져 112000 에서, 2026-12-05 636 과 합의한 env 판정(요청자 위치에서 다시 잼)·drain 자리·잠금 순서·예약 이름의 호환 깨짐·종료 코드 6 근거가 더해져 1040 줄에서 올렸다. 절들이 서로를 번호(«drain 한 번» 4.3 등)로 가리키고 Completion Criteria 가 그 규칙을 그대로 묶으므로, 나누면 상호 참조와 verify 범위가 갈라진다. 이 상한에 닿으면 구현을 단계 카드로 나눌 근거로 본다. -->
 
 ## Summary
 
 개발 장비의 에이전트는 테스트를 시작하지 않는다(devenv ADR-0011). 미룬 테스트를 돌릴 유휴 실행은 입력 유휴
 45분을 기다리다 거의 돌지 못한다(devenv MON-007 최초 기록: 2026-12-04 기준 83시간 미실행). 정본 결정은 devenv
 ADR-0013(«미룬 테스트는 dva 대기열과 KST 시간대 창에서 돈다», 2026-12-04, ce-devenv 브랜치
-`dev/claude/mst/docs/adr-0013-queue-windows` b00e346)이다. 이 카드가 따르는
+`dev/claude/mst/docs/adr-0013-queue-windows`, 푸시된 head b1b066a52)이다. 이 카드가 따르는
 사용자 결정(2026-12-04)은 다음과 같다.
 
 - 입구는 하나다. 선택지 «--queue / --wait (Recommended)» 와 «--queue가 비동기지? 비동기가 기본값으로 하고
@@ -72,8 +72,10 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     lease·claim 을 다룬다.
   - `dva ci` 의 하위 명령 이름은 프로필 이름을 가린다. 그래서 설정이 그 이름을 예약한다
     (`internal/config/ci.go:103`·`:175` 의 `status`·`logs`). 하위 명령을 넷 더하면 예약 이름이 넷 늘지만,
-    묶음 하나면 `queue` 하나만 는다. `queue` 를 두 곳의 예약 목록에 더하고, 프로필 이름 `queue` 를 쓰던
-    `dva.yml` 은 검증 오류가 된다는 것을 CHANGELOG 에 적는다.
+    묶음 하나면 `queue` 하나만 는다. `queue` 를 `internal/config/ci.go:103`(`ResolveCIProfile`)의
+    `status`·`logs` 옆에 더하고, 같은 검사를 하는 `:175`(`validateCIProfile`)에도 더한다. 프로필 이름
+    `queue` 를 쓰던 `dva.yml` 은 검증 오류가 되므로 호환을 깨는 변경이다. CHANGELOG `[Unreleased]` 의
+    `### Changed` 에 `**Breaking.**` 으로 시작하는 항목(기존 표기, `CHANGELOG.md` 의 0.1.x 절)으로 적고, 이름을 바꾸라고 안내한다.
 - 목록과 조회를 `status` 라 부르지 않는다. `dva ci status`(`internal/cli/ci.go:230`)와 `dva resource
   status`(`internal/cli/resource.go:293`)는 이미 인자 없는 읽기 전용 명령으로 가드가 허용한다. 같은 이름에
   다른 뜻을 얹지 않는다.
@@ -185,19 +187,14 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   `DVA_FILE` 을 보지 않고 위로 찾는 내보낸 함수 `config.DiscoverFile(dir) (string, error)` 를 새로 둔다(찾지
   못하면 오류). 요청과 drain 은 그 경로 f 로 설정을 `config.Load(<시작 디렉터리>, config.ForCI(),
   config.FromFile(f))` 로 읽는다(`FromFile` 이 있으면 `DVA_FILE` 을 보지 않는다, `internal/config/load.go`).
-- 요청은 drain 작업 트리에서 달라질 입력을 그때 본다(«작업 트리» 의 작업 트리에 없는 입력). 대상은 설정 파일,
-  요청 root 설정이 선언한 모든 `env_file`(필수·선택), 설정의 덮어쓰기 파일, 설정이 읽는 `modules:` 파일이다.
+- 요청은 drain 작업 트리에서 달라질 설정 입력을 그때 본다(«작업 트리» 의 작업 트리에 없는 입력). 대상은 설정
+  파일, 설정의 덮어쓰기 파일, 설정이 읽는 `modules:` 파일이다. `env_file` 은 head 로 보지 않는다(아래
+  «`env_file`»).
   - 덮어쓰기 파일 이름은 `config.Load` 처럼 설정 파일 경로에서 끌어낸다(`internal/config/load.go`,
     `strings.TrimSuffix(경로, ".yml") + ".override.yml"`: `dva.yml` 이면 `dva.override.yml`, `dva.yaml` 이면
     `dva.yaml.override.yml`). 모듈 경로는 설정 읽기가 푼 그대로다.
-  - `env_file` 은 설정 읽기와 같은 방법으로 푼다. `ResolveEnvFilePath(선언, c.EnvFileScope())`
-    (`internal/config/envinput.go`)의 결과가 상대 경로면 `c.FileDir()` 에 이어 `filepath.Clean` 한다. 이것이
-    글자 경로 L 이다(심볼릭 링크를 풀지 않는다). 안팎은 L 의 꼭대기 기준 `filepath.Rel` 로 가린다. 안팎과
-    있음 판정에는 내용을 쓰지 않는다. `env_file` 내용의 sha256 은 열쇠와 `env_file_drift` 에만 쓴다.
-- «있음» 은 설정 읽기의 `InspectEnvFiles` 와 같다(`os.Open` 이 `fs.ErrNotExist` 가 아님,
-  `internal/config/envinput.go`). 그래서 끊긴 링크는 요청과 drain 에서 같게 «없음» 이다.
-- 꼭대기 안 L 은 작업 사본이 아니라 head 로 본다. `GIT_*` 뺀 환경에서 `git cat-file --batch-check
-  --follow-symlinks` 에 `<head>:<L 의 꼭대기 기준 경로>` 를 준다(`git help cat-file`: `-e` 는 경로 중간의 커밋된
+- 꼭대기 안 설정 입력은 작업 사본이 아니라 head 로 본다. `GIT_*` 뺀 환경에서 `git cat-file --batch-check
+  --follow-symlinks` 에 `<head>:<그 파일의 꼭대기 기준 경로>` 를 준다(`git help cat-file`: `-e` 는 경로 중간의 커밋된
   디렉터리 링크를 따르지 않는다). drain 작업 트리에는 head 의 트리만 있으므로 이 답이 drain 이 볼 것이다.
   - 질의는 `--batch-check -Z` 로 하고 입력도 `<head>:<경로>\0` 으로 준다(입력과 답 모두 NUL 구분, 경로에
     줄바꿈이 있어도 풀 수 있게).
@@ -211,49 +208,57 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   - 요청은 «입구» 의 3 에서, 곧 플래그 모양·환경 검사 뒤이고 설정 찾기·root·head 검증 앞에서 이 시험을
     한다(root 검사도 이 질의를 쓰므로). `-Z` 가 없으면 종료 코드 2 로 끝난다. drain 은 «drain 한 번» 1 의
     검사로 시험하고, `-Z` 가 없으면 아무것도 바꾸지 않고 종료 코드 2 로 끝난다.
-  - `blob` 이면 head 에 있다. 기록은 (꼭대기 기준 경로, 있음)이다. 작업 사본에서 지운 커밋된 파일도 같다.
+  - `blob` 이면 head 에 있다. drain 작업 트리에 있으므로 받는다. 작업 사본에서 지운 커밋된 파일도 같다.
   - `tree` 는 파일이 아니다. `commit`(gitlink, 대상이 객체 저장소에 있음)은 아래 `submodule` 과 같다. 둘 다
     head 에 없는 것으로 본다.
   - `symlink`(꼭대기 밖을 가리키거나 절대 경로인 커밋된 링크. 절대 경로 링크는 꼭대기 안을 가리켜도 여기
-    든다. 보수적으로 막는 것이다)는 drain 에서도 요청자 쪽 밖 파일을 읽는다. `env_file` 이면
-    «다르게 풀릴 입력», 설정·덮어쓰기·모듈 파일이면 종료 코드 2(이유 `config_outside_head`)다.
+    든다. 보수적으로 막는 것이다)는 drain 에서도 요청자 쪽 밖 파일을 읽으므로 종료 코드 2(이유
+    `config_outside_head`)다.
   - `<oid> submodule`(gitlink)은 head 의 파일이 아니다. head 에 `.gitmodules` 가 있으면 drain 이 이미
     `submodules` 로 건너뛰지만, 분류를 닫기 위해 «head 에 없는 입력» 으로 본다.
   - 그 밖(`missing`·`dangling`·`loop`·`notdir`)은 head 에 없다. 작업 사본에 있으면 «head 에 없는 입력» 이다.
-    무시된 파일, 스테이지만 한 파일, 무시된 링크(`.env` → 커밋된 `.env.development`), 경로 중간의 무시된
-    디렉터리 링크가 모두 여기에 든다. 작업 사본에도 없으면 기록은 (꼭대기 기준 경로, 없음)이다.
-  - `config.Load(ForCI)` 는 선언의 꼴만 보고 파일은 읽지 않는다(`finalizeCIConfig`). 요청은 작업 사본의
-    `InspectEnvFiles` 가 아니라 이 (위치, 있음) 목록으로 본다. 필수 항목이 없음이면 레코드 없이 종료 코드
-    2(이유 `env_incomplete`)다. 내용의 올바름은 보지 않는다. drain 이 head 의 파일로 지금처럼
-    `envIncompleteError` 를 내고 `skipped` 다.
-- 꼭대기 밖 L 은 그 절대 경로와 있음을 그대로 기록한다. 다만 선언(`${VAR}` 를 푼 뒤)이 상대 경로면(`../x.env`)
-  drain 에서 drain 작업 트리 기준으로 풀리므로 «다르게 풀릴 입력» 이다. 덮어쓰기·모듈 파일이 꼭대기 밖이면
-  종료 코드 2 다.
-- 선언(`${VAR}` 를 푼 뒤)이 절대 경로인데 L 이 꼭대기 안이면(`${PWD}/.env`, 저장소 안의 글자 그대로의 경로)
-  drain 에서도 요청자 쪽 트리를 가리키므로 «다르게 풀릴 입력» 이다.
+    무시된 파일, 스테이지만 한 파일, 무시된 링크(`dva.override.yml` → 커밋된 파일), 경로 중간의 무시된
+    디렉터리 링크가 모두 여기에 든다. 작업 사본에도 없으면 입력이 아니다(덮어쓰기 파일이 없는 경우).
+- 덮어쓰기·모듈 파일이 꼭대기 밖이면 종료 코드 2(이유 `config_outside_head`)다.
+- **`env_file`.** 필수·선택 모두 head 가 아니라 요청자 작업 트리에서 읽는다. `env_file` 은 흔히 gitignore
+  되어 head 에 blob 이 없으므로, 무시된 `.env` 를 받는다(`ignored_input` 으로 보지 않는다). 열쇠는 실행이
+  실제로 읽을 내용을 잰다.
+  - 푸는 법은 설정 읽기와 같다. `ResolveEnvFilePath(선언, c.EnvFileScope())`(`internal/config/envinput.go:420`)
+    의 결과가 상대 경로면 `c.FileDir()` 에 이어 `filepath.Clean` 한다. 이것이 글자 경로 L 이다(절대 경로,
+    링크를 풀지 않는다). «있음» 은 `InspectEnvFiles`(`:193`)와 같다(`os.Open` 이 `fs.ErrNotExist` 가 아님).
+    그래서 끊긴 링크는 요청과 drain 에서 같게 «없음» 이다.
+  - 항목마다 636 의 `EnvFileState`(위치, 있음, 내용 sha256)를 636 `requestKey` 와 같은 규칙으로 잰다
+    (`requestkey.go:127–147`: 위치는 `EvalSymlinks` 로 푼 뒤 꼭대기 안이면 꼭대기 기준 경로, 밖이면 절대
+    경로, 있으면 내용의 sha256, 없으면 `""`).
+  - 필수 항목이 없음이면 레코드 없이 종료 코드 2(이유 `env_incomplete`)다. 내용의 올바름은 보지 않는다.
+  - 레코드는 항목마다 L 과 `EnvFileState` 세 값을 선언 순서로 남긴다. 파일 내용이나 그 사본은 남기지
+    않는다(비밀이 든다). 남는 것은 sha256 뿐이다.
+- **drain 의 `env_file` 판정과 읽기.** 모든 요청(`--head` 포함)에서 drain 은 실행할 때 head 설정의 `env_file`
+  선언을 요청자 설정 디렉터리(레코드의 꼭대기 + 설정 파일 경로의 디렉터리)를 기준으로 위와 같이 풀어 L
+  목록을 만든다. 그 L 마다 `EnvFileState` 를 다시 재고(꼭대기 안팎은 레코드의 꼭대기로 가린다) 레코드와
+  견준다. 다음 가운데 하나면 `skipped`(이유 `env_file_drift`)다.
+  - L 목록이 다름: 두 설정의 선언이 다름(head 에만 있는 선언 등), `${VAR}` 가 launchd 환경에서 다르게 풀림
+    (`internal/config/environment.go`).
+  - 있음이 바뀜: 어느 쪽으로든. 요청 때 있던 파일이 요청자 작업 트리가 회수되어 없어진 경우도 든다.
+  - 내용 sha256 이나 링크를 푼 위치가 바뀜.
+  같으면 실행은 바로 그 파일들을 읽는다. drain 은 `config.ApplyEnvFiles(c.EnvFile, <요청자 설정 디렉터리>,
+  c.EnvFileScopeAt(<요청자 설정 디렉터리>))`(`internal/config/envinput.go:273`·`:438`)로 단계 환경을 만들어
+  drain 작업 트리의 `c.FileDir()` 이 아니라 요청자 쪽에서 읽는다. 잰 뒤 읽기 전의 변경은 636 의 동기 경로와
+  같은 경쟁이다(`requestkey.go:136–137` 주석).
+- 설정 파일·덮어쓰기·모듈 파일은 drain 에서도 «cirun 변경» 의 `config_outside_head` 검사를 받는다.
+  `.sb/dva/` 의 나머지는 DVA 의 실행 상태라 입력이 아니다.
 - 설정을 읽은 뒤 한 입력이 여러 규칙에 걸리면 이 순서로 하나만 쓴다. 요청 전체도 이 순서로 처음 걸린 규칙의
   종료 코드를 낸다. 그 앞의 검사는 «입구» 의 1–6 이다.
   1. 설정 오류(`config_error`, 2): 설정 읽기 실패, `env_file` 을 풀지 못함.
   2. `admission` 블록 없음(`admission_required`, 2).
   3. 꼭대기 밖 설정·덮어쓰기·모듈 파일(`config_outside_head`, 2).
-  4. «head 에 없는 입력»·«다르게 풀릴 입력»(`ignored_input`, 1).
+  4. 설정·덮어쓰기·모듈 파일의 «head 에 없는 입력»(`ignored_input`, 1).
   5. `env_incomplete`(2).
-- «head 에 없는 입력» 이나 «다르게 풀릴 입력» 이 하나라도 있으면 레코드를 만들지 않고 `skipped`(이유
-  `ignored_input`, 그 경로들)를 돌려준다. drain 에서 언제나 건너뛰어지거나 다른 입력으로 돌 요청이므로
-  에이전트가 곧바로 알게 한다. 덮어쓰기·모듈 파일의 «head 에 없는 입력» 도 같다(종료 코드 1).
-- 나머지 `env_file` 은 선언 순서로 (위치, 있음, 내용 sha256)을 레코드에 남긴다. `${VAR}` 는 OS 환경을 읽어
-  (`internal/config/environment.go`) launchd 환경에서 다른 파일로 풀릴 수 있고, 선택 파일은 없으면 조용히
-  빠진다(`EnvInputCompleteWithSkips`). drain 은 작업 트리에서 같은 규칙(꼭대기는 작업 트리, head 는 같은
-  head)으로 목록을 만든다. 그 목록이 레코드와 다르거나, 거기서 «다르게 풀릴 입력» 이나 «head 에 없는
-  입력»(head 에서 `tree`·gitlink 인데 drain 작업 트리에 디렉터리로 있는 경로 등)이 나오면 `skipped`(이유
-  `env_file_drift`)다. 요청 root 가 회수되어도 이 목록으로 판정한다.
-- 요청은 작업 사본의 설정을, drain 은 head 의 설정을 읽는다. 두 설정의 `env_file` 선언이 다르면(head 에만
-  있는 선언 등) 목록이 달라 drain 에서 `env_file_drift` 다. `--head` 없는 요청은 «입구» 의 6 이 추적 파일의
-  변경을 이미 막는다. 설정 파일·덮어쓰기·모듈 파일은 drain 에서도 «cirun 변경» 의 `config_outside_head`
-  검사를 받는다. `.sb/dva/` 의 나머지는 DVA 의 실행 상태라 입력이 아니다.
+- «head 에 없는 입력» 이 하나라도 있으면 레코드를 만들지 않고 `skipped`(이유 `ignored_input`, 그 경로들)를
+  돌려준다. drain 에서 언제나 다른 설정으로 돌 요청이므로 에이전트가 곧바로 알게 한다(종료 코드 1).
 - 레코드는 다음을 담는다: 요청 ID(`<UTC yyyymmddThhmmssZ>-<임의 16진수 8자>`), 열쇠, profile, subproject,
   fresh, root, 꼭대기, 상대 경로, 공통 디렉터리, head, 요청 시각, 요청자 UID, 상태, 시도 횟수, 결과 이유, 결과
-  영수증 경로, 지금 시도의 lease claim ID, 설정 파일의 꼭대기 기준 경로, `env_file` (위치, 있음, 내용 sha256) 목록, 요청
+  영수증 경로, 지금 시도의 lease claim ID, 설정 파일의 꼭대기 기준 경로, `env_file` 의 (L, `EnvFileState`) 목록, 요청
   때 본 class·코어 수·입장 대기·실행 제한(작업 사본 설정에서 읽은 짐작값, «drain 한 번» 4 의 거르기에만
   쓴다), drain 시도 기록.
 - 열쇠는 이 카드가 계산하지 않는다. 636 의 `RequestKey.Digest`(636 `internal/cirun/requestkey.go:52–74`)
@@ -268,24 +273,19 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     sha256 16진수를, 없는 파일은 `""` 를 넣는다(`:127–147`). `env_file` 은 흔히 gitignore 되어 Git 입력
     digest 가 덮지 않으므로, 내용이 없으면 root 가 빠진 열쇠에서 `.env` 내용이 다른 두 작업 트리가 한 결과를
     나눠 가진다. 설정 파일 경로도 링크를 푼 뒤 꼭대기 기준이다(`:117–125`).
-  - 요청 입구와 기다림 끝의 넘김은 636 의 열쇠 함수(`requestKey`, `:91`)를 부른다. 그 함수가 지금 내보내지
-    않고 attestation 에서 head 와 더러움을 읽으므로, 636 이 head 와 «깨끗함» 을 인자로 받는 내보낸 꼴을 둔다
-    («동기 경로와 같이 쓰는 것»). 비동기 요청은 커밋을 돌리므로 10번째 원소가 없다.
-  - 열쇠의 `env_file` 내용은 drain 이 돌릴 내용이어야 한다. 636 `requestKey` 는 작업 사본의 파일을 읽는다
-    (`os.ReadFile`, `:136–141`). 꼭대기 안 `env_file` 은 모든 요청에서 head 에 커밋된 파일만 받는다. 무시된
-    `.env` 처럼 head 에 없는 파일은 «head 에 없는 입력» 이라 `ignored_input` 이다(위 분류). `--head` 없는
-    요청은 «입구» 의 6 이 추적 파일의 변경을 막으므로 그 파일의 작업 사본과 head 가 같다. `--head <커밋>` 이면
-    작업 사본이 다를 수 있으므로 그 내용은 `<head>:<꼭대기 기준 경로>` blob 의 sha256 이다(위 `cat-file` 질의의 blob
-    을 `cat-file blob` 으로 읽는다). 위치도 head 에서 링크를 따라간 경로다(`--follow-symlinks`). 꼭대기 밖 파일은
-    작업 사본에서 읽는다(drain 도 같은 파일을 읽는다). 그래서 내보낸 열쇠 꼴은 부르는 쪽이 `EnvFileState`
-    목록을 넘길 수 있어야 한다. 깨끗한 작업 트리에서 `--head` 가 HEAD 와 같으면 두 방법의 열쇠가 같아 동기
-    경로와 합쳐진다.
-  - drain 은 열쇠를 다시 만들지 않고 레코드의 열쇠를 쓴다. 레코드의 설정 경로와 `env_file` 목록은 열쇠와
-    따로 «요청 기록» 의 글자 경로 L 과 그때의 내용 sha256 으로 남긴다. 그것은 drain 의 `config_drift`·
-    `env_file_drift` 판정용이다. 열쇠의 위치(링크를 푼 경로)와 판정의 위치(글자 경로)는 쓰임이 달라 둘 다
-    둔다. drain 은 실행 직전 자기 작업 트리 기준으로 같은 목록의 (위치, 있음, 내용 sha256)을 다시 재고,
-    레코드와 다르면(꼭대기 밖 `.env` 가 요청 뒤 바뀜 등) `env_file_drift` 로 `skipped` 다. 그래야 열쇠가 약속한
-    내용과 다른 `.env` 로 돈 결과가 그 열쇠의 flight 기록에 남지 않는다.
+  - 새 내보낸 열쇠 함수는 없다. 요청 입구와 기다림 끝의 넘김은 `cirun.RequestKey{…}`(`:20–38`)를 채워
+    내보낸 `(RequestKey).Digest()` 를 부른다. Git 풀이(공통 디렉터리, 꼭대기, 상대 경로)는 636 이 e6ba2e72
+    뒤의 커밋에서 내보낼 `cirun.KeyLocation(ctx, root) (commonDir, top, relPath string, err error)` 로 얻는다
+    («동기 경로와 같이 쓰는 것»). `Head` 는 요청이 푼 커밋이고, 비동기 요청은 커밋을 돌리므로 `DirtyDigest` 는
+    비어 10번째 원소가 없다. `ConfigPath` 는 `top` 기준이다. `EnvFiles` 는 «`env_file`» 에서 잰 `EnvFileState`
+    목록이다. `--head` 여도 작업 트리의 파일을 잰다(head 의 blob 을 읽지 않는다). 깨끗한 작업 트리에서
+    `--head` 가 HEAD 와 같으면 636 `requestKey` 와 같은 열쇠가 되어 동기 경로와 합쳐진다.
+  - drain 은 레코드의 열쇠를 쓴다. 레코드의 설정 경로와 `env_file` 목록은 열쇠와 따로 «요청 기록» 의 글자
+    경로 L 과 `EnvFileState` 로 남긴다. 그것은 drain 의 `config_drift`·`env_file_drift` 판정용이다. 열쇠의
+    위치(링크를 푼 경로)와 판정의 L(글자 경로)은 쓰임이 달라 둘 다 둔다. drain 이 실행 직전에 다시 잰
+    `EnvFileState` 가 레코드와 같을 때만 돌므로(«`env_file`» 의 drain 판정), 열쇠가 약속한 내용과 다른
+    `.env` 로 돈 결과가 그 열쇠의 flight 기록에 남지 않는다. 같으면 레코드 값과 다시 잰 목록으로
+    `RequestKey` 를 다시 만들어 `Digest()` 가 레코드의 열쇠와 같은지 본다. 다르면 `env_file_drift` 다.
   - 열쇠의 한계 둘을 `docs/ci-queue.md` 와 같이 적는다(636 `docs/ci-queue.md:99–105`).
     - 프로세스 환경 변수는 열쇠에 없다. 같은 열쇠로 합친 요청은 처음 요청자(비동기면 drain)의 환경에서 나온
       결과를 받는다.
@@ -295,10 +295,11 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
       들어가 권한이 다르면 열쇠부터 다르다.
   - 요청한 작업 트리의 경로(root·꼭대기)는 넣지 않는다(사용자 결정 «중복 기준 root 빼는 걸로»). 같은 저장소의
     다른 작업 트리 10곳이 같은 커밋·프로필을 요청해도 실행은 한 번이고, 모두 같은 요청 ID 와 같은 결과를
-    받는다. drain 은 요청자 작업 트리를 쓰지 않으므로(공통 디렉터리·head·상대 경로로 자기 작업 트리를 만든다)
-    결과는 요청자와 무관하다.
-  - 다만 꼭대기 밖 `env_file` 과 `${VAR}` 는 요청 환경에 따라 달라질 수 있으므로 (위치, 있음, 내용 sha256) 목록을 열쇠에
-    넣는다. 꼭대기 안 항목의 위치는 꼭대기 기준 경로라 작업 트리마다 같고, 내용이 다르면 열쇠가 다르다.
+    받는다. drain 은 코드와 설정을 공통 디렉터리·head·상대 경로로 만든 자기 작업 트리에서 읽고, 요청자 작업
+    트리에서는 `env_file` 만 읽는다(«요청 기록» 의 «`env_file`»).
+  - 그래서 `env_file` 은 작업 트리마다 다를 수 있으므로 (위치, 있음, 내용 sha256) 목록을 열쇠에 넣는다. 꼭대기
+    안 항목의 위치는 꼭대기 기준 경로라 작업 트리마다 같고, 내용이 다르면 열쇠가 다르다. 열쇠가 같은 요청은
+    같은 `env_file` 내용을 가졌으므로 결과는 요청자와 무관하다.
   - 레코드의 root·꼭대기는 처음 요청자의 값이다(영수증의 `request` 객체도 그렇다). 합쳐진 요청자는 레코드에
     남기지 않는다. 각자 돌려받은 요청 ID 로 결과를 찾는다.
 - 모든 쓰기는 `requests/lock` 에 배타 flock 을 잡고 임시 파일 + rename 으로 한다. 잠금은 상태 바꿈 한 번
@@ -390,7 +391,8 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
      을 낸다. `SampleHost()` 는 load5·CPU 수·스왑 사용량을 읽는다.
   이 명령은 창·한계 계산을 따로 두지 않는다. `grace` 는 schedule 에서 오므로 예약 실행기는 그 값을 몰라도 된다.
 - 문서(`--json` 이면 한 줄 JSON): `start`, `mode`(`open`·`load`·`focus`), `reason`(보류 까닭, 시작 가능이면
-  없음), `effective_limit`(L), `next_focus_start`(B, 636 이 내보낼 함수, «636 에 필요한 것»), `host`
+  없음), `effective_limit`(L), `next_focus_start`(B, `(*Schedule).NextFocusStart(지금)`, «636 에 필요한
+  것»), `host`
   (`load5`·`cpus`·`swap_used`, 읽지 못했으면 오류 글).
 - 읽기 전용이다. 읽는 것은 schedule 파일, policy 파일(`aging_interval` 만 쓴다), 호스트 표본뿐이다. 프로젝트
   설정·요청 레코드·lease 상태를 읽지 않고, lease·상태·파일을 바꾸지 않으며, 단계를 띄우지 않고 기다리지
@@ -401,7 +403,12 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
   - 0: 지금 시작할 수 있음.
   - 6: 보류(문서의 `reason`). 판정은 됐다. 1 은 cobra 오류와 루트 실패(`internal/cli/root.go`)의 타입 없는
     코드이고, 3·4·5 는 drain·조회가 다른 뜻으로 쓰므로 쓰지 않는다. 보류를 1 로 내면 `window` 가 없는 옛 dva
-    의 실패를 매일 밤 «보류» 로 읽어 조용히 돌지 않게 된다(MON-007 과 같은 실패).
+    의 실패를 매일 밤 «보류» 로 읽어 조용히 돌지 않게 된다(MON-007 과 같은 실패). 6 은 dva 의 어떤 종료에도
+    쓰이지 않는다(2026-12-05 확인). dva 가 정해 내는 코드는 0·1·124 뿐이고(`internal/cli/root.go:205–330`·`:518`
+    의 `os.Exit`, `internal/cli/ci_deadline.go:18` 의 `deadlineExitCode`), `:273`·`:278` 의 자식 종료 코드 전달은
+    자식을 띄우는 `dva resource run`·`DVA_DEADLINE` 감독에만 있어 자식이 없는 `window` 에는 닿지 않는다. 이 카드
+    밑의 트렁크와 636 e6ba2e72 의 `internal/`·`docs/` 를 grep 하면 6 은 시험 자료 `internal/cirun/testdata/oci/
+    pids.c:22` 의 `_exit(6)` 뿐이다.
   - 2(상태 `rejected`): schedule·policy 를 읽지 못했거나 잘못됨, `CheckPolicy` 나 `EffectiveLimit` 가
     거절함(`config_error`, drain 의 «drain 한 번» 1 과 같은 이유 이름), `--class`·기간 값이 없거나
     잘못됨(`invalid_request`). 플래그 값 검사는 `RunE` 안에서 해 타입 종료로 낸다.
@@ -415,7 +422,8 @@ TASK-636 과 나눈 일이다(2026-12-04 합의, ADR-0013 1·9절, Consequences 
 `internal/cirun` 에 둔 함수를 부르고 같은 계산을 따로 두지 않는다. 아래 «636» 의 file:line 은 636 브랜치
 `dev/claude/mst/feat/ci-single-flight` 의 e6ba2e72(2026-12-04 푸시, 아직 트렁크 밖)다. 트렁크에 들어오며
 줄이 바뀔 수 있으므로 구현 때는 이름(`ReadSchedule`·`Gate`·`EffectiveLimit`·`CheckPolicy`·`SampleHost`·
-`RequestKey`)으로 다시 찾는다. 이 카드의 구현은 636 이 들어온 뒤에 시작한다. 636 은 `--queue --wait <최대>
+`RequestKey`)으로 다시 찾는다. e6ba2e72 뒤 636 커밋이 내보낼 넷(`KeyLocation`·`ModeAt`·`NextFocusStart`·
+`LongestNonFocusSpan`, 아래 «636 에 필요한 것»)도 이름으로 쓴다. 이 카드의 구현은 636 이 들어온 뒤에 시작한다. 636 은 `--queue --wait <최대>
 [--schedule <경로>]` 만 맡고 `--wait` 없는 `--queue` 는 TASK-635 를 이름으로 대며 거절한다
 (`internal/cli/ci.go:304`). 비동기 `--queue`, drain, CPU 몫, 창 질의는 이 카드의 것이다. 636 은 heavy 상한과
 ADR-0006 점수 계산을 바꾸지 않는다.
@@ -436,14 +444,25 @@ ADR-0006 점수 계산을 바꾸지 않는다.
     (`:326–334`, 곧 `wait_timeout` + 실행 제한 + `grace`)를 넘기고, lease 를 받은 직후 재확인은 «그 값 −
     `wait_timeout`»(실행 제한 + `grace`)을 넘긴다(«창 경계»). 그래서 drain 은 `grace` 값을 따로 읽지 않는다.
 - **중복 열쇠.** 636 `RequestKey`(`internal/cirun/requestkey.go:21–39`)와 `Digest`(`:52–74`)다. 배열과 정규화는
-  «요청 기록» 에 옮겨 적었다. `env_file` 의 (위치, 있음) 목록과 설정 파일을 정하는 일은 636 의
-  `KeySource`(`:76–87`)에 맞춰 이 카드의 요청 입구가 채운다. «요청 기록» 의 `cat-file -Z` 검사는 이 카드의
-  것이고 열쇠에는 들지 않는다.
-- **flight 잠금과 기록.** drain 은 레코드의 열쇠 K 로 636 의 flight 잠금(`waitLock(…, "flight", K)`, 636
+  «요청 기록» 에 옮겨 적었다. 새 내보낸 열쇠 함수는 없다. 요청 입구와 넘김은 `RequestKey{…}` 를 채워
+  `Digest()` 를 부르고, Git 풀이만 `KeyLocation` 으로 한다. `env_file` 목록과 설정 파일은 이 카드가 채운다
+  («요청 기록» 의 «`env_file`»). «요청 기록» 의 `cat-file -Z` 검사는 이 카드의 것이고 열쇠에는 들지 않는다.
+- **drain 의 자리.** drain 본체는 패키지 `cirun` 의 `internal/cirun/drain.go` 에 둔다. 그래야 636 의
+  내보내지 않은 flight 함수(`lockPath`·`waitLock`·`releaseLock`·`writeFlight`·`readFlight`·`joinFlight`·
+  `flightRecord`·`resolvedProfileDigest`, `internal/cirun/queue.go:303–440`)와 `tryLock`
+  (`internal/cirun/os_unix.go:15`, `LOCK_NB`)을 그대로 쓴다. 636 에 flight·잠금 함수를 내보내라고 하지 않는다.
+  `internal/cli` 는 명령·플래그·문서만 두고 `cirun` 의 drain 함수를 부른다.
+- **잠금 순서.** 동기 `--wait` 와 drain 은 같은 순서로 잡는다. flight(열쇠 K) → 창 판정(`Gate`) → root 의
+  queue 잠금(`waitLock(…, "queue", root)`) → `Run` 안의 입장(lease)이다(636 `queue.go:202` → `:222` →
+  `:225`·`:230` → `Run`). 역순으로 잡는 경로가 없으므로 둘이 서로를 막아 멈추지 않는다. drain 의 root 는
+  자기 작업 트리라 사람의 root 잠금과 겹치지 않는다. drain.lock·`requests/lock` 은 이 순서 밖이다. drain.lock 은
+  drain 한 번 내내 쥐고 맨 먼저 잡으며, `requests/lock` 은 상태 바꿈 한 번만 쥐고 그동안 다른 잠금을 잡지
+  않는다.
+- **flight 잠금과 기록.** drain 은 레코드의 열쇠 K 로 636 의 flight 잠금(`lockPath(…, "flight", K)`, 636
   `internal/cirun/queue.go:329`)을 잡고 같은 기록(`flightRecord{State, Receipt, Profile}`, `:66–73`)을 쓴다.
   잠금 디렉터리는 636 과 같은 `HostRoot()/ci` 아래다(`internal/cirun/cirun_report.go:259–268`).
-  - drain 은 잠금을 기다리지 않고 잡는다. 잡지 못하면(동기 leader 가 같은 K 를 실행 중) 요청을 `pending`
-    그대로 두고 drain 시도 기록에 `flight_busy` 를 남기고 다음 후보로 간다.
+  - drain 은 잠금을 기다리지 않고 잡는다(같은 파일에 `tryLock` 한 번). 잡지 못하면(동기 leader 가 같은 K 를
+    실행 중) 요청을 `pending` 그대로 두고 drain 시도 기록에 `flight_busy` 를 남기고 다음 후보로 간다.
   - 잡았으면 636 `joinFlight`(`:399–440`)로 받을 수 있는 결과인지 본다. 지금 그 판정은 root 를 비교하지
     않는다. 기록이 `done` 이고, 해석된 프로필 digest·profile·subproject·fresh 가 같고, 상태가
     `succeeded`·`failed` 이고, 끝난 시각이 `arrived` 뒤이고, attestation 전후가 같고, 부른 쪽 root 에서 잰
@@ -459,17 +478,17 @@ ADR-0006 점수 계산을 바꾸지 않는다.
   drain 작업 트리를 지워도 영수증 경로는 남는다.
 - **CPU 몫 참가.** 636 의 동기 leader 는 프로필 입장 때 대기열 몫에 참가한다(`cirun.Options.QueueShare`,
   «CPU 몫»). 이 필드는 이 카드가 더하고 636 이 켠다.
-- **636 에 필요한 것(지금 없는 것).** 이름은 636 이 정한다.
-  - 열쇠 함수의 내보낸 꼴: `requestKey`(`requestkey.go:91`)는 내보내지 않고 head·더러움을 attestation 에서
-    읽고, `env_file` 의 위치와 내용을 작업 사본에서 잰다. 요청 입구(`--head` 포함)와 넘김이 head, «깨끗함»,
-    `EnvFileState` 목록(«요청 기록» 의 `--head` 규칙)을 인자로 줄 수 있어야 한다. `Digest` 는 그대로 쓴다.
-  - 다음 `focus` 시작 B: `nextFocusStart`(`schedule.go:307`)와 `modeAt`(`:286`)은 내보내지 않는다. drain 은
-    열린 창의 W(«창 경계»)와 벽시계 감시에, `dva ci queue window` 는 출력에 B 가 필요하다.
-  - 가장 긴 연속 비-`focus` 구간: 없다. drain 의 `exceeds_window` 판정에 쓴다. drain 이 `Windows` 문자열로
-    따로 계산하면 `wallInstant`(`:197–218`)의 DST 규칙을 베끼게 된다.
-  - flight 함수: `waitLock`·`releaseLock`·`writeFlight`·`readFlight`·`joinFlight`·`flightRecord`·
-    `resolvedProfileDigest`(`queue.go:303`)가 내보내지 않은 것이다. drain 은 기다리지 않는 잡기(시도 한 번)가
-    필요하다.
+- **636 에 필요한 것(e6ba2e72 에 없고 그 뒤 636 커밋이 내보낼 것).** foundation-devbox-24 와 합의한 이름이다.
+  - `KeyLocation(ctx, root) (commonDir, top, relPath string, err error)`: 열쇠의 Git 풀이(지금
+    `requestKey` 안 `:103–114`). 요청 입구와 넘김이 `RequestKey{…}` 를 채울 때 쓴다. 열쇠 함수는 따로
+    내보내지 않는다.
+  - `(*Schedule).ModeAt(now) string`: 지금 `modeAt`(`schedule.go:286`). drain 의 벽시계 감시와 창 이름에 쓴다.
+  - `(*Schedule).NextFocusStart(now) time.Time`: 지금 `nextFocusStart`(`:307`), 7일 앞까지 본다. drain 의
+    W(«창 경계»)와 `dva ci queue window` 의 `next_focus_start` 에 쓴다.
+  - `(*Schedule).LongestNonFocusSpan(from time.Time) time.Duration`: `from` 부터 7일 동안 실제 시각으로 잰
+    가장 긴 연속 비-`focus` 구간(DST 반영, `wallInstant` `:197–218` 와 같은 규칙). drain 의 `exceeds_window`
+    판정에 쓴다. drain 이 `Windows` 문자열로 따로 계산하지 않는다.
+  flight·잠금 함수는 drain 이 패키지 `cirun` 안에 있으므로(«drain 의 자리») 내보내지 않아도 된다.
 - 636 이 정할 것: 같은 K 의 끝난 비동기 요청(`fail` 포함)이 있을 때 동기 `--wait` 가 그 결과를 돌려줄지
   다시 돌릴지. 이 카드는 그 판정에 쓸 수 있게 열쇠로 마지막 요청을 찾는 읽기 함수를 내보낸다.
 
@@ -495,10 +514,14 @@ admission 안에 셋을 더한다. 코어 수 선언, 코어 몫, 점수 몫이�
 - **heavy 자리는 보장하지 않는다.** `max_heavy` 1 은 점수와 따로 heavy 를 한 번에 하나만 들이고, 지금
   프로필은 모두 heavy 다. 그래서 대기열(drain, 동기 leader)이나 예약 실행의 heavy 가 돌고 있으면 그 하나뿐인
   heavy 자리를 쥐고, 사람의 heavy 실행은 그 실행 뒤에서 기다린다. 사람 쪽은 길게는 그 실행의 실행 제한만큼
-  기다리거나, 그보다 먼저 자기 admission `wait_timeout` 이 지나 입장 대기 시간 초과로 끝난다(ADR-0013
-  Consequences «heavy 자리», b00e346 뒤 검토 반영). 이 카드는 heavy 자리를 나누지 않는다. 그것은 ADR-0006
-  3항의 규칙을 바꾸는 일이다. `focus` 창에서는 대기열의 heavy 가 돌지 않으므로 이 대기는 그 밖의 창에서
-  생기고, MON-007 종료 조건 (c)가 잰다.
+  기다리거나, 그보다 먼저 자기 admission `wait_timeout`(devenv `dva.yml`: dev·full·audit·timing 5분,
+  unit-preview·test-preview 1초)이 지나 입장 대기 시간 초과로 끝난다. 1초 프로필은 heavy 가 돌고 있으면 곧바로
+  끝난다. 이 카드는 heavy 자리를 나누지 않는다. 그것은 ADR-0006 3항의 규칙을 바꾸는 일이다. `focus` 창에서는
+  대기열의 heavy 가 돌지 않으므로 이 대기는 열린 창과 중간 창(08:00–09:00, 16:00–02:00)에서 생긴다. MON-007
+  종료 조건 (c)가 drain·예약 실행이 아닌 5분 프로필의 대기 시간 초과 비율(5% 이하)을 재고 1초 프로필의 것은
+  따로 적는다. (c)를 맞추지 못하면 중간 창의 heavy 처리는 사용자에게 선택지로 묻는다(이 카드가 정하지
+  않는다). 근거는 ADR-0013 Consequences «heavy 자리» 와 MON-007 (c)이고, 둘 다 커밋·푸시되어 있다
+  (ce-devenv 4402e93be, 재배치 뒤 같은 패치가 브랜치의 3eb32f73f, 1초·사용자 선택 문구는 그 위 b1b066a52).
 - **코어 수 선언.** 코어와 점수는 단위가 달라 서로 환산하지 않고 각자 센다.
   - 프로필: `admission` 블록에 선택 필드 `cores`(양의 정수)를 더한다(`internal/config/ci.go:58–64` 의
     `CIAdmission`). 검사는 class 검사 옆에 둔다(`:154`). `cores` 는 공개 admission 선언이라 그것을 쓴
@@ -841,9 +864,10 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
   요청은 단계가 실패해 `fail` 로 고정되지 않도록 꺼내기 전에 `skipped` 로 가린다.
   - head 에 `.gitmodules` 가 있으면 이유 `submodules` 다. 서브모듈을 쓰는 단계를 가리지 못하므로
     `.gitmodules` 가 있는 head 를 모두 건너뛰는 것은 의도다.
-  - `env_file` (위치, 있음, 내용 sha256) 목록이 레코드와 다르면 이유 `env_file_drift` 다(«요청 기록»).
-  - head 에 없는 꼭대기 안 입력은 요청이 이미 `ignored_input` 으로 돌려보냈다. 필수 env 파일이 어디에도
-    없으면 지금처럼 `envIncompleteError` 로 `skipped` 다.
+  - `env_file` 은 drain 작업 트리에 없다(흔히 gitignore 되어 head 에 없다). 그래서 drain 은 레코드의 요청자
+    위치에서 다시 재고 읽는다. 다시 잰 (L, `EnvFileState`) 목록이 레코드와 다르면 이유 `env_file_drift` 다
+    («요청 기록» 의 «`env_file`»). 요청 때 있던 필수 파일이 없어지면 있음이 바뀐 것이라 역시 `env_file_drift` 다.
+  - head 에 없는 꼭대기 안 설정 입력은 요청이 이미 `ignored_input` 으로 돌려보냈다.
   - 단계가 읽는 그 밖의 무시된 파일은 가리지 못한다. 그런 단계의 실패는 `fail` 이고, 요청자는 `--rerun` 이
     아니라 무시된 입력을 없애는 것으로 고친다.
 - 짝 파일: `worktree add` 앞에 `HostRoot()/drain/worktrees/<h>.claim`(claim ID, 공통 디렉터리, 요청 ID, 0600)을
@@ -880,12 +904,12 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
 ### 창 경계
 
 ADR-0013 1·2·5절을 따른다. 창 판정은 636 `Schedule.Gate`(«동기 경로와 같이 쓰는 것») 하나로 하고, 이 절의
-식은 그 답(`Start`, `Mode`, `Reason`)과 636 이 내보낼 다음 `focus` 시작 B 만 쓴다. 이 절에서 L 은
+식은 그 답(`Start`, `Mode`, `Reason`)과 636 `(*Schedule).NextFocusStart(지금)` 이 주는 다음 `focus` 시작 B 만 쓴다. 이 절에서 L 은
 `Schedule.EffectiveLimit`(636 `schedule.go:326–334`) = admission `wait_timeout` + 실행 제한 + `grace` 이고,
 R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 
 - «heavy» 는 «입장» 의 class 가 `heavy` 인 요청이다.
-- 경계 B 는 지금 뒤 처음 시작하는 `focus` 창의 시작(devenv 값이면 다음 09:00 KST)이다. heavy 에만 쓰고, 끊는
+- 경계 B 는 `NextFocusStart(지금)`, 곧 지금 뒤 처음 시작하는 `focus` 창의 시작(7일 앞까지)(devenv 값이면 다음 09:00 KST)이다. heavy 에만 쓰고, 끊는
   곳도 B 하나다. `open`·`load` 창의 끝(08:00·02:00)은 경계가 아니다. 부하 조건은 시작할 때만 본다.
 - 실행 제한은 해석된 프로필 `Timeout` 이다. `dva.yml` 의 `timeout` 이 없으면 `ci-budgets.yml` 에서 채운다
   (`internal/config/ci_budget.go` 의 `resolveCIBudget`). 프로필 검증이 양수만 받으므로
@@ -898,9 +922,10 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
     기록의 이유다.
   - heavy 면 아래 W 로 «지금 + W + R ≤ B» 다. `min_wait` 이 `wait_timeout` 보다 길면 `Gate` 만으로는 이것이
     보장되지 않으므로 drain 이 따로 본다. 맞지 않으면 이유 `window_boundary` 다.
-- heavy 의 max(L, `min_wait` + R)이 schedule 에서 가장 긴 연속 비-`focus` 구간보다 길면 영원히 맞지 않으므로
-  `skipped`(이유 `exceeds_window`)다(devenv 값이면 16:00 에서 다음 09:00 까지 17시간). 그 구간 길이는 636 이
-  내보낼 함수로 얻는다(«동기 경로와 같이 쓰는 것» 의 «636 에 필요한 것»).
+- heavy 의 max(L, `min_wait` + R)이 `(*Schedule).LongestNonFocusSpan(지금)`(지금부터 7일, 실제 시각, DST
+  반영)보다 길면 영원히 맞지 않으므로 `skipped`(이유 `exceeds_window`)다(devenv 값이면 16:00 에서 다음 09:00
+  까지 17시간). 636 의 동기 `--wait` 도 L 이 그 구간보다 긴 heavy 프로필을 같은 함수로 같게 거절한다(e6ba2e72 뒤
+  636 커밋, «동기 경로와 같이 쓰는 것» 의 «636 에 필요한 것»).
 - 입장 대기 한계 W(ADR-0013 5절의 «명시적 대기 한계»). 지금 창은 `GateDecision.Mode` 다.
   - 열린 창: W = max(`wait_timeout`, `min_wait`, B − 지금 − R). 시도는 «입장» 의 `Acquire` 한 번이다.
   - 열린 창 밖: W = max(`wait_timeout`, `min_wait`)다. 시도는 «입장» 의 `try_wait`·`retry_interval`
@@ -911,7 +936,7 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 - lease 를 받은 직후 재확인: `Gate(지금, heavy, R, SampleHost())` 다(스왑, `load` 창이면 부하 포함). 이
   순간이 실행의 시작이므로 입장 대기는 끝났고 R 만 남는다. 거절되면 lease 를 끝내고 요청을 되돌린다
   («입장»).
-- 벽시계 감시: heavy 실행만 감시한다. `watchdog_interval` 마다 벽시계를 읽어 B 를 넘었으면 실행을 취소한다.
+- 벽시계 감시: heavy 실행만 감시한다. `watchdog_interval` 마다 벽시계를 읽어 B 를 넘었거나 `ModeAt(벽시계)` 가 `focus` 이면 실행을 취소한다.
   - Go 의 타이머는 단조 시계라 macOS 잠자기 동안 멈출 수 있어 타이머만 믿지 않는다.
   - `DVA_DEADLINE` 으로 끊지 않는다(그 결과는 `timed_out` 이다, `docs/ci-budget.md`).
   - B 에서 끊긴 실행은 금지 창에 걸친 실행(위반)으로 센다(devenv MON-007 종료 조건 (a)). full 은 8–17분
@@ -971,8 +996,8 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
     `internal/cli/resource_policy_path.go`).
 - 문서: 입구·조회는 `docs/ci-queue.md`(636 이 만드는 문서)에, drain·CPU 몫은
   `docs/ci-resource-admission.md` 에, 남긴 트리를 지우는 운영자 절차는 `docs/ci-resource-recovery.md` 에
-  적는다. schedule 파일 형식은 636 이 적는 곳을 가리킨다. 예약 이름 `queue`, `admission.cores`,
-  `dva resource run --queue-share`·`--cpu` 는 CHANGELOG 에 적는다.
+  적는다. schedule 파일 형식은 636 이 적는 곳을 가리킨다. CHANGELOG `[Unreleased]` 에는 예약 이름 `queue` 를
+  `### Changed` 의 `**Breaking.**` 항목(«이름과 자리»)으로, `admission.cores`·`dva resource run --queue-share`·`--cpu` 를 `### Added` 로 적는다.
 
 관련: devenv ADR-0013, devenv TASK-215, devenv TASK-220, devenv MON-007, dva TASK-636,
 `decisions/621-host-slot-serialization.md`, `docs/ci-resource-admission.md`, `docs/ci-resource-recovery.md`,
@@ -992,14 +1017,15 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 - [ ] `dva resource run` 의 대기열 몫 참가와 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F -e '--cpu' docs/ci-resource-admission.md`
 - [ ] 기다림 끝의 넘김이 문서에 적힌다 | verify: `rg -q -F 'queue_wait_ended' docs/ci-queue.md`
 - [ ] 둘째 기다림 명령이 없다(요청 ID 로 기다리는 하위 명령을 두지 않음) | verify: human — `dva ci queue --help` 의 하위 명령이 `list`·`show`·`window`·`drain` 뿐이고 `dva resource --help` 에 `wait` 가 없음을 확인한다
-- [ ] `queue` 가 예약 프로필 이름이다 | verify: `rg -q -F '"queue"' internal/config/ci.go`
+- [ ] `queue` 가 `status`·`logs` 옆의 예약 프로필 이름이다(`internal/config/ci.go` 의 두 검사) | verify: `rg -q -F '"queue"' internal/config/ci.go`
+- [ ] 프로필 이름 `queue` 의 거절이 CHANGELOG `[Unreleased]` 에 호환을 깨는 변경으로 적힌다 | verify: `rg -q 'Breaking.*queue' CHANGELOG.md`
 - [ ] `--wait` 없는 `--queue` 는 어떤 프로필 단계도 시작하지 않고 supervisor 로 넘기지 않으며, 레코드는 `statedir.HostRoot()` 아래에 잠금과 rename 으로 쓰인다 | verify: human — 단위 시험의 실행 기록을 확인한다(시험은 대기열·CI·사용자가 돌린다)
 - [ ] 플래그 모양 오류(`--queue=false`, `--queue` 없는 `--wait`·`--head`·`--rerun`, `--queue` 와 `--lookup`·`--dry-run`·`--plan`·`--static-only`·`--project`, `--wait` 와 `--head`·`--rerun`)는 문서 없는 1 이고, `DVA_FILE`·중첩 표시는 `invalid_request`(2), `--head` 없이 추적 파일이 바뀐 작업 트리는 `dirty_worktree`(2), `admission` 블록이 없는 프로필은 `admission_required`(2)이며, root 는 현재 디렉터리에서 찾은 설정 파일의 디렉터리다 | verify: human — 입구 시험의 사례와 실행 기록을 확인한다
-- [ ] 같은 열쇠의 살아 있는 요청과 끝난 결과는 새 요청을 만들지 않고, `--rerun` 은 열쇠마다 1회뿐이며, 같은 저장소의 다른 작업 트리에서 같은 커밋·상대 경로·프로필을 요청하면 같은 요청 ID 를 받고 실행은 한 번이고, `--fresh` 요청은 fresh 가 아닌 요청과 다른 열쇠이고, 대문자 head 는 소문자 head 와 같은 열쇠이고, `${VAR}` 나 꼭대기 밖 파일로 `env_file` 목록이 다르거나 같은 위치의 `env_file` 내용이 다르면 다른 열쇠이며, 열쇠의 fresh 는 `--fresh` 또는 프로필 `fresh` 이고, 열쇠는 636 `RequestKey.Digest` 가 만들어(이 카드에 따로 계산이 없음) 깨끗한 작업 트리에서 v2 배열의 sha256 과 같다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
-- [ ] drain 은 같은 K 를 동기 leader 가 잡고 있으면 `flight_busy` 로 넘기고, 636 의 받는 판정에 자기 작업 트리와 요청 시각(`arrived`)을 넘겨 받을 수 있는 `done` 기록이면 실행하지 않고 `joined` 로 받으며, 자기 실행 뒤 `done` 과 영수증 절대 경로를 써 같은 K 의 동기 요청이 그 결과를 받는다 | verify: human — 비동기·동기 합침 시험의 결과를 확인한다
+- [ ] 같은 열쇠의 살아 있는 요청과 끝난 결과는 새 요청을 만들지 않고, `--rerun` 은 열쇠마다 1회뿐이며, 같은 저장소의 다른 작업 트리에서 같은 커밋·상대 경로·프로필을 요청하면 같은 요청 ID 를 받고 실행은 한 번이고, `--fresh` 요청은 fresh 가 아닌 요청과 다른 열쇠이고, 대문자 head 는 소문자 head 와 같은 열쇠이고, `${VAR}` 나 꼭대기 밖 파일로 `env_file` 목록이 다르거나 같은 위치의 `env_file` 내용(무시된 `.env` 포함)이 다르면 다른 열쇠이며, 열쇠의 fresh 는 `--fresh` 또는 프로필 `fresh` 이고, 열쇠는 636 `RequestKey{…}`·`KeyLocation`·`Digest()` 로 만들어(이 카드에 따로 계산·새 열쇠 함수가 없음) 깨끗한 작업 트리에서 v2 배열의 sha256 과 같다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
+- [ ] drain 은 같은 K 를 동기 leader 가 잡고 있으면 `flight_busy` 로 넘기고, 636 의 받는 판정에 자기 작업 트리와 요청 시각(`arrived`)을 넘겨 받을 수 있는 `done` 기록이면 실행하지 않고 `joined` 로 받으며, 자기 실행 뒤 `done` 과 영수증 절대 경로를 써 같은 K 의 동기 요청이 그 결과를 받는다, drain 본체는 패키지 `cirun` 의 `internal/cirun/drain.go` 에서 636 의 내보내지 않은 flight 함수와 `tryLock` 을 쓰며(636 에 flight·잠금 함수 내보내기를 요구하지 않음), 잠금은 flight → 창 판정 → root 의 queue 잠금 → `Run` 의 입장 순서로만 잡는다 | verify: human — 코드 검토와 비동기·동기 합침 시험의 결과를 확인한다
 - [ ] `--queue --wait` 가 기다림 한계에 닿으면 넘김이 요청을 넣거나 같은 열쇠의 요청을 찾아 그 ID 를 보이고(`queue_wait_ended`, `handoff`), 더러운 작업 트리 등 넘김 거절이면 ID 없이 까닭을 보이며, 어느 쪽이든 종료 코드는 1 이다 | verify: human — 넘김 시험의 사례와 실행 기록을 확인한다
 - [ ] `list`·`show` 는 설정을 읽지 않고 상태·lease·작업 트리를 바꾸지 않으며, `show` 는 회수된 작업 트리의 요청도 ID 로 찾고, 없는 ID 는 2(`unknown_request`), 저장소 오류는 5 를 타입 종료로 낸다 | verify: human — 단위 시험의 실행 기록을 확인한다
-- [ ] drain 은 636 의 `ReadSchedule`·`Schedule.Gate`·`EffectiveLimit`·`CheckPolicy` 만 쓰고(창·시간대·유효 한계 계산을 따로 두지 않음), `--schedule`·`DVA_CI_SCHEDULE` 로 schedule 을 받으며, `CheckPolicy` 가 거절하면(`try_wait` 이 `aging_interval` − 2s 보다 큼) 2 로 끝난다 | verify: human — 코드 검토와 설정 검증 시험의 결과를 확인한다
+- [ ] drain 은 636 의 `ReadSchedule`·`Schedule.Gate`·`EffectiveLimit`·`CheckPolicy`·`ModeAt`·`NextFocusStart`·`LongestNonFocusSpan` 만 쓰고(창·시간대·유효 한계 계산을 따로 두지 않음), `--schedule`·`DVA_CI_SCHEDULE` 로 schedule 을 받으며, `CheckPolicy` 가 거절하면(`try_wait` 이 `aging_interval` − 2s 보다 큼) 2 로 끝난다 | verify: human — 코드 검토와 설정 검증 시험의 결과를 확인한다
 - [ ] drain 은 환경 변수(`DVA_FILE`·`DVA_CI_SUPERVISOR`·`DVA_RESOURCE_SUPERVISED`·`DVA_CI_PARENT_RUN` 포함)·policy·schedule 오류나 `max_heavy` < 1 이면 아무것도 바꾸지 않고, 두 번째 drain 은 `already_running` 이며, 멈춤 상태(`self_quarantined` 포함)와 종료 코드가 위와 같고, 멈춤 문서의 `exit_code` 가 종료 코드와 같고, 요청 입구도 1·2·5, `list`·`show` 도 2·5 를 타입 종료로 내며, `--dry-run` 은 상태·lease·작업 트리·flight 기록을 바꾸지 않는다 | verify: human — 단위 시험의 실행 기록을 확인한다
 - [ ] 대기열 lease(drain, `QueueShare` 동기 leader, `dva resource run --queue-share`)는 `running` 인 대기열 lease 의 코어 수 합 + 자기 코어 수 ≤ ⌊논리 CPU / 2⌋(최소 1)이고 class 무게 합 + 자기 class 무게 ≤ ⌊`capacity` / 2⌋ 일 때만 입장하고, 기존 `capacity`·`max_running`·`max_heavy` 판정도 그대로 받으며, 몫에 막혀 기다리는 항목은 뒤의 항목을 막지 않고, 사람의 light 입장은 점수 몫 때문에 막히지 않으며(heavy 자리는 `max_heavy` 1 이라 보장하지 않음), 코어 수는 `admission.cores`·`--cpu` 이거나 없으면 light 1·heavy 코어 몫 전체이며, `--cpu` 는 `--queue-share` 없이 거절되고, 어느 몫보다 큰 작업은 `exceeds_queue_share` 이며, 대기열 lease 의 worker 총량은 코어 수를 넘지 않고, 옛 dva 가 새 대기 항목을 읽는다 | verify: human — 입장 시험의 결과를 확인한다
 - [ ] drain 의 입장은 `background` 이고 class 는 `admission.class` 이며, 열린 창 밖의 대기 항목은 `try_wait` 보다 오래 남지 않고 시도 사이 `retry_interval` 을 두며 W(`wait_timeout`) 뒤 되돌리고, 열린 창에서는 W 까지 한 번 기다린다 | verify: human — 입장 시험의 결과를 확인한다
@@ -1013,8 +1039,8 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 - [ ] drain 작업 트리가 모든 결과 뒤 지워지고, 정리는 `HostRoot()/drain/worktrees/` 아래만 건드리며 quarantine 된 요청의 트리는 남긴다 | verify: human — 임시 저장소 시험의 결과를 확인한다
 - [ ] 죽은 drain 이 남긴 작업 트리 등록과 반쯤 만든 트리(짝 파일 쓰기 뒤, `worktree add` 중·뒤), git 이 지우지 못하는 트리(claim 이 비었거나 `Ended` 이거나 놓여 없는 것, 읽기 전용 디렉터리 포함)가 다음 요청을 `skipped` 로 만들거나 `pending` 에 묶지 않고, 남긴 경로의 요청은 `worktree_retained` 를 기록하고 drain 은 `worktree_retained`(3)로 멈추며, `workload_state` `unknown` 으로 복구된 claim 의 트리와 영수증을 읽지 못한 트리는 지우지 않되 스윕이 놓은 claim(기계 증거 영수증)·운영자 `recover`(`RecoveryEvidence`) 영수증이나 영수증 없는 claim 의 트리는 지우고, 영수증의 `schema` 가 다르거나 64 KiB 를 넘으면 남기고, `--dry-run` 은 실제 실행이 남길 경로만 `retained` 에, 그에 따른 `stop_reason` 을 읽기만 해서 보이고, 남은 `<h>.claim.tmp` 가 다음 짝 파일 쓰기를 막지 않고, 3 에서 남기거나 이 drain 이 지우지 못하고 남기거나 4.0 에서 건너뛴 뒤 0 으로 멈출 상태는 `worktree_retained` 와 `stop_reason`·`retained` 가 되되 이 drain 의 quarantine 으로 일부러 남긴 트리만 있으면 `self_quarantined` 그대로이며, 꼴이 틀린 claim ID 와 이름이 다른 항목은 지우지 않고 남은 `<h>.claim.tmp` 는 지우며, 실패한 `add`·`skipped` 의 트리는 다음 후보 전에 지워지고, `list` 는 요청마다 마지막 시도 이유를 보이고, `docs/ci-resource-recovery.md` 가 남긴 트리를 지우는 운영자 절차를 적으며, `worktree add` 의 일시 실패는 시도 횟수 안의 `unknown` 이다 | verify: human — 충돌 복구 시험의 결과를 확인한다
 - [ ] drain 작업 트리 경로는 공통 디렉터리로 정해지고, sparse-checkout 이 켜진 작업 트리는 `sparse_checkout` 으로 `skipped` 이며, LFS 내용을 받지 못한 `add` 는 `worktree_add_failed` 다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
-- [ ] 요청 root 가 head 의 디렉터리가 아니거나 요청이 찾은 설정 파일이 head 에 없으면 `ignored_input` 이고, drain 이 찾은 설정 파일이 레코드의 글자 경로와 다르면(조상의 `dva.yml`) `config_drift` 로 `skipped` 이되 링크 아래의 `HostRoot()` 와 커밋된 설정 링크는 `config_drift` 가 아니며, head 기준 목록에서 없음인 필수 env 파일은 요청이 `env_incomplete`(2)로 거절하고(작업 사본에서 지웠거나 내용이 잘못된 커밋된 파일은 받는다), 한 입력이 여러 규칙에 걸리면 정한 순서를 따르며, `cat-file -Z` 답의 `blob` 만 있음이고 `tree`·`commit`·`submodule` 은 없음이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
-- [ ] 작업 트리 밖 설정(`config_outside_head`, 설정·덮어쓰기·모듈 파일의 심볼릭 링크 포함)·서브모듈·`env_file` (위치, 있음, 내용 sha256) 목록의 차이(`env_file_drift`, `${VAR}` 와 선택 파일의 있음, 요청 뒤 바뀐 꼭대기 밖 `.env` 내용 포함, 요청 root 가 회수된 뒤에도)는 실행 전에 `skipped` 이고, head 에 없는 꼭대기 안 입력(`env_file`·끌어낸 덮어쓰기 파일·모듈 파일, 스테이지만 한 파일, 무시된 심볼릭 링크와 경로 중간의 무시된 디렉터리 링크 포함, `--follow-symlinks` 로 본 head 기준)과 drain 에서 다르게 풀릴 `env_file`(꼭대기를 벗어나는 상대 경로, 밖을 가리키는 커밋된 링크, 꼭대기 안을 가리키는 절대 경로)은 요청이 레코드 없이 `ignored_input` 으로 돌려주되 커밋된 디렉터리 링크를 거친 head 의 입력은 받아들이고, 입력 검사는 열쇠를 만들기 전에 합쳐질 요청에도 매번 돌고 중복 규칙과 `--rerun` 상한은 잠금 안에서 다시 보며 검사에서 끝난 요청은 `--rerun` 몫을 쓰지 않으며, 프로세스를 띄우기 전 실패한 단계(`launch_failed`)만 있는 결과는 `unknown` 이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
+- [ ] 요청 root 가 head 의 디렉터리가 아니거나 요청이 찾은 설정 파일이 head 에 없으면 `ignored_input` 이고, drain 이 찾은 설정 파일이 레코드의 글자 경로와 다르면(조상의 `dva.yml`) `config_drift` 로 `skipped` 이되 링크 아래의 `HostRoot()` 와 커밋된 설정 링크는 `config_drift` 가 아니며, 요청자 작업 트리에 없는 필수 env 파일은 요청이 `env_incomplete`(2)로 거절하고(내용의 올바름은 보지 않는다), 한 입력이 여러 규칙에 걸리면 정한 순서를 따르며, `cat-file -Z` 답의 `blob` 만 있음이고 `tree`·`commit`·`submodule` 은 없음이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
+- [ ] 작업 트리 밖 설정(`config_outside_head`, 설정·덮어쓰기·모듈 파일의 심볼릭 링크 포함)·서브모듈·`env_file` 의 (L, `EnvFileState`) 목록의 차이(`env_file_drift`: 선언·`${VAR}` 풀이가 달라진 목록, 어느 쪽으로든 바뀐 있음, 요청자 작업 트리가 회수되어 없어진 파일, 바뀐 내용 sha256, `--head` 요청 포함)는 실행 전에 `skipped` 이고, 목록이 같으면 drain 은 레코드의 요청자 설정 디렉터리에서 `env_file` 을 읽어 실행하며(무시된 `.env` 는 `ignored_input` 이 아님), 레코드에는 `env_file` 내용이나 사본 없이 sha256 만 남고, head 에 없는 꼭대기 안 설정 입력(끌어낸 덮어쓰기 파일·모듈 파일, 스테이지만 한 파일, 무시된 심볼릭 링크와 경로 중간의 무시된 디렉터리 링크 포함, `--follow-symlinks` 로 본 head 기준)은 요청이 레코드 없이 `ignored_input` 으로 돌려주되 커밋된 디렉터리 링크를 거친 head 의 입력은 받아들이고, 열쇠는 `RequestKey{…}` 와 `KeyLocation`·`Digest()` 로만 만들고, 입력 검사는 열쇠를 만들기 전에 합쳐질 요청에도 매번 돌고 중복 규칙과 `--rerun` 상한은 잠금 안에서 다시 보며 검사에서 끝난 요청은 `--rerun` 몫을 쓰지 않으며, 프로세스를 띄우기 전 실패한 단계(`launch_failed`)만 있는 결과는 `unknown` 이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
 - [ ] 요청과 drain 은 저장소 밖(`/` 포함)에서도 `git cat-file -h` 로 `-Z` 를 시험하고, 없으면 요청은 플래그 모양·환경 검사 뒤 설정 찾기·root·head 검증 전에 2(`config_error`), drain 은 아무것도 바꾸지 않고 2 로 끝난다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
 - [ ] 요청 입구의 종료 코드(환경·root·head 검증 실패 2 `invalid_request`, `dirty_worktree` 2, `admission_required` 2, 설정 오류 2, 플래그 모양 오류와 내부 오류 1 은 문서 없음)와 꼭대기 밖 설정 거절(심볼릭 링크를 푼 경로)이 위와 같다 | verify: human — 요청 시험의 결과를 확인한다
 - [ ] 보존 기간이 지난 끝난 레코드는 drain 이 지운다 | verify: human — 단위 시험의 실행 기록을 확인한다
