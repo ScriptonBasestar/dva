@@ -67,7 +67,7 @@ TASK-215 가 쓸 ADR-0013 이다.
 ## Completion Criteria
 
 <!-- markdownlint-disable-next-line MD013 -->
-- [ ] 요청 기록과 drain 의 CLI·상태 형식이 문서에 적힌다 | verify: `grep -q -F 'dva resource drain' docs/ci-resource-admission.md`
+- [ ] 요청 기록과 drain 의 CLI·상태 형식이 문서에 적힌다 | verify: `git grep -q -F 'dva resource drain' -- docs/ci-resource-admission.md`
 <!-- markdownlint-disable-next-line MD013 -->
 - [ ] 요청 기록 명령은 어떤 프로필 단계도 시작하지 않는다 | verify: human — 단위 시험의 실행 기록에서 단계 시작 0건을 확인한다(시험은 대기열·CI·사용자가 돌린다)
 <!-- markdownlint-disable-next-line MD013 -->
