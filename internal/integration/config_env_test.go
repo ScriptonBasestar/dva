@@ -176,7 +176,7 @@ func TestConfigEnvRealSOPS(t *testing.T) {
 // show's own real-sops path stays uncovered here and by that round trip both:
 // its decrypted output is reachable only through bridgeOpenTTY's real
 // os.OpenFile("/dev/tty", ...) call, which requires the child to have an
-// actual controlling terminal. Nothing in this harness allocates a pty, so no
+// actual controlling terminal. The fixture starts a new Unix session without allocating a pty, so no
 // test anywhere — unit or integration — currently drives show's real
 // bridgeSops.Decrypt call end to end; the unit suite's ttyPipe seam fakes
 // bridgeSops too (see config_env_fixture_test.go's fakeSops), and this file's
@@ -235,20 +235,9 @@ func TestConfigEnvGatedCommandsRealBinary(t *testing.T) {
 		f.noResidue()
 	})
 
-	// seal has no agent-detection or tty step ahead of the version check, so
-	// the real binary reaches it directly and this subtest pins it end to end.
-	// show's own ordering (§3-4-1) puts agent-detection and the controlling-
-	// terminal gate ahead of the version check, and neither is reachable
-	// honestly through this harness: f.run() spawns dva with buffer-backed
-	// stdio and no pty, so show's tty gate fires deterministically before the
-	// version check ever would, real controlling terminal or not. Forcing a
-	// real controlling terminal onto the child just for this one row would
-	// mean adding pty machinery for something the fake-driven
-	// TestConfigEnvShowFaultMatrix's "env_bridge without a satisfying version"
-	// case already pins exactly, through the real in-process ttyPipe seam —
-	// so show's row here instead asserts the terminal gate itself fires
-	// against the real binary, which is the one property that row can prove
-	// that the fake-driven suite cannot.
+	// seal reaches version preflight directly. show must reject the missing
+	// controlling terminal first, even when the manifest version is too low.
+	// The fixture starts the Unix child in a separate session for this reason.
 	t.Run("seal: env_bridge without a satisfying version refuses before sops runs", func(t *testing.T) {
 		f := newSopsFixtureWithEnvBridge(t, realSopsPlaintext, "0.1.45", true, true)
 		// This suite runs under Claude Code itself, so CLAUDECODE is genuinely
