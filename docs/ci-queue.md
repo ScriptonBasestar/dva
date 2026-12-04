@@ -84,8 +84,9 @@ config 상대 경로, [[env_file 위치, 존재 여부, 내용 sha256], ...], fr
 
 1. 처음 락을 잡은 요청(leader)이 기록을 `pending`으로 쓰고 실행 창과 root 차례를 기다린 뒤
    프로필을 실행한다.
-2. 상태가 `succeeded`나 `failed`이면 기록을 `done`(receipt 절대 경로, 해석된 프로필
-   digest)으로 바꾸고 락을 놓는다. 기록을 못 쓰면 경고만 내고, 기다리던 요청이 직접 실행한다.
+2. 상태가 `succeeded`나 `failed`이고 receipt `attestation.commit`이 키의 HEAD와 같으면 기록을
+   `done`(receipt 절대 경로, 해석된 프로필 digest)으로 바꾸고 락을 놓는다. HEAD가 옮겨가 다른
+   커밋을 실행했으면 `pending`으로 둔다. 기록을 못 쓰면 경고만 내고, 기다리던 요청이 직접 실행한다.
 3. 기다리던 요청은 락을 잡은 뒤 아래를 모두 만족할 때만 그 결과를 자기 결과로 받는다(joined).
    - 기록이 `done`이고 해석된 프로필 정의 digest가 같다.
    - receipt의 ID·프로필·subproject·fresh가 맞고 상태가 `succeeded`나 `failed`이다.
@@ -94,6 +95,7 @@ config 상대 경로, [[env_file 위치, 존재 여부, 내용 sha256], ...], fr
      같다.
    - 받는 시점에 이 요청의 키를 다시 만들어도 같다. 기다리는 사이 `env_file` 내용이나 HEAD가
      바뀌었으면 합류하지 않는다.
+   - receipt `attestation.commit`이 다시 만든 키의 HEAD와 같다(지문은 root 하위 트리만 잰다).
 4. 하나라도 어긋나면(leader가 죽어 `pending`이 남음, timeout·취소·`skipped`·`stale`, 그 사이 입력
    변경) 그 요청이 새 leader가 되어 직접 실행한다. 그래서 모든 step이 건너뛰어진 실행은 공유되지
    않고 요청마다 따로 돈다.
@@ -131,7 +133,7 @@ root나 `locks` 공유 락을 잡고 있으면 `busy`를 받은 뒤 같은 대�
 | 하위 디렉터리 root, leader가 기다리는 사이 HEAD가 옮겨감(하위 트리는 같음) | leader 결과를 공유하지 않고 각자 실행 |
 | 모든 step이 `skipped`인 같은 요청 5개 | 공유하지 않고 차례로 5회 실행 |
 | heavy 유효 한도가 대기 안 어느 시작 시각에서도 다음 `focus` 전까지 안 들어감 | 기다리지 않고 바로 거부 |
-| 일광 절약 시간이 끝나는 밤 16:30(뉴욕)에 유효 한도 17h15m heavy 요청 | 남은 17h30m 안에 들어가므로 시작 |
+| 일광 절약 시간이 끝나는 밤 16:30(뉴욕)에 유효 한도 17h15m heavy 요청 | 남은 17h30m 안이라 거부하지 않음(부하 조건 충족 시 시작) |
 
 ## 대기 예산
 

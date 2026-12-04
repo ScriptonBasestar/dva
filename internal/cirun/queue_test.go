@@ -604,6 +604,39 @@ func TestJoinFlightKeysTheRequestAgain(t *testing.T) {
 	}
 }
 
+// A leader whose HEAD moves while it waits at the gate runs another commit with
+// the same subtree. It must leave its flight record pending, not offer it.
+func TestRunQueuedLeaderWithAMovedHeadDoesNotOfferItsRun(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	open := kst(t, "03:00")
+	var once sync.Once
+	queueNow = func() time.Time {
+		once.Do(func() {
+			if err := runGit(f.root, "commit", "-q", "--allow-empty", "-m", "moved"); err != nil {
+				t.Errorf("move HEAD: %v", err)
+			}
+		})
+		return open
+	}
+	leader, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
+	if err != nil || leader.Status != "succeeded" || leader.Queue == nil {
+		t.Fatalf("leader: %+v %v", leader, err)
+	}
+	flight, _, err := waitLock(context.Background(), f.state, "flight", leader.Queue.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLock(flight)
+	record, err := readFlight(flight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != "pending" {
+		t.Fatalf("flight record %+v; a run of another commit was offered", record)
+	}
+}
+
 // A subdirectory root fingerprints only its subtree, so a receipt from another
 // commit can carry the same Before. Head in the key must still refuse it.
 func TestJoinFlightRefusesAReceiptOfAnotherCommit(t *testing.T) {

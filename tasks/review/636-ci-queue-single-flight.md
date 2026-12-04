@@ -51,6 +51,9 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
   TASK-635 리뷰가 찾은 틈도 막았다: 지문은 root 하위 트리만 재므로, 하위 디렉터리 root에서 leader의
   HEAD가 기다리는 사이 옮겨가면 다른 커밋의 결과가 같은 키로 공유될 수 있었다. 합류는 receipt의
   `Commit`이 키의 `Head`와 같을 때만 하고, leader도 그때만 결과를 공유 기록에 남긴다.
+- 4차 Grok 리뷰(FAIL, BLOCKING 1) 반영: 계약 2단계와 합류 조건이 leader·합류 쪽 커밋 검사를 적지
+  않았다. 문서에 두 조건을 적고, HEAD가 옮겨간 leader가 기록을 `pending`으로 두는지 보는 시험을
+  더했다(leader 조건을 지우면 실패함을 확인). 시작 행은 달력 조건만 통과한다는 뜻으로 고쳤다.
 - TASK-635와 합의한 공개 API: `KeyLocation`, `Schedule.ModeAt`, `Schedule.NextFocusStart`(7일
   앞까지), `Schedule.LongestHeavyRoom(from, until)`. heavy 프로필은 max(`--wait`, 7일) 안 어느
   시작 시각에서도 다음 focus 전까지 유효 한도가 안 들어가면 기다리지 않고 거부한다. drain은 같은 패키지(`internal/cirun/drain.go`)에 두어 락 함수는 공개하지
@@ -69,7 +72,7 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
 | leader가 죽거나 timeout·취소 | 기다리던 요청이 직접 실행 |
 | 기다리는 사이 `.env` 변경 | 합류하지 않고 직접 실행 |
 | heavy 유효 한도가 max(대기, 7일) 안 어느 시작 시각에서도 다음 focus 전까지 안 들어감 | 바로 거부 |
-| 뉴욕 일광 절약 해제 전날 16:30, 유효 한도 17h15m heavy | 남은 17h30m 안이라 시작 |
+| 뉴욕 일광 절약 해제 전날 16:30, 유효 한도 17h15m heavy | 남은 17h30m 안이라 거부하지 않음(부하 조건 충족 시 시작) |
 
 ### 후속(이 카드 범위 밖)
 
