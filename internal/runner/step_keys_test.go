@@ -90,9 +90,10 @@ func stepRunners(t *testing.T, cfg *config.Config) map[string]func(*config.Envir
 	t.Helper()
 	kubectlShim(t)
 	return map[string]func(*config.Environment, []config.ProvisionItem) error{
-		"local": (&LocalRunner{
-			Cmd: &ResolvedCommand{}, Opts: RunOptions{Config: cfg},
-		}).executeSteps,
+		"local": func(env *config.Environment, steps []config.ProvisionItem) error {
+			runner := &LocalRunner{Cmd: &ResolvedCommand{}, Opts: RunOptions{Config: cfg}}
+			return runner.executeSteps(env, "", steps)
+		},
 		"docker_compose": (&DockerComposeRunner{
 			Cmd: &ResolvedCommand{}, Opts: RunOptions{Config: cfg},
 		}).executeSteps,
@@ -190,7 +191,7 @@ func TestComposeKeysOnInteractionPath(t *testing.T) {
 		r := &LocalRunner{Cmd: &ResolvedCommand{}, Opts: RunOptions{Config: cfg}}
 		var err error
 		out := captureStdout(t, func() {
-			err = r.executeSteps(env, []config.ProvisionItem{
+			err = r.executeSteps(env, "", []config.ProvisionItem{
 				{Step: "both", Run: "echo RUN-FIRST", Echo: "ECHO-SECOND"},
 			})
 		})
@@ -213,7 +214,7 @@ func TestComposeKeysOnInteractionPath(t *testing.T) {
 		r := &LocalRunner{Cmd: &ResolvedCommand{}, Opts: RunOptions{Config: cfg}}
 		var err error
 		out := captureStdout(t, func() {
-			err = r.executeSteps(env, []config.ProvisionItem{
+			err = r.executeSteps(env, "", []config.ProvisionItem{
 				{Step: "compose wins", ComposeUp: []string{"postgres"}, Cmd: "echo MUST-NOT-RUN"},
 			})
 		})

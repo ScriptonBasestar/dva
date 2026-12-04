@@ -53,7 +53,10 @@ func TestNoteDoesNotSuppressRun(t *testing.T) {
 	}{
 		{
 			runner: "local",
-			exec:   (&LocalRunner{Cmd: &ResolvedCommand{}}).executeSteps,
+			exec: func(env *config.Environment, steps []config.ProvisionItem) error {
+				runner := &LocalRunner{Cmd: &ResolvedCommand{}}
+				return runner.executeSteps(env, "", steps)
+			},
 			attempted: func(out string, _ error) bool {
 				return strings.Contains(out, marker)
 			},

@@ -132,7 +132,7 @@ func TestStepWithoutRunIsReported(t *testing.T) {
 		out := captureStdout(t, func() {
 			r := &LocalRunner{Cmd: &ResolvedCommand{}}
 			// `true` is the least eventful command available: no output, no side effect.
-			if err := r.executeSteps(env, []config.ProvisionItem{{Step: "Building", Run: "true"}}); err != nil {
+			if err := r.executeSteps(env, "", []config.ProvisionItem{{Step: "Building", Run: "true"}}); err != nil {
 				t.Fatalf("executeSteps: %v", err)
 			}
 		})
