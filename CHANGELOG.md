@@ -5,6 +5,19 @@ All notable changes to DVA are documented here.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-04
+
+### Added
+
+- `dva ci retry-failed`는 기존 측정의 비공개 실패 기록에서 허용된 Go 테스트 하나를 확인한다.
+  수정 후보당 한 번 실행하며 실패 기록당 누적 5분을 적용한다.
+- CI는 선언된 정적 검사와 OCI 결과 재사용을 지원한다. OCI 재사용은 측정된 실행 환경에 연결한다.
+
+### Fixed
+
+- CI와 수명주기 명령의 작업 시작과 프로세스 종료에 호출자의 시간 제한을 적용한다.
+- 로컬 명령의 작업 디렉터리를 호출 프로세스와 분리한다.
+
 ### Changed
 
 - `dva stop`으로 멈춘 process 엔트리의 헬스 포트를 다른 프로세스가 쓰면, `status`가 더 이상 "escaped"로
