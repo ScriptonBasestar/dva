@@ -376,27 +376,34 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
 이름을 이 카드에 맡겼다. devenv 가 창 표와 DST 규칙을 bash 로 다시 만들지 않게 하려는 것이다.
 
 - 꼴: `dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-timeout <기간>
-  [--schedule <경로>]`. 기간 플래그의 이름과 뜻은 `dva resource run` 의 같은 이름 플래그
+  [--schedule <경로>] [--policy <경로>]`. 기간 플래그의 이름과 뜻은 `dva resource run` 의 같은 이름 플래그
   (`internal/cli/resource.go:286–291`)와 같다. 그래서 예약 실행기는 그 단계를 감쌀 `dva resource run` 에 줄
-  값을 그대로 넘긴다. schedule 경로는 `--schedule`, 없으면 `DVA_CI_SCHEDULE` 다(drain 과 같다).
-- 판정은 drain·`--wait` 와 같은 636 함수다. `ReadSchedule` → `EffectiveLimit(ProfileLimits{Timeout:
-  execution-timeout, WaitTimeout: wait-timeout})` 로 L → `Gate(지금, class == heavy, L, SampleHost())`. 이
-  명령은 창·한계 계산을 따로 두지 않는다. `grace` 는 schedule 에서 오므로 예약 실행기는 그 값을 몰라도 된다.
+  값을 그대로 넘긴다. schedule 경로는 `--schedule`, 없으면 `DVA_CI_SCHEDULE`, policy 경로는 `--policy`,
+  없으면 `DVA_RESOURCE_POLICY` 다(drain 과 같다).
+- 판정은 drain·`--wait` 와 같은 636 함수만 쓴다(636 e6ba2e72, 아래 «동기 경로와 같이 쓰는 것»).
+  1. `cirun.ReadSchedule(path)` 로 `*Schedule` 을 얻는다.
+  2. policy 를 `resourceadmission.ReadPolicy` 로 읽어 `aging_interval` 로 `(*Schedule).CheckPolicy(aging)` 를
+     부른다. `--wait` 도 같은 검사를 한다(636 `internal/cirun/queue.go:123`). 그래서 drain·`--wait` 가 거절할
+     schedule 에 이 명령이 «시작 가능» 이라고 답하지 않는다.
+  3. `(*Schedule).EffectiveLimit(ProfileLimits{Timeout: execution-timeout, WaitTimeout: wait-timeout})` 로 L.
+  4. `(*Schedule).Gate(지금, class == heavy, L, cirun.SampleHost())` 가 `GateDecision{Start, Mode, Reason}`
+     을 낸다. `SampleHost()` 는 load5·CPU 수·스왑 사용량을 읽는다.
+  이 명령은 창·한계 계산을 따로 두지 않는다. `grace` 는 schedule 에서 오므로 예약 실행기는 그 값을 몰라도 된다.
 - 문서(`--json` 이면 한 줄 JSON): `start`, `mode`(`open`·`load`·`focus`), `reason`(보류 까닭, 시작 가능이면
   없음), `effective_limit`(L), `next_focus_start`(B, 636 이 내보낼 함수, «636 에 필요한 것»), `host`
   (`load5`·`cpus`·`swap_used`, 읽지 못했으면 오류 글).
-- 읽기 전용이다. policy·프로젝트 설정·요청 레코드를 읽지 않고, lease·상태·파일을 바꾸지 않으며, 단계를
-  띄우지 않고 기다리지 않는다. 읽는 것은 schedule 파일과 호스트 표본뿐이다. 그래서 가드가 조회로 허용한다
-  («이름과 자리»). 대답은 그 순간의 것이고 자리를 잡아 두지 않는다. 실제 입장은 그 뒤의 `dva resource run
-  --queue-share` 가 한다(«CPU 몫»).
-- policy 를 읽지 않으므로 `CheckPolicy`(`try_wait` 와 `aging_interval`)는 하지 않는다. `try_wait` 는 drain 만
-  쓰므로 일부러 뺀다. 그래서 drain 이 2 로 거절할 schedule 에도 이 명령은 판정을 낼 수 있다.
+- 읽기 전용이다. 읽는 것은 schedule 파일, policy 파일(`aging_interval` 만 쓴다), 호스트 표본뿐이다. 프로젝트
+  설정·요청 레코드·lease 상태를 읽지 않고, lease·상태·파일을 바꾸지 않으며, 단계를 띄우지 않고 기다리지
+  않는다. 그래서 가드가 조회로 허용한다(«이름과 자리»). 대답은 그 순간의 것이고 자리를 잡아 두지 않는다. 실제
+  입장은 그 뒤의 `dva resource run --queue-share` 가 한다(«CPU 몫»). heavy 자리(`max_heavy`)와 ADR-0006 점수
+  계산은 이 명령도 636 도 바꾸지 않는다.
 - 종료 코드(0 이 아니면 예약 실행기는 시작하지 않는다):
   - 0: 지금 시작할 수 있음.
   - 6: 보류(문서의 `reason`). 판정은 됐다. 1 은 cobra 오류와 루트 실패(`internal/cli/root.go`)의 타입 없는
     코드이고, 3·4·5 는 drain·조회가 다른 뜻으로 쓰므로 쓰지 않는다. 보류를 1 로 내면 `window` 가 없는 옛 dva
     의 실패를 매일 밤 «보류» 로 읽어 조용히 돌지 않게 된다(MON-007 과 같은 실패).
-  - 2(상태 `rejected`): schedule 을 읽지 못했거나 잘못됨(`schedule_error`), `--class`·기간 값이 없거나
+  - 2(상태 `rejected`): schedule·policy 를 읽지 못했거나 잘못됨, `CheckPolicy` 나 `EffectiveLimit` 가
+    거절함(`config_error`, drain 의 «drain 한 번» 1 과 같은 이유 이름), `--class`·기간 값이 없거나
     잘못됨(`invalid_request`). 플래그 값 검사는 `RunE` 안에서 해 타입 종료로 낸다.
   2·6 은 `requestExit` 로 낸다(문서 하나). 0·2·6 밖의 코드는 판정이 아니라 실패이므로 예약 실행기는 실패로
   기록한다.
@@ -405,10 +412,13 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
 ### 동기 경로와 같이 쓰는 것
 
 TASK-636 과 나눈 일이다(2026-12-04 합의, ADR-0013 1·9절, Consequences «dva 카드 정합»). 이 카드는 636 이
-`internal/cirun` 에 둔 함수를 부르고 같은 계산을 따로 두지 않는다. 아래 «636» 의 file:line 은 636 작업
-트리(`dev/claude/mst/feat/ci-single-flight`)의 2026-12-04 커밋 전 상태다. origin 은 아직 8e021876 이고
-`requestkey.go`·`schedule.go` 는 커밋되지 않았으므로, 구현 때 이름으로 다시 찾는다. 이 카드의 구현은 636 이
-들어온 뒤에 시작한다.
+`internal/cirun` 에 둔 함수를 부르고 같은 계산을 따로 두지 않는다. 아래 «636» 의 file:line 은 636 브랜치
+`dev/claude/mst/feat/ci-single-flight` 의 e6ba2e72(2026-12-04 푸시, 아직 트렁크 밖)다. 트렁크에 들어오며
+줄이 바뀔 수 있으므로 구현 때는 이름(`ReadSchedule`·`Gate`·`EffectiveLimit`·`CheckPolicy`·`SampleHost`·
+`RequestKey`)으로 다시 찾는다. 이 카드의 구현은 636 이 들어온 뒤에 시작한다. 636 은 `--queue --wait <최대>
+[--schedule <경로>]` 만 맡고 `--wait` 없는 `--queue` 는 TASK-635 를 이름으로 대며 거절한다
+(`internal/cli/ci.go:304`). 비동기 `--queue`, drain, CPU 몫, 창 질의는 이 카드의 것이다. 636 은 heavy 상한과
+ADR-0006 점수 계산을 바꾸지 않는다.
 
 - **schedule 읽기.** 636 `ReadSchedule(path)`(`internal/cirun/schedule.go:80`)다. 파일 검사는
   `resourceadmission.ReadHostFile`(`:81`), `DisallowUnknownFields` 와 값 하나(`:86–94`), 검증
@@ -973,7 +983,7 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 - [ ] 비동기 입구와 그 플래그·거절 순서가 문서에 적힌다 | verify: `rg -q -F 'dva ci <profile> --queue' docs/ci-queue.md`
 - [ ] 대기 목록 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue list' docs/ci-queue.md`
 - [ ] 창 질의 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue window' docs/ci-queue.md`
-- [ ] `dva ci queue window` 는 636 의 `ReadSchedule`·`EffectiveLimit`·`Gate`·`SampleHost` 로만 판정하고, schedule 과 호스트 표본 밖의 것을 읽지 않고 아무것도 바꾸지 않으며, 시작 가능 0·보류 6·schedule 이나 인자 오류 2 를 문서와 함께 내며 `CheckPolicy` 는 하지 않는다 | verify: human — 코드 검토와 창 질의 시험의 실행 기록을 확인한다
+- [ ] `dva ci queue window` 는 636 의 `cirun.ReadSchedule`·`CheckPolicy`·`EffectiveLimit`·`Gate`·`SampleHost` 로만 판정하고, schedule·policy 파일과 호스트 표본 밖의 것을 읽지 않고 아무것도 바꾸지 않으며, 시작 가능 0·보류 6·schedule·policy·인자 오류 2 를 문서와 함께 낸다 | verify: human — 코드 검토와 창 질의 시험의 실행 기록을 확인한다
 - [ ] `dva resource run` lease 안의 admission `dva ci <profile>` 은 지금처럼 중첩 입장으로 거절된다 | verify: human — 중첩 입장 시험의 실행 기록을 확인한다
 - [ ] 요청 조회 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue show' docs/ci-queue.md`
 - [ ] drain 의 CLI·종료 코드가 문서에 적힌다 | verify: `rg -q -F 'dva ci queue drain' docs/ci-resource-admission.md`
