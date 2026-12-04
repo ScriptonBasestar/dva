@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,6 +246,37 @@ func TestRunQueuedWaitsForANonQueuedRootHolder(t *testing.T) {
 	}
 	if waited, err := time.ParseDuration(r.Queue.Waited); err != nil || waited < 250*time.Millisecond {
 		t.Fatalf("waited %q, want at least the holder's 300ms", r.Queue.Waited)
+	}
+}
+
+// A request that found the root busy and then waits out its budget at the
+// gate ran nothing: it must not return the outside run's busy report.
+func TestRunQueuedBudgetAfterBusyReturnsNoOtherRun(t *testing.T) {
+	f := newQueueFixture(t)
+	held, _, err := waitLock(context.Background(), f.state, "root", f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLock(held)
+	open, focus := kst(t, "03:00"), kst(t, "10:00")
+	var calls atomic.Int32
+	// The first gate wait and the start check pass; Run then finds the root
+	// busy, and from the next wait on the focus window holds the request.
+	queueNow = func() time.Time {
+		if calls.Add(1) <= 2 {
+			return open
+		}
+		return focus
+	}
+	r, err := RunQueued(context.Background(), f.options("true"), f.request(f.root, 300*time.Millisecond))
+	if !errors.Is(err, ErrQueueWait) {
+		t.Fatalf("err = %v, want ErrQueueWait", err)
+	}
+	if calls.Load() < 3 {
+		t.Fatalf("the request never retried after the busy run (%d gate reads)", calls.Load())
+	}
+	if r.ID != "" || r.Status != "" {
+		t.Fatalf("report %+v names a run this request did not start", r)
 	}
 }
 
@@ -613,7 +645,7 @@ func TestRunQueuedLeaderWithAMovedHeadDoesNotOfferItsRun(t *testing.T) {
 	var once sync.Once
 	queueNow = func() time.Time {
 		once.Do(func() {
-			if err := runGit(f.root, "commit", "-q", "--allow-empty", "-m", "moved"); err != nil {
+			if err := runGit(f.root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "moved"); err != nil {
 				t.Errorf("move HEAD: %v", err)
 			}
 		})

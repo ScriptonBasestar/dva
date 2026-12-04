@@ -54,6 +54,9 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
 - 4차 Grok 리뷰(FAIL, BLOCKING 1) 반영: 계약 2단계와 합류 조건이 leader·합류 쪽 커밋 검사를 적지
   않았다. 문서에 두 조건을 적고, HEAD가 옮겨간 leader가 기록을 `pending`으로 두는지 보는 시험을
   더했다(leader 조건을 지우면 실패함을 확인). 시작 행은 달력 조건만 통과한다는 뜻으로 고쳤다.
+- 5차 Grok 리뷰(FAIL, BLOCKING 1) 반영: 대기열 밖 실행에 root가 막힌(busy) 뒤 다음 대기에서 예산이
+  끝나면 그 busy 보고를 그대로 돌려줬다. 재시도로 넘어갈 때 보고를 비우고, 이를 재현하는 시험을
+  더했다(수정 전 실패 확인). 새 시험의 빈 커밋에 작성자를 지정했다.
 - TASK-635와 합의한 공개 API: `KeyLocation`, `Schedule.ModeAt`, `Schedule.NextFocusStart`(7일
   앞까지), `Schedule.LongestHeavyRoom(from, until)`. heavy 프로필은 max(`--wait`, 7일) 안 어느
   시작 시각에서도 다음 focus 전까지 유효 한도가 안 들어가면 기다리지 않고 거부한다. drain은 같은 패키지(`internal/cirun/drain.go`)에 두어 락 함수는 공개하지

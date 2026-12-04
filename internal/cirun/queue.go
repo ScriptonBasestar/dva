@@ -253,13 +253,16 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 			break
 		}
 		// A caller outside the queue holds the root or a shared lock. Wait for it
-		// within the --wait budget; Run never waits on its own.
+		// within the --wait budget; Run never waits on its own. The busy report
+		// names the other run and this request ran nothing, so it is dropped:
+		// a budget that ends at any later wait must not return it either.
+		report = Report{}
 		select {
 		case <-waitCtx.Done():
-			// The busy report names the other run; this request ran nothing.
-			return Report{}, errors.Join(retErr, waitErr(waitCtx.Err(), ""))
+			return report, errors.Join(retErr, waitErr(waitCtx.Err(), ""))
 		case <-time.After(queuePoll):
 		}
+		retErr = nil
 	}
 	// A run whose HEAD moved after keying measured another commit, so only a
 	// run of the keyed commit is offered to waiters.
