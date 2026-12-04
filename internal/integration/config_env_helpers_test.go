@@ -421,6 +421,7 @@ func initRepo(t *testing.T, git, dir string, tracked ...string) {
 func (f *sopsFixture) run(keyFile string, args ...string) (code int, stdout, stderr string) {
 	f.t.Helper()
 	cmd := exec.Command(dvaBinary(f.t), args...)
+	isolateSOPSFixtureTerminal(cmd)
 	cmd.Dir = f.dir
 	cmd.Env = append(os.Environ(),
 		"PATH="+f.path,
