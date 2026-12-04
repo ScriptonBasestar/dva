@@ -8,7 +8,7 @@ exec-tier: strong
 status: todo
 created: 2026-12-04
 ---
-<!-- size-limit: exempt, ceiling: 126000 bytes, 1080 lines -- 요청·drain·복구·636 경계의 설계 정본 하나다. 2026-12-04 ADR-0013 의 코어·점수 몫, 기다림 끝 넘김, 636 함수 인용이 더해져 100000 에서, 같은 날 창 질의 명령·env 내용 열쇠·heavy 자리가 더해져 112000 에서, 2026-12-05 636 과 합의한 env 판정(요청자 위치에서 다시 잼)·drain 자리·잠금 순서·예약 이름의 호환 깨짐·종료 코드 6 근거가 더해져 1040 줄에서 올렸다. 절들이 서로를 번호(«drain 한 번» 4.3 등)로 가리키고 Completion Criteria 가 그 규칙을 그대로 묶으므로, 나누면 상호 참조와 verify 범위가 갈라진다. 이 상한에 닿으면 구현을 단계 카드로 나눌 근거로 본다. -->
+<!-- size-limit: exempt, ceiling: 130000 bytes, 1110 lines -- 요청·drain·복구·636 경계의 설계 정본 하나다. 2026-12-04 ADR-0013 의 코어·점수 몫, 기다림 끝 넘김, 636 함수 인용이 더해져 100000 에서, 같은 날 창 질의 명령·env 내용 열쇠·heavy 자리가 더해져 112000 에서, 2026-12-05 636 과 합의한 env 판정(요청자 위치에서 다시 잼)·drain 자리·잠금 순서·예약 이름의 호환 깨짐·종료 코드 6 근거가 더해져 1040 줄에서, 같은 날 drain 의 합류 재검사(열쇠 함수 분할·열쇠의 설정 경로·`join_check_error`)가 더해져 1080 줄에서 올렸다. 상한에 닿았으므로 구현은 단계 카드로 나눈다. 절들이 서로를 번호(«drain 한 번» 4.3 등)로 가리키고 Completion Criteria 가 그 규칙을 그대로 묶으므로, 나누면 상호 참조와 verify 범위가 갈라진다. 이 상한에 닿으면 구현을 단계 카드로 나눌 근거로 본다. -->
 
 ## Summary
 
@@ -182,7 +182,8 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   있으므로 `ignored_input` 이다.
 - 설정 파일의 꼭대기 기준 글자 경로를 레코드에 남긴다. 곧 `filepath.Rel(꼭대기, DiscoverFile(root))` 이고,
   파일 이름의 링크는 풀지 않는다(root 와 꼭대기는 이미 링크를 푼 경로다). drain 은 작업 트리 안의 설정만
-  쓰기 때문이다(«cirun 변경» 의 설정 읽기).
+  쓰기 때문이다(«cirun 변경» 의 설정 읽기). 열쇠에 넣는 설정 경로는 이와 달리 파일 이름의 링크까지 푼
+  꼭대기 기준 경로이고(636 `requestkey.go:130–138`), 레코드에 따로 남긴다(아래 «열쇠»).
 - 지금 `findConfig`(`internal/config/load.go:345`)는 내보내지 않고 `DVA_FILE` 을 먼저 읽는다(`:346`). 그래서
   `DVA_FILE` 을 보지 않고 위로 찾는 내보낸 함수 `config.DiscoverFile(dir) (string, error)` 를 새로 둔다(찾지
   못하면 오류). 요청과 drain 은 그 경로 f 로 설정을 `config.Load(<시작 디렉터리>, config.ForCI(),
@@ -262,7 +263,8 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   돌려준다. drain 에서 언제나 다른 설정으로 돌 요청이므로 에이전트가 곧바로 알게 한다(종료 코드 1).
 - 레코드는 다음을 담는다: 요청 ID(`<UTC yyyymmddThhmmssZ>-<임의 16진수 8자>`), 열쇠, profile, subproject,
   fresh, root, 꼭대기, 상대 경로, 공통 디렉터리, head, 요청 시각, 요청자 UID, 상태, 시도 횟수, 결과 이유, 결과
-  영수증 경로, 지금 시도의 lease claim ID, 설정 파일의 꼭대기 기준 경로, `env_file` 의 (L, `EnvFileState`) 목록, 요청
+  영수증 경로, 지금 시도의 lease claim ID, 설정 파일의 꼭대기 기준 글자 경로, 열쇠에 넣은 설정 경로(링크를 푼
+  꼭대기 기준 경로), `env_file` 의 (L, `EnvFileState`) 목록, 요청
   때 본 class·코어 수·입장 대기·실행 제한(작업 사본 설정에서 읽은 짐작값, «drain 한 번» 4 의 거르기에만
   쓴다), drain 시도 기록.
 - 열쇠는 이 카드가 계산하지 않는다. 636 의 `RequestKey.Digest`(636 `internal/cirun/requestkey.go:52–74`)
@@ -289,7 +291,9 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     위치(링크를 푼 경로)와 판정의 L(글자 경로)은 쓰임이 달라 둘 다 둔다. drain 이 실행 직전에 다시 잰
     `EnvFileState` 가 레코드와 같을 때만 돌므로(«`env_file`» 의 drain 판정), 열쇠가 약속한 내용과 다른
     `.env` 로 돈 결과가 그 열쇠의 flight 기록에 남지 않는다. 같으면 레코드 값과 다시 잰 목록으로
-    `RequestKey` 를 다시 만들어 `Digest()` 가 레코드의 열쇠와 같은지 본다. 다르면 `env_file_drift` 다.
+    `RequestKey` 를 다시 만들어 `Digest()` 가 레코드의 열쇠와 같은지 본다. 그 `ConfigPath` 는 글자
+    경로가 아니라 레코드의 열쇠에 넣은 설정 경로다. 그래서 커밋된 설정 파일이 트리 안 다른 파일을 가리키는
+    링크여도 K 와 같다. 다르면 `env_file_drift` 다.
   - 열쇠의 한계 셋 가운데 `env_file` 밖의 둘을 `docs/ci-queue.md` 와 같이 적는다(636 `docs/ci-queue.md:104–110`).
     - 프로세스 환경 변수는 열쇠에 없다. 같은 열쇠로 합친 요청은 처음 요청자(비동기면 drain)의 환경에서 나온
       결과를 받는다.
@@ -464,7 +468,8 @@ TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동�
   `:235`·`:240` → `Run`). 역순으로 잡는 경로가 없으므로 둘이 서로를 막아 멈추지 않는다. drain 의 root 는
   자기 작업 트리라 사람의 root 잠금과 겹치지 않는다. drain.lock·`requests/lock` 은 이 순서 밖이다. drain.lock 은
   drain 한 번 내내 쥐고 맨 먼저 잡으며, `requests/lock` 은 상태 바꿈 한 번만 쥐고 그동안 다른 잠금을 잡지
-  않는다.
+  않는다. drain 은 «drain 한 번» 4.3 에서 꺼냄 조건(`Gate` 포함)을 flight 잠금보다 먼저 보지만, `Gate` 는
+  잠금이 아니므로 이 순서에 들지 않는다.
 - **flight 잠금과 기록.** drain 은 레코드의 열쇠 K 로 636 의 flight 잠금(`waitLock(…, "flight", K)` 이
   `lockPath` 로 만드는 파일, 636 `internal/cirun/queue.go:212`·`:340–341`)을 잡고 같은 기록
   (`flightRecord{State, Receipt, Profile}`, `:66–73`)을 쓴다.
@@ -480,16 +485,25 @@ TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동�
     `KeyLocation(root)` 다(`requestkey.go:124`). drain 의 root 를 넘기면 꼭대기가 drain 트리가 되어,
     요청자 작업 트리 안의 `env_file` 이 꼭대기 밖 절대 경로로 남는다(`:156`). K 에는 요청자 꼭대기 기준
     상대 경로가 들어 있으므로 그런 요청은 한 번도 합류하지 못한다. 그래서 이 카드의 구현은 패키지 `cirun`
-    안에서 `joinFlight` 의 마지막 재검사가 부른 쪽이 준 열쇠 함수를 쓰게 나눈다(내보내지 않는다). 동기
-    경로는 지금과 같은 `requestKey(ctx, root, opts, source, now)` 를 준다. drain 은 «`env_file`» 의 drain
-    판정이 쓰는 것과 같은 함수, 곧 레코드 값과 실행 직전에 다시 잰 `EnvFileState` 목록으로 만든
-    `RequestKey` 를 준다. 그래서 합류 직전 재검사가 `env_file_drift` 판정과 같은 열쇠 비교가 되고, fresh
-    도 레코드의 값으로 같다. 다르면 합류하지 않는다. 나눈 뒤에도 동기 경로가 기다린 쪽 root 에서 열쇠를
-    다시 만드는 시험(636 `TestJoinFlightKeysTheRequestAgain`, `internal/cirun/queue_test.go:563`)은
-    그대로 지나야 한다. drain 이 준 열쇠로 합류하는 경우와, 요청자 작업 트리 안 `env_file` 의 내용이
-    바뀌어 합류하지 않는 경우의 시험을 더한다.
+    안에서 `joinFlight` 의 `source KeySource` 인자를 열쇠 함수 `rekey func(Attestation) (RequestKey, error)`
+    로 바꾼다(내보내지 않는다). `joinFlight` 는 자기가 잰 `now` 를 그 함수에 넘기고, 돌아온 열쇠의
+    `Digest()` 를 `wantKey` 와 견준다. 동기 경로는 `requestKey(ctx, root, opts, source, a)` 를 부르는 함수를
+    넘기므로 지금과 같다. drain 은 레코드 값(공통 디렉터리·상대 경로·subproject·profile·head·열쇠에 넣은
+    설정 경로·fresh)과 실행 직전에 다시 잰 `EnvFileState` 목록으로 `RequestKey` 를 채우는 함수를 넘긴다.
+    비동기 요청은 커밋을 돌리므로 `DirtyDigest` 는 비운다. 이 함수는 «`env_file`» 의 drain 판정이 쓰는
+    것과 같다. 그래서 합류 직전 재검사가 `env_file_drift` 판정과 같은 열쇠 비교가 되고, 열쇠의 fresh 도
+    레코드 값을 쓰므로 K 와 같다. 다르면 합류하지 않는다.
+  - 시험: 636 `TestJoinFlightKeysTheRequestAgain`(`internal/cirun/queue_test.go:563`)은 새 인자에 맞춰
+    부르는 꼴만 바꾸고 단정은 그대로 둔다. 곧 동기 경로는 기다린 쪽 root 에서 열쇠를 다시 만들고, 입력이
+    바뀌었으면 합류하지 않는다. drain 시험은 요청자 작업 트리 안에 `env_file` 을 두고, drain root 를
+    요청자 root 와 다른 작업 트리로 한다. (1) 내용이 같으면 합류한다. 나누기 전 코드에서는 이 시험이
+    실패한다. (2) 내용이 바뀌었으면 합류하지 않는다. (3) 커밋된 설정 파일이 트리 안 다른 파일을 가리키는
+    링크여도 (1) 처럼 합류한다.
   - `joinFlight` 가 오류를 돌려주면(flight 기록·영수증 읽기, 입력 재측정, 열쇠 만들기) drain 은 실행하지
-    않고 요청을 `pending` 그대로 둔 채 drain 을 멈춘다(`join_check_error`, 시도 횟수 그대로).
+    않고 요청을 `pending` 그대로 둔다(시도 횟수 그대로). 작업 트리를 지우고 flight 잠금을 놓은 뒤
+    `join_check_error` 로 멈추며 종료 코드는 3 이다. 깨진 flight 기록이나 영수증은 다음 drain 에서도 같은
+    오류를 내고, 후보는 요청 시각 순이라 그 요청이 대기열 전체를 막는다. 그래서 다음 후보로 넘어가지 않고
+    운영자가 그 기록과 영수증을 고치게 한다(`docs/ci-resource-recovery.md`).
   - 받을 수 있으면 실행하지 않는다. 요청은 `pass`·`fail`, 이유 `joined`, 영수증 경로는 그 영수증이고, 시도 횟수에 넣지
     않는다.
   - 그 밖이면 기록을 `pending` 으로 쓰고 실행한다. 영수증 상태가 `succeeded`·`failed` 이면 `done` 과 영수증
@@ -703,7 +717,7 @@ schedule 은 resource policy 와 다른 파일이다. resource policy 는 `Disal
       기록을 늘리지 않고 마지막 줄의 횟수와 시각만 바꾼다. 시도 기록은 요청마다 최근 20 줄까지다.
    4. 맞으면 «동기 경로와 같이 쓰는 것» 의 flight 잠금을 K 로 잡는다. 잡지 못하면 작업 트리를 지우고
       `flight_busy` 로 다음 후보로 간다. 받을 수 있는 `done` 기록이 있으면 작업 트리를 지우고 그 결과를
-      받는다(`joined`). 아니면 꺼내(`running`) 입장·실행하고 결과를 기록한 뒤 flight 기록을 고치고 잠금을
+      받는다(`joined`). 합류 판정이 오류면 작업 트리를 지우고 잠금을 놓고 `join_check_error` 로 멈춘다. 아니면 꺼내(`running`) 입장·실행하고 결과를 기록한 뒤 flight 기록을 고치고 잠금을
       놓고 4 의 처음으로 간다. 이 drain 의 4.4 실행이 `unknown` 으로 `pending` 에 되돌린 요청은 이 drain
       에서 다시 후보로 보지 않는다(3 의 `drain_lost` 는 후보다). 다음 시도는 다음 drain 이다.
 
@@ -720,13 +734,14 @@ schedule 은 resource policy 와 다른 파일이다. resource policy 는 `Disal
      곧바로 다시 꺼내지 않고 멈춘다. 부하·스왑 초과면 `load_high`, 나머지는 `contended` 다. 첫 단계 전 감시
      취소(«창 경계»)도 `contended` 다.
    - 다른 프로세스의 quarantine 으로 막히면 `quarantine_blocked` 로 멈춘다.
+   - 합류 판정(`joinFlight`)이 오류를 돌려주면 `join_check_error` 로 멈춘다(4.4).
    - 이 drain 이 방금 자기 실행을 quarantine 했으면 다음 후보를 보지 않고 `self_quarantined` 로 멈춘다. drain
      프로세스가 아직 살아 있어 다음 heavy 입장이 그 claim 에 막히기 때문이다
      (`internal/resourceadmission/liveness.go`). drain 이 끝나면 다음 drain 의 3 이 그 claim 을 다시 판정한다.
 5. 출력은 멈춘 상태와 처리 건수, 그리고 `QueueCoreShare()`·`QueuePointShare(policy)`·`runtime.NumCPU()` 다(MON-007 이 몫을 다시 정할
    근거). 종료 코드:
    - 0: `load_high`·`idle`·`deferred`·`contended`·`already_running`·`self_quarantined`.
-   - 3: `quarantine_blocked`·`worktree_retained`. 운영자 복구가 필요하다(`docs/ci-resource-recovery.md`).
+   - 3: `quarantine_blocked`·`join_check_error`·`worktree_retained`. 운영자 복구가 필요하다(`docs/ci-resource-recovery.md`).
    - 4: `signaled`(6).
    - 2: `config_error`(1, «입장» 의 그 밖의 입장 오류).
    - 5: `store_error`(레코드·짝 파일 저장 오류). 문서를 내기 전의 저장소 오류도 5 다.
@@ -986,7 +1001,7 @@ ADR-0013 1·2·5절을 따른다. 창 판정은 636 `Schedule.Gate`(«동기 경
 | 이전 drain 이 남긴 `running`(이유 `drain_lost`) | `unknown` | 넣음 |
 | 같은 K 의 받을 수 있는 `done` 기록(동기 실행의 결과) | 영수증대로 `pass`·`fail`(이유 `joined`) | 넣지 않음 |
 | 같은 K 의 flight 잠금을 동기 leader 가 잡음 | `pending` 그대로, 다음 후보(`flight_busy`) | 넣지 않음 |
-| 합류 판정(`joinFlight`)이 오류를 돌려줌 | `pending` 그대로, drain 멈춤(`join_check_error`) | 넣지 않음 |
+| 합류 판정(`joinFlight`)이 오류를 돌려줌 | `pending` 그대로, drain 멈춤(`join_check_error`, 종료 3) | 넣지 않음 |
 | 영수증 `skipped`(SkipReason `no-applicable-steps`, `internal/cirun/cirun.go`) | `skipped`(이유는 그 SkipReason) | 넣지 않음 |
 | `busy`(이름 붙은 `locks:` 를 다른 실행이 잡음) | `pending` 으로 되돌리고 drain 멈춤(`contended`) | 넣지 않음 |
 | 첫 단계 전 취소, 입장 대기 한계, 창 판정 거절(시도 사이·재확인) | `pending` 으로 되돌리고 drain 멈춤(`contended`) | 넣지 않음 |
@@ -1048,7 +1063,7 @@ ADR-0013 1·2·5절을 따른다. 창 판정은 636 `Schedule.Gate`(«동기 경
 - [ ] `--wait` 없는 `--queue` 는 어떤 프로필 단계도 시작하지 않고 supervisor 로 넘기지 않으며, 레코드는 `statedir.HostRoot()` 아래에 잠금과 rename 으로 쓰인다 | verify: human — 단위 시험의 실행 기록을 확인한다(시험은 대기열·CI·사용자가 돌린다)
 - [ ] 플래그 모양 오류(`--queue=false`, `--queue` 없는 `--wait`·`--head`·`--rerun`, `--queue` 와 `--lookup`·`--dry-run`·`--plan`·`--static-only`·`--project`, `--wait` 와 `--head`·`--rerun`)는 문서 없는 1 이고, `DVA_FILE`·중첩 표시는 `invalid_request`(2), `--head` 없이 추적 파일이 바뀐 작업 트리는 `dirty_worktree`(2), `admission` 블록이 없는 프로필은 `admission_required`(2)이며, root 는 현재 디렉터리에서 찾은 설정 파일의 디렉터리다 | verify: human — 입구 시험의 사례와 실행 기록을 확인한다
 - [ ] 같은 열쇠의 살아 있는 요청과 끝난 결과는 새 요청을 만들지 않고, `--rerun` 은 열쇠마다 1회뿐이며, 같은 저장소의 다른 작업 트리에서 같은 커밋·상대 경로·프로필을 요청하면 같은 요청 ID 를 받고 실행은 한 번이고, `--fresh` 요청은 fresh 가 아닌 요청과 다른 열쇠이고, 대문자 head 는 소문자 head 와 같은 열쇠이고, `${VAR}` 나 꼭대기 밖 파일로 `env_file` 목록이 다르거나 같은 위치의 `env_file` 내용(무시된 `.env` 포함)이 다르면 다른 열쇠이며, 열쇠의 fresh 는 `--fresh` 또는 프로필 `fresh` 이고, 열쇠는 636 `RequestKey{…}`·`KeyLocation`·`Digest()` 로 만들어(이 카드에 따로 계산·새 열쇠 함수가 없음) 깨끗한 작업 트리에서 v2 배열의 sha256 과 같다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
-- [ ] drain 은 같은 K 를 동기 leader 가 잡고 있으면 `flight_busy` 로 넘기고, 636 의 받는 판정에 자기 작업 트리와 요청 시각(`arrived`), 그리고 레코드 값과 다시 잰 `env_file` 목록으로 만든 열쇠를 넘겨(패키지 안에서 재검사의 열쇠 함수를 부른 쪽이 주게 나눔) 받을 수 있는 `done` 기록이면 실행하지 않고 `joined` 로 받고(나눈 뒤에도 636 `TestJoinFlightKeysTheRequestAgain` 이 지나고, drain 열쇠의 합류·`env_file` 내용 변경 시 비합류 시험을 더함) 판정이 오류면 `join_check_error` 로 drain 을 멈추며, 자기 실행 뒤 `done` 과 영수증 절대 경로를 써 같은 K 의 동기 요청이 그 결과를 받는다, drain 본체는 패키지 `cirun` 의 `internal/cirun/drain.go` 에서 636 의 내보내지 않은 flight 함수와 `tryLock` 을 쓰며(636 에 flight·잠금 함수 내보내기를 요구하지 않음), 잠금은 flight → 창 판정 → root 의 queue 잠금 → `Run` 의 입장 순서로만 잡는다 | verify: human — 코드 검토와 비동기·동기 합침 시험의 결과를 확인한다
+- [ ] drain 은 같은 K 를 동기 leader 가 잡고 있으면 `flight_busy` 로 넘기고, 636 의 받는 판정에 자기 작업 트리와 요청 시각(`arrived`), 그리고 레코드 값과 다시 잰 `env_file` 목록으로 만든 열쇠를 넘겨(패키지 안에서 재검사의 열쇠 함수를 부른 쪽이 주게 나눔) 받을 수 있는 `done` 기록이면 실행하지 않고 `joined` 로 받고(`joinFlight` 의 `source` 를 열쇠 함수로 바꾸고, 레코드의 열쇠 설정 경로로 열쇠를 만들며, 636 `TestJoinFlightKeysTheRequestAgain` 의 단정을 지키고, 요청자 트리 안 `env_file` 과 다른 drain root 로 합류·비합류·설정 링크 시험을 더함) 판정이 오류면 작업 트리를 지우고 잠금을 놓고 `join_check_error`(종료 3)로 drain 을 멈추며, 자기 실행 뒤 `done` 과 영수증 절대 경로를 써 같은 K 의 동기 요청이 그 결과를 받는다, drain 본체는 패키지 `cirun` 의 `internal/cirun/drain.go` 에서 636 의 내보내지 않은 flight 함수와 `tryLock` 을 쓰며(636 에 flight·잠금 함수 내보내기를 요구하지 않음), 잠금은 flight → 창 판정 → root 의 queue 잠금 → `Run` 의 입장 순서로만 잡는다 | verify: human — 코드 검토와 비동기·동기 합침 시험의 결과를 확인한다
 - [ ] `--queue --wait` 가 기다림 한계에 닿으면 넘김이 요청을 넣거나 같은 열쇠의 요청을 찾아 그 ID 를 보이고(`queue_wait_ended`, `handoff`), 더러운 작업 트리 등 넘김 거절이면 ID 없이 까닭을 보이며, 어느 쪽이든 종료 코드는 1 이다 | verify: human — 넘김 시험의 사례와 실행 기록을 확인한다
 - [ ] `list`·`show` 는 설정을 읽지 않고 상태·lease·작업 트리를 바꾸지 않으며, `show` 는 회수된 작업 트리의 요청도 ID 로 찾고, 없는 ID 는 2(`unknown_request`), 저장소 오류는 5 를 타입 종료로 낸다 | verify: human — 단위 시험의 실행 기록을 확인한다
 - [ ] drain 은 636 의 `ReadSchedule`·`Schedule.Gate`·`EffectiveLimit`·`CheckPolicy`·`ModeAt`·`NextFocusStart`·`LongestNonFocusSpan` 만 쓰고(창·시간대·유효 한계 계산을 따로 두지 않음), `--schedule`·`DVA_CI_SCHEDULE` 로 schedule 을 받으며, `CheckPolicy` 가 거절하면(`try_wait` 이 `aging_interval` − 2s 보다 큼) 2 로 끝난다 | verify: human — 코드 검토와 설정 검증 시험의 결과를 확인한다
