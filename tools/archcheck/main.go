@@ -23,9 +23,10 @@ var allowedImports = map[string][]string{
 	"cmd/dva":                {"internal/cli"},
 	"internal/agentdeny":     {"internal/config", "internal/runner", "internal/skillinstall", "internal/statedir"},
 	"internal/cirun":         {"internal/cirun/ociexec", "internal/config", "internal/deadline", "internal/procgroup", "internal/resourceadmission", "internal/statedir"},
+	"internal/ciretry":       {"internal/procgroup", "internal/statedir"},
 	"internal/cirun/ociexec": {"internal/config"},
 	"internal/cli": {
-		"internal/agentdeny", "internal/cirun", "internal/compare", "internal/config", "internal/deadline", "internal/exec",
+		"internal/agentdeny", "internal/ciretry", "internal/cirun", "internal/compare", "internal/config", "internal/deadline", "internal/exec",
 		"internal/jobrun", "internal/lifecycle", "internal/logger", "internal/output",
 		"internal/remotetarget", "internal/resourceadmission", "internal/runner", "internal/secretpush", "internal/skillinstall", "internal/statedir",
 	},

@@ -58,6 +58,7 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 		stderr = io.Discard
 	}
 	root, rootOK := findProjectRoot()
+	retry := prepareRetryEvidence(ctx, root, checkID, argv)
 	jsonEvents := hasJSONFlag(argv)
 	allowed := map[string]map[string]bool(nil)
 	allowOK := !jsonEvents
@@ -167,6 +168,11 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 		parser.Finish()
 		s := parser.Snapshot()
 		events = &s
+		if retry != nil && runErr != nil && cancellation == nil && processDone {
+			if err := retry.record(ctx, id, parser, s); err != nil {
+				_, _ = fmt.Fprintf(stderr, "ci-metrics: retry evidence unavailable: %v\n", err)
+			}
+		}
 	}
 	if c != nil {
 		wall := finished.Sub(started).Milliseconds()
