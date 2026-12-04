@@ -13,10 +13,75 @@ import (
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
 
 type queueFixture struct {
 	root, state, resource, policy, counter string
+	schedule                               *Schedule
+}
+
+// request is a synchronous queued request for root with the fixture schedule.
+func (f queueFixture) request(root string, wait time.Duration) QueueRequest {
+	return QueueRequest{Wait: wait, Schedule: f.schedule, Key: KeySource{ConfigFile: filepath.Join(root, "dva.yml")}}
+}
+
+// worktree adds a second worktree of the fixture repository on the same HEAD.
+func (f queueFixture) worktree(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "other")
+	if err := runGit(f.root, "worktree", "add", "-q", "--detach", other, "HEAD"); err != nil {
+		t.Fatalf("git worktree add: %v", err)
+	}
+	// Git records only the executable bit, but the input fingerprint hashes the
+	// whole mode, so worktrees join only when their permissions match. The
+	// fixture wrote 0600 files; checkout used the umask.
+	for _, name := range []string{"input", "dva.yml"} {
+		info, err := os.Stat(filepath.Join(f.root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(other, name), info.Mode().Perm()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return other
+}
+
+// gateReached makes at the queue clock and returns a channel closed when a
+// request first consults the gate, that is, once it is keyed and waiting.
+// Holders release relative to it, so a slow host keying a request does not
+// consume the hold.
+func gateReached(at func() time.Time) <-chan struct{} {
+	reached := make(chan struct{})
+	var once sync.Once
+	queueNow = func() time.Time {
+		once.Do(func() { close(reached) })
+		return at()
+	}
+	return reached
+}
+
+// key is the flight key of a request from root with opts.
+func (f queueFixture) key(t *testing.T, root string, opts Options) string {
+	t.Helper()
+	a, err := fingerprint(context.Background(), root)
+	if err != nil || !a.Available {
+		t.Fatalf("attestation: %+v %v", a, err)
+	}
+	k, err := requestKey(context.Background(), root, opts, KeySource{ConfigFile: filepath.Join(root, "dva.yml")}, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := k.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
 // newQueueFixture makes a committed Git root, so input attestation is available,
@@ -26,11 +91,16 @@ func newQueueFixture(t *testing.T) queueFixture {
 	t.Setenv("DVA_RESOURCE_SUPERVISED", "")
 	t.Setenv("DVA_RESOURCE_POLICY", "")
 	t.Setenv(parentRunEnv, "")
-	t.Setenv(config.CICompositionEnv, "")
-	os.Unsetenv(config.CICompositionEnv)
-	old := queuePoll
-	queuePoll = 20 * time.Millisecond
-	t.Cleanup(func() { queuePoll = old })
+	for _, name := range []string{config.CICompositionEnv, deadline.Env, deadline.BudgetEnv, ScheduleEnv} {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	oldPoll, oldGate, oldNow, oldSample := queuePoll, gatePoll, queueNow, sampleHost
+	queuePoll, gatePoll = 20*time.Millisecond, 20*time.Millisecond
+	open := kst(t, "03:00")
+	queueNow = func() time.Time { return open }
+	sampleHost = func() HostSample { return idleHost }
+	t.Cleanup(func() { queuePoll, gatePoll, queueNow, sampleHost = oldPoll, oldGate, oldNow, oldSample })
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -38,16 +108,18 @@ func newQueueFixture(t *testing.T) queueFixture {
 	if err := runGit(root, "init", "-q"); err != nil {
 		t.Skipf("git unavailable: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "input"), []byte("one\n"), 0o600); err != nil {
-		t.Fatal(err)
+	for name, data := range map[string]string{"input": "one\n", "dva.yml": "ci: {}\n"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, args := range [][]string{{"add", "input"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init"}} {
+	for _, args := range [][]string{{"add", "input", "dva.yml"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init"}} {
 		if err := runGit(root, args...); err != nil {
 			t.Fatalf("git %v: %v", args, err)
 		}
 	}
 	outside := t.TempDir()
-	f := queueFixture{root: root, state: t.TempDir(), resource: filepath.Join(outside, "resource"), policy: filepath.Join(outside, "policy.json"), counter: filepath.Join(outside, "runs")}
+	f := queueFixture{root: root, state: t.TempDir(), resource: filepath.Join(outside, "resource"), policy: filepath.Join(outside, "policy.json"), counter: filepath.Join(outside, "runs"), schedule: mustSchedule(t, adrSchedule)}
 	data := `{"capacity":4,"max_running":3,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"5m","worker_limits":{"heavy":4,"light":1}}`
 	if err := os.WriteFile(f.policy, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
@@ -93,14 +165,14 @@ type queuedResult struct {
 	err    error
 }
 
-func runConcurrently(n int, opts Options, wait time.Duration) []queuedResult {
+func runConcurrently(f queueFixture, n int, opts Options, wait time.Duration) []queuedResult {
 	results := make([]queuedResult, n)
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() {
 			// Stagger starts so the first request reliably leads.
 			time.Sleep(time.Duration(i) * 30 * time.Millisecond)
-			r, err := RunQueued(context.Background(), opts, wait)
+			r, err := RunQueued(context.Background(), opts, f.request(opts.Root, wait))
 			results[i] = queuedResult{r, err}
 		})
 	}
@@ -110,7 +182,7 @@ func runConcurrently(n int, opts Options, wait time.Duration) []queuedResult {
 
 func TestRunQueuedIdenticalRequestsShareOneExecution(t *testing.T) {
 	f := newQueueFixture(t)
-	results := runConcurrently(5, f.options("true"), 30*time.Second)
+	results := runConcurrently(f, 5, f.options("true"), 30*time.Second)
 	if got := f.executions(t); got != 1 {
 		t.Fatalf("executions = %d, want 1", got)
 	}
@@ -143,7 +215,7 @@ func TestRunQueuedIdenticalRequestsShareOneExecution(t *testing.T) {
 
 func TestRunQueuedJoinedFailureKeepsTheFailure(t *testing.T) {
 	f := newQueueFixture(t)
-	results := runConcurrently(2, f.options("exit 3"), 30*time.Second)
+	results := runConcurrently(f, 2, f.options("exit 3"), 30*time.Second)
 	if got := f.executions(t); got != 1 {
 		t.Fatalf("executions = %d, want 1", got)
 	}
@@ -160,13 +232,19 @@ func TestRunQueuedWaitsForANonQueuedRootHolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	open := kst(t, "03:00")
+	reached := gateReached(func() time.Time { return open })
 	go func() {
+		<-reached
 		time.Sleep(300 * time.Millisecond)
 		releaseLock(held)
 	}()
-	r, err := RunQueued(context.Background(), f.options("true"), 30*time.Second)
+	r, err := RunQueued(context.Background(), f.options("true"), f.request(f.root, 30*time.Second))
 	if err != nil || r.Status != "succeeded" || r.Queue == nil || r.Queue.Role != "leader" {
 		t.Fatalf("queued run did not wait for the root: %+v %v", r, err)
+	}
+	if waited, err := time.ParseDuration(r.Queue.Waited); err != nil || waited < 250*time.Millisecond {
+		t.Fatalf("waited %q, want at least the holder's 300ms", r.Queue.Waited)
 	}
 }
 
@@ -177,7 +255,7 @@ func TestRunQueuedWaitBudgetEndsOnlyThisRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer releaseLock(held)
-	_, err = RunQueued(context.Background(), f.options("true"), 150*time.Millisecond)
+	_, err = RunQueued(context.Background(), f.options("true"), f.request(f.root, 150*time.Millisecond))
 	if !errors.Is(err, ErrQueueWait) {
 		t.Fatalf("err = %v, want ErrQueueWait", err)
 	}
@@ -190,30 +268,19 @@ func TestRunQueuedWaitBudgetEndsOnlyThisRequest(t *testing.T) {
 func TestRunQueuedRunsAfterAnUnfinishedLeader(t *testing.T) {
 	f := newQueueFixture(t)
 	opts := f.options("true")
-	a, err := fingerprint(context.Background(), f.root)
-	if err != nil || !a.Available {
-		t.Fatalf("attestation: %+v %v", a, err)
-	}
-	receipts, err := canonicalPath(f.state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, err := flightKey(f.root, receipts, opts, a.Before)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := f.key(t, f.root, opts)
 	held, _, err := waitLock(context.Background(), f.state, "flight", key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeFlight(held, "pending"); err != nil {
+	if err := writeFlight(held, flightRecord{State: "pending"}); err != nil {
 		t.Fatal(err)
 	}
 	go func() {
 		time.Sleep(200 * time.Millisecond)
 		releaseLock(held)
 	}()
-	r, err := RunQueued(context.Background(), opts, 30*time.Second)
+	r, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
 	if err != nil || r.Status != "succeeded" || r.Queue.Role != "leader" || f.executions(t) != 1 {
 		t.Fatalf("request must run itself: %+v %v", r, err)
 	}
@@ -223,14 +290,14 @@ func TestRunQueuedRunsAfterAnUnfinishedLeader(t *testing.T) {
 func TestRunQueuedRunsWhenInputsChangedAfterTheSharedRun(t *testing.T) {
 	f := newQueueFixture(t)
 	opts := f.options("true")
-	first, err := RunQueued(context.Background(), opts, 30*time.Second)
+	first, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
 	if err != nil || first.Status != "succeeded" {
 		t.Fatalf("first: %+v %v", first, err)
 	}
 	if err := os.WriteFile(filepath.Join(f.root, "input"), []byte("two\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	second, err := RunQueued(context.Background(), opts, 30*time.Second)
+	second, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
 	if err != nil || second.Queue.Role != "leader" || second.ID == first.ID || f.executions(t) != 2 {
 		t.Fatalf("changed inputs must run again: %+v %v", second, err)
 	}
@@ -249,10 +316,14 @@ func TestJoinFlightRefusesAReceiptForOtherInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer releaseLock(held)
-	if err := writeFlight(held, "done "+id); err != nil {
+	profile, err := resolvedProfileDigest(opts)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := joinFlight(context.Background(), held, f.state, f.root, opts); err != nil || ok {
+	if err := writeFlight(held, flightRecord{State: "done", Receipt: filepath.Join(f.state, id+".json"), Profile: profile}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, time.Now().Add(-time.Minute)); err != nil || ok {
 		t.Fatalf("joined a receipt for other inputs: ok=%v err=%v", ok, err)
 	}
 }
@@ -267,22 +338,217 @@ func TestRunQueuedRefusals(t *testing.T) {
 	nested.Env = append(nested.Env, parentRunEnv+"=x")
 	composed := f.options("true")
 	composed.Env = append(composed.Env, config.CICompositionEnv+"=x")
+	noAdmissionWait := f.options("true")
+	noAdmissionWait.Profile.Admission.WaitTimeout = ""
+	noSchedule := f.request(f.root, time.Second)
+	noSchedule.Schedule = nil
+	tightAging := filepath.Join(t.TempDir(), "policy.json")
+	if err := os.WriteFile(tightAging, []byte(`{"capacity":4,"max_running":3,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"31s","worker_limits":{"heavy":4,"light":1}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	agingPolicy := f.options("true")
+	agingPolicy.Env = append(hostEnvironment(), "DVA_RESOURCE_POLICY="+tightAging)
 	for name, tc := range map[string]struct {
 		opts Options
-		wait time.Duration
+		req  QueueRequest
 		want string
 	}{
-		"no wait":      {f.options("true"), 0, "positive wait"},
-		"no admission": {noAdmission, time.Second, "declare admission"},
-		"no policy":    {noPolicy, time.Second, "DVA_RESOURCE_POLICY"},
-		"nested":       {nested, time.Second, "inside another dva ci run"},
-		"composed":     {composed, time.Second, "composed child"},
+		"no wait":           {f.options("true"), f.request(f.root, 0), "positive duration"},
+		"no schedule":       {f.options("true"), noSchedule, ScheduleEnv},
+		"no admission":      {noAdmission, f.request(f.root, time.Second), "declare admission"},
+		"no policy":         {noPolicy, f.request(f.root, time.Second), "DVA_RESOURCE_POLICY"},
+		"nested":            {nested, f.request(f.root, time.Second), "inside another dva ci run"},
+		"composed":          {composed, f.request(f.root, time.Second), "composed child"},
+		"no admission wait": {noAdmissionWait, f.request(f.root, time.Second), "wait_timeout"},
+		"try_wait vs aging": {agingPolicy, f.request(f.root, time.Second), "aging_interval"},
 	} {
-		if _, err := RunQueued(context.Background(), tc.opts, tc.wait); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := RunQueued(context.Background(), tc.opts, tc.req); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
 		}
 	}
 	if got := f.executions(t); got != 0 {
 		t.Fatalf("a refused request executed: %d", got)
+	}
+}
+
+// Two worktrees of one repository on one HEAD run an identical request once.
+func TestRunQueuedSharesAcrossWorktrees(t *testing.T) {
+	f := newQueueFixture(t)
+	other := f.worktree(t)
+	open := kst(t, "03:00")
+	reached := gateReached(func() time.Time { return open })
+	results := make([]queuedResult, 2)
+	var wg sync.WaitGroup
+	for i, root := range []string{f.root, other} {
+		wg.Go(func() {
+			if i > 0 {
+				<-reached
+			}
+			opts := f.options("sleep 3")
+			opts.Root = root
+			r, err := RunQueued(context.Background(), opts, f.request(root, 30*time.Second))
+			results[i] = queuedResult{r, err}
+		})
+	}
+	wg.Wait()
+	if got := f.executions(t); got != 1 {
+		t.Fatalf("executions = %d, want 1", got)
+	}
+	if results[0].err != nil || results[1].err != nil || results[0].report.Queue.Role != "leader" || results[1].report.Queue.Role != "joined" || results[1].report.ID != results[0].report.ID || results[1].report.Queue.Key != results[0].report.Queue.Key {
+		t.Fatalf("worktrees did not share: %+v", results)
+	}
+}
+
+func TestRunQueuedGateHoldsHeavyInFocus(t *testing.T) {
+	f := newQueueFixture(t)
+	focus := kst(t, "10:00")
+	queueNow = func() time.Time { return focus }
+	_, err := RunQueued(context.Background(), f.options("true"), f.request(f.root, 150*time.Millisecond))
+	if !errors.Is(err, ErrQueueWait) || !strings.Contains(err.Error(), "focus window") {
+		t.Fatalf("err = %v, want ErrQueueWait naming the focus window", err)
+	}
+	if got := f.executions(t); got != 0 {
+		t.Fatalf("executions = %d, want 0", got)
+	}
+	light := f.options("true")
+	light.Profile.Admission.Class = "light"
+	if r, err := RunQueued(context.Background(), light, f.request(f.root, 30*time.Second)); err != nil || r.Status != "succeeded" {
+		t.Fatalf("light work must start in focus: %+v %v", r, err)
+	}
+}
+
+func TestRunQueuedStartsWhenTheGateOpens(t *testing.T) {
+	f := newQueueFixture(t)
+	var mu sync.Mutex
+	now := kst(t, "10:00")
+	reached := gateReached(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
+	go func() {
+		<-reached
+		time.Sleep(200 * time.Millisecond)
+		mu.Lock()
+		now = kst(t, "03:00")
+		mu.Unlock()
+	}()
+	r, err := RunQueued(context.Background(), f.options("true"), f.request(f.root, 30*time.Second))
+	if err != nil || r.Status != "succeeded" {
+		t.Fatalf("held request did not start: %+v %v", r, err)
+	}
+	if waited, _ := time.ParseDuration(r.Queue.Waited); waited < 150*time.Millisecond {
+		t.Fatalf("waited %s, want the gate hold", r.Queue.Waited)
+	}
+}
+
+func TestRunQueuedRefusesAnExpiredDeadline(t *testing.T) {
+	f := newQueueFixture(t)
+	t.Setenv(deadline.Env, time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano))
+	_, err := RunQueued(context.Background(), f.options("true"), f.request(f.root, 30*time.Second))
+	if _, ok := errors.AsType[*deadline.ExpiredError](err); !ok {
+		t.Fatalf("err = %v, want ExpiredError", err)
+	}
+	if got := f.executions(t); got != 0 {
+		t.Fatalf("executions = %d, want 0", got)
+	}
+}
+
+// A waiter whose DVA_DEADLINE ends while it waits on a flight reports the
+// deadline, not a queue wait, and never takes the leader's result.
+func TestRunQueuedWaiterStopsAtItsDeadline(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	held, _, err := waitLock(context.Background(), f.state, "flight", f.key(t, f.root, opts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLock(held)
+	t.Setenv(deadline.Env, time.Now().Add(2*time.Second).UTC().Format(time.RFC3339Nano))
+	_, err = RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
+	if _, ok := errors.AsType[*deadline.ExceededError](err); !ok || errors.Is(err, ErrQueueWait) {
+		t.Fatalf("err = %v, want the DVA_DEADLINE cause", err)
+	}
+}
+
+// A timed-out leader is no verdict: the waiter runs the profile itself.
+func TestRunQueuedRunsAfterATimedOutLeader(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("sleep 5")
+	opts.Profile.Timeout = "1s"
+	results := runConcurrently(f, 2, opts, 30*time.Second)
+	for i, r := range results {
+		if r.report.Status != "timed_out" || r.report.Queue == nil || r.report.Queue.Role != "leader" {
+			t.Fatalf("request %d: %+v %v", i, r.report, r.err)
+		}
+	}
+	if results[0].report.ID == results[1].report.ID {
+		t.Fatal("the waiter joined a timed-out run")
+	}
+}
+
+// A canceled leader is no verdict either.
+func TestRunQueuedRunsAfterACanceledLeader(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	ctx, cancel := context.WithCancel(context.Background())
+	leader := make(chan queuedResult, 1)
+	go func() {
+		r, err := RunQueued(ctx, opts, f.request(f.root, 30*time.Second))
+		leader <- queuedResult{r, err}
+	}()
+	time.Sleep(100 * time.Millisecond)
+	waiter := make(chan queuedResult, 1)
+	go func() {
+		r, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
+		waiter <- queuedResult{r, err}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	l, w := <-leader, <-waiter
+	if l.report.Status == "succeeded" {
+		t.Fatalf("leader was not canceled: %+v", l.report)
+	}
+	if w.err != nil || w.report.Status != "succeeded" || w.report.Queue.Role != "leader" || w.report.ID == l.report.ID {
+		t.Fatalf("waiter must run itself: %+v %v", w.report, w.err)
+	}
+}
+
+// A run that finished before the request arrived was not in flight for it.
+func TestRunQueuedDoesNotJoinARunThatFinishedEarlier(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	first, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
+	if err != nil || first.Status != "succeeded" {
+		t.Fatalf("first: %+v %v", first, err)
+	}
+	// Hold the flight lock without writing "pending", as a holder that died
+	// before writing would: the record still names the first run.
+	held, _, err := waitLock(context.Background(), f.state, "flight", f.key(t, f.root, opts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		releaseLock(held)
+	}()
+	second, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
+	if err != nil || second.Queue.Role != "leader" || second.ID == first.ID || f.executions(t) != 2 {
+		t.Fatalf("an earlier run was joined: %+v %v", second, err)
+	}
+}
+
+// A declared shared lock held outside the queue is waited for, not busy.
+func TestRunQueuedWaitsForAResourceHolder(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	opts.Profile.Locks = []string{"db"}
+	held, _, err := waitLock(context.Background(), f.state, "resource", "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		releaseLock(held)
+	}()
+	r, err := RunQueued(context.Background(), opts, f.request(f.root, 30*time.Second))
+	if err != nil || r.Status != "succeeded" {
+		t.Fatalf("queued run did not wait for the resource: %+v %v", r, err)
 	}
 }

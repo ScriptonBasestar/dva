@@ -23,7 +23,11 @@ var ciFresh bool
 var ciLookup bool
 var ciPlan bool
 var ciStaticOnly bool
-var ciQueue time.Duration
+var (
+	ciQueue    bool
+	ciWait     time.Duration
+	ciSchedule string
+)
 var runCI = cirun.Run
 var runQueuedCI = cirun.RunQueued
 
@@ -65,7 +69,7 @@ var ciCmd = &cobra.Command{
 			return errors.New("--plan cannot be combined with CI execution or preview options")
 		}
 		if ciPlan {
-			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug", "queue"} {
+			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug", "queue", "wait", "schedule"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--plan cannot be combined with --%s", name)
 				}
@@ -74,17 +78,17 @@ var ciCmd = &cobra.Command{
 		if ciLookup && dryRun {
 			return errors.New("--lookup and --dry-run are separate read-only operations")
 		}
-		if cmd.Flags().Changed("queue") && (ciLookup || dryRun) {
+		if (ciQueue || cmd.Flags().Changed("wait") || cmd.Flags().Changed("schedule")) && (ciLookup || dryRun) {
 			return errors.New("--queue applies to CI execution, not to --lookup or --dry-run")
 		}
-		if cmd.Flags().Changed("queue") && ciQueue <= 0 {
-			return errors.New("--queue requires a positive wait duration such as 30m")
+		if err := checkQueueFlags(cmd); err != nil {
+			return err
 		}
 		if ciStaticOnly && (ciLookup || dryRun || ciFresh || ciProject != "" || ciSubproject != "") {
 			return errors.New("--static-only cannot be combined with CI execution or preview options")
 		}
 		if ciStaticOnly {
-			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug", "queue"} {
+			for _, name := range []string{"lookup", "fresh", "project", "subproject", "dry-run", "debug", "queue", "wait", "schedule"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--static-only cannot be combined with --%s", name)
 				}
@@ -182,8 +186,12 @@ var ciCmd = &cobra.Command{
 		opts.Output = writer
 		var report cirun.Report
 		var runErr error
-		if cmd.Flags().Changed("queue") {
-			report, runErr = runQueuedCI(ctx, opts, ciQueue)
+		if ciQueue {
+			req, err := queueRequest(c, owned.report)
+			if err != nil {
+				return err
+			}
+			report, runErr = runQueuedCI(ctx, opts, req)
 		} else {
 			report, runErr = runCI(ctx, opts)
 		}
@@ -194,8 +202,8 @@ var ciCmd = &cobra.Command{
 			}
 		} else if report.ID != "" {
 			line := fmt.Sprintf("CI %s: %s (%s)", report.ID, report.Status, report.Duration)
-			if report.Queue != nil && report.Queue.Role == "joined" {
-				line += fmt.Sprintf(" joined after %s in queue", report.Queue.Waited)
+			if report.Queue != nil {
+				line += fmt.Sprintf(" queue %s after %s", report.Queue.Role, report.Queue.Waited)
 			}
 			_, printErr := fmt.Fprintln(cmd.OutOrStdout(), line)
 			runErr = errors.Join(runErr, printErr)
@@ -242,7 +250,9 @@ func init() {
 	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
 	ciCmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "Run the registered host static provider independently of project CI commands")
 	ciCmd.Flags().BoolVar(&ciFresh, "fresh", false, "Execute all steps without result reuse; exports DVA_CI_FRESH=1 for project-owned test caches")
-	ciCmd.Flags().DurationVar(&ciQueue, "queue", 0, "Wait up to this long for the root and an identical run instead of failing busy; requires a profile with admission")
+	ciCmd.Flags().BoolVar(&ciQueue, "queue", false, "Queue the run: with --wait, wait for the window gate, the root and an identical run instead of failing busy; requires a profile with admission and timeout")
+	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m")
+	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
 	ciCmd.AddCommand(&cobra.Command{
@@ -271,4 +281,56 @@ func init() {
 		},
 	})
 	rootCmd.AddCommand(ciCmd)
+}
+
+// checkQueueFlags enforces the queue flag combinations. Bare --queue is the
+// asynchronous submission of dva TASK-635 and is refused until that exists, so
+// no request silently runs synchronously.
+func checkQueueFlags(cmd *cobra.Command) error {
+	waitSet, scheduleSet := cmd.Flags().Changed("wait"), cmd.Flags().Changed("schedule")
+	if cmd.Flags().Changed("queue") && !ciQueue {
+		return errors.New("--queue=false is not supported")
+	}
+	if !ciQueue {
+		if waitSet {
+			return errors.New("--wait applies only with --queue")
+		}
+		if scheduleSet {
+			return errors.New("--schedule applies only with --queue")
+		}
+		return nil
+	}
+	if !waitSet {
+		return errors.New("--queue without --wait is the asynchronous queue (dva TASK-635), which is not available yet; use --queue --wait <max> to wait for the result")
+	}
+	if ciWait <= 0 {
+		return errors.New("--wait requires a positive duration such as 30m")
+	}
+	if scheduleSet && ciSchedule == "" {
+		return errors.New("--schedule requires a path")
+	}
+	return nil
+}
+
+// queueRequest reads the schedule and collects the request key inputs.
+func queueRequest(c *config.Config, env *config.EnvInputReport) (cirun.QueueRequest, error) {
+	path := ciSchedule
+	if path == "" {
+		path = os.Getenv(cirun.ScheduleEnv)
+	}
+	if path == "" {
+		return cirun.QueueRequest{}, fmt.Errorf("--queue --wait requires a ci schedule: set --schedule or %s", cirun.ScheduleEnv)
+	}
+	schedule, err := cirun.ReadSchedule(path)
+	if err != nil {
+		return cirun.QueueRequest{}, err
+	}
+	source := cirun.KeySource{ConfigFile: c.FilePath()}
+	for _, e := range env.Entries {
+		if e.Resolved == "" {
+			return cirun.QueueRequest{}, fmt.Errorf("env_file %s did not resolve to a path", e.File)
+		}
+		source.EnvFiles = append(source.EnvFiles, cirun.EnvFileLocation{Path: e.Resolved, Present: e.Status == config.EnvInputLoaded})
+	}
+	return cirun.QueueRequest{Wait: ciWait, Schedule: schedule, Key: source}, nil
 }

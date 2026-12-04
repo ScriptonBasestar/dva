@@ -53,11 +53,14 @@ All notable changes to DVA are documented here.
 
 ### Added
 
-- `dva ci <profile> --queue <wait>`는 root를 다른 실행이 쓰고 있으면 `busy` 대신 최대 `<wait>`
-  동안 차례를 기다립니다. 같은 root·프로필·입력 digest의 요청이 겹치면 한 번만 실행하고 모든
-  요청이 같은 결과와 종료 코드를 받습니다(출력 `queue.role`: `leader`/`joined`). admission을
-  선언하고 `DVA_RESOURCE_POLICY`가 있는 프로필에서만 쓸 수 있고, nested·composition child에서는
-  거부합니다. 플래그 없는 `dva ci`는 그대로 기다리지 않습니다([CI 대기열](docs/ci-queue.md),
+- `dva ci <profile> --queue --wait <max>`는 실행 창이 열리고 root가 빌 때까지 최대 `<max>` 동안
+  기다렸다가 실행합니다. 같은 저장소·HEAD·프로필·입력의 요청은 다른 worktree에서 왔어도 한 번만
+  실행하고 모든 요청이 같은 결과와 종료 코드를 받습니다(출력 `queue.role`: `leader`/`joined`,
+  `queue.key`). 실행 창 파일(`--schedule` 또는 `DVA_CI_SCHEDULE`)이 heavy 요청을 집중 시간에
+  보류하고 부하·swap 조건을 봅니다. admission을 선언하고 `DVA_RESOURCE_POLICY`가 있는 프로필에서만
+  쓸 수 있고, nested·composition child에서는 거부합니다. `--wait` 없는 `--queue`는 비동기
+  대기열(TASK-635) 자리라 거부합니다. 예산이 끝나면 실행 없이 "queue wait ended"로 끝나며 요청 ID는
+  아직 없습니다. 플래그 없는 `dva ci`는 그대로 기다리지 않습니다([CI 대기열](docs/ci-queue.md),
   TASK-636).
 - 호출자가 RFC 3339 절대 시각 `DVA_DEADLINE`을 주면 CI step·`dva resource run`·lifecycle 하위 명령이
   min(자기 예산, `DVA_DEADLINE`) 안에서 실행됩니다. 지난 값은 시작 전에, 잘못된 값은 즉시 거부하고,

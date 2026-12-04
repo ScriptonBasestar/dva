@@ -12,44 +12,95 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/deadline"
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 // queuePoll is how often a queued request re-tries a contended lock. Tests shorten it.
 var queuePoll = 250 * time.Millisecond
 
-// QueueObservation describes how `dva ci --queue` obtained a report. It is part of
-// the command output only: receipts on disk stay exactly what Run wrote.
+// gatePoll caps how long a request held by the window gate sleeps before it
+// samples the host and the clock again. Tests shorten it.
+var gatePoll = 30 * time.Second
+
+// queueNow and sampleHost are the clock and host reader the gate uses. Tests
+// replace them.
+var (
+	queueNow   = time.Now
+	sampleHost = SampleHost
+)
+
+// QueueObservation describes how `dva ci --queue --wait` obtained a report. It
+// is part of the command output only: receipts on disk stay exactly what Run
+// wrote.
 type QueueObservation struct {
 	// Role is "leader" when this request executed the profile and "joined" when it
 	// received the result of an identical run another request executed.
 	Role string `json:"role"`
 	// Waited is how long the request queued, as a Go duration string.
 	Waited string `json:"waited"`
+	// Key is the request key digest identical requests share.
+	Key string `json:"key"`
 }
 
-// ErrQueueWait means the queue wait budget ended before this request could run
-// or join a run. Only this request detaches; runs already started continue.
+// ErrQueueWait means the --wait budget ended before this request could run or
+// join a run. Only this request detaches; runs already started continue.
 var ErrQueueWait = errors.New("dva ci queue wait ended before the profile could run")
 
-// RunQueued runs a profile as a queued request (`dva ci --queue`). Requests for
-// the same root, receipt directory, profile definition, subproject, fresh mode and
-// Git input digest share one execution: the first takes the flight lock and runs,
-// the rest wait on it and receive that run's receipt. Other requests for the same
-// root wait their turn on the root queue lock instead of returning busy. The
-// profile must declare admission and the host resource policy must be configured,
-// so every queued execution also waits for a host lease.
-//
-// wait bounds only the time spent queued here; the profile timeout and the
-// admission wait_timeout apply unchanged once Run starts.
-func RunQueued(ctx context.Context, opts Options, wait time.Duration) (report Report, retErr error) {
-	started := time.Now()
-	if wait <= 0 {
-		return report, errors.New("--queue requires a positive wait duration")
+// QueueRequest is what a synchronous queued run needs beyond Options.
+type QueueRequest struct {
+	// Wait bounds the time spent queued: on locks, behind the window gate and
+	// behind other holders of the root. It does not bound a started run.
+	Wait time.Duration
+	// Schedule is the host window file (ReadSchedule).
+	Schedule *Schedule
+	// Key names the loaded config file and env_file declarations.
+	Key KeySource
+}
+
+// flightRecord is the shared state behind a flight lock. A joiner reads it only
+// after the holder released the lock, and a holder writes "pending" before
+// anything else, so a joiner sees "done" only for a run that finished.
+type flightRecord struct {
+	State string `json:"state"`
+	// Receipt is the absolute receipt path: requests of different worktrees may
+	// keep receipts in different state directories.
+	Receipt string `json:"receipt,omitempty"`
+	// Profile is the digest of the resolved profile that ran.
+	Profile string `json:"profile,omitempty"`
+}
+
+// RunQueued runs a profile as a synchronous queued request (`dva ci --queue
+// --wait`). Requests with one RequestKey share one execution: the first takes
+// the host-level flight lock and runs, the rest wait on it and receive that
+// run's receipt when it is a finished verdict on their own inputs. The window
+// gate (devenv ADR-0013) holds a request until it may start, and other
+// requests for the same root wait their turn on the root queue lock instead of
+// returning busy. The profile must declare admission and a timeout, and the
+// host resource policy must be configured, so every queued execution also
+// waits for a host lease.
+func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Report, retErr error) {
+	// DVA_DEADLINE is checked and bound before any wait, so neither a lock wait
+	// nor a joined result outlives the caller's budget.
+	ext, err := deadline.Start(time.Now())
+	if err != nil {
+		return report, err
+	}
+	ctx, cancelExternal := ext.Bound(ctx)
+	defer cancelExternal()
+	if req.Wait <= 0 {
+		return report, errors.New("--wait requires a positive duration")
+	}
+	if req.Schedule == nil {
+		return report, fmt.Errorf("--queue --wait requires a ci schedule: set --schedule or %s", ScheduleEnv)
 	}
 	if opts.Profile.Admission == nil {
 		return report, fmt.Errorf("--queue requires profile %q to declare admission", opts.ProfileName)
 	}
-	if policy, present := lookupCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY"); !present || policy == "" {
+	policyPath, present := lookupCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY")
+	if !present || policyPath == "" {
 		return report, errors.New("--queue requires DVA_RESOURCE_POLICY: queued runs always take a host resource lease")
 	}
 	if os.Getenv(parentRunEnv) != "" || environmentValue(opts.Env, parentRunEnv) != "" {
@@ -60,6 +111,29 @@ func RunQueued(ctx context.Context, opts Options, wait time.Duration) (report Re
 	}
 	if opts.Root == "" {
 		return report, errors.New("ci root is required")
+	}
+	policy, _, err := resourceadmission.ReadPolicy(policyPath)
+	if err != nil {
+		return report, fmt.Errorf("read resource policy: %w", err)
+	}
+	aging, err := time.ParseDuration(policy.AgingInterval)
+	if err != nil {
+		return report, fmt.Errorf("resource policy aging_interval: %w", err)
+	}
+	if err := req.Schedule.CheckPolicy(aging); err != nil {
+		return report, err
+	}
+	limits, heavy, err := queueLimits(opts)
+	if err != nil {
+		return report, err
+	}
+	limit, err := req.Schedule.EffectiveLimit(limits)
+	if err != nil {
+		return report, err
+	}
+	profileDigest, err := resolvedProfileDigest(opts)
+	if err != nil {
+		return report, err
 	}
 	root, err := canonicalPath(opts.Root)
 	if err != nil {
@@ -81,66 +155,165 @@ func RunQueued(ctx context.Context, opts Options, wait time.Duration) (report Re
 			return report, err
 		}
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-
 	attestation, err := fingerprint(ctx, root)
 	if err != nil {
+		if ctx.Err() != nil {
+			// DVA_DEADLINE or the caller ended the request while it was keyed.
+			return report, context.Cause(ctx)
+		}
 		return report, fmt.Errorf("measure ci inputs: %w", err)
 	}
-	role := "leader"
-	var flight *os.File
-	if attestation.Available {
-		key, err := flightKey(root, receipts, opts, attestation.Before)
-		if err != nil {
-			return report, err
-		}
-		var contended bool
-		flight, contended, err = waitLock(waitCtx, lockState, "flight", key)
-		if err != nil {
-			return report, queueWaitError(err)
-		}
-		defer releaseLock(flight)
-		if contended {
-			joined, ok, err := joinFlight(ctx, flight, receipts, root, opts)
-			if err != nil {
-				return report, err
-			}
-			if ok {
-				joined.Queue = &QueueObservation{Role: "joined", Waited: time.Since(started).String()}
-				return joined, joinedError(joined)
-			}
-		}
-		if err := writeFlight(flight, "pending"); err != nil {
-			return report, err
-		}
+	if !attestation.Available {
+		return report, fmt.Errorf("--queue needs measurable Git inputs: %s", attestation.Reason)
 	}
-	queue, _, err := waitLock(waitCtx, lockState, "queue", root)
+	key, err := requestKey(ctx, root, opts, req.Key, attestation)
 	if err != nil {
-		return report, queueWaitError(err)
+		if ctx.Err() != nil {
+			return report, context.Cause(ctx)
+		}
+		return report, err
 	}
-	defer releaseLock(queue)
-	waited := time.Since(started)
+	digest, err := key.Digest()
+	if err != nil {
+		return report, err
+	}
+	// The wait budget starts once the request is keyed: measuring the inputs
+	// is not queueing.
+	started := time.Now()
+	waitCtx, cancel := context.WithTimeout(ctx, req.Wait)
+	defer cancel()
+	waitErr := func(cause error, gate string) error {
+		if ctx.Err() != nil {
+			// DVA_DEADLINE or the caller ended the request, not --wait.
+			return context.Cause(ctx)
+		}
+		if errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled) {
+			if gate != "" {
+				return fmt.Errorf("%w: %s", ErrQueueWait, gate)
+			}
+			return ErrQueueWait
+		}
+		return cause
+	}
+	observe := func(r *Report, role string, waited time.Duration) {
+		r.Queue = &QueueObservation{Role: role, Waited: waited.String(), Key: digest}
+	}
+
+	flight, contended, err := waitLock(waitCtx, lockState, "flight", digest)
+	if err != nil {
+		return report, waitErr(err, "")
+	}
+	defer releaseLock(flight)
+	if contended {
+		joined, ok, err := joinFlight(ctx, flight, root, opts, profileDigest, started)
+		if err != nil {
+			return report, err
+		}
+		if ok {
+			observe(&joined, "joined", time.Since(started))
+			return joined, joinedError(joined)
+		}
+	}
+	if err := writeFlight(flight, flightRecord{State: "pending"}); err != nil {
+		return report, err
+	}
+	var waited time.Duration
 	for {
+		if reason, err := waitForGate(waitCtx, req.Schedule, heavy, limit); err != nil {
+			return report, waitErr(err, reason)
+		}
+		queue, _, err := waitLock(waitCtx, lockState, "queue", root)
+		if err != nil {
+			return report, waitErr(err, "")
+		}
+		// Time passed on the queue lock: the gate decides again at start.
+		if d := req.Schedule.Gate(queueNow(), heavy, limit, sampleHost()); !d.Start {
+			releaseLock(queue)
+			continue
+		}
+		waited = time.Since(started)
 		report, retErr = Run(ctx, opts)
+		releaseLock(queue)
 		busy, isBusy := errors.AsType[*BusyError](retErr)
 		if !isBusy || (busy.Conflict.Kind != "root" && busy.Conflict.Kind != "resource") {
 			break
 		}
 		// A caller outside the queue holds the root or a shared lock. Wait for it
-		// within the queue budget; Run never waits on its own.
+		// within the --wait budget; Run never waits on its own.
 		select {
 		case <-waitCtx.Done():
-			return report, errors.Join(retErr, queueWaitError(waitCtx.Err()))
+			return report, errors.Join(retErr, waitErr(waitCtx.Err(), ""))
 		case <-time.After(queuePoll):
 		}
-		waited = time.Since(started)
 	}
-	if flight != nil && report.ID != "" && joinableStatus(report.Status) {
-		retErr = errors.Join(retErr, writeFlight(flight, "done "+report.ID))
+	if report.ID != "" && joinableStatus(report.Status) {
+		record := flightRecord{State: "done", Receipt: filepath.Join(receipts, report.ID+".json"), Profile: profileDigest}
+		if err := writeFlight(flight, record); err != nil {
+			// The verdict stands; waiters only lose the chance to join it.
+			_, _ = fmt.Fprintf(queueWarnings(opts), "dva ci: warning: %v; waiting requests will run the profile themselves\n", err)
+		}
 	}
-	report.Queue = &QueueObservation{Role: role, Waited: waited.String()}
+	observe(&report, "leader", waited)
 	return report, retErr
+}
+
+// waitForGate sleeps until the schedule lets the request start or ctx ends. It
+// returns the last reason the gate held the request.
+func waitForGate(ctx context.Context, s *Schedule, heavy bool, limit time.Duration) (string, error) {
+	for {
+		d := s.Gate(queueNow(), heavy, limit, sampleHost())
+		if d.Start {
+			return "", nil
+		}
+		select {
+		case <-ctx.Done():
+			return d.Reason, ctx.Err()
+		case <-time.After(gatePoll):
+		}
+	}
+}
+
+// queueLimits reads the declared durations and class of the resolved profile.
+func queueLimits(opts Options) (ProfileLimits, bool, error) {
+	declared := &config.Config{CI: &config.CIConfig{Profiles: map[string]config.CIProfile{opts.ProfileName: opts.Profile}}}
+	resolved, err := declared.ResolveCIProfile(opts.ProfileName)
+	if err != nil {
+		return ProfileLimits{}, false, err
+	}
+	if resolved.Admission == nil {
+		return ProfileLimits{}, false, fmt.Errorf("--queue requires profile %q to declare admission", opts.ProfileName)
+	}
+	var limits ProfileLimits
+	if resolved.Timeout != "" {
+		if limits.Timeout, err = time.ParseDuration(resolved.Timeout); err != nil {
+			return ProfileLimits{}, false, fmt.Errorf("ci profile %q timeout: %w", opts.ProfileName, err)
+		}
+	}
+	if resolved.Admission.WaitTimeout != "" {
+		if limits.WaitTimeout, err = time.ParseDuration(resolved.Admission.WaitTimeout); err != nil {
+			return ProfileLimits{}, false, fmt.Errorf("ci profile %q admission wait_timeout: %w", opts.ProfileName, err)
+		}
+	}
+	return limits, resolved.Admission.Class == "heavy", nil
+}
+
+// resolvedProfileDigest hashes the profile as declared, so a joiner whose
+// configuration resolves to a different profile under the same name runs its
+// own.
+func resolvedProfileDigest(opts Options) (string, error) {
+	profile, err := json.Marshal(opts.Profile)
+	if err != nil {
+		return "", fmt.Errorf("encode ci profile: %w", err)
+	}
+	sum := sha256.Sum256(profile)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func queueWarnings(opts Options) io.Writer {
+	if opts.Output != nil {
+		return opts.Output
+	}
+	return os.Stderr
 }
 
 func canonicalPath(path string) (string, error) {
@@ -149,20 +322,6 @@ func canonicalPath(path string) (string, error) {
 		return "", err
 	}
 	return filepath.Abs(resolved)
-}
-
-// flightKey names one shared execution. The profile is hashed in its resolved
-// form, so two roots that differ only in an ignored config file cannot share.
-func flightKey(root, receipts string, opts Options, digest string) (string, error) {
-	profile, err := json.Marshal(opts.Profile)
-	if err != nil {
-		return "", fmt.Errorf("encode ci profile: %w", err)
-	}
-	h := sha256.New()
-	for _, field := range []string{root, receipts, opts.ProfileName, opts.Subproject, fmt.Sprint(opts.Fresh || opts.Profile.Fresh), string(profile), digest} {
-		writeReuseField(h, "f", field)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // waitLock takes an exclusive lock, polling while another process holds it.
@@ -203,40 +362,53 @@ func releaseLock(f *os.File) {
 	_ = f.Close()
 }
 
-func writeFlight(f *os.File, record string) error {
+func writeFlight(f *os.File, record flightRecord) error {
+	b, err := json.Marshal(record)
+	if err != nil {
+		return fmt.Errorf("record ci flight: %w", err)
+	}
 	if err := f.Truncate(0); err != nil {
 		return fmt.Errorf("record ci flight: %w", err)
 	}
-	if _, err := f.WriteAt([]byte(record+"\n"), 0); err != nil {
+	if _, err := f.WriteAt(append(b, '\n'), 0); err != nil {
 		return fmt.Errorf("record ci flight: %w", err)
 	}
 	return nil
 }
 
-func readFlight(f *os.File) (string, error) {
-	b := make([]byte, 128)
-	n, err := f.ReadAt(b, 0)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("read ci flight: %w", err)
+// readFlight returns the record, or a zero record when the file is empty or not
+// a record this version wrote; either means run the profile again.
+func readFlight(f *os.File) (flightRecord, error) {
+	b, err := io.ReadAll(io.NewSectionReader(f, 0, 8192))
+	if err != nil {
+		return flightRecord{}, fmt.Errorf("read ci flight: %w", err)
 	}
-	return strings.TrimSpace(string(b[:n])), nil
+	var r flightRecord
+	if json.Unmarshal(b, &r) != nil {
+		return flightRecord{}, nil
+	}
+	return r, nil
 }
 
 // joinFlight decides, after waiting on a contended flight lock, whether the run
 // that held it produced a result this request may take as its own. Anything short
 // of a finished verdict on the inputs this request has now means run it again:
-// a dead leader leaves "pending", and a timed-out, canceled or busy run is not a
-// verdict on the inputs.
-func joinFlight(ctx context.Context, flight *os.File, receipts, root string, opts Options) (Report, bool, error) {
+// a dead leader leaves "pending", a timed-out, canceled or busy run is not a
+// verdict on the inputs, and a run that finished before this request arrived
+// was not in flight for it.
+func joinFlight(ctx context.Context, flight *os.File, root string, opts Options, profileDigest string, arrived time.Time) (Report, bool, error) {
 	record, err := readFlight(flight)
 	if err != nil {
 		return Report{}, false, err
 	}
-	id, done := strings.CutPrefix(record, "done ")
-	if !done || !safeID(id) {
+	if record.State != "done" || record.Profile != profileDigest || !filepath.IsAbs(record.Receipt) {
 		return Report{}, false, nil
 	}
-	b, err := os.ReadFile(filepath.Join(receipts, id+".json"))
+	id := strings.TrimSuffix(filepath.Base(record.Receipt), ".json")
+	if !safeID(id) || filepath.Base(record.Receipt) != id+".json" {
+		return Report{}, false, nil
+	}
+	b, err := os.ReadFile(record.Receipt)
 	if os.IsNotExist(err) {
 		return Report{}, false, nil
 	}
@@ -247,7 +419,10 @@ func joinFlight(ctx context.Context, flight *os.File, receipts, root string, opt
 	if err := json.Unmarshal(b, &r); err != nil {
 		return Report{}, false, fmt.Errorf("read joined ci receipt %s: %w", id, err)
 	}
-	if r.ID != id || r.Root != root || r.Profile != opts.ProfileName || r.Subproject != opts.Subproject || r.Fresh != (opts.Fresh || opts.Profile.Fresh) || !joinableStatus(r.Status) {
+	if r.ID != id || r.Profile != opts.ProfileName || r.Subproject != opts.Subproject || r.Fresh != (opts.Fresh || opts.Profile.Fresh) || !joinableStatus(r.Status) {
+		return Report{}, false, nil
+	}
+	if r.FinishedAt.Before(arrived) {
 		return Report{}, false, nil
 	}
 	if !r.Attestation.Available || r.Attestation.Before == "" || r.Attestation.Before != r.Attestation.After {
@@ -274,11 +449,4 @@ func joinedError(r Report) error {
 		return fmt.Errorf("joined ci run %s %s: %s", r.ID, r.Status, r.Error)
 	}
 	return fmt.Errorf("joined ci run %s %s", r.ID, r.Status)
-}
-
-func queueWaitError(err error) error {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return ErrQueueWait
-	}
-	return err
 }

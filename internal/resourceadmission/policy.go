@@ -23,30 +23,42 @@ type Policy struct {
 	AgingInterval string         `json:"aging_interval"`
 }
 
-// ReadPolicy rejects relative paths, symlinks, non-regular files and malformed
-// input. The returned digest is a hash of normalized validated policy values.
-func ReadPolicy(path string) (p Policy, digest string, retErr error) {
+// ReadHostFile reads a host configuration file the way every host policy is
+// read: an absolute path, opened without following a symlink, naming a
+// current-user-owned regular file of at most 64KiB. what names the file in
+// errors.
+func ReadHostFile(path, what string) (data []byte, retErr error) {
 	if !filepath.IsAbs(path) {
-		return p, "", errors.New("resource policy path must be absolute")
+		return nil, fmt.Errorf("%s path must be absolute", what)
 	}
 	f, err := openPolicy(path)
 	if err != nil {
-		return p, "", err
+		return nil, err
 	}
 	defer func() { retErr = errors.Join(retErr, f.Close()) }()
 	opened, err := f.Stat()
 	if err != nil {
-		return p, "", err
+		return nil, err
 	}
 	if !opened.Mode().IsRegular() || !owned(opened) || opened.Size() > 65536 {
-		return p, "", errors.New("resource policy must be a current-user-owned regular file of at most 64KiB")
+		return nil, fmt.Errorf("%s must be a current-user-owned regular file of at most 64KiB", what)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 65537))
+	data, err = io.ReadAll(io.LimitReader(f, 65537))
 	if err != nil {
-		return p, "", err
+		return nil, err
 	}
 	if len(data) > 65536 {
-		return p, "", errors.New("resource policy exceeds size limit")
+		return nil, fmt.Errorf("%s exceeds size limit", what)
+	}
+	return data, nil
+}
+
+// ReadPolicy rejects relative paths, symlinks, non-regular files and malformed
+// input. The returned digest is a hash of normalized validated policy values.
+func ReadPolicy(path string) (p Policy, digest string, retErr error) {
+	data, err := ReadHostFile(path, "resource policy")
+	if err != nil {
+		return p, "", err
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()

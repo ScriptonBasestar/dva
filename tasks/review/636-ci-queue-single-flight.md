@@ -25,37 +25,39 @@ admission 정책의 heavy 슬롯으로 입장한다.
 
 ### 변경
 
-- `dva ci <profile> --queue <wait>`를 더한다(`internal/cli/ci.go`). 플래그가 없으면 동작이 바뀌지 않는다.
-- `cirun.RunQueued`(`internal/cirun/queue.go`)가 `Run` 바깥을 감싼다.
-  - 거절: `<wait>` ≤ 0, 프로필 `admission` 없음, `DVA_RESOURCE_POLICY` 없음, nested(부모 run 환경),
-    composition child. `--lookup`·`--dry-run`·`--plan`·`--static-only`와 같이 쓸 수 없다.
-  - flight 키: 정규화한 root, receipt 디렉터리, 프로필 이름, 해석된 프로필 JSON, subproject, fresh,
-    실행 전 Git 입력 digest. 키별 flock을 `lockDirectory` 아래에 둔다.
-  - leader는 기록을 `pending`으로 쓰고, `Run`이 최종 receipt를 쓴 뒤 `succeeded`·`failed`이면 `done <id>`로
-    바꾼 다음 락을 놓는다.
-  - 기다린 요청은 `done <id>`이고 receipt의 root·프로필·subproject·fresh가 같고, 상태가 succeeded/failed이며,
-    attestation의 전후 digest와 받는 시점에 다시 잰 digest가 모두 같을 때만 그 결과를 받는다(joined). 아니면
-    직접 실행한다. joined는 leader의 report와 같은 종료 결과를 돌려주고 receipt를 쓰지 않는다.
-  - leader만 root별 queue flock을 잡고 `Run`을 부른다. 그래서 대기 중에 host lease를 쥐지 않는다. 대기열
-    밖 실행이 root·`locks` 락을 잡아 `busy`가 나면 대기 예산 안에서 다시 시도한다. `nested`·
-    `composition_child`는 그대로 즉시 오류다.
-  - `<wait>`는 대기열에서 보낸 시간만 제한한다. 프로필 timeout과 admission `wait_timeout`은 그대로다.
-- `Report.Queue`(`queue.role`: leader/joined, `queue.waited`)는 명령 출력에만 있고 receipt에는 쓰지 않는다.
-- 문서: `docs/ci-queue.md`(새 문서), `docs/53-ci-profiles.md` busy 문단, `docs/README.md` 색인, CHANGELOG.
+1차 구현(8e021876까지)은 `--queue <wait>`와 root별 flight 키였다. Grok 리뷰(BLOCKING 1, NIT 7)와
+devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree 공유 키) 합의에 따라 아래로 바꿨다.
+
+- 플래그: `--queue`(bool) `--wait <duration>` `--schedule <path>`(`internal/cli/ci.go`). `--wait` 없는
+  `--queue`는 비동기 대기열(TASK-635)을 가리키며 거부한다. `--wait`·`--schedule`은 `--queue` 없이 거부한다.
+- 실행 창: `internal/cirun/schedule.go`의 `ReadSchedule`·`Schedule.Gate`·`EffectiveLimit`·`CheckPolicy`.
+  TASK-635 drain과 같은 판정을 쓴다. 호스트 부하는 `hostload_{darwin,linux,other}.go`. 파일 검사는
+  `resourceadmission.ReadHostFile`로 자원 정책과 공유한다.
+- 요청 키 v2: `internal/cirun/requestkey.go`. Git common dir·worktree 상대 경로·subproject·프로필·HEAD·
+  config 상대 경로·env_file(위치, 존재, 내용 sha256)·fresh, dirty면 입력 digest. root 절대 경로가 없어
+  worktree 사이에 공유한다. 출력 `queue.key`.
+- `RunQueued(ctx, opts, QueueRequest)`: `DVA_DEADLINE`을 먼저 묶는다(BLOCKING 수정). 키를 만든 뒤 대기 예산을
+  잰다. flight 락 → 실행 창 → root queue 락 → 실행 창 재판정 → `Run`. 기록은 JSON(`state`, receipt 절대
+  경로, 해석된 프로필 digest). 합류는 receipt가 도착 뒤에 끝났을 때만 한다.
+- 예산 초과는 실행 없이 `ErrQueueWait`(실행 창 이유 포함), 상위 기한이 먼저면 그 기한 오류.
+- 문서: `docs/ci-queue.md`, `docs/53-ci-profiles.md` busy 문단, CHANGELOG.
 
 ### 시나리오 대응
 
 | 상황 | 결과 |
 |------|------|
 | 같은 root·입력·프로필 요청 5개 | 실행 1회, 다섯 요청이 같은 run ID·결과 |
-| 서로 다른 worktree, 같은 내용 | root가 달라 공유하지 않는다. heavy 슬롯이 순서를 정하고 저장소 범위 재사용 step은 공유 캐시를 쓴다 |
+| 같은 HEAD의 다른 worktree, 같은 내용·권한 | 실행 1회, 같은 결과 |
+| 다른 worktree, `.env` 내용 다름 | 키가 달라 각각 실행 |
 | 같은 root, 입력 변경 | 키가 달라 차례로 각각 실행 |
+| focus 창의 heavy 요청 | 보류, 예산이 먼저 끝나면 실행 없이 종료 |
 | leader가 죽거나 timeout·취소 | 기다리던 요청이 직접 실행 |
 
 ### 후속(이 카드 범위 밖)
 
-- devenv: ADR-0011의 부분 대체 ADR과 가드(`guard_test_runners`·`guard_check_budget`)가 `dva ci <profile>
-  --queue`를 허용하도록 바꾼다. 이 기능이 든 dva 릴리스 설치 뒤에 한다.
+- devenv: ADR-0013(실행 창·대기열 규칙)과 가드 변경. 가드가 에이전트에게 어떤 대기열 경로를 허용할지는
+  사용자가 정한다.
+- TASK-635: 예산이 끝난 요청을 비동기 대기열로 넘기고 요청 ID를 주는 일.
 - ce-agent-kit: 절차와 gate 증거 안내를 갱신한다.
 
 ### 검증 계획
@@ -70,11 +72,14 @@ admission 정책의 heavy 슬롯으로 입장한다.
 
 ## Completion Criteria
 
-- [ ] `--queue` 플래그가 있다 | verify: `grep -q 'DurationVar(&ciQueue, "queue"' internal/cli/ci.go`
-- [ ] 대기열 진입 조건 거절이 구현된다 | verify: `grep -q 'requires profile %q to declare admission' internal/cirun/queue.go`
-- [ ] joined는 succeeded/failed만 받는다 | verify: `grep -q 'status == "succeeded" || status == "failed"' internal/cirun/queue.go`
-- [ ] 받는 시점에 입력 digest를 다시 잰다 | verify: `grep -q 'now.Before != r.Attestation.Before' internal/cirun/queue.go`
-- [ ] 대기열 문서와 색인이 있다 | verify: `grep -q '(ci-queue.md)' docs/README.md`
-- [ ] busy 문단이 `--queue`를 가리킨다 | verify: `grep -q 'ci-queue.md' docs/53-ci-profiles.md`
-- [ ] CHANGELOG에 적힌다 | verify: `grep -q 'dva ci <profile> --queue <wait>' CHANGELOG.md`
-- [x] observed 2026-12-04 (8개 시험 통과, -race 통과) 같은 요청 5개가 실행 1회와 같은 결과를 받고, 실패도 공유하고, 대기열 밖 root 점유를 기다리고, 예산 초과는 그 요청만 끝나고, `pending`·입력 변경이면 다시 실행하고, 거절 조건이 실행하지 않는다 | verify: human — `go test ./internal/cirun/ -run 'RunQueued|JoinFlight'` 실행 기록을 확인한다
+- [ ] `--queue`·`--wait`·`--schedule` 플래그가 있다 | verify: `/usr/bin/grep -q 'DurationVar(&ciWait, "wait"' internal/cli/ci.go`
+- [ ] `--wait` 없는 `--queue`는 TASK-635를 가리키며 거부한다 | verify: `/usr/bin/grep -q 'asynchronous queue (dva TASK-635)' internal/cli/ci.go`
+- [ ] 대기열 진입 조건 거절이 구현된다 | verify: `/usr/bin/grep -q 'requires profile %q to declare admission' internal/cirun/queue.go`
+- [ ] 실행 창 판정이 공유 함수다 | verify: `/usr/bin/grep -q 'func (s \*Schedule) Gate(' internal/cirun/schedule.go`
+- [ ] 요청 키에 root 절대 경로가 없고 env_file 내용이 들어간다 | verify: `/usr/bin/grep -q 'state.Digest = hex.EncodeToString' internal/cirun/requestkey.go`
+- [ ] 받는 시점에 입력 digest를 다시 잰다 | verify: `/usr/bin/grep -q 'now.Before != r.Attestation.Before' internal/cirun/queue.go`
+- [ ] 도착 전에 끝난 실행은 받지 않는다 | verify: `/usr/bin/grep -q 'r.FinishedAt.Before(arrived)' internal/cirun/queue.go`
+- [ ] 대기열 문서와 색인이 있다 | verify: `/usr/bin/grep -q '(ci-queue.md)' docs/README.md`
+- [ ] busy 문단이 `--queue --wait`를 가리킨다 | verify: `/usr/bin/grep -q 'queue --wait' docs/53-ci-profiles.md`
+- [ ] CHANGELOG에 적힌다 | verify: `/usr/bin/grep -q 'dva ci <profile> --queue --wait <max>' CHANGELOG.md`
+- [ ] 시험이 통과한다 | verify: human — `go test ./internal/cirun/ ./internal/cli/ ./internal/config/ ./internal/resourceadmission/` 실행 기록을 확인한다

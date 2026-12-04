@@ -1,0 +1,165 @@
+package cirun
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// RequestKey names one queued CI request independently of the worktree it came
+// from (devenv ADR-0013 §9): identical requests from different worktrees of one
+// repository share a key, so both the synchronous `--queue --wait` path and the
+// asynchronous drain run them once. The drain (dva TASK-635) builds its key with
+// this type as well.
+type RequestKey struct {
+	// CommonDir is the absolute Git common directory.
+	CommonDir string
+	// RelPath is the CI root relative to the worktree top, slash-separated;
+	// "." for the top itself.
+	RelPath    string
+	Subproject string
+	Profile    string
+	// Head is the full lower-case object name of HEAD.
+	Head string
+	// ConfigPath is the config file relative to the worktree top.
+	ConfigPath string
+	// EnvFiles are the declared env_file locations in declaration order.
+	EnvFiles []EnvFileState
+	Fresh    bool
+	// DirtyDigest is the working-tree input digest of a dirty tree, empty for
+	// a clean one, so a dirty request never shares with a clean one.
+	DirtyDigest string
+}
+
+// EnvFileState is one env_file declaration: its location (relative to the
+// worktree top when inside it, absolute otherwise), whether it exists, and the
+// sha256 hex of its contents when it does. env files are usually gitignored, so
+// the Git input digest does not cover them; without Digest two worktrees with
+// different .env contents would share one result.
+type EnvFileState struct {
+	Location string
+	Present  bool
+	Digest   string
+}
+
+// Digest is the sha256 hex of the compact UTF-8 JSON array
+// ["v2", common dir, relative path, subproject, profile, head, config path,
+// [[location, present, content sha256 or ""], ...], fresh] with
+// "dirty:<digest>" appended for a dirty tree. Changing this layout changes every
+// key; TASK-635 records it.
+func (k RequestKey) Digest() (string, error) {
+	envFiles := make([][3]any, 0, len(k.EnvFiles))
+	for _, f := range k.EnvFiles {
+		envFiles = append(envFiles, [3]any{f.Location, f.Present, f.Digest})
+	}
+	fields := []any{"v2", k.CommonDir, k.RelPath, k.Subproject, k.Profile, strings.ToLower(k.Head), k.ConfigPath, envFiles, k.Fresh}
+	if k.DirtyDigest != "" {
+		fields = append(fields, "dirty:"+k.DirtyDigest)
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(fields); err != nil {
+		return "", fmt.Errorf("encode request key: %w", err)
+	}
+	sum := sha256.Sum256(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// KeySource is what the caller resolved from configuration for a request key:
+// the loaded config file and the env_file declarations as absolute paths.
+type KeySource struct {
+	ConfigFile string
+	EnvFiles   []EnvFileLocation
+}
+
+// EnvFileLocation is one resolved env_file declaration.
+type EnvFileLocation struct {
+	Path    string // absolute
+	Present bool
+}
+
+// requestKey builds the key for root from Git and the resolved configuration.
+// attestation supplies HEAD, the dirty flag and the input digest.
+func requestKey(ctx context.Context, root string, opts Options, source KeySource, attestation Attestation) (RequestKey, error) {
+	if attestation.Commit == "" {
+		return RequestKey{}, errors.New("the queue needs a Git HEAD commit for the request key")
+	}
+	commonOut, err := gitStdout(ctx, root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return RequestKey{}, fmt.Errorf("read git common dir: %w", gitError(err))
+	}
+	topOut, err := gitStdout(ctx, root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return RequestKey{}, fmt.Errorf("read git worktree top: %w", gitError(err))
+	}
+	common, err := canonicalPath(strings.TrimSpace(string(commonOut)))
+	if err != nil {
+		return RequestKey{}, err
+	}
+	top, err := canonicalPath(strings.TrimSpace(string(topOut)))
+	if err != nil {
+		return RequestKey{}, err
+	}
+	rel, err := insideTop(top, root)
+	if err != nil {
+		return RequestKey{}, fmt.Errorf("ci root: %w", err)
+	}
+	if source.ConfigFile == "" {
+		return RequestKey{}, errors.New("the queue needs the loaded config file for the request key")
+	}
+	configFile, err := canonicalPath(source.ConfigFile)
+	if err != nil {
+		return RequestKey{}, fmt.Errorf("config file: %w", err)
+	}
+	configRel, err := insideTop(top, configFile)
+	if err != nil {
+		return RequestKey{}, fmt.Errorf("config file: %w", err)
+	}
+	key := RequestKey{CommonDir: common, RelPath: rel, Subproject: opts.Subproject, Profile: opts.ProfileName, Head: attestation.Commit, ConfigPath: configRel, Fresh: opts.Fresh || opts.Profile.Fresh}
+	for _, f := range source.EnvFiles {
+		location := filepath.Clean(f.Path)
+		if resolved, err := filepath.EvalSymlinks(location); err == nil {
+			location = resolved
+		}
+		state := EnvFileState{Location: location, Present: f.Present}
+		if f.Present {
+			// The run reads the file again; a change in between is the same race
+			// a single-worktree run already has between load and execution.
+			data, err := os.ReadFile(location)
+			if err != nil {
+				return RequestKey{}, fmt.Errorf("env_file %s: %w", f.Path, err)
+			}
+			sum := sha256.Sum256(data)
+			state.Digest = hex.EncodeToString(sum[:])
+		}
+		if r, err := insideTop(top, location); err == nil {
+			state.Location = r
+		}
+		key.EnvFiles = append(key.EnvFiles, state)
+	}
+	if attestation.Dirty == nil || *attestation.Dirty {
+		if !attestation.Available || attestation.Before == "" {
+			return RequestKey{}, errors.New("the queue cannot key a dirty tree without an input digest")
+		}
+		key.DirtyDigest = attestation.Before
+	}
+	return key, nil
+}
+
+// insideTop returns path relative to top, slash-separated, or an error when
+// path is outside top.
+func insideTop(top, path string) (string, error) {
+	rel, err := filepath.Rel(top, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("%s is outside the worktree %s", path, top)
+	}
+	return filepath.ToSlash(rel), nil
+}

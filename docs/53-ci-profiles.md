@@ -70,7 +70,7 @@ CI는 프로필을 소유한 설정 디렉터리를 자동으로 배타 잠근�
 충돌은 기다리지 않고 `busy` 결과를 낸다. 결과 문서의 선택적 `conflict`에는 `root`,
 `resource`, `nested` 종류와 충돌 키, 확인할 수 있을 때만 점유 run ID가 들어간다.
 대기로 시간이 늘어나는 숨은 큐나 자동 재시도는 없다. 기다리려면 호출자가
-`--queue <wait>`로 명시한다([CI 대기열](ci-queue.md)). `status`는 여러 활성 실행과
+`--queue --wait <max>`로 명시한다([CI 대기열](ci-queue.md)). `status`는 여러 활성 실행과
 기존 receipt를 함께 보여 주며, dry-run과 manifest의 프로필 출력에도 `locks`가 보인다.
 락 파일은 삭제하지 않는다. 이전 `machine.lock` 파일은 새 실행에 사용하거나 자동
 삭제하지 않으므로, 전환 전에 구버전 실행을 끝내고 사용하는 바이너리를 교체해야 한다.

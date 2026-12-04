@@ -1,0 +1,339 @@
+package cirun
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"runtime"
+	"time"
+	_ "time/tzdata" // window times must not depend on the host's zoneinfo.
+
+	"github.com/ScriptonBasestar/dva/internal/procgroup"
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
+)
+
+// ScheduleEnv names the schedule file when --schedule is not given.
+const ScheduleEnv = "DVA_CI_SCHEDULE"
+
+// minScheduleGrace is the stop grace a run needs after its limit: the process
+// group termination grace, the step WaitDelay and the lease release.
+const minScheduleGrace = procgroup.TerminateGrace + 2*time.Second
+
+// Schedule is the host's queue window file (devenv ADR-0013). It is separate
+// from the resource policy, which every admission reads with
+// DisallowUnknownFields, so widening it would break older binaries. The
+// synchronous `dva ci --queue --wait` and the asynchronous drain read the same
+// file through ReadSchedule and decide through the same Gate.
+type Schedule struct {
+	Version          int              `json:"version"`
+	Timezone         string           `json:"timezone"`
+	Windows          []ScheduleWindow `json:"windows"`
+	Load             ScheduleLoad     `json:"load"`
+	Grace            string           `json:"grace"`
+	MinWait          string           `json:"min_wait"`
+	TryWait          string           `json:"try_wait"`
+	RetryInterval    string           `json:"retry_interval"`
+	WatchdogInterval string           `json:"watchdog_interval"`
+	Retention        string           `json:"retention"`
+	MaxAttempts      int              `json:"max_attempts"`
+
+	location *time.Location
+	grace    time.Duration
+	tryWait  time.Duration
+	windows  []window
+}
+
+// ScheduleWindow is one wall-clock window. Start is inclusive, end exclusive;
+// an end at or before the start continues into the next day.
+type ScheduleWindow struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+	Mode  string `json:"mode"`
+}
+
+// ScheduleLoad holds the start conditions. MaxLoad5PerCPU applies in load
+// windows only; MaxSwapUsedBytes applies in every window. Both are strict upper
+// bounds.
+type ScheduleLoad struct {
+	MaxLoad5PerCPU   float64 `json:"max_load5_per_cpu"`
+	MaxSwapUsedBytes int64   `json:"max_swap_used_bytes"`
+}
+
+// Window modes. focus holds heavy work only; other work still starts there.
+const (
+	modeOpen  = "open"
+	modeLoad  = "load"
+	modeFocus = "focus"
+)
+
+type window struct {
+	start, end int // minutes after midnight; end <= start wraps
+	mode       string
+}
+
+// ReadSchedule applies the resource policy file checks (absolute path, no
+// symlink, regular current-user-owned file of at most 64KiB) and validates
+// every field, including the ones only the drain uses, so both readers accept
+// exactly the same files.
+func ReadSchedule(path string) (*Schedule, error) {
+	data, err := resourceadmission.ReadHostFile(path, "ci schedule")
+	if err != nil {
+		return nil, err
+	}
+	var s Schedule
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&s); err != nil {
+		return nil, fmt.Errorf("invalid ci schedule: %w", err)
+	}
+	var extra any
+	if err := d.Decode(&extra); err != io.EOF {
+		return nil, errors.New("ci schedule must contain one JSON value")
+	}
+	if err := s.validate(); err != nil {
+		return nil, fmt.Errorf("invalid ci schedule: %w", err)
+	}
+	return &s, nil
+}
+
+func (s *Schedule) validate() error {
+	if s.Version != 1 {
+		return fmt.Errorf("version must be 1, not %d", s.Version)
+	}
+	if s.Timezone == "" {
+		return errors.New("timezone is required")
+	}
+	loc, err := time.LoadLocation(s.Timezone)
+	if err != nil {
+		return fmt.Errorf("timezone: %w", err)
+	}
+	s.location = loc
+	if len(s.Windows) == 0 {
+		return errors.New("windows are required")
+	}
+	covered := make([]int, 24*60)
+	focus := false
+	s.windows = nil
+	for i, w := range s.Windows {
+		start, err := parseClock(w.Start)
+		if err != nil {
+			return fmt.Errorf("windows[%d].start: %w", i, err)
+		}
+		end, err := parseClock(w.End)
+		if err != nil {
+			return fmt.Errorf("windows[%d].end: %w", i, err)
+		}
+		switch w.Mode {
+		case modeOpen, modeLoad:
+		case modeFocus:
+			focus = true
+		default:
+			return fmt.Errorf("windows[%d].mode must be open, load or focus", i)
+		}
+		for m := start; ; m = (m + 1) % len(covered) {
+			covered[m]++
+			if (m+1)%len(covered) == end {
+				break
+			}
+		}
+		s.windows = append(s.windows, window{start: start, end: end, mode: w.Mode})
+	}
+	for m, n := range covered {
+		if n != 1 {
+			return fmt.Errorf("windows must cover the day exactly once: %02d:%02d is covered %d times", m/60, m%60, n)
+		}
+	}
+	if !focus {
+		return errors.New("windows need at least one focus window")
+	}
+	if !(s.Load.MaxLoad5PerCPU > 0) {
+		return errors.New("load.max_load5_per_cpu must be positive")
+	}
+	if s.Load.MaxSwapUsedBytes <= 0 {
+		return errors.New("load.max_swap_used_bytes must be positive")
+	}
+	durations := map[string]*time.Duration{}
+	for name, value := range map[string]string{"grace": s.Grace, "min_wait": s.MinWait, "try_wait": s.TryWait, "retry_interval": s.RetryInterval, "watchdog_interval": s.WatchdogInterval, "retention": s.Retention} {
+		d, err := time.ParseDuration(value)
+		if err != nil || d <= 0 {
+			return fmt.Errorf("%s must be a positive duration", name)
+		}
+		durations[name] = &d
+	}
+	s.grace, s.tryWait = *durations["grace"], *durations["try_wait"]
+	if s.grace < minScheduleGrace {
+		return fmt.Errorf("grace must be at least %s", minScheduleGrace)
+	}
+	if *durations["watchdog_interval"] > 30*time.Second {
+		return errors.New("watchdog_interval must be at most 30s")
+	}
+	if s.MaxAttempts < 1 {
+		return errors.New("max_attempts must be at least 1")
+	}
+	return nil
+}
+
+// CheckPolicy validates the fields that depend on the resource policy.
+func (s *Schedule) CheckPolicy(agingInterval time.Duration) error {
+	if s.tryWait > agingInterval-2*time.Second {
+		return fmt.Errorf("ci schedule try_wait %s exceeds the policy aging_interval %s minus 2s", s.tryWait, agingInterval)
+	}
+	return nil
+}
+
+func parseClock(v string) (int, error) {
+	t, err := time.Parse("15:04", v)
+	if err != nil || len(v) != 5 {
+		return 0, fmt.Errorf("%q is not HH:MM", v)
+	}
+	return t.Hour()*60 + t.Minute(), nil
+}
+
+// wallInstant is the instant of wall clock minute on the calendar day of day in
+// loc. A repeated wall time is its earlier instant; a skipped one is the end of
+// the skipped interval.
+func wallInstant(day time.Time, minute int, loc *time.Location) time.Time {
+	y, m, d := day.In(loc).Date()
+	t := time.Date(y, m, d, minute/60, minute%60, 0, 0, loc)
+	_, offT := t.Zone()
+	_, offPrev := t.Add(-24 * time.Hour).Zone()
+	delta := time.Duration(offT-offPrev) * time.Second
+	if delta < 0 {
+		earlier := t.Add(delta)
+		if ey, em, ed := earlier.Date(); ey == y && em == m && ed == d && earlier.Hour()*60+earlier.Minute() == minute {
+			return earlier
+		}
+	}
+	if t.Hour()*60+t.Minute() != minute {
+		// The zone in force a day earlier ends at the gap. A zone with no
+		// further transition has a zero end; time.Date's normalized instant is
+		// the only answer left then.
+		if _, end := t.Add(-24 * time.Hour).ZoneBounds(); !end.IsZero() {
+			return end
+		}
+	}
+	return t
+}
+
+// HostSample is the host state a start condition reads. Err set means the
+// state could not be read, which never satisfies a condition.
+type HostSample struct {
+	Load5    float64
+	CPUs     int
+	SwapUsed int64
+	Err      error
+}
+
+// SampleHost reads the 5-minute load average and swap use.
+func SampleHost() HostSample {
+	load5, swap, err := readHostLoad()
+	return HostSample{Load5: load5, CPUs: runtime.NumCPU(), SwapUsed: swap, Err: err}
+}
+
+// GateDecision says whether a queued request may start now. When it may not,
+// Reason names the condition and the request waits within its --wait budget.
+type GateDecision struct {
+	Start  bool   `json:"start"`
+	Mode   string `json:"mode"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Gate is the one window decision both queue paths use (ADR-0013 §1–§3). A
+// heavy request never starts in a focus window, and starts elsewhere only when
+// now + limit does not reach the next focus window. Load windows require the
+// 5-minute load per CPU below the limit, for every class, at start only. Swap
+// use must be below the limit in every window.
+func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host HostSample) GateDecision {
+	mode := s.modeAt(now)
+	d := GateDecision{Mode: mode}
+	if heavy && mode == modeFocus {
+		d.Reason = "heavy work is held in the focus window"
+		return d
+	}
+	if heavy {
+		next := s.nextFocusStart(now)
+		if now.Add(limit).After(next) {
+			d.Reason = fmt.Sprintf("now + effective limit %s reaches the focus window at %s", limit, next.In(s.location).Format("2006-01-02 15:04 MST"))
+			return d
+		}
+	}
+	if host.Err != nil {
+		d.Reason = "host load unreadable: " + host.Err.Error()
+		return d
+	}
+	if host.SwapUsed >= s.Load.MaxSwapUsedBytes {
+		d.Reason = fmt.Sprintf("swap used %d bytes is not below %d", host.SwapUsed, s.Load.MaxSwapUsedBytes)
+		return d
+	}
+	if mode == modeLoad {
+		if host.CPUs < 1 {
+			d.Reason = "CPU count unreadable"
+			return d
+		}
+		perCPU := host.Load5 / float64(host.CPUs)
+		if perCPU >= s.Load.MaxLoad5PerCPU {
+			d.Reason = fmt.Sprintf("5-minute load per CPU %.3f is not below %.3f", perCPU, s.Load.MaxLoad5PerCPU)
+			return d
+		}
+	}
+	d.Start = true
+	return d
+}
+
+// modeAt returns the mode of the window containing now.
+func (s *Schedule) modeAt(now time.Time) string {
+	for back := 1; back >= 0; back-- {
+		day := now.In(s.location).AddDate(0, 0, -back)
+		for _, w := range s.windows {
+			start := wallInstant(day, w.start, s.location)
+			endDay := day
+			if w.end <= w.start {
+				endDay = day.AddDate(0, 0, 1)
+			}
+			end := wallInstant(endDay, w.end, s.location)
+			if !now.Before(start) && now.Before(end) {
+				return w.mode
+			}
+		}
+	}
+	// Unreachable for a validated schedule except inside a skipped wall-clock
+	// interval; treat it as focus so heavy work is held.
+	return modeFocus
+}
+
+// nextFocusStart is the first focus window start after now.
+func (s *Schedule) nextFocusStart(now time.Time) time.Time {
+	var next time.Time
+	for ahead := 0; ahead <= 2; ahead++ {
+		day := now.In(s.location).AddDate(0, 0, ahead)
+		for _, w := range s.windows {
+			if w.mode != modeFocus {
+				continue
+			}
+			start := wallInstant(day, w.start, s.location)
+			if start.After(now) && (next.IsZero() || start.Before(next)) {
+				next = start
+			}
+		}
+	}
+	return next
+}
+
+// EffectiveLimit is admission wait_timeout + profile timeout + schedule grace.
+// A profile without a declared timeout or admission has no limit and is refused.
+func (s *Schedule) EffectiveLimit(profile ProfileLimits) (time.Duration, error) {
+	if profile.Timeout <= 0 {
+		return 0, errors.New("the queue needs a declared profile timeout to compute the effective limit")
+	}
+	if profile.WaitTimeout <= 0 {
+		return 0, errors.New("the queue needs a declared admission wait_timeout to compute the effective limit")
+	}
+	return profile.WaitTimeout + profile.Timeout + s.grace, nil
+}
+
+// ProfileLimits are the declared durations of a queued profile.
+type ProfileLimits struct {
+	Timeout, WaitTimeout time.Duration
+}

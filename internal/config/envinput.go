@@ -94,7 +94,11 @@ func (f EnvInputFailure) Reason() string {
 
 // EnvInputEntry is one declaration and what became of it, in declaration order.
 type EnvInputEntry struct {
-	File     string
+	File string
+	// Resolved is the absolute path the declaration names, empty when the path
+	// could not be resolved. Unlike File it may reveal the checkout location, so
+	// it is for in-process use (the CI request key), never for diagnostics.
+	Resolved string
 	Required bool
 	Status   EnvInputStatus
 	Kind     EnvInputKind
@@ -212,6 +216,7 @@ func InspectEnvFiles(envFileConfig any, basePath string, env *Environment) *EnvI
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(basePath, path)
 		}
+		entry.Resolved = path
 
 		handle, err := os.Open(path)
 		if err != nil {
