@@ -94,7 +94,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
 - 플래그. `--queue` 가 없으면 `dva ci` 는 지금과 같다.
   - profile 은 `dva ci` 와 같이 위치 인자이고 없으면 `commit` 이다.
   - `--subproject`·`--fresh` 는 `dva ci` 의 그 플래그를 그대로 쓴다. 열쇠의 fresh 는 636 과 같이
-    «`--fresh` 또는 프로필의 `fresh`» 다(636 `internal/cirun/requestkey.go:126`, 요청 때는 작업 사본 설정의
+    «`--fresh` 또는 프로필의 `fresh`» 다(636 `internal/cirun/requestkey.go:139`, 요청 때는 작업 사본 설정의
     프로필). 그래서 fresh 요청이 fresh 가 아닌 결과를 받지 않는다(ADR-0013 9절). drain 은 «레코드의 fresh
     또는 head 프로필의 `fresh`» 를 넘긴다(`internal/cli/ci.go:139` 의 OR 와 같은 꼴). 열쇠가 fresh 면 실행도
     언제나 fresh 다. `--head` 로 고른 head 의 프로필만 fresh 이면 fresh 실행이 fresh 아닌 열쇠에 남는다. 이것은
@@ -115,7 +115,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   `--wait` 없는 `--queue` 를 분명한 오류로 거절한다(636 `internal/cli/ci.go:303–304`). 이 카드가 그 거절을
   비동기 입구로 바꾼다.
 - **기다림 끝의 넘김(이 카드의 일, ADR-0013 5절).** `--queue --wait <최대대기>` 가 실행 전에 «queue wait
-  ended»(636 `ErrQueueWait`, `internal/cirun/queue.go:48–50`·`:185–196`)로 끝나면, 636 의 CLI 는 그 오류를
+  ended»(636 `ErrQueueWait`, `internal/cirun/queue.go:48–50`·`:195–206`)로 끝나면, 636 의 CLI 는 그 오류를
   받은 자리에서 이 카드가 내보내는 요청 함수를 부른다. 그 함수는 비동기 입구의 2–7 과 «요청 기록»·«요청
   상태와 중복» 을 그대로 한다.
   - head 는 동기 요청이 열쇠에 쓴 HEAD(attestation 의 커밋)다. profile·subproject·fresh 도 동기 요청의
@@ -228,7 +228,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     링크를 풀지 않는다). «있음» 은 `InspectEnvFiles`(`:193`)와 같다(`os.Open` 이 `fs.ErrNotExist` 가 아님).
     그래서 끊긴 링크는 요청과 drain 에서 같게 «없음» 이다.
   - 항목마다 636 의 `EnvFileState`(위치, 있음, 내용 sha256)를 636 `requestKey` 와 같은 규칙으로 잰다
-    (`requestkey.go:127–147`: 위치는 `EvalSymlinks` 로 푼 뒤 꼭대기 안이면 꼭대기 기준 경로, 밖이면 절대
+    (`requestkey.go:140–160`: 위치는 `EvalSymlinks` 로 푼 뒤 꼭대기 안이면 꼭대기 기준 경로, 밖이면 절대
     경로, 있으면 내용의 sha256, 없으면 `""`).
   - 필수 항목이 없음이면 레코드 없이 종료 코드 2(이유 `env_incomplete`)다. 내용의 올바름은 보지 않는다.
   - 레코드는 항목마다 L 과 `EnvFileState` 세 값을 선언 순서로 남긴다. 파일 내용이나 그 사본은 남기지
@@ -248,7 +248,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   풀이 범위도 요청 때와 같게 `c.EnvFileScopeAt(<요청자 설정 디렉터리>)` 로 만든다. 그 범위의 특수 변수 가운데
   설정 디렉터리 쪽(`NewEnvironment` 의 `cfgDir`, `internal/config/environment.go:32–43`)은 drain 트리의
   `c.FileDir()` 이라 요청 때와 다를 수 있다. 그래서 L 이 달라지면 위 비교가 `env_file_drift` 로 막는다. 잰 뒤
-  읽기 전의 변경은 636 의 동기 경로와 같은 경쟁이다(`requestkey.go:136–137` 주석).
+  읽기 전의 변경은 636 의 동기 경로와 같은 경쟁이다(`requestkey.go:147–148` 주석).
 - 설정 파일·덮어쓰기·모듈 파일은 drain 에서도 «cirun 변경» 의 `config_outside_head` 검사를 받는다.
   `.sb/dva/` 의 나머지는 DVA 의 실행 상태라 입력이 아니다.
 - 설정을 읽은 뒤 한 입력이 여러 규칙에 걸리면 이 순서로 하나만 쓴다. 요청 전체도 이 순서로 처음 걸린 규칙의
@@ -269,17 +269,18 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   가 정한다. 곧 압축 JSON 배열 `["v2", 공통 디렉터리, 상대 경로, subproject, profile, lower(head), 설정 파일의
   꼭대기 기준 경로, [[위치, 있음, 내용 sha256 또는 ""], …], fresh]` 의 sha256 16진수다(`SetEscapeHTML(false)`,
   끝 줄바꿈 없음, `:58–62`·`:66–72`). 더러운 작업 트리면 10번째 원소 `"dirty:"+입력 digest`
-  (attestation 의 `Before`)가 붙는다(`:63–65`·`:148–153`).
-  - 공통 디렉터리와 꼭대기는 링크를 푼 절대 경로이고, 상대 경로는 꼭대기면 `"."` 다(`:21–39`·`:103–114`).
-  - fresh 는 `opts.Fresh || opts.Profile.Fresh` 다(`:126`, 위 «입구»).
+  (attestation 의 `Before`)가 붙는다(`:63–65`·`:161–166`).
+  - 공통 디렉터리와 꼭대기는 링크를 푼 절대 경로이고, 상대 경로는 꼭대기면 `"."` 다(`:21–39`·`KeyLocation` `:93–116`).
+  - fresh 는 `opts.Fresh || opts.Profile.Fresh` 다(`:139`, 위 «입구»).
   - 목록은 선언 순서의 `[위치, 있음, 내용 sha256]` 이다(`EnvFileState`, `:41–50`). 위치는
     `filepath.EvalSymlinks` 로 푼 뒤 꼭대기 안이면 꼭대기 기준 경로, 밖이면 절대 경로다. 있는 파일은 내용의
-    sha256 16진수를, 없는 파일은 `""` 를 넣는다(`:127–147`). `env_file` 은 흔히 gitignore 되어 Git 입력
+    sha256 16진수를, 없는 파일은 `""` 를 넣는다(`:140–160`). `env_file` 은 흔히 gitignore 되어 Git 입력
     digest 가 덮지 않으므로, 내용이 없으면 root 가 빠진 열쇠에서 `.env` 내용이 다른 두 작업 트리가 한 결과를
-    나눠 가진다. 설정 파일 경로도 링크를 푼 뒤 꼭대기 기준이다(`:117–125`).
+    나눠 가진다. 설정 파일 경로도 링크를 푼 뒤 꼭대기 기준이다(`:130–138`).
   - 새 내보낸 열쇠 함수는 없다. 요청 입구와 기다림 끝의 넘김은 `cirun.RequestKey{…}`(`:20–38`)를 채워
-    내보낸 `(RequestKey).Digest()` 를 부른다. Git 풀이(공통 디렉터리, 꼭대기, 상대 경로)는 636 이 e6ba2e72
-    뒤의 커밋에서 내보낼 `cirun.KeyLocation(ctx, root) (commonDir, top, relPath string, err error)` 로 얻는다
+    내보낸 `(RequestKey).Digest()` 를 부른다. Git 풀이(공통 디렉터리, 꼭대기, 상대 경로)는 636 이 1c1e5296
+    에서 내보낸 `cirun.KeyLocation(ctx, root) (commonDir, top, relPath string, err error)`
+    (`:93–116`)로 얻는다
     («동기 경로와 같이 쓰는 것»). `Head` 는 요청이 푼 커밋이고, 비동기 요청은 커밋을 돌리므로 `DirtyDigest` 는
     비어 10번째 원소가 없다. `ConfigPath` 는 `top` 기준이다. `EnvFiles` 는 «`env_file`» 에서 잰 `EnvFileState`
     목록이다. `--head` 여도 작업 트리의 파일을 잰다(head 의 blob 을 읽지 않는다). 깨끗한 작업 트리에서
@@ -290,7 +291,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     `EnvFileState` 가 레코드와 같을 때만 돌므로(«`env_file`» 의 drain 판정), 열쇠가 약속한 내용과 다른
     `.env` 로 돈 결과가 그 열쇠의 flight 기록에 남지 않는다. 같으면 레코드 값과 다시 잰 목록으로
     `RequestKey` 를 다시 만들어 `Digest()` 가 레코드의 열쇠와 같은지 본다. 다르면 `env_file_drift` 다.
-  - 열쇠의 한계 둘을 `docs/ci-queue.md` 와 같이 적는다(636 `docs/ci-queue.md:99–105`).
+  - 열쇠의 한계 둘을 `docs/ci-queue.md` 와 같이 적는다(636 `docs/ci-queue.md:104–110`).
     - 프로세스 환경 변수는 열쇠에 없다. 같은 열쇠로 합친 요청은 처음 요청자(비동기면 drain)의 환경에서 나온
       결과를 받는다.
     - Git 입력 digest 는 파일 권한 비트 전체를 잰다(`internal/cirun/ci_reuse.go:319`·`:329` 의
@@ -385,7 +386,7 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
   (`internal/cli/resource.go:286–291`)와 같다. 그래서 예약 실행기는 그 단계를 감쌀 `dva resource run` 에 줄
   값을 그대로 넘긴다. schedule 경로는 `--schedule`, 없으면 `DVA_CI_SCHEDULE`, policy 경로는 `--policy`,
   없으면 `DVA_RESOURCE_POLICY` 다(drain 과 같다).
-- 판정은 drain·`--wait` 와 같은 636 함수만 쓴다(636 e6ba2e72, 아래 «동기 경로와 같이 쓰는 것»).
+- 판정은 drain·`--wait` 와 같은 636 함수만 쓴다(636 1c1e5296, 아래 «동기 경로와 같이 쓰는 것»).
   1. `cirun.ReadSchedule(path)` 로 `*Schedule` 을 얻는다.
   2. policy 를 `resourceadmission.ReadPolicy` 로 읽어 `aging_interval` 로 `(*Schedule).CheckPolicy(aging)` 를
      부른다. `--wait` 도 같은 검사를 한다(636 `internal/cirun/queue.go:123`). 그래서 drain·`--wait` 가 거절할
@@ -411,7 +412,7 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
     쓰이지 않는다(2026-12-05 확인). dva 가 정해 내는 코드는 0·1·124 뿐이고(`internal/cli/root.go:205–330`·`:518`
     의 `os.Exit`, `internal/cli/ci_deadline.go:18` 의 `deadlineExitCode`), `:273`·`:278` 의 자식 종료 코드 전달은
     자식을 띄우는 `dva resource run`·`DVA_DEADLINE` 감독에만 있어 자식이 없는 `window` 에는 닿지 않는다. 이 카드
-    밑의 트렁크와 636 e6ba2e72 의 `internal/`·`docs/` 를 grep 하면 6 은 시험 자료 `internal/cirun/testdata/oci/
+    밑의 트렁크와 636 1c1e5296 의 `internal/`·`docs/` 를 grep 하면 6 은 시험 자료 `internal/cirun/testdata/oci/
     pids.c:22` 의 `_exit(6)` 뿐이다.
   - 2(상태 `rejected`): schedule·policy 를 읽지 못했거나 잘못됨, `CheckPolicy` 나 `EffectiveLimit` 가
     거절함(`config_error`, drain 의 «drain 한 번» 1 과 같은 이유 이름), `--class`·기간 값이 없거나
@@ -424,28 +425,28 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
 
 TASK-636 과 나눈 일이다(2026-12-04 합의, ADR-0013 1·9절, Consequences «dva 카드 정합»). 이 카드는 636 이
 `internal/cirun` 에 둔 함수를 부르고 같은 계산을 따로 두지 않는다. 아래 «636» 의 file:line 은 636 브랜치
-`dev/claude/mst/feat/ci-single-flight` 의 e6ba2e72(2026-12-04 푸시, 아직 트렁크 밖)다. 트렁크에 들어오며
+`dev/claude/mst/feat/ci-single-flight` 의 1c1e5296(2026-12-05 푸시, 아직 트렁크 밖)다. 트렁크에 들어오며
 줄이 바뀔 수 있으므로 구현 때는 이름(`ReadSchedule`·`Gate`·`EffectiveLimit`·`CheckPolicy`·`SampleHost`·
-`RequestKey`)으로 다시 찾는다. e6ba2e72 뒤 636 커밋이 내보낼 넷(`KeyLocation`·`ModeAt`·`NextFocusStart`·
-`LongestNonFocusSpan`, 아래 «636 에 필요한 것»)도 이름으로 쓴다. 이 카드의 구현은 636 이 들어온 뒤에 시작한다. 636 은 `--queue --wait <최대>
-[--schedule <경로>]` 만 맡고 `--wait` 없는 `--queue` 는 TASK-635 를 이름으로 대며 거절한다
-(`internal/cli/ci.go:304`). 비동기 `--queue`, drain, CPU 몫, 창 질의는 이 카드의 것이다. 636 은 heavy 상한과
-ADR-0006 점수 계산을 바꾸지 않는다.
+`RequestKey`)으로 다시 찾는다. 1c1e5296 이 내보낸 넷(`KeyLocation`·`ModeAt`·`NextFocusStart`·
+`LongestNonFocusSpan`, 아래 «636 이 내보낸 것»)도 이름으로 쓴다. 이 카드의 구현은 636 이 들어온 뒤에
+시작한다. 636 은 `--queue --wait <최대> [--schedule <경로>]` 만 맡고 `--wait` 없는 `--queue` 는
+TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동기 `--queue`, drain, CPU 몫, 창 질의는
+이 카드의 것이다. 636 은 heavy 상한과 ADR-0006 점수 계산을 바꾸지 않는다.
 
-- **schedule 읽기.** 636 `ReadSchedule(path)`(`internal/cirun/schedule.go:80`)다. 파일 검사는
-  `resourceadmission.ReadHostFile`(`:81`), `DisallowUnknownFields` 와 값 하나(`:86–94`), 검증
-  (`validate`, `:101–176`)을 한다. 기본 경로 환경 변수는 `ScheduleEnv` = `DVA_CI_SCHEDULE`(`:18`)이고,
-  시간대 자료는 `time/tzdata` 로 바이너리에 들어 있다(`:11`). policy 에 걸리는 검사는
-  `CheckPolicy(aging_interval)`(`:179–184`)이고 drain 도 «drain 한 번» 1 에서 부른다.
+- **schedule 읽기.** 636 `ReadSchedule(path)`(`internal/cirun/schedule.go:81`)다. 파일 검사는
+  `resourceadmission.ReadHostFile`(`:82`), `DisallowUnknownFields` 와 값 하나(`:87–95`), 검증
+  (`validate`, `:102–177`)을 한다. 기본 경로 환경 변수는 `ScheduleEnv` = `DVA_CI_SCHEDULE`(`:19`)이고,
+  시간대 자료는 `time/tzdata` 로 바이너리에 들어 있다(`:12`). policy 에 걸리는 검사는
+  `CheckPolicy(aging_interval)`(`:180–185`)이고 drain 도 «drain 한 번» 1 에서 부른다.
 - **창 판정.** 636 `Schedule.Gate(now, heavy, limit, host) GateDecision{Start, Mode, Reason}`
-  (`:237–283`)다.
+  (`:238–284`)다.
   - heavy 는 `focus` 창에서 시작하지 않고, 다른 창에서는 «지금 + limit» 이 다음 `focus` 시작을 넘지 않을 때만
     시작한다. heavy 가 아닌 요청은 경계를 보지 않는다.
   - `load` 창은 «5분 load / CPU 수 < `max_load5_per_cpu`» 를 class 와 상관없이 시작할 때 본다. 스왑은 모든
     창에서 «사용량 < `max_swap_used_bytes`» 다. 읽지 못한 표본(`HostSample.Err`)은 조건 불만족이다.
-  - 표본은 636 `SampleHost()`(`:230–233`, `hostload_*.go`)다.
+  - 표본은 636 `SampleHost()`(`:231–234`, `hostload_*.go`)다.
   - limit 는 부르는 쪽이 넘긴다. 꺼냄은 `Schedule.EffectiveLimit(ProfileLimits{Timeout, WaitTimeout})`
-    (`:326–334`, 곧 `wait_timeout` + 실행 제한 + `grace`)를 넘기고, lease 를 받은 직후 재확인은 «그 값 −
+    (`:376–384`, 곧 `wait_timeout` + 실행 제한 + `grace`)를 넘기고, lease 를 받은 직후 재확인은 «그 값 −
     `wait_timeout`»(실행 제한 + `grace`)을 넘긴다(«창 경계»). 그래서 drain 은 `grace` 값을 따로 읽지 않는다.
 - **중복 열쇠.** 636 `RequestKey`(`internal/cirun/requestkey.go:21–39`)와 `Digest`(`:52–74`)다. 배열과 정규화는
   «요청 기록» 에 옮겨 적었다. 새 내보낸 열쇠 함수는 없다. 요청 입구와 넘김은 `RequestKey{…}` 를 채워
@@ -453,28 +454,36 @@ ADR-0006 점수 계산을 바꾸지 않는다.
   («요청 기록» 의 «`env_file`»). «요청 기록» 의 `cat-file -Z` 검사는 이 카드의 것이고 열쇠에는 들지 않는다.
 - **drain 의 자리.** drain 본체는 패키지 `cirun` 의 `internal/cirun/drain.go` 에 둔다. 그래야 636 의
   내보내지 않은 flight 함수(`lockPath`·`waitLock`·`releaseLock`·`writeFlight`·`readFlight`·`joinFlight`·
-  `flightRecord`·`resolvedProfileDigest`, `internal/cirun/queue.go:303–440`)와 `tryLock`
+  `flightRecord`·`resolvedProfileDigest`, `internal/cirun/queue.go:314–458`)와 `tryLock`
   (`internal/cirun/os_unix.go:15`, `LOCK_NB`)을 그대로 쓴다. 636 에 flight·잠금 함수를 내보내라고 하지 않는다.
   `internal/cli` 는 명령·플래그·문서만 두고 `cirun` 의 drain 함수를 부른다.
 - **잠금 순서.** 동기 `--wait` 와 drain 은 같은 순서로 잡는다. flight(열쇠 K) → 창 판정(`Gate`) → root 의
-  queue 잠금(`waitLock(…, "queue", root)`) → `Run` 안의 입장(lease)이다(636 `queue.go:202` → `:222` →
-  `:225`·`:230` → `Run`). 역순으로 잡는 경로가 없으므로 둘이 서로를 막아 멈추지 않는다. drain 의 root 는
+  queue 잠금(`waitLock(…, "queue", root)`) → `Run` 안의 입장(lease)이다(636 `queue.go:212` → `:232` →
+  `:235`·`:240` → `Run`). 역순으로 잡는 경로가 없으므로 둘이 서로를 막아 멈추지 않는다. drain 의 root 는
   자기 작업 트리라 사람의 root 잠금과 겹치지 않는다. drain.lock·`requests/lock` 은 이 순서 밖이다. drain.lock 은
   drain 한 번 내내 쥐고 맨 먼저 잡으며, `requests/lock` 은 상태 바꿈 한 번만 쥐고 그동안 다른 잠금을 잡지
   않는다.
 - **flight 잠금과 기록.** drain 은 레코드의 열쇠 K 로 636 의 flight 잠금(`lockPath(…, "flight", K)`, 636
-  `internal/cirun/queue.go:329`)을 잡고 같은 기록(`flightRecord{State, Receipt, Profile}`, `:66–73`)을 쓴다.
+  `internal/cirun/queue.go:340`)을 잡고 같은 기록(`flightRecord{State, Receipt, Profile}`, `:66–73`)을 쓴다.
   잠금 디렉터리는 636 과 같은 `HostRoot()/ci` 아래다(`internal/cirun/cirun_report.go:259–268`).
   - drain 은 잠금을 기다리지 않고 잡는다(같은 파일에 `tryLock` 한 번). 잡지 못하면(동기 leader 가 같은 K 를
     실행 중) 요청을 `pending` 그대로 두고 drain 시도 기록에 `flight_busy` 를 남기고 다음 후보로 간다.
-  - 잡았으면 636 `joinFlight`(`:399–440`)로 받을 수 있는 결과인지 본다. 지금 그 판정은 root 를 비교하지
+  - 잡았으면 636 `joinFlight`(`:411–458`)로 받을 수 있는 결과인지 본다. 지금 그 판정은 root 를 비교하지
     않는다. 기록이 `done` 이고, 해석된 프로필 digest·profile·subproject·fresh 가 같고, 상태가
     `succeeded`·`failed` 이고, 끝난 시각이 `arrived` 뒤이고, attestation 전후가 같고, 부른 쪽 root 에서 잰
-    digest 가 같아야 한다. drain 은 `root` 로 자기 작업 트리를, `arrived` 로 요청 시각을 넘긴다. 받으면
+    digest 가 같고, 그 root 에서 다시 만든 열쇠의 `Digest()` 가 기다린 열쇠와 같아야 한다
+
+    (1c1e5296 부터, `:450–456`). drain 은 `root` 로 자기 작업 트리를, `arrived` 로 요청 시각을,
+
+    `source` 로 레코드의 설정 파일과 `env_file` 목록으로 채운 `KeySource` 를, `wantKey` 로 K 를 넘긴다.
+
+    그래서 이 재검사는 «`env_file`» 의 drain 판정(`env_file_drift`)과 같은 열쇠 비교를 합류 직전에
+
+    한 번 더 한다. 다르면 합류하지 않는다. 받으면
     실행하지 않는다. 요청은 `pass`·`fail`, 이유 `joined`, 영수증 경로는 그 영수증이고, 시도 횟수에 넣지
     않는다.
   - 그 밖이면 기록을 `pending` 으로 쓰고 실행한다. 영수증 상태가 `succeeded`·`failed` 이면 `done` 과 영수증
-    절대 경로·프로필 digest 로 바꾼 뒤 잠금을 놓는다(636 `:249–255` 와 같은 꼴). 같은 K 를 기다리던 동기
+    절대 경로·프로필 digest 로 바꾼 뒤 잠금을 놓는다(636 `:260–266` 와 같은 꼴). 같은 K 를 기다리던 동기
     요청은 이 결과를 받는다.
   - drain 이 K 를 잡은 동안 입장 대기를 하므로, 같은 K 의 동기 요청은 lease 를 쥐지 않고 flight 잠금에서
     기다린다.
@@ -482,16 +491,17 @@ ADR-0006 점수 계산을 바꾸지 않는다.
   drain 작업 트리를 지워도 영수증 경로는 남는다.
 - **CPU 몫 참가.** 636 의 동기 leader 는 프로필 입장 때 대기열 몫에 참가한다(`cirun.Options.QueueShare`,
   «CPU 몫»). 이 필드는 이 카드가 더하고 636 이 켠다.
-- **636 에 필요한 것(e6ba2e72 에 없고 그 뒤 636 커밋이 내보낼 것).** foundation-devbox-24 와 합의한 이름이다.
-  - `KeyLocation(ctx, root) (commonDir, top, relPath string, err error)`: 열쇠의 Git 풀이(지금
-    `requestKey` 안 `:103–114`). 요청 입구와 넘김이 `RequestKey{…}` 를 채울 때 쓴다. 열쇠 함수는 따로
+- **636 이 내보낸 것(1c1e5296).** foundation-devbox-24 와 합의한 이름이다. e6ba2e72 에는 없었다.
+  - `KeyLocation(ctx, root) (commonDir, top, relPath string, err error)`: 열쇠의 Git 풀이
+    (`requestkey.go:93–116`). 요청 입구와 넘김이 `RequestKey{…}` 를 채울 때 쓴다. 열쇠 함수는 따로
     내보내지 않는다.
-  - `(*Schedule).ModeAt(now) string`: 지금 `modeAt`(`schedule.go:286`). drain 은 꺼낼 때 창 이름을 `GateDecision.Mode` 로 얻으므로, `Gate` 를 부르지 않는 벽시계 감시의 시도 기록에만 쓴다.
-  - `(*Schedule).NextFocusStart(now) time.Time`: 지금 `nextFocusStart`(`:307`), 7일 앞까지 본다. drain 의
+  - `(*Schedule).ModeAt(now) string`(`schedule.go:287–305`). drain 은 꺼낼 때 창 이름을
+    `GateDecision.Mode` 로 얻으므로, `Gate` 를 부르지 않는 벽시계 감시의 시도 기록에만 쓴다.
+  - `(*Schedule).NextFocusStart(now) time.Time`(`:310–325`): 7일 앞까지 본다. drain 의
     W(«창 경계»)와 `dva ci queue window` 의 `next_focus_start` 에 쓴다.
-  - `(*Schedule).LongestNonFocusSpan(from time.Time) time.Duration`: `from` 부터 7일 동안 실제 시각으로 잰
-    가장 긴 연속 비-`focus` 구간(DST 반영, `wallInstant` `:197–218` 와 같은 규칙). drain 의 `exceeds_window`
-    판정에 쓴다. drain 이 `Windows` 문자열로 따로 계산하지 않는다.
+  - `(*Schedule).LongestNonFocusSpan(from time.Time) time.Duration`(`:333–372`): `from` 부터 7일
+    동안 실제 시각으로 잰 가장 긴 연속 비-`focus` 구간(DST 반영, `wallInstant` `:198–219` 와 같은
+    규칙). drain 의 `exceeds_window` 판정에 쓴다. drain 이 `Windows` 문자열로 따로 계산하지 않는다.
   flight·잠금 함수는 drain 이 패키지 `cirun` 안에 있으므로(«drain 의 자리») 내보내지 않아도 된다.
 - 636 이 정할 것: 같은 K 의 끝난 비동기 요청(`fail` 포함)이 있을 때 동기 `--wait` 가 그 결과를 돌려줄지
   다시 돌릴지. 이 카드는 그 판정에 쓸 수 있게 열쇠로 마지막 요청을 찾는 읽기 함수를 내보낸다.
@@ -579,27 +589,27 @@ admission 안에 셋을 더한다. 코어 수 선언, 코어 몫, 점수 몫이�
 
 schedule 은 resource policy 와 다른 파일이다. resource policy 는 `DisallowUnknownFields` 이고 모든 입장이 함께
 읽으므로(`internal/resourceadmission/policy.go:52`) 그 스키마를 넓히지 않는다. 형식·읽기·검증의 정본은 636 의
-`Schedule`(636 `internal/cirun/schedule.go:29–46`)과 `ReadSchedule`·`validate`(`:80–176`)다. 이 카드는
+`Schedule`(636 `internal/cirun/schedule.go:30–47`)과 `ReadSchedule`·`validate`(`:81–177`)다. 이 카드는
 형식을 다시 정하지 않고, drain 이 쓰는 뜻만 적는다.
 
 - `version`(1), `timezone`(IANA 이름, 예 `Asia/Seoul`), `windows`(`{start, end, mode}`, `HH:MM`, 시작 포함·끝
-  제외, `end <= start` 면 다음 날, 하루를 정확히 한 번 덮고 `focus` 가 하나 이상, `:113–150`). 두 번 있는
-  시각과 건너뛴 시각의 규칙은 `wallInstant`(`:194–218`)다.
+  제외, `end <= start` 면 다음 날, 하루를 정확히 한 번 덮고 `focus` 가 하나 이상, `:114–151`). 두 번 있는
+  시각과 건너뛴 시각의 규칙은 `wallInstant`(`:195–219`)다.
 - `mode` 는 `open`(창 조건 없이 시작), `load`(부하 조건을 만족할 때 시작), `focus`(heavy 는 시작하지 않고,
-  heavy 가 아닌 요청은 시작)다(`:64–69`).
-- `load` 객체(`:33`·`:56–62`): `max_load5_per_cpu` 는 `load` 창에서 시작할 때만, `max_swap_used_bytes` 는 모든
+  heavy 가 아닌 요청은 시작)다(`:65–70`).
+- `load` 객체(`:34`·`:57–63`): `max_load5_per_cpu` 는 `load` 창에서 시작할 때만, `max_swap_used_bytes` 는 모든
   창에서 본다. 둘 다 미만이어야 시작한다. devenv 값은 ADR-0013 3절의 0.25 와 (resource-guard
   `SWAP_CRITICAL_GIB` − 8) GiB 다.
-- 기간 값(Go duration, 모두 0 보다 큼, `:157–164`):
+- 기간 값(Go duration, 모두 0 보다 큼, `:158–165`):
   - `grace`: 중단 유예다. 모든 요청에 같은 값이고 `minScheduleGrace` = `procgroup.TerminateGrace` + 2s 이상이다
-    (`:20–22`·`:166–168`). drain 은 이 값을 `EffectiveLimit` 을 거쳐서만 쓴다.
+    (`:21–23`·`:167–169`). drain 은 이 값을 `EffectiveLimit` 을 거쳐서만 쓴다.
   - `min_wait`: drain 의 입장 대기 한계 W 의 하한이다(«창 경계»). 동기 경로는 쓰지 않는다.
   - `try_wait`: 열린 창 밖 입장 시도 한 번의 대기다. `CheckPolicy` 가 policy 의 `aging_interval` − 2s 이하를
-    본다(`:179–184`, ADR-0013 5절의 «aging 첫값보다 짧게» 와 만료 뒤 대기 항목 정리 1s 의 여유).
+    본다(`:180–185`, ADR-0013 5절의 «aging 첫값보다 짧게» 와 만료 뒤 대기 항목 정리 1s 의 여유).
   - `retry_interval`: 열린 창 밖 입장 시도 사이 간격(벽시계)이다.
-  - `watchdog_interval`: 벽시계 감시 간격이다. 30초 이하다(`:169–171`).
+  - `watchdog_interval`: 벽시계 감시 간격이다. 30초 이하다(`:170–172`).
   - `retention`: 끝난 레코드 보존 기간이다.
-- 정수 `max_attempts`(1 이상, `:172–174`).
+- 정수 `max_attempts`(1 이상, `:173–175`).
 - devenv 의 값(02:00–08:00 `open`, 08:00–09:00·16:00–02:00 `load`, 09:00–16:00 `focus`, `Asia/Seoul`)과
   임계값은 ADR-0013 1·3절이 정하고 devenv TASK-215 가 이 파일을 만든다. 그 launchd 설정의 `ExitTimeOut` 은
   `grace` + 작업 트리 제거(30s)보다 길어야 한다. 짧으면 launchd 의 SIGKILL 이 `drain_lost` 를 남긴다.
@@ -909,8 +919,8 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
 
 ADR-0013 1·2·5절을 따른다. 창 판정은 636 `Schedule.Gate`(«동기 경로와 같이 쓰는 것») 하나로 하고, 이 절의
 식은 그 답(`Start`, `Mode`, `Reason`)과 636 `(*Schedule).NextFocusStart(지금)` 이 주는 다음 `focus` 시작 B 만 쓴다. 이 절에서 L 은
-`Schedule.EffectiveLimit`(636 `schedule.go:326–334`) = admission `wait_timeout` + 실행 제한 + `grace` 이고,
-R = L − `wait_timeout` = 실행 제한 + `grace` 다.
+`Schedule.EffectiveLimit`(636 `schedule.go:376–384`) = admission `wait_timeout` + 실행 제한 + `grace`
+이고, R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 
 - «heavy» 는 «입장» 의 class 가 `heavy` 인 요청이다.
 - 경계 B 는 `NextFocusStart(지금)`, 곧 지금 뒤 처음 시작하는 `focus` 창의 시작(7일 앞까지)(devenv 값이면 다음 09:00 KST)이다. heavy 에만 쓰고, 끊는
@@ -928,8 +938,8 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
     보장되지 않으므로 drain 이 따로 본다. 맞지 않으면 이유 `window_boundary` 다.
 - heavy 의 max(L, `min_wait` + R)이 `(*Schedule).LongestNonFocusSpan(지금)`(지금부터 7일, 실제 시각, DST
   반영)보다 길면 영원히 맞지 않으므로 `skipped`(이유 `exceeds_window`)다(devenv 값이면 16:00 에서 다음 09:00
-  까지 17시간). 636 의 동기 `--wait` 도 L 이 그 구간보다 긴 heavy 프로필을 같은 함수로 같게 거절한다(e6ba2e72 뒤
-  636 커밋, «동기 경로와 같이 쓰는 것» 의 «636 에 필요한 것»).
+  까지 17시간). 636 의 동기 `--wait` 도 L 이 그 구간보다 긴 heavy 프로필을 같은 함수로 «can never start»
+  로 바로 거절한다(636 1c1e5296 `internal/cirun/queue.go:136–142`).
 - 입장 대기 한계 W(ADR-0013 5절의 «명시적 대기 한계»). 지금 창은 `GateDecision.Mode` 다.
   - 열린 창: W = max(`wait_timeout`, `min_wait`, B − 지금 − R). 시도는 «입장» 의 `Acquire` 한 번이다.
   - 열린 창 밖: W = max(`wait_timeout`, `min_wait`)다. 시도는 «입장» 의 `try_wait`·`retry_interval`
