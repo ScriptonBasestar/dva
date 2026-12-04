@@ -25,7 +25,7 @@ admission 정책의 heavy 슬롯으로 입장한다.
 
 ### 변경
 
-1차 구현(8e021876까지)은 `--queue <wait>`와 root별 flight 키였다. Grok 리뷰(BLOCKING 1, NIT 7)와
+1차 구현(이 브랜치의 첫 커밋)은 `--queue <wait>`와 root별 flight 키였다. Grok 리뷰(BLOCKING 1, NIT 7)와
 devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree 공유 키) 합의에 따라 아래로 바꿨다.
 
 - 플래그: `--queue`(bool) `--wait <duration>` `--schedule <path>`(`internal/cli/ci.go`). `--wait` 없는
@@ -40,7 +40,7 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
   잰다. flight 락 → 실행 창 → root queue 락 → 실행 창 재판정 → `Run`. 기록은 JSON(`state`, receipt 절대
   경로, 해석된 프로필 digest). 합류는 receipt가 도착 뒤에 끝났을 때만 한다.
 - 예산 초과는 실행 없이 `ErrQueueWait`(실행 창 이유 포함), 상위 기한이 먼저면 그 기한 오류.
-- 2차 Grok 리뷰(e6ba2e72, PASS, NIT 5) 반영: 합류 직전에 키를 다시 만들어 비교(`.env`·HEAD 변경 시
+- 2차 Grok 리뷰(실행 창·worktree 공유 재작업 커밋 대상, PASS, NIT 5) 반영: 합류 직전에 키를 다시 만들어 비교(`.env`·HEAD 변경 시
   직접 실행), 텍스트 출력에 `key`, busy로 예산이 끝나면 남의 run ID를 내지 않음, `skipped`·`stale`
   비공유를 문서화, 반복 시각·창 보류 중 기한·재키 시험 추가.
 - TASK-635와 합의한 공개 API: `KeyLocation`, `Schedule.ModeAt`, `Schedule.NextFocusStart`(7일
