@@ -968,8 +968,12 @@ ADR-0013 1·2·5절을 따른다. 창 판정은 636 `Schedule.Gate`(«동기 경
     보장되지 않으므로 drain 이 따로 본다. 맞지 않으면 이유 `window_boundary` 다.
 - heavy 의 max(L, `min_wait` + R)이 `(*Schedule).LongestHeavyRoom(지금, 지금 + 7일)` 보다 길면 그 사이
   어느 시각에 시작해도 다음 `focus` 시작 전에 끝나지 않으므로 `skipped`(이유 `exceeds_window`)다(devenv
-  값이면 16:00 에서 다음 09:00 까지 17시간). 비동기 요청에는 기다림 기한이 없고 창은 날마다 되풀이되므로
-  7일이면 모든 구간을 본다. 636 의 동기 `--wait` 도 같은 함수로, L 이
+  값이면 16:00 에서 다음 09:00 까지 17시간). 비동기 요청에는 기다림 기한이 없고(보존 기간은 끝난 기록에만
+  걸린다), 7일은 636 동기 경로의 최소 지평과 같아 요청을 오래 세워 두지 않고 정해진 답을 낸다. 창의 벽시계
+  시각은 날마다 같지만 실제 길이는 DST 로 바뀐다. 가을에 시계를 되돌리는 밤의 구간은 한 시간 길므로, 그
+  밤에만 맞는 heavy 한계는 그 밤 7일 전부터만 꺼낼 수 있고 다른 날에는 `exceeds_window` 다. 이것은 의도한
+  동작이며 시험으로 고정한다(636 `TestScheduleFocusLookahead` 처럼 `America/New_York` 2026-10-31 밤).
+  636 의 동기 `--wait` 도 같은 함수로, L 이
   `LongestHeavyRoom(지금, 지금 + max(--wait, 7일))` 보다 긴 heavy 프로필을 «cannot start before its wait
   ends» 로 바로 거절한다(636 `internal/cirun/queue.go:134–147`).
 - 입장 대기 한계 W(ADR-0013 5절의 «명시적 대기 한계»). 지금 창은 `GateDecision.Mode` 다.
@@ -1081,7 +1085,7 @@ ADR-0013 1·2·5절을 따른다. 창 판정은 636 `Schedule.Gate`(«동기 경
 - [ ] head 설정에 `admission` 블록이 없으면 `admission_required`, OCI·`child_ci` 프로필은 `unsupported_admission`, 조건이 안 맞는 `host_slot` 프로필은 `host_slot_policy` 로 `skipped` 다 | verify: human — 프로필 분류 시험의 결과를 확인한다
 - [ ] claim ID 가 실행 전에 레코드와 짝 파일에 남고, 이전 drain 의 흔적 정리가 짝 파일의 claim 상태에 따라 작업 트리를 지우거나 남기며, 남긴 경로의 요청은 `pending` 그대로다(레코드가 지워진 뒤에도) | verify: human — 충돌 복구 시험의 결과를 확인한다
 - [ ] `busy`·대기 한계·창 판정 거절 뒤 drain 이 같은 요청을 다시 꺼내지 않고 멈춘다 | verify: human — 경합 시험의 결과를 확인한다
-- [ ] `focus` 창은 heavy 만 보류해 heavy 가 아닌 요청은 꺼내고, `load` 창의 부하 초과와 모든 창의 스왑 초과는 drain 을 `load_high` 로 멈추며, heavy 의 꺼냄 조건은 `Gate` 에 L = `EffectiveLimit`(`wait_timeout` + 실행 제한 + `grace`)을 넘기고 W = max(`wait_timeout`, `min_wait`, 열린 창이면 B − 지금 − R)로 «지금 + W + R ≤ B» 를 따로 보며(아니면 `window_boundary`), 재확인은 R = 실행 제한 + `grace` 로 하고, 벽시계 감시는 heavy 를 B 에서만 끊고 heavy 가 아닌 실행은 끊지 않으며, `exceeds_window` 는 가장 긴 연속 비-`focus` 구간으로 정한다 | verify: human — 창·부하·경계 판정 시험의 결과를 확인한다
+- [ ] `focus` 창은 heavy 만 보류해 heavy 가 아닌 요청은 꺼내고, `load` 창의 부하 초과와 모든 창의 스왑 초과는 drain 을 `load_high` 로 멈추며, heavy 의 꺼냄 조건은 `Gate` 에 L = `EffectiveLimit`(`wait_timeout` + 실행 제한 + `grace`)을 넘기고 W = max(`wait_timeout`, `min_wait`, 열린 창이면 B − 지금 − R)로 «지금 + W + R ≤ B» 를 따로 보며(아니면 `window_boundary`), 재확인은 R = 실행 제한 + `grace` 로 하고, 벽시계 감시는 heavy 를 B 에서만 끊고 heavy 가 아닌 실행은 끊지 않으며, `exceeds_window` 는 max(L, `min_wait` + R)를 `LongestHeavyRoom(지금, 지금 + 7일)`(이미 들어선 비-`focus` 구간은 지금부터 잼)과 견주어 정하고, DST 로 한 시간 긴 밤에만 맞는 한계는 그 밤 7일 전부터만 꺼낸다(New York 2026-10-31 시험) | verify: human — 창·부하·경계 판정 시험의 결과를 확인한다
 - [ ] 결과 대응 표의 모든 줄과 `max_attempts` 처리가 구현된다 | verify: human — 결과 대응 시험의 결과를 확인한다
 - [ ] drain 작업 트리가 모든 결과 뒤 지워지고, 정리는 `HostRoot()/drain/worktrees/` 아래만 건드리며 quarantine 된 요청의 트리는 남긴다 | verify: human — 임시 저장소 시험의 결과를 확인한다
 - [ ] 죽은 drain 이 남긴 작업 트리 등록과 반쯤 만든 트리(짝 파일 쓰기 뒤, `worktree add` 중·뒤), git 이 지우지 못하는 트리(claim 이 비었거나 `Ended` 이거나 놓여 없는 것, 읽기 전용 디렉터리 포함)가 다음 요청을 `skipped` 로 만들거나 `pending` 에 묶지 않고, 남긴 경로의 요청은 `worktree_retained` 를 기록하고 drain 은 `worktree_retained`(3)로 멈추며, `workload_state` `unknown` 으로 복구된 claim 의 트리와 영수증을 읽지 못한 트리는 지우지 않되 스윕이 놓은 claim(기계 증거 영수증)·운영자 `recover`(`RecoveryEvidence`) 영수증이나 영수증 없는 claim 의 트리는 지우고, 영수증의 `schema` 가 다르거나 64 KiB 를 넘으면 남기고, `--dry-run` 은 실제 실행이 남길 경로만 `retained` 에, 그에 따른 `stop_reason` 을 읽기만 해서 보이고, 남은 `<h>.claim.tmp` 가 다음 짝 파일 쓰기를 막지 않고, 3 에서 남기거나 이 drain 이 지우지 못하고 남기거나 4.0 에서 건너뛴 뒤 0 으로 멈출 상태는 `worktree_retained` 와 `stop_reason`·`retained` 가 되되 이 drain 의 quarantine 으로 일부러 남긴 트리만 있으면 `self_quarantined` 그대로이며, 꼴이 틀린 claim ID 와 이름이 다른 항목은 지우지 않고 남은 `<h>.claim.tmp` 는 지우며, 실패한 `add`·`skipped` 의 트리는 다음 후보 전에 지워지고, `list` 는 요청마다 마지막 시도 이유를 보이고, `docs/ci-resource-recovery.md` 가 남긴 트리를 지우는 운영자 절차를 적으며, `worktree add` 의 일시 실패는 시도 횟수 안의 `unknown` 이다 | verify: human — 충돌 복구 시험의 결과를 확인한다
