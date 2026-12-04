@@ -8,7 +8,7 @@ exec-tier: strong
 status: todo
 created: 2026-12-04
 ---
-<!-- size-limit: exempt, ceiling: 126000 bytes, 1080 lines -- 요청·drain·복구·636 경계의 설계 정본 하나다. 2026-12-04 ADR-0013 8580098·b00e346 의 코어·점수 몫, 기다림 끝 넘김, 636 함수 인용이 더해져 100000 에서, 같은 날 창 질의 명령·env 내용 열쇠·heavy 자리가 더해져 112000 에서, 2026-12-05 636 과 합의한 env 판정(요청자 위치에서 다시 잼)·drain 자리·잠금 순서·예약 이름의 호환 깨짐·종료 코드 6 근거가 더해져 1040 줄에서 올렸다. 절들이 서로를 번호(«drain 한 번» 4.3 등)로 가리키고 Completion Criteria 가 그 규칙을 그대로 묶으므로, 나누면 상호 참조와 verify 범위가 갈라진다. 이 상한에 닿으면 구현을 단계 카드로 나눌 근거로 본다. -->
+<!-- size-limit: exempt, ceiling: 126000 bytes, 1080 lines -- 요청·drain·복구·636 경계의 설계 정본 하나다. 2026-12-04 ADR-0013 8580098·b00e346의 코어·점수 몫, 기다림 끝 넘김, 636 함수 인용이 더해져 100000 에서, 같은 날 창 질의 명령·env 내용 열쇠·heavy 자리가 더해져 112000 에서, 2026-12-05 636 과 합의한 env 판정(요청자 위치에서 다시 잼)·drain 자리·잠금 순서·예약 이름의 호환 깨짐·종료 코드 6 근거가 더해져 1040 줄에서 올렸다. 절들이 서로를 번호(«drain 한 번» 4.3 등)로 가리키고 Completion Criteria 가 그 규칙을 그대로 묶으므로, 나누면 상호 참조와 verify 범위가 갈라진다. 이 상한에 닿으면 구현을 단계 카드로 나눌 근거로 본다. -->
 
 ## Summary
 
@@ -32,7 +32,7 @@ ADR-0013(«미룬 테스트는 dva 대기열과 KST 시간대 창에서 돈다»
   - 창과 기준은 schedule 파일에 있다. 읽기와 판정은 636 이 `internal/cirun` 에 두고 이 카드가 부른다
     («동기 경로와 같이 쓰는 것»).
 - CPU 몫은 «cpu 20이면 10정도는 풀어주면 여기서 큐를 돌리면 된다», «항상 절반은 아니고 작업스펙에 따라
-  조율필요. 적절히» 에서 온다. ADR-0013 3절(8580098)이 모든 창에서 함께 걸리는 두 상한으로 정하고 이 카드에
+  조율필요. 적절히» 에서 온다. ADR-0013 3절(8580098, 재배치 뒤 브랜치의 d452720f1)이 모든 창에서 함께 걸리는 두 상한으로 정하고 이 카드에
   맡겼다(아래 «CPU 몫»). 선언한 코어 수의 합은 논리 코어의 절반 이하, 입장 점수는 전체의 절반 이하다.
 - 중복 기준은 «중복 기준 root 빼는 걸로» 다. 같은 내용의 요청은 작업 트리가 달라도 한 번만 돈다.
 - 큐의 역할은 «둘 다 유지» 다. foundation-devbox `docs/dev-loop-speed-direction.md` 의 D3·D7 은 통합 검증
@@ -75,7 +75,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     묶음 하나면 `queue` 하나만 는다. `queue` 를 `internal/config/ci.go:103`(`ResolveCIProfile`)의
     `status`·`logs` 옆에 더하고, 같은 검사를 하는 `:175`(`validateCIProfile`)에도 더한다. 프로필 이름
     `queue` 를 쓰던 `dva.yml` 은 검증 오류가 되므로 호환을 깨는 변경이다. CHANGELOG `[Unreleased]` 의
-    `### Changed` 에 `**Breaking.**` 으로 시작하는 항목(기존 표기, `CHANGELOG.md` 의 0.1.x 절)으로 적고, 이름을 바꾸라고 안내한다.
+    `### Changed` 에 `**Breaking.**` 으로 시작하는 항목(기존 표기, `CHANGELOG.md` 의 0.1.x 절)으로 적고, 그 줄에 프로필 이름 `queue` 를 적어 이름을 바꾸라고 안내한다.
 - 목록과 조회를 `status` 라 부르지 않는다. `dva ci status`(`internal/cli/ci.go:230`)와 `dva resource
   status`(`internal/cli/resource.go:293`)는 이미 인자 없는 읽기 전용 명령으로 가드가 허용한다. 같은 이름에
   다른 뜻을 얹지 않는다.
@@ -241,10 +241,14 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
     (`internal/config/environment.go`).
   - 있음이 바뀜: 어느 쪽으로든. 요청 때 있던 파일이 요청자 작업 트리가 회수되어 없어진 경우도 든다.
   - 내용 sha256 이나 링크를 푼 위치가 바뀜.
-  같으면 실행은 바로 그 파일들을 읽는다. drain 은 `config.ApplyEnvFiles(c.EnvFile, <요청자 설정 디렉터리>,
-  c.EnvFileScopeAt(<요청자 설정 디렉터리>))`(`internal/config/envinput.go:273`·`:438`)로 단계 환경을 만들어
-  drain 작업 트리의 `c.FileDir()` 이 아니라 요청자 쪽에서 읽는다. 잰 뒤 읽기 전의 변경은 636 의 동기 경로와
-  같은 경쟁이다(`requestkey.go:136–137` 주석).
+  같으면 실행은 바로 그 파일들을 읽는다. 지금 런타임은 `newConfigEnvironmentAt`(`internal/cli/root.go:566–575`)
+  에서 `env := c.EnvFileScopeAt(workDir)` 로 범위(`*Environment`, `internal/config/envinput.go:438`)를 만들고
+  `config.ApplyEnvFiles(c.EnvFile, c.FileDir(), env)`(`:273`, 둘째 인자가 상대 선언의 기준 디렉터리, 셋째가
+  합칠 환경)로 읽는다. drain 은 둘째 인자를 drain 작업 트리의 `c.FileDir()` 대신 요청자 설정 디렉터리로 주고,
+  풀이 범위도 요청 때와 같게 `c.EnvFileScopeAt(<요청자 설정 디렉터리>)` 로 만든다. 그 범위의 특수 변수 가운데
+  설정 디렉터리 쪽(`NewEnvironment` 의 `cfgDir`, `internal/config/environment.go:32–43`)은 drain 트리의
+  `c.FileDir()` 이라 요청 때와 다를 수 있다. 그래서 L 이 달라지면 위 비교가 `env_file_drift` 로 막는다. 잰 뒤
+  읽기 전의 변경은 636 의 동기 경로와 같은 경쟁이다(`requestkey.go:136–137` 주석).
 - 설정 파일·덮어쓰기·모듈 파일은 drain 에서도 «cirun 변경» 의 `config_outside_head` 검사를 받는다.
   `.sb/dva/` 의 나머지는 DVA 의 실행 상태라 입력이 아니다.
 - 설정을 읽은 뒤 한 입력이 여러 규칙에 걸리면 이 순서로 하나만 쓴다. 요청 전체도 이 순서로 처음 걸린 규칙의
@@ -482,7 +486,7 @@ ADR-0006 점수 계산을 바꾸지 않는다.
   - `KeyLocation(ctx, root) (commonDir, top, relPath string, err error)`: 열쇠의 Git 풀이(지금
     `requestKey` 안 `:103–114`). 요청 입구와 넘김이 `RequestKey{…}` 를 채울 때 쓴다. 열쇠 함수는 따로
     내보내지 않는다.
-  - `(*Schedule).ModeAt(now) string`: 지금 `modeAt`(`schedule.go:286`). drain 의 벽시계 감시와 창 이름에 쓴다.
+  - `(*Schedule).ModeAt(now) string`: 지금 `modeAt`(`schedule.go:286`). drain 은 꺼낼 때 창 이름을 `GateDecision.Mode` 로 얻으므로, `Gate` 를 부르지 않는 벽시계 감시의 시도 기록에만 쓴다.
   - `(*Schedule).NextFocusStart(now) time.Time`: 지금 `nextFocusStart`(`:307`), 7일 앞까지 본다. drain 의
     W(«창 경계»)와 `dva ci queue window` 의 `next_focus_start` 에 쓴다.
   - `(*Schedule).LongestNonFocusSpan(from time.Time) time.Duration`: `from` 부터 7일 동안 실제 시각으로 잰
@@ -494,7 +498,7 @@ ADR-0006 점수 계산을 바꾸지 않는다.
 
 ### CPU 몫
 
-ADR-0013 3절(8580098): 대기열과 예약 실행기가 동시에 낸 작업은 모든 창에서 두 상한을 함께 지킨다. 사람이
+ADR-0013 3절(8580098 = 브랜치의 d452720f1): 대기열과 예약 실행기가 동시에 낸 작업은 모든 창에서 두 상한을 함께 지킨다. 사람이
 직접 낸 실행에는 어느 상한도 걸리지 않는다. 두 상한은 ADR-0006 3항의 점수 규칙에 더해지는 조건이고 그것을
 대신하지 않는다. 지금 정책으로는 표현할 수 없다. `capacity` 는 사람 실행까지 묶는 하나의 전역 예산이고 무게는
 class 별 둘뿐이며(`internal/resourceadmission/policy.go:18–21`·`:60`), 코어 선언이 없다. 그래서 같은 dva
@@ -936,7 +940,7 @@ R = L − `wait_timeout` = 실행 제한 + `grace` 다.
 - lease 를 받은 직후 재확인: `Gate(지금, heavy, R, SampleHost())` 다(스왑, `load` 창이면 부하 포함). 이
   순간이 실행의 시작이므로 입장 대기는 끝났고 R 만 남는다. 거절되면 lease 를 끝내고 요청을 되돌린다
   («입장»).
-- 벽시계 감시: heavy 실행만 감시한다. `watchdog_interval` 마다 벽시계를 읽어 B 를 넘었거나 `ModeAt(벽시계)` 가 `focus` 이면 실행을 취소한다.
+- 벽시계 감시: heavy 실행만 감시한다. `watchdog_interval` 마다 벽시계를 읽어 B 를 넘었으면 실행을 취소하고, 그 시도 기록에 그때 창 `ModeAt(벽시계)` 를 남긴다.
   - Go 의 타이머는 단조 시계라 macOS 잠자기 동안 멈출 수 있어 타이머만 믿지 않는다.
   - `DVA_DEADLINE` 으로 끊지 않는다(그 결과는 `timed_out` 이다, `docs/ci-budget.md`).
   - B 에서 끊긴 실행은 금지 창에 걸친 실행(위반)으로 센다(devenv MON-007 종료 조건 (a)). full 은 8–17분
