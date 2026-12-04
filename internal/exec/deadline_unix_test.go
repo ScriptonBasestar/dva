@@ -32,7 +32,7 @@ func TestRunTerminatesAtDeadlineAndReapsDescendants(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > 10*time.Second {
 		t.Fatalf("Run returned after %v; the deadline did not bound it", elapsed)
 	}
-	if !deadline.Binding(nil, err) || !errors.Is(err, context.DeadlineExceeded) {
+	if !deadline.Binding(context.Background(), err) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Run error = %v, want DVA_DEADLINE binding", err)
 	}
 	if !strings.Contains(err.Error(), "binding limit") {

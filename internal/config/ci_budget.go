@@ -45,7 +45,7 @@ func loadCIBudgetPolicy() (ciBudgetPolicy, error) {
 	if err := decoder.Decode(&policy); err != nil {
 		return policy, fmt.Errorf("parse CI budget policy: %w", err)
 	}
-	var trailing interface{}
+	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return policy, fmt.Errorf("CI budget policy must contain one YAML document")
 	}

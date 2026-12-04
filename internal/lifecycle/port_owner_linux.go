@@ -4,6 +4,7 @@ package lifecycle
 
 import (
 	"bufio"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -73,7 +74,6 @@ func listeningInodes(path string, port int) (map[string]bool, bool) {
 	if err != nil {
 		return nil, false
 	}
-	defer file.Close()
 	want := strings.ToUpper(strconv.FormatInt(int64(port), 16))
 	for len(want) < 4 {
 		want = "0" + want
@@ -92,7 +92,7 @@ func listeningInodes(path string, port int) (map[string]bool, bool) {
 		}
 		found[fields[9]] = true
 	}
-	return found, scanner.Err() == nil
+	return found, errors.Join(scanner.Err(), file.Close()) == nil
 }
 
 func lookupProcessGroup(pid int) (int, bool) {

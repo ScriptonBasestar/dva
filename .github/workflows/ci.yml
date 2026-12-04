@@ -3,7 +3,7 @@ name: CI
 
 on:
   push:
-    branches: [master, 'dev/**']
+    branches: [master, develop, 'dev/**']
   pull_request:
     branches: [master]
   merge_group:

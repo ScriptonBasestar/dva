@@ -51,7 +51,7 @@ func lifecycleCommandContext(cmd *cobra.Command, args []string) (ctx context.Con
 	signalCtx, stop := lifecycleSignalContext(cmd)
 	ctx, cancel := ext.Bound(signalCtx)
 	finish = func(errp *error) {
-		if errp != nil && *errp != nil && !deadline.Binding(nil, *errp) && deadline.Binding(ctx, nil) {
+		if errp != nil && *errp != nil && !deadline.Binding(context.Background(), *errp) && deadline.Binding(ctx, nil) {
 			*errp = fmt.Errorf("%w (%w)", *errp, context.Cause(ctx))
 		}
 		cancel()

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"time"
@@ -32,7 +33,7 @@ func externalDeadlineFailure(err error) bool {
 	if _, ok := errors.AsType[*externalDeadlineBound](err); ok {
 		return true
 	}
-	return deadline.Binding(nil, err)
+	return deadline.Binding(context.Background(), err)
 }
 
 // markExternalDeadline wraps a failed CI run's error when its receipt records
