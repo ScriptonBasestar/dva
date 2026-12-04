@@ -133,12 +133,16 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	}
 	if heavy {
 		// The gate starts heavy work only when now + limit stays before the
-		// next focus start; a limit longer than every non-focus span would
-		// wait out the whole budget for nothing. The span depends only on the
-		// calendar week ahead, so it reads the real clock: queueNow is the gate
+		// next focus start. A limit above the longest such room in the wait
+		// would hold the request for its whole budget, so it is refused now.
+		// The horizon is at least a week, so a short wait still waits rather
+		// than being refused for the hour it asks. The room depends only on
+		// the calendar, so it reads the real clock: queueNow is the gate
 		// clock, consulted once the request waits.
-		if span := req.Schedule.LongestNonFocusSpan(time.Now()); limit > span {
-			return report, fmt.Errorf("heavy profile %q can never start: its effective limit %s exceeds the longest time between focus windows, %s", opts.ProfileName, limit, span)
+		now := time.Now()
+		until := now.Add(max(req.Wait, 7*24*time.Hour))
+		if room := req.Schedule.LongestHeavyRoom(now, until); limit > room {
+			return report, fmt.Errorf("heavy profile %q cannot start before its wait ends: its effective limit %s exceeds %s, the most time any start before %s leaves before a focus window", opts.ProfileName, limit, room, until.In(req.Schedule.location).Format("2006-01-02 15:04 MST"))
 		}
 	}
 	profileDigest, err := resolvedProfileDigest(opts)
@@ -257,7 +261,9 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 		case <-time.After(queuePoll):
 		}
 	}
-	if report.ID != "" && joinableStatus(report.Status) {
+	// A run whose HEAD moved after keying measured another commit, so only a
+	// run of the keyed commit is offered to waiters.
+	if report.ID != "" && joinableStatus(report.Status) && strings.EqualFold(report.Attestation.Commit, key.Head) {
 		record := flightRecord{State: "done", Receipt: filepath.Join(receipts, report.ID+".json"), Profile: profileDigest}
 		if err := writeFlight(flight, record); err != nil {
 			// The verdict stands; waiters only lose the chance to join it.
@@ -453,6 +459,12 @@ func joinFlight(ctx context.Context, flight *os.File, root string, opts Options,
 	}
 	if digest, err := key.Digest(); err != nil || digest != wantKey {
 		return Report{}, false, err
+	}
+	// The fingerprint covers only the root's subtree; Head stands for the rest
+	// of the repository. A leader whose HEAD moved while it waited ran another
+	// commit with the same subtree, which is not this request's result.
+	if !strings.EqualFold(r.Attestation.Commit, key.Head) {
+		return Report{}, false, nil
 	}
 	return r, true, nil
 }

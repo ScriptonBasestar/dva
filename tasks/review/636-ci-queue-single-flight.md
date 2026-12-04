@@ -43,9 +43,17 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
 - 2차 Grok 리뷰(실행 창·worktree 공유 재작업 커밋 대상, PASS, NIT 5) 반영: 합류 직전에 키를 다시 만들어 비교(`.env`·HEAD 변경 시
   직접 실행), 텍스트 출력에 `key`, busy로 예산이 끝나면 남의 run ID를 내지 않음, `skipped`·`stale`
   비공유를 문서화, 반복 시각·창 보류 중 기한·재키 시험 추가.
+- 3차 Grok 리뷰(rebase 뒤 head 대상, FAIL, BLOCKING 1) 반영: 거부 기준이 진행 중인 비-focus 구간을
+  버리고 7일 고정 범위만 봐서, 일광 절약 해제 밤처럼 Gate가 시작시킬 heavy 요청을 거부했다.
+  `LongestNonFocusSpan(from)`을 `LongestHeavyRoom(from, until)`로 바꿔 진행 중인 구간을 지금부터 세고
+  범위를 max(대기, 7일)로 넓혔다. 분 단위로 Gate 판정과 비교하는 시험(일광 절약 해제·시작, 자정을
+  넘는 focus)을 더했다. 재키 읽기 오류는 지금처럼 오류로 끝낸다(TASK-635가 `joinFlight`를 나눌 때 정한다).
+  TASK-635 리뷰가 찾은 틈도 막았다: 지문은 root 하위 트리만 재므로, 하위 디렉터리 root에서 leader의
+  HEAD가 기다리는 사이 옮겨가면 다른 커밋의 결과가 같은 키로 공유될 수 있었다. 합류는 receipt의
+  `Commit`이 키의 `Head`와 같을 때만 하고, leader도 그때만 결과를 공유 기록에 남긴다.
 - TASK-635와 합의한 공개 API: `KeyLocation`, `Schedule.ModeAt`, `Schedule.NextFocusStart`(7일
-  앞까지), `Schedule.LongestNonFocusSpan`. 유효 한도가 최장 비-focus 간격보다 긴 heavy 프로필은
-  기다리지 않고 거부한다. drain은 같은 패키지(`internal/cirun/drain.go`)에 두어 락 함수는 공개하지
+  앞까지), `Schedule.LongestHeavyRoom(from, until)`. heavy 프로필은 max(`--wait`, 7일) 안 어느
+  시작 시각에서도 다음 focus 전까지 유효 한도가 안 들어가면 기다리지 않고 거부한다. drain은 같은 패키지(`internal/cirun/drain.go`)에 두어 락 함수는 공개하지
   않는다.
 - 문서: `docs/ci-queue.md`, `docs/53-ci-profiles.md` busy 문단, CHANGELOG.
 
@@ -60,7 +68,8 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
 | focus 창의 heavy 요청 | 보류, 예산이 먼저 끝나면 실행 없이 종료 |
 | leader가 죽거나 timeout·취소 | 기다리던 요청이 직접 실행 |
 | 기다리는 사이 `.env` 변경 | 합류하지 않고 직접 실행 |
-| heavy 유효 한도 > focus 사이 최장 간격 | 바로 거부 |
+| heavy 유효 한도가 max(대기, 7일) 안 어느 시작 시각에서도 다음 focus 전까지 안 들어감 | 바로 거부 |
+| 뉴욕 일광 절약 해제 전날 16:30, 유효 한도 17h15m heavy | 남은 17h30m 안이라 시작 |
 
 ### 후속(이 카드 범위 밖)
 

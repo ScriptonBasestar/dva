@@ -164,17 +164,80 @@ func TestScheduleFocusLookahead(t *testing.T) {
 	if got, want := s.NextFocusStart(kst(t, "10:00")), kst(t, "09:00").AddDate(0, 0, 1); !got.Equal(want) {
 		t.Errorf("next focus from 10:00 = %s, want %s", got, want)
 	}
-	if got := s.LongestNonFocusSpan(kst(t, "10:00")); got != 17*time.Hour {
-		t.Errorf("longest non-focus span = %s, want 17h", got)
+	week := 7 * 24 * time.Hour
+	if got := s.LongestHeavyRoom(kst(t, "10:00"), kst(t, "10:00").Add(week)); got != 17*time.Hour {
+		t.Errorf("KST room = %s, want 17h", got)
+	}
+	// A gap in progress counts from from: at 20:00 the night has 13h left,
+	// and no later night fits before an until of 22:00.
+	if got := s.LongestHeavyRoom(kst(t, "20:00"), kst(t, "22:00")); got != 13*time.Hour {
+		t.Errorf("room from 20:00 = %s, want 13h", got)
 	}
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 16:00 EDT on 2026-10-31 to 09:00 EST on 2026-11-01 is 18 real hours.
 	s = mustSchedule(t, strings.Replace(adrSchedule, "Asia/Seoul", "America/New_York", 1))
-	if got := s.LongestNonFocusSpan(time.Date(2026, 10, 31, 12, 0, 0, 0, ny)); got != 18*time.Hour {
-		t.Errorf("fall-back span = %s, want 18h", got)
+	for name, tc := range map[string]struct {
+		from, until time.Time
+		want        time.Duration
+	}{
+		// 16:00 EDT on 2026-10-31 to 09:00 EST on 2026-11-01 is 18 real hours.
+		"fall-back eve from noon": {time.Date(2026, 10, 31, 12, 0, 0, 0, ny), time.Date(2026, 11, 7, 12, 0, 0, 0, ny), 18 * time.Hour},
+		// The fall-back night is already in progress: 17h30m are left.
+		"fall-back night in progress": {time.Date(2026, 10, 31, 16, 30, 0, 0, ny), time.Date(2026, 11, 7, 16, 30, 0, 0, ny), 17*time.Hour + 30*time.Minute},
+		// A week from 2026-10-20 ends before the fall-back night.
+		"week before the fall-back": {time.Date(2026, 10, 20, 12, 0, 0, 0, ny), time.Date(2026, 10, 27, 12, 0, 0, 0, ny), 17 * time.Hour},
+		// A wait that reaches the fall-back night sees its 18h.
+		"wait reaching the fall-back": {time.Date(2026, 10, 20, 12, 0, 0, 0, ny), time.Date(2026, 11, 1, 0, 0, 0, 0, ny), 18 * time.Hour},
+	} {
+		if got := s.LongestHeavyRoom(tc.from, tc.until); got != tc.want {
+			t.Errorf("%s: room = %s, want %s", name, got, tc.want)
+		}
+	}
+}
+
+// LongestHeavyRoom must equal the largest NextFocusStart(t) - t over the
+// non-focus minutes t in [from, until]: exactly what Gate's calendar check can
+// ever admit. Checked minute by minute across a daylight-saving fall-back, a
+// spring-forward, and a focus window that wraps past midnight.
+func TestLongestHeavyRoomMatchesGate(t *testing.T) {
+	wrapped := strings.Replace(strings.Replace(adrSchedule,
+		`{"start": "09:00", "end": "16:00", "mode": "focus"},
+    {"start": "16:00", "end": "02:00", "mode": "load"}`,
+		`{"start": "09:00", "end": "16:00", "mode": "load"},
+    {"start": "16:00", "end": "02:00", "mode": "focus"}`, 1),
+		"Asia/Seoul", "America/New_York", 1)
+	if wrapped == strings.Replace(adrSchedule, "Asia/Seoul", "America/New_York", 1) {
+		t.Fatal("fixture lacks the windows to swap")
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		schedule    string
+		from, until time.Time
+	}{
+		"KST week":           {adrSchedule, kst(t, "10:00"), kst(t, "10:00").Add(7 * 24 * time.Hour)},
+		"NY fall-back":       {strings.Replace(adrSchedule, "Asia/Seoul", "America/New_York", 1), time.Date(2026, 10, 30, 7, 0, 0, 0, ny), time.Date(2026, 11, 2, 7, 0, 0, 0, ny)},
+		"NY fall-back night": {strings.Replace(adrSchedule, "Asia/Seoul", "America/New_York", 1), time.Date(2026, 10, 31, 16, 30, 0, 0, ny), time.Date(2026, 11, 1, 2, 0, 0, 0, ny)},
+		"NY spring-forward":  {strings.Replace(adrSchedule, "Asia/Seoul", "America/New_York", 1), time.Date(2026, 3, 6, 7, 0, 0, 0, ny), time.Date(2026, 3, 9, 7, 0, 0, 0, ny)},
+		"wrapped focus":      {wrapped, time.Date(2026, 10, 30, 7, 0, 0, 0, ny), time.Date(2026, 11, 2, 7, 0, 0, 0, ny)},
+	} {
+		s := mustSchedule(t, tc.schedule)
+		var want time.Duration
+		for at := tc.from; !at.After(tc.until); at = at.Add(time.Minute) {
+			if s.ModeAt(at) == modeFocus {
+				continue
+			}
+			if room := s.NextFocusStart(at).Sub(at); room > want {
+				want = room
+			}
+		}
+		if got := s.LongestHeavyRoom(tc.from, tc.until); got != want {
+			t.Errorf("%s: LongestHeavyRoom = %s, Gate admits up to %s", name, got, want)
+		}
 	}
 }
 

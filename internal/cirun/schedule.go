@@ -324,16 +324,21 @@ func (s *Schedule) NextFocusStart(now time.Time) time.Time {
 	return next
 }
 
-// LongestNonFocusSpan is the longest time between the end of a focus period and
-// the start of the next one among those that end in the seven days from from,
-// measured in real time, so a daylight-saving change lengthens or shortens it.
-// Adjacent focus windows form one period. A heavy request starts only when its
-// effective limit fits before the next focus start, so a limit above this span
-// can never start.
-func (s *Schedule) LongestNonFocusSpan(from time.Time) time.Duration {
+// LongestHeavyRoom is the largest effective limit that Gate's calendar check
+// admits at some start in [from, until]: the longest time from a non-focus
+// instant t in that range to the next focus start. Within one non-focus gap
+// the earliest admissible start has the most room, so a gap already in
+// progress counts from from. Times are real time, so a daylight-saving change
+// lengthens or shortens a gap, and adjacent focus windows form one period. A
+// heavy limit above this value cannot start before until.
+func (s *Schedule) LongestHeavyRoom(from, until time.Time) time.Duration {
+	if until.Before(from) {
+		until = from
+	}
 	type period struct{ start, end time.Time }
 	var focus []period
-	for ahead := -1; ahead <= 8; ahead++ {
+	days := int(until.Sub(from) / (24 * time.Hour))
+	for ahead := -1; ahead <= days+8; ahead++ {
 		day := from.In(s.location).AddDate(0, 0, ahead)
 		for _, w := range s.windows {
 			if w.mode != modeFocus {
@@ -357,15 +362,17 @@ func (s *Schedule) LongestNonFocusSpan(from time.Time) time.Duration {
 		}
 		merged = append(merged, p)
 	}
-	horizon := from.Add(7 * 24 * time.Hour)
 	var longest time.Duration
 	for i := 0; i+1 < len(merged); i++ {
-		end := merged[i].end
-		if end.Before(from) || !end.Before(horizon) {
+		start, next := merged[i].end, merged[i+1].start
+		if start.Before(from) {
+			start = from
+		}
+		if start.After(until) || !start.Before(next) {
 			continue
 		}
-		if span := merged[i+1].start.Sub(end); span > longest {
-			longest = span
+		if room := next.Sub(start); room > longest {
+			longest = room
 		}
 	}
 	return longest

@@ -348,7 +348,7 @@ func TestRunQueuedRefusals(t *testing.T) {
 	}
 	agingPolicy := f.options("true")
 	agingPolicy.Env = append(hostEnvironment(), "DVA_RESOURCE_POLICY="+tightAging)
-	// 17h + 10s wait + 5s grace exceeds the 17h between focus windows.
+	// 17h + 10s wait + 5s grace exceeds the 17h a KST start can have.
 	neverFits := f.options("true")
 	neverFits.Profile.Timeout = "17h"
 	for name, tc := range map[string]struct {
@@ -364,7 +364,7 @@ func TestRunQueuedRefusals(t *testing.T) {
 		"composed":          {composed, f.request(f.root, time.Second), "composed child"},
 		"no admission wait": {noAdmissionWait, f.request(f.root, time.Second), "wait_timeout"},
 		"try_wait vs aging": {agingPolicy, f.request(f.root, time.Second), "aging_interval"},
-		"heavy never fits":  {neverFits, f.request(f.root, time.Second), "can never start"},
+		"heavy never fits":  {neverFits, f.request(f.root, time.Second), "cannot start before its wait ends"},
 	} {
 		if _, err := RunQueued(context.Background(), tc.opts, tc.req); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
@@ -601,6 +601,50 @@ func TestJoinFlightKeysTheRequestAgain(t *testing.T) {
 	}
 	if join() {
 		t.Fatal("joined after the env_file changed")
+	}
+}
+
+// A subdirectory root fingerprints only its subtree, so a receipt from another
+// commit can carry the same Before. Head in the key must still refuse it.
+func TestJoinFlightRefusesAReceiptOfAnotherCommit(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	req := f.request(f.root, 30*time.Second)
+	leader, err := RunQueued(context.Background(), opts, req)
+	if err != nil || leader.Status != "succeeded" || leader.Attestation.Commit == "" {
+		t.Fatalf("leader: %+v %v", leader, err)
+	}
+	held, _, err := waitLock(context.Background(), f.state, "flight", "commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLock(held)
+	profile, err := resolvedProfileDigest(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFlight(held, flightRecord{State: "done", Receipt: filepath.Join(f.state, leader.ID+".json"), Profile: profile}); err != nil {
+		t.Fatal(err)
+	}
+	join := func() bool {
+		t.Helper()
+		_, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, leader.StartedAt, req.Key, leader.Queue.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !join() {
+		t.Fatal("the receipt of the keyed commit did not join")
+	}
+	other := leader
+	other.Queue = nil
+	other.Attestation.Commit = strings.Repeat("0", len(leader.Attestation.Commit))
+	if err := writeReport(f.state, other); err != nil {
+		t.Fatal(err)
+	}
+	if join() {
+		t.Fatal("joined a receipt of another commit with the same subtree")
 	}
 }
 
