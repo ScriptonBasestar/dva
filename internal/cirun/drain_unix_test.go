@@ -355,6 +355,14 @@ func TestDrainSignaledBeforeAnyRequest(t *testing.T) {
 	if doc.State != DrainSignaled || doc.ExitCode != 4 || d.runCalls != 0 {
 		t.Fatalf("document = %+v", doc)
 	}
+	// The Git probe takes the signal before the drain directory exists, so
+	// a cut probe changes nothing (card 639 «drain 한 번» 1).
+	if _, err := os.Lstat(d.paths.Drain); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("drain directory after a cut probe: %v", err)
+	}
+	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 || rec.LeaseClaim != "" {
+		t.Fatalf("record after a cut probe = %+v", rec)
+	}
 }
 
 // Only the Git probe runs under the signal: a policy refusal that meets a

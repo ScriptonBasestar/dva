@@ -52,7 +52,7 @@ type Options struct {
 	WorkerEnvironment map[string]bool
 	Output            io.Writer
 	// HeldLease is the lease the queue drain took itself (dva TASK-639). Run
-	// then takes no profile or host_slot admission, records the steps' process
+	// then takes no profile admission, refuses a host_slot step, records the steps' process
 	// groups on this lease and applies the queue worker total, but neither
 	// completes nor quarantines it: Report.CleanupUncertain tells the drain
 	// which to do.

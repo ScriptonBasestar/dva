@@ -59,7 +59,8 @@ func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 	step := "          run: \"true\"\n"
 	childCI := step + "          child_ci: independent-root\n"
 	hostSlot := step + "          host_slot: true\n"
-	const nestedChild, slotCombined = "admission does not support nested child CI", "profile admission and host_slot cannot be combined"
+	oci := "          oci:\n            image: example.invalid/app@sha256:" + strings.Repeat("0", 64) + "\n            argv: [\"true\"]\n"
+	const nestedChild, slotCombined, ociRefused = "admission does not support nested child CI", "profile admission and host_slot cannot be combined", "admission does not support OCI"
 	for _, tc := range []struct {
 		name, reason, detail string
 		edit                 func(string) string
@@ -68,6 +69,7 @@ func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 		{"no admission and child_ci", ReasonAdmissionRequired, "", func(c string) string {
 			return strings.Replace(strings.Replace(c, admission, "", 1), step, childCI, 1)
 		}},
+		{"oci", ReasonConfigError, ociRefused, func(c string) string { return strings.Replace(c, step, oci, 1) }},
 		{"child_ci", ReasonConfigError, nestedChild, func(c string) string { return strings.Replace(c, step, childCI, 1) }},
 		{"child_ci and host_slot", ReasonConfigError, nestedChild, func(c string) string {
 			return strings.Replace(c, step, childCI+"          host_slot: true\n", 1)

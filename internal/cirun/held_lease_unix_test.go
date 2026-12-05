@@ -104,8 +104,8 @@ func (f heldFixture) receipt(t *testing.T, id string) Report {
 }
 
 // Run under a held lease takes no profile admission, bounds workers by the
-// lease's cores, and records request and the held admission (criteria 420,
-// 421).
+// lease's cores, and records request and the held admission (card 639
+// completion criteria on the queue lease and the HeldLease run).
 func TestRunWithHeldLeaseSkipsAdmission(t *testing.T) {
 	f := newHeldFixture(t)
 	lease := f.lease(t)
@@ -162,7 +162,7 @@ func TestRunWithHeldLeaseRefusesHostSlot(t *testing.T) {
 // run's cleanup uncertain: the report says so to the drain, the receipt's
 // admission says quarantined (CleanupUncertain is never written to a
 // receipt), and Run leaves the lease to the drain, which quarantines it
-// (criterion 422).
+// (card 639 completion criterion on the steps' process groups).
 func TestRunWithHeldLeaseReportsUncertainCleanupFromTheTracker(t *testing.T) {
 	f := newHeldFixture(t)
 	lease := f.lease(t)
@@ -188,7 +188,7 @@ func TestRunWithHeldLeaseReportsUncertainCleanupFromTheTracker(t *testing.T) {
 
 // The synchronous leader's own admission is a queue-pool lease with the
 // profile's declared cores, and its workers are bounded by them
-// (criterion 420, queue.go QueueShare).
+// (card 639 completion criterion on the queue lease, queue.go QueueShare).
 func TestRunQueuedLeaderTakesAQueuePoolLease(t *testing.T) {
 	f := newQueueFixture(t)
 	workers := filepath.Join(t.TempDir(), "workers")

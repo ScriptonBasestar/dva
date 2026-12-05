@@ -15,13 +15,13 @@ created: 2026-12-06
 
 ## Summary
 
-TASK-637–640 묶음을 통합했다가 되돌리면서 범위 밖이라 남긴 결함 두 가지(F1, F2), 리뷰 NIT 3건(F3),
+TASK-637–640 묶음을 통합했다가 되돌리면서 범위 밖이라 남긴 결함 세 가지(F1, F2, F5), 리뷰 NIT 3건(F3),
 제안 하나(F4)를 모았다. F3 은 재착지 실행(`dev/claude/mst/fix/queue-reland`)에서 고쳤다. 카드 유형
-`bug` 는 F1·F2 를 따른 것이고, F4 는 결함이 아니다.
+`bug` 는 F1·F2·F5 를 따른 것이고, F4 는 결함이 아니다.
 
 ## 소유권 — 이 저장소
 
-F1–F3 은 이 저장소의 코드와 문서다. F4 는 확인된 결함이 아니라 제안이다. 판정 검사를 소유하는 `ce` 에
+F1–F3 과 F5 는 이 저장소의 코드와 문서다. F4 는 확인된 결함이 아니라 제안이다. 판정 검사를 소유하는 `ce` 에
 올릴지는 따로 정하고, 아직 어디에도 올리지 않았다.
 
 ## 배경
@@ -76,6 +76,17 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - 제안: `ce validate readiness` 가 source head 의 CI 성공을 필수 검사로 갖게 한다. 소유는 `ce`
   (ce-agent-kit) 쪽이며, 지원 여부는 확인하지 않았다.
 
+### F5. 입력 지문이 파일 권한을 담아 umask 가 다르면 합류하지 못한다 (결함)
+
+- 입력 지문은 파일 모드 문자열을 해시한다(`internal/cirun/ci_reuse.go` 의 `info.Mode().String()`,
+  319·329·500·522·536 줄). 요청자의 작업 트리는 요청자의 umask 로, drain 의 작업 트리는 drain 프로세스의
+  umask 로 checkout 되므로 둘이 다르면 같은 커밋이라도 지문이 달라진다.
+- 결과: `joinFlight` 가 받을 수 없다고 판정해(`internal/cirun/queue.go` 480-482 줄) drain 이 요청을
+  스스로 실행한다. 요청을 건너뛰지는 않고 중복 실행만 생긴다.
+- 재착지 실행의 3c415db3 이 시험 fixture 의 0600 쓰기 때문에 이 의존을 드러냈다. fixture 는 이제
+  checkout 과 같은 umask 로 쓰므로 시험은 umask 차이를 다루지 않는다. 지문에 실행 비트만 담을지
+  (git 이 기록하는 모드와 같게) 정해야 한다. 지문 형식을 바꾸면 기존 flight 기록과의 합류가 한 번 끊긴다.
+
 ## Reproduction
 
 1. F1: 부하가 있는 러너에서 `tools/internal/cimetrics` 시험을 돌린다. CI run 47545048425 에서 한 번
@@ -93,3 +104,4 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - [ ] F2: `CHANGELOG.md` 가 DECISION-001 의 보관 트리거 아래로 내려가거나, 트리거를 바꾼 결정이 있다 | verify: human — `CHANGELOG.md` 크기와 보관 문서를 확인한다
 - [x] F3: TASK-640 리뷰 NIT 3건을 고쳤다 | verify: human — 재착지 실행의 diff 를 확인한다
 - [ ] F4: 통합 판정에 head CI 결과를 넣을지 `ce` 소유자가 정했다 | verify: human — 결정 기록을 확인한다
+- [ ] F5: 같은 커밋의 입력 지문이 checkout 의 umask 와 무관하거나, 그 의존이 문서에 있다 | verify: human — 지문 계산과 다른 umask 의 합류 시험을 확인한다

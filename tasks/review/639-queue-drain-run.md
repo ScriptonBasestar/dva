@@ -166,7 +166,7 @@ TASK-636 과 나눈 일(TASK-635 의 같은 절) 가운데 이 단계의 것이�
       보지 않는다. 짝 파일을 쓰지 못하면 `store_error`(5)다. 실패한 `add` 가 남긴 경로와 짝 파일은 다음 후보로
       가기 전에 «작업 트리» 의 지우기로 지운다(claim ID 가 비어 지울 수 있다).
    2. 설정을 읽어 프로필·class·코어 수·입장 대기·실행 제한을 정한다(아래 «cirun 변경» 의 설정 읽기, «입장» 의
-      class, TASK-638 «CPU 몫» 의 코어 수 선언). 실패, `admission` 블록 없음(`admission_required`), 꺼내지 않는 프로필,
+      class, TASK-638 «CPU 몫» 의 코어 수 선언). 실패(`admission` 과 OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필 포함), `admission` 블록 없음(`admission_required`),
       작업 트리에 없는 입력(아래 «작업 트리»), 몫보다 큰 작업(`exceeds_queue_share`)은 `skipped` 다. `skipped`
       면 다음 후보로 가기 전에 작업 트리와 짝 파일을 지운다. class·코어 수·입장 대기·실행 제한은 요청과 head 마다
       레코드에 남긴다.
