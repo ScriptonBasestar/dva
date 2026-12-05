@@ -75,6 +75,11 @@ budget with a hang guard.
   `TestHostBridgeExecutionTimeoutAndQueueDeadline`) use the hang guard and a deadline the test
   fires once the step is queued. Docs name the composition deadline and keep the existing 10s
   probe and 5m provider wait caps.
+- From review attempt 2 (2026-12-06): the reuse bookkeeping test reads the armed deadline
+  with a long step timeout instead of needing `true` to finish within 2s; the queue-deadline
+  test's profile timeout is 2m so only the fired caller deadline stops the queued step; the
+  condition error table gives each case its own expected status and a short
+  `condition.timeout` only to the timeout case; the reuse doc names the `mise which` cap.
 
 ## 소유권 — 이 저장소다 (2026-12-05 명시)
 
@@ -103,3 +108,10 @@ budget with a hang guard.
   문서, 속도 예산이 남은 host slot 시험 2개. 모두 위 Plan의 «review attempt 1» 항목대로 반영했다.
 - 같은 head에서 운영자 실행(2026-12-06 00:50–01:02, load 17): `dva ci core` 통과, 범위 시험 5회
   반복 통과, slot·reuse·verify 변이 모두 의도한 시험이 실패했다.
+
+### 2. 2026-12-06 — reviewer: Grok 4.7 별도 세션(`grok:01a246fb-e117-7983-b1fe-ba56cfcbc329`), executor: 실행 `host-slot-budget`(6d913a6e)
+
+- head `6d913a6e`에 대해 VERDICT: PASS. 1차 다섯 지적이 모두 해소됐다고 확인했다. 남은 minor 2건
+  (큐 기한 시험의 5초 프로필 예산, 재사용 부기 시험의 2초 단계 timeout)과 nit 2건(재사용 문서의
+  `mise which` 상한 누락, 조건 timeout 분류를 요구하지 않는 시험)은 위 Plan의 «review attempt 2»
+  항목대로 반영했다. 그래서 head가 바뀌었고 새 head는 다시 독립 리뷰를 받는다.

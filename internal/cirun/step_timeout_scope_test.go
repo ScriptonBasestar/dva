@@ -101,19 +101,20 @@ func reuseScopeRoot(t *testing.T) string {
 	return root
 }
 
-// Reuse bookkeeping is DVA's work, not the step command's: a reuse probe that
-// runs longer than the declared step timeout must not time the step out while
-// the profile deadline still has room. The probe runs during key planning and
-// again during post-execution verification, so the step timeout would have
-// expired twice over if it were charged.
+// Reuse bookkeeping is DVA's work, not the step command's: the step timer starts
+// only after key planning, whose probe takes at least 2.5s. The armed deadline is
+// read through the probe, so a loaded host only pushes it later; a timer armed
+// around the bookkeeping would end before started+2.5s+timeout.
 func TestReuseBookkeepingNotChargedToStepTimeout(t *testing.T) {
 	root, state := reuseScopeRoot(t), t.TempDir()
 	output := &syncBuffer{}
-	report, err := Run(context.Background(), Options{
+	ctx, probe := withStepDeadlineProbe(context.Background())
+	started := time.Now()
+	report, err := Run(ctx, Options{
 		Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
 		Env: os.Environ(),
 		Profile: config.CIProfile{Timeout: "2m", MaxParallel: 1, Steps: []config.CIStep{
-			{Name: "cached", Run: "true", Timeout: "2s",
+			{Name: "cached", Run: "true", Timeout: scopeStepTimeout.String(),
 				Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, MaxAge: "1h",
 					Probes: []string{"sleep 2.5; echo v1"}}},
 		}},
@@ -125,6 +126,7 @@ func TestReuseBookkeepingNotChargedToStepTimeout(t *testing.T) {
 	if step.Status != "succeeded" || step.Reuse == nil || step.Reuse.Disposition != "executed" {
 		t.Fatalf("step=%+v reuse=%+v", step, step.Reuse)
 	}
+	probe.armedAfter(t, "cached", started.Add(2500*time.Millisecond))
 }
 
 // The step timeout still bounds the step command on the reuse path.

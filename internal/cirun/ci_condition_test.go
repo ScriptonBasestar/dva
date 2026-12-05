@@ -142,14 +142,22 @@ func TestConditionOutputNeverAppearsInPersistentLogOrReceipt(t *testing.T) {
 	}
 }
 
+// Each failing condition fails closed with its own status and withholds its output. Only the
+// timeout case uses a short condition.timeout; the others get room so a loaded host cannot turn
+// them into timeouts.
 func TestConditionErrorsAreFailClosedAndOutputWithheld(t *testing.T) {
-	for _, command := range []string{`printf 'secret'; exit 1`, `printf '{"selected":true,"extra":"secret"}'`, `head -c 4097 /dev/zero`, `sleep 2`} {
-		t.Run(command, func(t *testing.T) {
+	for _, tc := range []struct{ command, timeout, want string }{
+		{`printf 'secret'; exit 1`, "10s", "failed"},
+		{`printf '{"selected":true,"extra":"secret"}'`, "10s", "failed"},
+		{`head -c 4097 /dev/zero`, "10s", "failed"},
+		{`printf 'secret'; sleep 30`, "1s", "timed_out"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
 			root := t.TempDir()
-			step := config.CIStep{Name: "unit", Run: "exit 77", Timeout: "1s", Condition: &config.CICondition{Run: command, Timeout: "50ms"}}
+			step := config.CIStep{Name: "unit", Run: "exit 77", Timeout: "1s", Condition: &config.CICondition{Run: tc.command, Timeout: tc.timeout}}
 			r, err := runConditionedStep(context.Background(), root, step, nil, 1, "test", nil, time.Now())
-			if err == nil || (r.Status != "failed" && r.Status != "timed_out") || strings.Contains(r.Error, "secret") {
-				t.Fatalf("report=%+v err=%v", r, err)
+			if err == nil || r.Status != tc.want || strings.Contains(r.Error, "secret") {
+				t.Fatalf("report=%+v err=%v, want %s", r, err, tc.want)
 			}
 		})
 	}

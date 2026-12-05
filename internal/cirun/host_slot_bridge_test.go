@@ -350,7 +350,11 @@ func TestHostBridgeExternalSupervisorWithoutPolicyFails(t *testing.T) {
 
 func TestHostBridgeExecutionTimeoutAndQueueDeadline(t *testing.T) {
 	root, state, resource, p, digest := bridgeFixture(t)
-	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: profile(config.CIStep{Name: "one", Run: "sleep 2", Timeout: "100ms", HostSlot: true})}
+	// The profile leaves room for setup on a loaded host: only the step timeout and, below,
+	// the caller deadline fired by the test are meant to stop the step.
+	prof := profile(config.CIStep{Name: "one", Run: "sleep 2", Timeout: "100ms", HostSlot: true})
+	prof.Timeout = "2m"
+	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: prof}
 	r, err := Run(context.Background(), opts)
 	if err == nil || r.Steps[0].Status != "timed_out" {
 		t.Fatalf("execution report=%+v err=%v", r, err)
