@@ -12,10 +12,14 @@ import (
 	"time"
 )
 
+// reuseCommandTimeout caps one reuse probe or `mise which` run. The profile timeout, the
+// caller deadline and cancellation still bound it from above.
+const reuseCommandTimeout = 10 * time.Second
+
 // Probe output is fingerprint material, never a log or persisted plaintext.
 // Probes are project-owned read-only commands, supervised like native checks.
 func reuseProbeDigest(ctx context.Context, _, workdir, command string, env []string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, reuseCommandTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return "", err

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -141,8 +142,10 @@ func TestReuseProbeBoundedByProfileDeadline(t *testing.T) {
 	if err == nil || len(r.Steps) != 2 || r.Steps[0].Status != "timed_out" || r.Steps[1].Status != "skipped" {
 		t.Fatalf("probe timeout report=%+v err=%v", r.Steps, err)
 	}
-	if elapsed := time.Since(started); elapsed >= slotHangGuard {
-		t.Fatalf("profile deadline did not stop the probe: %s", elapsed)
+	// The probe's own cap also reports timed_out, so only the elapsed time shows that the
+	// profile deadline stopped it: the cap cannot fire before reuseCommandTimeout has passed.
+	if elapsed := time.Since(started); elapsed >= reuseCommandTimeout {
+		t.Fatalf("profile deadline did not stop the probe, its own cap did: %s", elapsed)
 	}
 	if _, err := os.Stat(filepath.Join(root, "should-not-run")); !os.IsNotExist(err) {
 		t.Fatalf("dependent ran after probe timeout: %v", err)
@@ -185,9 +188,10 @@ func TestReuseVerificationInterruptedIsNotIntegrityFailure(t *testing.T) {
 	}
 }
 
-// A reuse input or probe command killed by the profile or caller deadline, or by cancellation,
-// returns only "signal: killed", without wrapping the context error. The step must still report
-// timed_out or canceled from the parent context, not failed.
+// A reuse input command run through CommandContext (git, for example) and killed by the profile
+// or caller deadline, or by cancellation, returns only its *ExitError ("signal: killed"),
+// without wrapping the context error. The step must still report timed_out or canceled from the
+// parent context, not failed.
 func TestReusePreparationFailureUsesParentContext(t *testing.T) {
 	killed := errors.New("signal: killed")
 	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
@@ -241,5 +245,51 @@ func TestReuseVerifyFailureClassification(t *testing.T) {
 		if r.Status != tc.want || integrity != tc.integrity || !errors.Is(err, tc.err) {
 			t.Errorf("%s: status=%q integrity=%v err=%v, want %s integrity=%v", tc.name, r.Status, integrity, err, tc.want, tc.integrity)
 		}
+	}
+}
+
+// os/exec's Wait prefers the kill's *ExitError over the context error, so a mise which killed by
+// its deadline must still report the deadline. Otherwise post-execution verification would call
+// a capped run an integrity failure.
+func TestMiseWhichErrorReportsDeadline(t *testing.T) {
+	killed := &exec.ExitError{}
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	canceled, stop := context.WithCancel(context.Background())
+	stop()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want error
+	}{
+		{"deadline", expired, context.DeadlineExceeded},
+		{"canceled", canceled, context.Canceled},
+	} {
+		if err := miseWhichError(tc.ctx, "sh", killed); !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	failed := errors.New("exit status 1")
+	if err := miseWhichError(context.Background(), "sh", failed); !errors.Is(err, failed) || !strings.Contains(err.Error(), "mise which sh") {
+		t.Errorf("live context: got %v", err)
+	}
+}
+
+// A mise which that hangs past its caller's deadline returns the deadline, whichever of the
+// process exit and the deadline the select sees first.
+func TestRunMiseWhichHonorsParentDeadline(t *testing.T) {
+	dir := t.TempDir()
+	mise := filepath.Join(dir, "mise")
+	if err := os.WriteFile(mise, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if _, err := runMiseWhich(ctx, dir, mise, "sh", os.Environ()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, want the deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed >= reuseCommandTimeout {
+		t.Fatalf("the parent deadline did not stop mise which, its own cap did: %s", elapsed)
 	}
 }

@@ -425,7 +425,7 @@ func (w *limitedReuseOutput) Write(data []byte) (int, error) {
 }
 
 func runMiseWhich(parent context.Context, workdir, mise, name string, env []string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, reuseCommandTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -449,17 +449,23 @@ func runMiseWhich(parent context.Context, workdir, mise, name string, env []stri
 			return nil, errors.New("mise which output exceeded 64 KiB")
 		}
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				// CommandContext killed it for this deadline: report the deadline, not the kill.
-				return nil, ctxErr
-			}
-			return nil, fmt.Errorf("mise which %s: %w", name, err)
+			return nil, miseWhichError(ctx, name, err)
 		}
 	case <-ctx.Done():
 		terminateProcessGroup(pid, waited)
 		return nil, ctx.Err()
 	}
 	return out.Bytes(), nil
+}
+
+// miseWhichError reports a failed mise which run. When ctx is done, CommandContext killed the
+// process and os/exec's Wait returns the kill's *ExitError in preference to the context error,
+// so the deadline or cancellation is reported instead of the kill.
+func miseWhichError(ctx context.Context, name string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return fmt.Errorf("mise which %s: %w", name, err)
 }
 
 func canonicalReusePaths(paths []string) ([]string, error) {

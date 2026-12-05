@@ -359,7 +359,7 @@ func TestHostBridgeExecutionTimeoutAndQueueDeadline(t *testing.T) {
 	if err == nil || r.Steps[0].Status != "timed_out" {
 		t.Fatalf("execution report=%+v err=%v", r, err)
 	}
-	acquireCtx, cancelAcquire := context.WithTimeout(context.Background(), time.Second)
+	acquireCtx, cancelAcquire := context.WithTimeout(context.Background(), slotHangGuard)
 	defer cancelAcquire()
 	held, err := resourceadmission.Acquire(acquireCtx, resource, p, digest, "heavy", "normal")
 	if err != nil {
@@ -367,7 +367,11 @@ func TestHostBridgeExecutionTimeoutAndQueueDeadline(t *testing.T) {
 	}
 	defer func() { _ = held.Complete(context.Background()) }()
 	// The caller deadline expires only once the step is queued for the held lease, so it is
-	// the queue wait that times out, however long setup takes on a loaded host.
+	// the queue wait that times out, however long setup takes on a loaded host. The step
+	// timeout is long here, so only that caller deadline can stop the queued step.
+	queued := profile(config.CIStep{Name: "one", Run: "sleep 2", Timeout: scopeStepTimeout.String(), HostSlot: true})
+	queued.Timeout = "2m"
+	opts.Profile = queued
 	ctx := newTriggeredDeadline()
 	done := make(chan struct {
 		r   Report

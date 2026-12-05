@@ -80,6 +80,12 @@ budget with a hang guard.
   test's profile timeout is 2m so only the fired caller deadline stops the queued step; the
   condition error table gives each case its own expected status and a short
   `condition.timeout` only to the timeout case; the reuse doc names the `mise which` cap.
+- From review attempt 3 (2026-12-06): `mise which` error classification moves to
+  `miseWhichError`, tested without the exec race, because os/exec's `Wait` prefers the kill's
+  `*ExitError` over the context error; a parent-deadline `runMiseWhich` test is added; the
+  probe and `mise which` cap is the named constant `reuseCommandTimeout`, and the profile
+  deadline probe test asserts it ended before that cap; the queue half of the bridge deadline
+  test uses a long step timeout and a hang-guard acquire.
 
 ## 소유권 — 이 저장소다 (2026-12-05 명시)
 
@@ -96,6 +102,7 @@ budget with a hang guard.
 - [ ] Config validation no longer compares condition.timeout with the step timeout | verify: `! /usr/bin/grep -q "condition.timeout must not exceed step timeout" internal/config/ci.go`
 - [ ] Verification stopped by a probe's own cap is classified as a timeout | verify: `/usr/bin/grep -q TestReuseVerifyFailureClassification internal/cirun/ci_reuse_test.go`
 - [ ] The condition test reads the armed step deadline | verify: `/usr/bin/grep -q TestConditionTimeNotChargedToStepTimeout internal/cirun/ci_condition_test.go`
+- [ ] A `mise which` killed by its deadline reports the deadline, not the kill | verify: `/usr/bin/grep -q TestMiseWhichErrorReportsDeadline internal/cirun/ci_reuse_test.go`
 - [ ] cirun tests pass repeatedly under concurrent load and fail when the timer is armed before the slot wait | verify: human — 부하 중 반복 실행 결과와 변이 확인을 독립 리뷰가 확인
 
 ## Review Attempts
@@ -115,3 +122,11 @@ budget with a hang guard.
   (큐 기한 시험의 5초 프로필 예산, 재사용 부기 시험의 2초 단계 timeout)과 nit 2건(재사용 문서의
   `mise which` 상한 누락, 조건 timeout 분류를 요구하지 않는 시험)은 위 Plan의 «review attempt 2»
   항목대로 반영했다. 그래서 head가 바뀌었고 새 head는 다시 독립 리뷰를 받는다.
+
+### 3. 2026-12-06 — reviewer: Grok 4.7 별도 세션(`grok:01a2470f-ddad-7b33-9fcf-4671ba9f1cce`), executor: 실행 `host-slot-budget`(3cd1c57e)
+
+- head `3cd1c57e`에 대해 VERDICT: PASS. 2차 잔여 4건이 해소됐다고 확인했다. 남은 minor 2건(probe 상한과
+  프로필 기한을 구분하지 못하는 시험, os/exec `Wait`의 `ExitError` 우선으로 경쟁을 타는 `mise which`
+  분류)과 nit 2건(큐 절반의 짧은 단계 timeout, 합성 kill 에러를 설명하는 주석)은 위 Plan의
+  «review attempt 3» 항목대로 반영했다. 같은 head의 운영자 실행(01:40–01:50, load 13.7): core 통과,
+  5회 반복 통과, mutation slot·reuse·verify-parent·verify-cap·condition 모두 대상 시험 실패로 KILLED.
