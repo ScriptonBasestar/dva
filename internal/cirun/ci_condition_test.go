@@ -194,12 +194,33 @@ func TestConditionCanonicalizesRootAndRejectsEscapingWorkdir(t *testing.T) {
 	}
 }
 
+// The condition is bounded by condition.timeout, not the step timeout (ISSUE-628): the step
+// timer starts only after the condition has selected the step. A condition that runs 1s
+// leaves the armed step deadline at least 1s past the start plus the step timeout; a loaded
+// host only pushes the deadline later, so this reads where the timer starts, not how fast.
+func TestConditionTimeNotChargedToStepTimeout(t *testing.T) {
+	root := t.TempDir()
+	step := config.CIStep{Name: "unit", Run: "true", Timeout: scopeStepTimeout.String(),
+		Condition: &config.CICondition{Run: `sleep 1; printf '{"selected":true}'`, Timeout: "10s"}}
+	ctx, probe := withStepDeadlineProbe(context.Background())
+	started := time.Now()
+	r, err := runConditionedStep(ctx, root, step, os.Environ(), 1, "test", io.Discard, started)
+	if err != nil || r.Status != "succeeded" {
+		t.Fatalf("report=%+v err=%v", r, err)
+	}
+	probe.armedAfter(t, "unit", started.Add(time.Second))
+}
+
+// The step timeout still bounds the step command after the condition selects it.
 func TestConditionedStepCommandStillTimesOut(t *testing.T) {
 	root := t.TempDir()
-	step := config.CIStep{Name: "unit", Run: "sleep 2", Timeout: "150ms", Condition: &config.CICondition{Run: `sleep 0.08; printf '{"selected":true}'`, Timeout: "120ms"}}
-	started := time.Now()
-	r, err := runConditionedStep(context.Background(), root, step, os.Environ(), 1, "test", io.Discard, started)
-	if err == nil || r.Status != "timed_out" || time.Since(started) > time.Second {
+	step := config.CIStep{Name: "unit", Run: "sleep 30", Timeout: "1s",
+		Condition: &config.CICondition{Run: `printf '{"selected":true}'`, Timeout: "10s"}}
+	r, err := runConditionedStep(context.Background(), root, step, os.Environ(), 1, "test", io.Discard, time.Now())
+	if err == nil || r.Status != "timed_out" || r.Duration >= slotHangGuard {
 		t.Fatalf("report=%+v err=%v", r, err)
+	}
+	if r.Condition == nil || r.Condition.Selected == nil || !*r.Condition.Selected {
+		t.Fatalf("the condition, not the step command, timed out: %+v", r.Condition)
 	}
 }

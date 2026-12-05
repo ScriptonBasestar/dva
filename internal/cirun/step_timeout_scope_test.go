@@ -39,10 +39,11 @@ func withStepDeadlineProbe(ctx context.Context) (context.Context, *stepDeadlineP
 	}), p
 }
 
-// armedAfter checks that the step timer started no earlier than released: a
-// timer armed at released or later ends at released+timeout or later, while a
-// timer armed before the slot was granted ends before it.
-func (p *stepDeadlineProbe) armedAfter(t *testing.T, step string, released time.Time, timeout time.Duration) {
+// armedAfter checks that the step timer, declared as scopeStepTimeout, started
+// no earlier than released (the slot release, or the end of other DVA work
+// before the command): a timer armed at released or later ends at
+// released+scopeStepTimeout or later, while a timer armed earlier ends before it.
+func (p *stepDeadlineProbe) armedAfter(t *testing.T, step string, released time.Time) {
 	t.Helper()
 	p.mu.Lock()
 	deadline, ok := p.got[step]
@@ -50,8 +51,8 @@ func (p *stepDeadlineProbe) armedAfter(t *testing.T, step string, released time.
 	if !ok {
 		t.Fatalf("step %s command never ran under an armed timeout", step)
 	}
-	if want := released.Add(timeout); deadline.Before(want) {
-		t.Fatalf("step %s timer started %s before the slot was released: deadline=%s want>=%s",
+	if want := released.Add(scopeStepTimeout); deadline.Before(want) {
+		t.Fatalf("step %s timer started %s too early: deadline=%s want>=%s",
 			step, want.Sub(deadline), deadline.Format(time.RFC3339Nano), want.Format(time.RFC3339Nano))
 	}
 }

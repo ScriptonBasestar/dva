@@ -77,18 +77,19 @@ All notable changes to DVA are documented here.
   그대로입니다.
 - 단계 `timeout`은 이제 step command에만 걸립니다. 조건 평가는 `condition.timeout`이, 재사용 키
   계산·조회·실행 후 입력 검증·저장과 `host_slot` 대기는 프로필 `timeout`·호출자 기한
-  (`DVA_DEADLINE`)·취소가 제한합니다. 전에는 재사용이나 조건을 선언한 단계에서 DVA의 준비 작업이
-  단계 `timeout`을 먼저 써서, 명령이 제때 끝나도 부하가 큰 호스트에서는 `timed_out`이 될 수
-  있었습니다. 준비 작업에 따로 상한을 두지 않으므로 그 시간은 프로필 제한 안에서만 늘어납니다
-  (ISSUE-628).
+  (`DVA_DEADLINE`)·상위 CI가 준 composition 기한·취소가 제한합니다. 전에는 재사용이나 조건을
+  선언한 단계에서 DVA의 준비 작업이 단계 `timeout`을 먼저 써서, 명령이 제때 끝나도 부하가 큰
+  호스트에서는 `timed_out`이 될 수 있었습니다. 새 상한은 추가하지 않았고, probe·`mise which`의
+  10초와 resource provider 대기 5분 같은 기존 상한은 그대로입니다 (ISSUE-628).
 - `condition.timeout`이 단계 `timeout`보다 길어도 이제 설정 검증을 통과합니다. 두 값은 서로 다른
   명령을 제한하므로 비교하지 않고, 각각 프로필 `timeout`만 넘지 않으면 됩니다 (ISSUE-628).
 
 ### Fixed
 
-- 재사용 단계의 실행 후 입력 검증이 프로필·호출자 기한이나 취소로 중단되면 이제 `timed_out` 또는
-  `canceled`로 보고합니다. 전에는 입력이 바뀐 것처럼 재사용 무결성 실패(`failed`)로
-  보고했습니다 (ISSUE-628).
+- 재사용 단계의 실행 후 입력 검증이 프로필·호출자 기한이나 취소, 또는 probe·`mise which`의
+  10초 상한으로 중단되면 이제 `timed_out` 또는 `canceled`로 보고합니다. 전에는 입력이 바뀐
+  것처럼 재사용 무결성 실패(`failed`)로 보고했습니다. `mise which`가 자기 상한에 걸려 종료된
+  경우도 이제 종료 신호가 아니라 기한 초과로 보고합니다 (ISSUE-628).
 
 ## [0.5.3] - 2026-12-05
 

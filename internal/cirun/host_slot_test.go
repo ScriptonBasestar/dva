@@ -249,7 +249,7 @@ func TestHostSlotWaitExcludedFromStepTimeout(t *testing.T) {
 	if step := run.report.Steps[0]; step.Status != "succeeded" || step.HostSlotWait <= 0 {
 		t.Fatalf("step=%+v, want success after a recorded wait", step)
 	}
-	run.probe.armedAfter(t, "heavy", run.released, scopeStepTimeout)
+	run.probe.armedAfter(t, "heavy", run.released)
 }
 
 // On the reuse path the step timer must also start only after the slot is
@@ -275,7 +275,7 @@ func TestHostSlotReuseWaitExcludedFromStepTimeout(t *testing.T) {
 	if step.Reuse == nil || step.Reuse.Disposition != "executed" {
 		t.Fatalf("reuse disposition not reported: %+v", step.Reuse)
 	}
-	run.probe.armedAfter(t, "heavy", run.released, scopeStepTimeout)
+	run.probe.armedAfter(t, "heavy", run.released)
 }
 
 // The exclusion must not disable enforcement: after a wait excluded from the
@@ -307,12 +307,13 @@ func TestHostSlotReleasedAfterStepFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("failing slot step unexpectedly succeeded")
 	}
-	release, waited, err := acquireHostSlot(context.Background(), state, hostSlotMetadata{RunID: hostSlotHolderID, PID: os.Getpid(), Step: "probe"}, "probe", io.Discard, nil)
+	// A retained slot would block this acquisition until the hang guard; a free one is
+	// granted however slow the host is.
+	ctx, cancel := context.WithTimeout(context.Background(), slotHangGuard)
+	defer cancel()
+	release, _, err := acquireHostSlot(ctx, state, hostSlotMetadata{RunID: hostSlotHolderID, PID: os.Getpid(), Step: "probe"}, "probe", io.Discard, nil)
 	if err != nil {
 		t.Fatalf("failed step retained the host slot: %v", err)
-	}
-	if waited > 500*time.Millisecond {
-		t.Fatalf("next acquisition waited %s after slot step failure", waited)
 	}
 	release()
 }

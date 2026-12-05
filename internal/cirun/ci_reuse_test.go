@@ -3,6 +3,7 @@ package cirun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,10 +185,10 @@ func TestReuseVerificationInterruptedIsNotIntegrityFailure(t *testing.T) {
 	}
 }
 
-// A reuse input or probe command killed by the step timeout returns only "signal: killed",
-// without wrapping the context error. Under load the deadline can fire there instead of in the
-// step command, and the step must still report timed_out, not failed.
-func TestReusePreparationFailureUsesStepContext(t *testing.T) {
+// A reuse input or probe command killed by the profile or caller deadline, or by cancellation,
+// returns only "signal: killed", without wrapping the context error. The step must still report
+// timed_out or canceled from the parent context, not failed.
+func TestReusePreparationFailureUsesParentContext(t *testing.T) {
 	killed := errors.New("signal: killed")
 	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
@@ -205,6 +206,40 @@ func TestReusePreparationFailureUsesStepContext(t *testing.T) {
 		r, err := reusePreparationFailure(tc.ctx, StepReport{Name: "unit", StartedAt: time.Now()}, killed)
 		if r.Status != tc.want || !errors.Is(err, killed) || r.Error != killed.Error() {
 			t.Errorf("%s: status=%q error=%q err=%v, want %s", tc.name, r.Status, r.Error, err, tc.want)
+		}
+	}
+}
+
+// A failed post-execution verification is an integrity failure only when the inputs can no
+// longer be shown unchanged. A deadline or cancellation that cut it short, whether the parent
+// context's or a probe's or mise's own 10s cap while the parent is still live, is a timeout or
+// cancellation (ISSUE-628).
+func TestReuseVerifyFailureClassification(t *testing.T) {
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	canceled, stop := context.WithCancel(context.Background())
+	stop()
+	capped := fmt.Errorf("reuse probe failed: %w", context.DeadlineExceeded)
+	stopped := fmt.Errorf("mise which sh: %w", context.Canceled)
+	killed := errors.New("signal: killed")
+	changed := errors.New("reuse fingerprint probe failed: exit_code=1 (output withheld)")
+	for _, tc := range []struct {
+		name      string
+		ctx       context.Context
+		err       error
+		want      string
+		integrity bool
+	}{
+		{"probe cap, parent live", context.Background(), capped, "timed_out", false},
+		{"inner cancel, parent live", context.Background(), stopped, "canceled", false},
+		{"parent deadline", expired, killed, "timed_out", false},
+		{"parent canceled", canceled, killed, "canceled", false},
+		{"probe failed, parent live", context.Background(), changed, "failed", true},
+	} {
+		r, err := reuseVerifyFailure(tc.ctx, StepReport{Name: "unit", StartedAt: time.Now()}, tc.err)
+		_, integrity := errors.AsType[*reuseIntegrityError](err)
+		if r.Status != tc.want || integrity != tc.integrity || !errors.Is(err, tc.err) {
+			t.Errorf("%s: status=%q integrity=%v err=%v, want %s integrity=%v", tc.name, r.Status, integrity, err, tc.want, tc.integrity)
 		}
 	}
 }

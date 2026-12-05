@@ -87,13 +87,8 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		return reusePreparationFailure(ctx, r, err)
 	}
 	after, err := reuseFor(ctx, root, step, actualEnv)
-	if err != nil && ctx.Err() != nil {
-		// The profile or caller deadline, or cancellation, stopped the verification: that is
-		// a timeout or cancellation, not evidence that the inputs changed.
-		return reusePreparationFailure(ctx, r, fmt.Errorf("ci step %q verify reuse inputs: %w", step.Name, err))
-	}
 	if err != nil {
-		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q verify reuse inputs: %w", step.Name, err)})
+		return reuseVerifyFailure(ctx, r, fmt.Errorf("ci step %q verify reuse inputs: %w", step.Name, err))
 	}
 	if after.key != plan.key {
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q changed declared reuse inputs during execution", step.Name)})
@@ -121,6 +116,17 @@ func reusePreparationFailure(ctx context.Context, r StepReport, err error) (Step
 		r.Status = "failed"
 	}
 	return r, err
+}
+
+// reuseVerifyFailure classifies a failed post-execution input verification. A deadline or
+// cancellation, whether of the parent context or of a probe's or mise's own cap, cut the check
+// short: that is a timeout or cancellation, not evidence that the inputs changed. Any other
+// failure means the inputs can no longer be shown unchanged, which is an integrity failure.
+func reuseVerifyFailure(ctx context.Context, r StepReport, err error) (StepReport, error) {
+	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return reusePreparationFailure(ctx, r, err)
+	}
+	return reuseStepFailure(r, &reuseIntegrityError{err})
 }
 
 func reuseStepFailure(r StepReport, err error) (StepReport, error) {

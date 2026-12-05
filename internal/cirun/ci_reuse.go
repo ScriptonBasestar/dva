@@ -449,6 +449,10 @@ func runMiseWhich(parent context.Context, workdir, mise, name string, env []stri
 			return nil, errors.New("mise which output exceeded 64 KiB")
 		}
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				// CommandContext killed it for this deadline: report the deadline, not the kill.
+				return nil, ctxErr
+			}
 			return nil, fmt.Errorf("mise which %s: %w", name, err)
 		}
 	case <-ctx.Done():

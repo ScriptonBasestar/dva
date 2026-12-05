@@ -47,7 +47,7 @@ ci:
 | `steps[].depends_on` | 선행 단계 이름 목록 |
 | `steps[].workdir` | 설정 디렉터리 기준 상대 경로 또는 절대 경로 |
 | `steps[].environment` | 단계 환경 변수 |
-| `steps[].timeout` | 전체 제한보다 작거나 같은 개별 제한. 단계 명령에만 걸리고, 조건 평가·재사용 조회와 검증·`host_slot` 대기 같은 DVA의 준비 작업은 profile 제한과 호출자 기한이 제한한다 |
+| `steps[].timeout` | 전체 제한보다 작거나 같은 개별 제한. 단계 명령에만 걸리고, 조건 평가·재사용 조회와 검증·`host_slot` 대기 같은 DVA의 준비 작업은 profile 제한, 호출자 기한(`DVA_DEADLINE`, 상위 CI의 composition 기한 포함)과 기존 상한(probe·`mise which` 10초, resource provider 대기 5분)이 제한한다 |
 | `steps[].child_ci` | native run에서만 `independent-root` 허용. 생략하면 중첩 CI 거절 |
 | `steps[].condition` | native 단계의 읽기 전용 선택. `run`과 양의 유한 `timeout`을 명시하며 [조건 계약](../../../docs/ci-step-conditions.md)을 따른다 |
 | `steps[].host_slot` | `true`면 native run 단계에 호스트 자원 슬롯을 사용한다. 정책 유무에 따른 호환·공유 규칙은 아래를 따른다. OCI 단계와 함께 쓸 수 없다 |
@@ -73,7 +73,8 @@ root·자원 락과 달리 점유 중이면 실패하지 않고 기다린다. �
 ID·PID·profile·단계·root·점유 시각을 밝히고, 획득·해제 시각에 각각
 `host_slot=acquired waited=…`, `host_slot=released held=…` 줄을 남긴다. 단계
 `timeout`은 슬롯을 얻은 뒤 단계 명령에만 걸리므로 대기는 그 예산에 들어가지 않는다.
-대기를 제한하는 것은 profile `timeout`, 호출자 기한(`DVA_DEADLINE`)과 외부 취소다.
+대기를 제한하는 것은 profile `timeout`, 호출자 기한(`DVA_DEADLINE`, 상위 CI의
+composition 기한 포함)과 외부 취소다.
 재사용 hit과 조건 거짓은 단계를 실행하지
 않으므로 슬롯을 잡지 않는다. 같은 단계에 `child_ci`를 함께 선언하면 부모는 자식
 실행 내내 슬롯을 잡는데, 자식이 다시 `host_slot`을 선언하면 구성 ancestry 검사가

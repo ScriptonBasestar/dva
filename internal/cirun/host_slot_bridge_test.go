@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -227,7 +228,7 @@ func TestHostBridgeQueueWaitSeparateFromExecutionTimeout(t *testing.T) {
 	case <-time.After(slotHangGuard):
 		t.Fatal("bridged step did not finish after the lease was released")
 	}
-	probe.armedAfter(t, "one", released, scopeStepTimeout)
+	probe.armedAfter(t, "one", released)
 }
 
 func TestHostBridgeReuseHitDoesNotClaim(t *testing.T) {
@@ -361,10 +362,65 @@ func TestHostBridgeExecutionTimeoutAndQueueDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = held.Complete(context.Background()) }()
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-	defer cancel()
-	r, err = Run(ctx, opts)
-	if err == nil || r.Steps[0].Status != "timed_out" {
-		t.Fatalf("queue report=%+v err=%v", r, err)
+	// The caller deadline expires only once the step is queued for the held lease, so it is
+	// the queue wait that times out, however long setup takes on a loaded host.
+	ctx := newTriggeredDeadline()
+	done := make(chan struct {
+		r   Report
+		err error
+	}, 1)
+	go func() {
+		r, e := Run(ctx, opts)
+		done <- struct {
+			r   Report
+			err error
+		}{r, e}
+	}()
+	waitUntil(t, "the bridged step queueing for the held lease", func() bool {
+		entries, err := resourceadmission.Status(context.Background(), resource, digest)
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			if entry.State == "waiting" {
+				return true
+			}
+		}
+		return false
+	})
+	ctx.expire()
+	select {
+	case got := <-done:
+		if got.err == nil || len(got.r.Steps) != 1 || got.r.Steps[0].Status != "timed_out" ||
+			got.r.Steps[0].Admission == nil || got.r.Steps[0].Admission.Outcome != "timed_out" {
+			t.Fatalf("queue report=%+v err=%v", got.r, got.err)
+		}
+	case <-time.After(slotHangGuard):
+		t.Fatal("caller deadline did not stop the queued step")
 	}
 }
+
+// triggeredDeadline is a caller context whose deadline the test fires at a chosen moment,
+// so a deadline test does not depend on how long the host takes to get there.
+type triggeredDeadline struct {
+	context.Context
+	done chan struct{}
+	once sync.Once
+}
+
+func newTriggeredDeadline() *triggeredDeadline {
+	return &triggeredDeadline{Context: context.Background(), done: make(chan struct{})}
+}
+
+func (c *triggeredDeadline) Done() <-chan struct{} { return c.done }
+
+func (c *triggeredDeadline) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func (c *triggeredDeadline) expire() { c.once.Do(func() { close(c.done) }) }

@@ -66,6 +66,15 @@ budget with a hang guard.
   `condition.timeout <= step timeout`, which only made sense when the condition spent the
   step's budget; drop that comparison and keep the profile cap. Tests with a trivial condition
   used a 1s condition timeout as a speed budget; use the 5s profile limit.
+- From review attempt 1 (2026-12-06): a probe's or `mise which`'s own 10s cap stopping
+  post-execution verification while the parent context is live is a timeout too, so the
+  classification also checks the error; `mise which` killed by its own cap reports the
+  deadline, not the kill signal. The condition test reads the armed step deadline instead of
+  a 1s wall-clock ceiling. The remaining host slot tests with speed budgets
+  (`TestHostSlotReleasedAfterStepFailure`, the queue half of
+  `TestHostBridgeExecutionTimeoutAndQueueDeadline`) use the hang guard and a deadline the test
+  fires once the step is queued. Docs name the composition deadline and keep the existing 10s
+  probe and 5m provider wait caps.
 
 ## 소유권 — 이 저장소다 (2026-12-05 명시)
 
@@ -80,4 +89,17 @@ budget with a hang guard.
 - [ ] Docs and CHANGELOG state that the step timeout bounds only the step command | verify: `/usr/bin/grep -q "step command" CHANGELOG.md`
 - [ ] Interrupted post-execution reuse verification is not reported as an integrity failure | verify: `/usr/bin/grep -q TestReuseVerificationInterruptedIsNotIntegrityFailure internal/cirun/ci_reuse_test.go`
 - [ ] Config validation no longer compares condition.timeout with the step timeout | verify: `! /usr/bin/grep -q "condition.timeout must not exceed step timeout" internal/config/ci.go`
+- [ ] Verification stopped by a probe's own cap is classified as a timeout | verify: `/usr/bin/grep -q TestReuseVerifyFailureClassification internal/cirun/ci_reuse_test.go`
+- [ ] The condition test reads the armed step deadline | verify: `/usr/bin/grep -q TestConditionTimeNotChargedToStepTimeout internal/cirun/ci_condition_test.go`
 - [ ] cirun tests pass repeatedly under concurrent load and fail when the timer is armed before the slot wait | verify: human — 부하 중 반복 실행 결과와 변이 확인을 독립 리뷰가 확인
+
+## Review Attempts
+
+### 1. 2026-12-06 — reviewer: Grok 4.7 별도 세션(`grok:01a246e3-4412-7cd1-b7ef-2defbbd9c7a4`), executor: 실행 `host-slot-budget`(3e385208)
+
+- head `3e385208`(base `7e7c651a`)에 대해 VERDICT: FAIL. major 2건: probe·`mise which` 자체 10초
+  상한으로 끝난 실행 후 검증이 무결성 실패로 분류됨, 조건 시험이 1초 벽시계 상한을 써 회귀를
+  잡지 못함. minor 3건: 옛 계약을 말하는 시험 이름·주석, 기존 상한과 composition 기한을 빠뜨린
+  문서, 속도 예산이 남은 host slot 시험 2개. 모두 위 Plan의 «review attempt 1» 항목대로 반영했다.
+- 같은 head에서 운영자 실행(2026-12-06 00:50–01:02, load 17): `dva ci core` 통과, 범위 시험 5회
+  반복 통과, slot·reuse·verify 변이 모두 의도한 시험이 실패했다.

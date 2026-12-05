@@ -54,7 +54,9 @@ first-class 설정이어야 하고, wrapper는 단계 타임아웃 회계를 조
   제한한다. `condition.timeout`은 조건 명령을, 단계 `timeout`은 단계 명령을 제한하며
   `runStep`이 슬롯을 얻은 뒤에 단계 `timeout`을 건다. 슬롯 대기와 재사용 키
   계산·조회·실행 후 검증·저장 같은 DVA의 준비 작업은 profile `timeout`·호출자
-  기한·취소가 제한한다. 그래서 대기는 단계 `timeout` 예산 밖이라는 결정은 그대로이고,
+  기한(`DVA_DEADLINE`)·상위 CI의 composition 기한·취소가 제한한다. 새 상한은 두지
+  않으며, probe·`mise which` 10초와 resource provider 대기 5분 같은 기존 상한은
+  그대로다. 그래서 대기는 단계 `timeout` 예산 밖이라는 결정은 그대로이고,
   어떤 timeout 값도 올리지 않으며 profile deadline을 재무장하지도 않는다. 처음
   구현(2026-11-17)은 단계 `timeout`을 조건·재사용 준비 작업까지 감싸고, 대기만
   `hostSlotOriginKey` 문맥과 실행·검증 창 재산정으로 빼냈다. 그 구조에서는 부하가 큰
