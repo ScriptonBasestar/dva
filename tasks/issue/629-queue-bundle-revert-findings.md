@@ -47,8 +47,8 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   98079092 의 트리와 같다. 같은 트리가 한 번은 통과했으니 부하에 따른 타이밍 실패로 본다(추론,
   재현하지 않음).
 - 두 번째 관측: 이 카드를 고친 브랜치 `dev/claude/mst/docs/close-637-640` 의 CI run 47582818198 (head
-  4bf90385)에서 같은 시험이 같은 줄과 메시지로 실패했다. 그 head 는 `tasks/` 만 바꿨고 코드는 develop CI
-  47568884764 가 초록이던 5776db52 와 같다.
+  4bf90385)에서 같은 시험이 같은 줄과 메시지로 실패했다. 그 head 의 Go 소스와 `tools/` 는 develop CI
+  47568884764 가 초록이던 5776db52 와 같다. 다른 차이는 `tasks/` 와 de4acf81 의 `skills/` 문서뿐이다.
 - `preserveCancellation`(`run.go:213-216`)은 취소가 있을 때만 `ErrWaitDelay` 에 취소를 묶고
   (`errors.Join`), 기록은 `run.go:183-186` 에서 `timed_out` 이나 `canceled` 가 된다. 취소가 없는 완료된
   실행의 `ErrWaitDelay` 는 그대로 `failed` 로 남는다(`run.go:180-182`, `run_test.go:31` «completed
@@ -84,8 +84,10 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 
 ### F5. 입력 지문이 파일 권한 전체를 담아 모드가 다르면 합류하지 못한다 (결함)
 
-- 입력 지문은 파일 모드 문자열을 해시한다(`internal/cirun/ci_reuse.go` 의 `info.Mode().String()`,
-  319·329·500·522·536 줄). 요청자 작업 트리의 파일 모드가 drain 이 checkout 한 모드와 다르면 같은 커밋이라도
+- 합류가 비교하는 입력 지문은 파일 모드 문자열을 해시한다. `joinFlight` 가 `fingerprint`
+  (`internal/cirun/queue.go:476`, `internal/cirun/cirun.go:613`)를 부르고, 그 `fingerprintInputs`(`:677`)가
+  작업 트리 파일마다 `info.Mode().String()` 을 쓴다(`:729`). 단계 재사용 해시(`internal/cirun/ci_reuse.go`
+  의 `reuseInputs`·`reuseOutputState`)도 모드를 담지만 합류와는 따로다. 요청자 작업 트리의 파일 모드가 drain 이 checkout 한 모드와 다르면 같은 커밋이라도
   지문이 달라진다. 원인은 둘이다. 요청자와 drain 의 umask 가 다를 때, 그리고 도구가 커밋된 파일을 다른
   권한(예: 0600)으로 다시 쓸 때다. git 의 변경 판정은 실행 비트 밖의 모드를 보지 않으므로 두 경우 모두
   작업 트리는 깨끗하다.
@@ -94,7 +96,7 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - 재착지 실행의 3c415db3 이 시험 fixture 의 0600 쓰기 때문에 이 의존을 드러냈다. fixture 는 이제
   checkout 과 같은 모드로 쓰므로 시험은 모드 차이를 다루지 않는다. 지문에 실행 비트만 담을지
   (git 이 기록하는 모드와 같게) 정해야 한다. 지문 형식을 바꾸면 기존 flight 기록과의 합류가 한 번 끊긴다.
-- 모드 해시는 묶음보다 먼저 있었다(`b60dba84` 의 `ci_reuse.go` 에 같은 자리 다섯 곳). 묶음이 새로 더한 것은
+- 모드 해시는 묶음보다 먼저 있었다(`b60dba84` 와 묶음 이전 `98079092^` 의 `cirun.go:707`). 묶음이 새로 더한 것은
   요청자 작업 트리의 지문을 drain 작업 트리의 실행과 합류시키는 일이다. 5e74be44 의 메시지가 이 의존을
   «the restored bundle's design» 으로 적은 것은 그만큼 넓다(F8).
 
@@ -105,7 +107,7 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   `applyResult` 는 새 이유를 쓴다(`:186`).
 - 그래서 `pending` 으로 돌아온 레코드의 `Reason` 은 경로마다 다르다. claim 뒤 되돌림
   (`internal/cirun/drain_candidate.go:275`, `:362-367`)은 빈 값, claim 전 되돌림(`:260`, 그리고
-  claim 이 실패한 `:267`)은 앞 결과의 이유, `recoverLost` 와 시도 횟수 안의 `unknown` 은 새 이유다.
+  claim 이 실패한 `:267`)은 그전 `Reason` 을 그대로 둔다(앞 결과가 없으면 빈 값), `recoverLost` 와 시도 횟수 안의 `unknown` 은 새 이유다.
 - 필드 주석 «reason of the current state»(`internal/cirun/request_store.go:81`)가 이보다 좁다. 동작은
   카드 637 의 «결과 이유» 와 `list` 의 마지막 시도 이유 표시와 맞으므로 계약 위반이 아니라 주석 문제다.
 - 시험: `recoverLost` 의 `Reason` 은 `request_store_drain_test.go:134` 가, 시도 횟수 안의 `unknown` 의
