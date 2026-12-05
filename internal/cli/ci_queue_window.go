@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/output"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
@@ -166,7 +167,8 @@ func runQueueWindow(cmd *cobra.Command) error {
 		class: queueWindowClass, wait: queueWindowWait, execution: queueWindowExecution,
 		schedule: queueWindowSchedule, policy: queueWindowPolicy,
 	})
-	return printRequestDocument(cmd.OutOrStdout(), doc, queueWindowLine(doc), doc.ExitCode)
+	// docs/ci-queue-schedule.md «창 질의»: with --json the answer is one line.
+	return printRequestDocumentWith(output.PrintJSONLine, cmd.OutOrStdout(), doc, queueWindowLine(doc), doc.ExitCode)
 }
 
 func init() {

@@ -113,9 +113,16 @@ func requestLine(f requestFields) string {
 // printRequestDocument prints doc (JSON with --json, text otherwise) and turns
 // its exit code into the command's result: nil for 0, a requestExit otherwise.
 func printRequestDocument(w io.Writer, doc any, text string, code int) error {
+	return printRequestDocumentWith(output.PrintJSON, w, doc, text, code)
+}
+
+// printRequestDocumentWith is printRequestDocument with the JSON printer named,
+// for a command whose document has a fixed JSON shape (the window answer is
+// one line).
+func printRequestDocumentWith(printJSON func(any) error, w io.Writer, doc any, text string, code int) error {
 	var err error
 	if jsonOutput {
-		err = output.PrintJSON(doc)
+		err = printJSON(doc)
 	} else {
 		_, err = fmt.Fprintln(w, text)
 	}

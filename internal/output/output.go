@@ -71,6 +71,17 @@ func PrintJSON(data any) error {
 	return printDocument(os.Stdout, string(bytes)+"\n")
 }
 
+// PrintJSONLine marshals data as one line of JSON, without indentation, and prints it to
+// stdout with the same contract as PrintJSON. It is for documents whose consumer reads
+// stdout line by line, such as the scheduled runner reading `dva ci queue window --json`.
+func PrintJSONLine(data any) error {
+	bytes, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return printDocument(os.Stdout, string(bytes)+"\n")
+}
+
 // PrintYAML marshals data as YAML and prints to stdout.
 //
 // The error return covers marshal failures and write failures alike, matching PrintJSON.
