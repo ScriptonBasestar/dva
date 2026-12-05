@@ -61,6 +61,8 @@ heavy 실행만 감시한다. `watchdog_interval`마다 벽시계를 읽어, 실
 - 첫 단계가 시작한 뒤 끊기면 금지 창에 걸친 실행으로 센다: `unknown`, 이유 `window_boundary`, 시도에
   넣는다.
 - 첫 단계 전에 끊기면 `pending`으로 되돌리고 `contended`로 멈춘다.
+- 영수증이 `succeeded`·`failed`·`skipped`로 정해졌으면 실행이 끊기기 전에 끝난 것이다. 감시가 그 뒤에
+  발동했어도 영수증대로 기록한다.
 - heavy가 아닌 실행은 `focus` 창에도 돌므로 끊지 않는다. 프로필 `timeout`이 그 상한이다.
 
 ## 결과 대응
