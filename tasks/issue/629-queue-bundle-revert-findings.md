@@ -46,6 +46,9 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   브랜치에 없다. 트리는 c549ee51 로, 통합된 되돌림 커밋 9d6e2140 과 run 47486580437 에서 초록이던
   98079092 의 트리와 같다. 같은 트리가 한 번은 통과했으니 부하에 따른 타이밍 실패로 본다(추론,
   재현하지 않음).
+- 두 번째 관측: 이 카드를 고친 브랜치 `dev/claude/mst/docs/close-637-640` 의 CI run 47582818198 (head
+  4bf90385)에서 같은 시험이 같은 줄과 메시지로 실패했다. 그 head 는 `tasks/` 만 바꿨고 코드는 develop CI
+  47568884764 가 초록이던 5776db52 와 같다.
 - `preserveCancellation`(`run.go:213-216`)은 취소가 있을 때만 `ErrWaitDelay` 에 취소를 묶고
   (`errors.Join`), 기록은 `run.go:183-186` 에서 `timed_out` 이나 `canceled` 가 된다. 취소가 없는 완료된
   실행의 `ErrWaitDelay` 는 그대로 `failed` 로 남는다(`run.go:180-182`, `run_test.go:31` «completed
@@ -132,7 +135,7 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 
 ## Reproduction
 
-1. F1: 부하가 있는 러너에서 `tools/internal/cimetrics` 시험을 돌린다. CI run 47545048425 에서 한 번
+1. F1: 부하가 있는 러너에서 `tools/internal/cimetrics` 시험을 돌린다. CI run 47545048425 와 47582818198 에서
    관측했고, 로컬에서는 재현하지 않았다.
 
 ## Expected vs Actual
