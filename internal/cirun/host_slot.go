@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 // hostSlotFilename names the single host-wide advisory slot. Unlike the
@@ -27,9 +29,10 @@ const hostSlotPollInterval = 100 * time.Millisecond
 // plus step names) fail to parse and report as an unrecorded holder.
 const hostSlotMetadataLimit = 8 << 10
 
-// hostSlotOriginKey carries the pre-budget step context past the step timeout
-// arming, so a slot wait is never charged to the declared step timeout.
-type hostSlotOriginKey struct{}
+// stepDeadlineProbeKey lets a test observe the deadline a step command runs
+// under, as soon as runStep arms it. The deadline proves where the timer
+// starts without measuring elapsed time, so the check does not depend on load.
+type stepDeadlineProbeKey struct{}
 
 // hostSlotMetadata is the occupancy record a holder writes into the slot file.
 // A waiter reads it to report exactly whom it is queued behind.
@@ -165,4 +168,47 @@ func acquireHostSlot(ctx context.Context, state string, holder hostSlotMetadata,
 		case <-time.After(hostSlotPollInterval):
 		}
 	}
+}
+
+// acquireStepSlot takes the host-wide slot for a host_slot step through the
+// resource admission bridge when the run declared one, else through the flock
+// slot. It records the wait on r and returns the context the step runs under
+// and a release that must run when the step ends. The caller arms the step
+// timeout only after this returns, so the wait is bounded by ctx alone: the
+// profile deadline, the caller deadline and cancellation.
+func acquireStepSlot(ctx context.Context, root string, step config.CIStep, out io.Writer, r *StepReport) (context.Context, func() error, error) {
+	if bridge, ok := ctx.Value(hostSlotBridgeKey{}).(*hostSlotBridge); ok {
+		lease, observation, err := bridge.acquire(ctx, step.Name, out)
+		r.Admission = observation
+		if observation != nil && observation.WaitDuration != nil {
+			r.HostSlotWait, _ = time.ParseDuration(*observation.WaitDuration)
+		}
+		if err != nil {
+			return ctx, nil, err
+		}
+		tracker := &resourceCleanupTracker{lease: lease}
+		startedExecution := time.Now()
+		release := func() error {
+			finishErr := finishHostSlotBridge(lease, tracker)
+			duration := time.Since(startedExecution).String()
+			observation.ExecutionDuration = &duration
+			if finishErr != nil {
+				observation.Outcome = "quarantined"
+			} else {
+				observation.Outcome = "completed"
+			}
+			return finishErr
+		}
+		_, _ = fmt.Fprintf(out, "ci step %s host_slot=acquired provider=resource waited=%s\n", step.Name, r.HostSlotWait.Round(time.Millisecond))
+		return context.WithValue(ctx, resourceCleanupKey{}, tracker), release, nil
+	}
+	runtime, _ := ctx.Value(compositionRuntimeKey{}).(compositionRuntime)
+	release, waited, err := acquireHostSlot(ctx, hostSlotState(ctx), hostSlotMetadata{
+		RunID: runtime.id, PID: os.Getpid(), Root: root, Profile: runtime.profile, Step: step.Name,
+	}, step.Name, out, runtime.ancestry)
+	r.HostSlotWait = waited
+	if err != nil {
+		return ctx, nil, err
+	}
+	return ctx, func() error { release(); return nil }, nil
 }

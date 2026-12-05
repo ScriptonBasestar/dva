@@ -12,6 +12,11 @@ import (
 
 var executeReusableOCI = runStep
 
+// runReusableStep runs a step with declared reuse. Reuse planning, lookup,
+// post-execution input verification and saving are DVA bookkeeping: they run
+// under ctx, bounded by the profile deadline, the caller deadline and
+// cancellation, never by the step timeout, which runStep arms around the step
+// command alone.
 func runReusableStep(ctx context.Context, root string, step config.CIStep, inherited []string, workers int, source string, out io.Writer, startedAt time.Time) (r StepReport, ret error) {
 	if step.Reuse == nil {
 		return runStep(ctx, root, step, inherited, workers, source, out, startedAt)
@@ -21,20 +26,10 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	if step.OCI != nil {
 		execute = executeReusableOCI
 	}
-	stepCtx := ctx
-	var cancel context.CancelFunc
-	if step.Timeout != "" {
-		d, err := time.ParseDuration(step.Timeout)
-		if err != nil {
-			return reusePreparationFailure(stepCtx, r, err)
-		}
-		stepCtx, cancel = context.WithTimeout(ctx, d)
-		defer cancel()
-	}
 	runtime, _ := ctx.Value(reuseRuntimeKey{}).(reuseRuntime)
 	if runtime.fresh {
 		_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=fresh\n", step.Name)
-		r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
+		r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
 		r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "fresh"}
 		return r, ret
 	}
@@ -42,29 +37,29 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	for _, key := range step.Reuse.UnlessEnvironment {
 		if environmentMap(actualEnv)[key] != "" {
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=environment:%s\n", step.Name, key)
-			r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
+			r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
 			r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "environment:" + key}
 			return r, ret
 		}
 	}
-	plan, err := reuseFor(stepCtx, root, step, actualEnv)
+	plan, err := reuseFor(ctx, root, step, actualEnv)
 	if err != nil {
-		if step.OCI != nil && stepCtx.Err() == nil {
+		if step.OCI != nil && ctx.Err() == nil {
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=oci-identity-unavailable\n", step.Name)
-			r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
+			r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
 			r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "oci-identity-unavailable"}
 			return r, ret
 		}
-		return reusePreparationFailure(stepCtx, r, err)
+		return reusePreparationFailure(ctx, r, err)
 	}
 	maxAge, _ := time.ParseDuration(step.Reuse.MaxAge) // config validation guarantees this.
-	if stepCtx.Err() == nil {
+	if ctx.Err() == nil {
 		if record, reason := loadReuse(plan, maxAge, time.Now(), root); record != nil {
 			if step.OCI != nil {
-				again, err := reuseFor(stepCtx, root, step, actualEnv)
+				again, err := reuseFor(ctx, root, step, actualEnv)
 				if err != nil || again.key != plan.key {
 					_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=oci-identity-changed\n", step.Name)
-					r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
+					r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
 					r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "oci-identity-changed"}
 					return r, ret
 				}
@@ -76,7 +71,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 			_, _ = fmt.Fprintf(out, "ci step %s reuse=EXECUTED reason=%s\n", step.Name, reason)
 		}
 	}
-	r, ret = execute(stepCtx, root, step, inherited, workers, source, out, startedAt)
+	r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
 	if r.Reuse == nil {
 		disposition := "executed"
 		reason := ""
@@ -88,26 +83,10 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	if step.OCI != nil && !plan.oci.Matches(r.OCI) {
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q OCI execution identity differs from measured identity", step.Name)})
 	}
-	if step.HostSlot && step.Timeout != "" {
-		// The slot wait ran on the pre-budget context inside runStep, so the
-		// wrapper armed above may have expired during the wait while the step
-		// stayed inside its budget. Re-arm the verification window from the
-		// same pre-budget origin: the wait stays free, no configured timeout
-		// value changes, and the post-execution checks below read a budget
-		// that still reflects only work the step actually performed.
-		if origin, _ := ctx.Value(hostSlotOriginKey{}).(context.Context); origin != nil {
-			if d, err := time.ParseDuration(step.Timeout); err == nil {
-				cancel()
-				var rearm context.CancelFunc
-				stepCtx, rearm = context.WithTimeout(origin, d)
-				defer rearm()
-			}
-		}
+	if err := ctx.Err(); err != nil {
+		return reusePreparationFailure(ctx, r, err)
 	}
-	if err := stepCtx.Err(); err != nil {
-		return reusePreparationFailure(stepCtx, r, err)
-	}
-	after, err := reuseFor(stepCtx, root, step, actualEnv)
+	after, err := reuseFor(ctx, root, step, actualEnv)
 	if err != nil {
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q verify reuse inputs: %w", step.Name, err)})
 	}
@@ -121,8 +100,9 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 }
 
 // reusePreparationFailure classifies a failure before or around the step command. A reuse
-// probe or input command the step timeout kills returns only "signal: killed", which does not
-// wrap the context error, so the step context is consulted too, as runStep does.
+// probe or input command that the profile or caller deadline kills returns only "signal:
+// killed", which does not wrap the context error, so the context is consulted too, as runStep
+// does.
 func reusePreparationFailure(ctx context.Context, r StepReport, err error) (StepReport, error) {
 	r.Error = err.Error()
 	r.FinishedAt = time.Now()

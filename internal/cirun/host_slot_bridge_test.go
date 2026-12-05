@@ -178,37 +178,56 @@ func TestHostBridgeWorkerCapAndQuarantine(t *testing.T) {
 	}
 }
 
+// The admission queue wait is not charged to the step timeout: the step timer
+// starts once the heavy lease is granted. The holder is released only after the
+// step is queued, and the armed deadline is read rather than raced.
 func TestHostBridgeQueueWaitSeparateFromExecutionTimeout(t *testing.T) {
 	root, state, resource, p, digest := bridgeFixture(t)
-	acquireCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	acquireCtx, cancel := context.WithTimeout(context.Background(), slotHangGuard)
 	defer cancel()
 	held, err := resourceadmission.Acquire(acquireCtx, resource, p, digest, "heavy", "normal")
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, probe := withStepDeadlineProbe(context.Background())
 	done := make(chan struct {
 		r   Report
 		err error
 	}, 1)
 	go func() {
-		r, e := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: profile(config.CIStep{Name: "one", Run: "true", Timeout: "100ms", HostSlot: true})})
+		step := config.CIStep{Name: "one", Run: "true", Timeout: scopeStepTimeout.String(), HostSlot: true}
+		r, e := Run(ctx, Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")},
+			Profile: config.CIProfile{Timeout: "2m", MaxParallel: 1, Steps: []config.CIStep{step}}})
 		done <- struct {
 			r   Report
 			err error
 		}{r, e}
 	}()
-	time.Sleep(500 * time.Millisecond)
+	waitUntil(t, "the bridged step queueing for the heavy lease", func() bool {
+		entries, err := resourceadmission.Status(context.Background(), resource, digest)
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			if entry.State == "waiting" {
+				return true
+			}
+		}
+		return false
+	})
+	released := time.Now()
 	if err := held.Complete(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case got := <-done:
-		if got.err != nil || got.r.Steps[0].HostSlotWait < 150*time.Millisecond {
+		if got.err != nil || got.r.Steps[0].HostSlotWait <= 0 {
 			t.Fatalf("report=%+v err=%v", got.r, got.err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting")
+	case <-time.After(slotHangGuard):
+		t.Fatal("bridged step did not finish after the lease was released")
 	}
+	probe.armedAfter(t, "one", released, scopeStepTimeout)
 }
 
 func TestHostBridgeReuseHitDoesNotClaim(t *testing.T) {

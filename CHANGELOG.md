@@ -75,6 +75,12 @@ All notable changes to DVA are documented here.
   `--dry-run` 출력에 보이고, 비동기 요청 레코드의 추정치에도 `cores`가 남습니다.
 - `dva resource status`는 `--queue-share` claim에 `pool`·`cores`를 보입니다. 다른 claim의 출력은
   그대로입니다.
+- 단계 `timeout`은 이제 step command에만 걸립니다. 조건 평가는 `condition.timeout`이, 재사용 키
+  계산·조회·실행 후 입력 검증·저장과 `host_slot` 대기는 프로필 `timeout`·호출자 기한
+  (`DVA_DEADLINE`)·취소가 제한합니다. 전에는 재사용이나 조건을 선언한 단계에서 DVA의 준비 작업이
+  단계 `timeout`을 먼저 써서, 명령이 제때 끝나도 부하가 큰 호스트에서는 `timed_out`이 될 수
+  있었습니다. 준비 작업에 따로 상한을 두지 않으므로 그 시간은 프로필 제한 안에서만 늘어납니다
+  (ISSUE-628).
 
 ## [0.5.3] - 2026-12-05
 

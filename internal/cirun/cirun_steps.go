@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +18,6 @@ import (
 
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/deadline"
-	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 func outputOrDiscard(w io.Writer) io.Writer {
@@ -319,50 +317,14 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 	}
 	workdir = canonicalWorkdir
 	if step.HostSlot {
-		// Take the host-wide slot before the step budget is armed and measure
-		// the wait against the pre-budget context, so queueing for the slot
-		// never consumes the declared step timeout. The profile deadline and
-		// external cancellation still bound the wait itself.
-		origin, _ := ctx.Value(hostSlotOriginKey{}).(context.Context)
-		if origin == nil {
-			origin = ctx
+		// Take the host-wide slot before the step budget is armed below, so
+		// queueing for the slot never consumes the declared step timeout.
+		slotCtx, release, err := acquireStepSlot(ctx, root, step, out, &r)
+		if err != nil {
+			return r, err
 		}
-		if bridge, ok := origin.Value(hostSlotBridgeKey{}).(*hostSlotBridge); ok {
-			lease, observation, err := bridge.acquire(origin, step.Name, out)
-			r.Admission = observation
-			if observation.WaitDuration != nil {
-				r.HostSlotWait, _ = time.ParseDuration(*observation.WaitDuration)
-			}
-			if err != nil {
-				return r, err
-			}
-			tracker := &resourceCleanupTracker{lease: lease}
-			startedExecution := time.Now()
-			defer func() {
-				finishErr := finishHostSlotBridge(lease, tracker)
-				duration := time.Since(startedExecution).String()
-				observation.ExecutionDuration = &duration
-				if finishErr != nil {
-					observation.Outcome = "quarantined"
-				} else {
-					observation.Outcome = "completed"
-				}
-				ret = errors.Join(ret, finishErr)
-			}()
-			origin = context.WithValue(origin, resourceCleanupKey{}, tracker)
-			_, _ = fmt.Fprintf(out, "ci step %s host_slot=acquired provider=resource waited=%s\n", step.Name, r.HostSlotWait.Round(time.Millisecond))
-		} else {
-			runtime, _ := origin.Value(compositionRuntimeKey{}).(compositionRuntime)
-			release, waited, err := acquireHostSlot(origin, hostSlotState(origin), hostSlotMetadata{
-				RunID: runtime.id, PID: os.Getpid(), Root: root, Profile: runtime.profile, Step: step.Name,
-			}, step.Name, out, runtime.ancestry)
-			r.HostSlotWait = waited
-			if err != nil {
-				return r, err
-			}
-			defer release()
-		}
-		ctx = origin
+		ctx = slotCtx
+		defer func() { ret = errors.Join(ret, release()) }()
 	}
 	stepCtx := ctx
 	var cancel context.CancelFunc
@@ -373,6 +335,10 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 		}
 		stepCtx, cancel = context.WithTimeout(ctx, d)
 		defer cancel()
+	}
+	if probe, ok := ctx.Value(stepDeadlineProbeKey{}).(func(string, time.Time)); ok {
+		armed, _ := stepCtx.Deadline()
+		probe(step.Name, armed)
 	}
 	// The step budget is min(step.timeout, DVA_DEADLINE) through stepCtx; the
 	// receipt records the external value beside the step's own budget.
@@ -486,83 +452,6 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 		r.OSWaitResources = observeOSWaitResources(cmd.ProcessState)
 		return r, errors.Join(context.Cause(stepCtx), cleanupErr)
 	}
-}
-
-// subprojectEnv drops any inherited config.CISubprojectEnv and exports the
-// --subproject value only when one was given, so an ambient or env_file value
-// can never stand in for the flag. The name is the only thing DVA adds: the
-// root's own steps decide what scoping it means, so DVA neither selects task
-// cards nor knows the board tool that does.
-func subprojectEnv(env []string, subproject string) []string {
-	prefix := config.CISubprojectEnv + "="
-	out := make([]string, 0, len(env)+1)
-	for _, e := range env {
-		if !strings.HasPrefix(e, prefix) {
-			out = append(out, e)
-		}
-	}
-	if subproject != "" {
-		out = append(out, prefix+subproject)
-	}
-	return out
-}
-
-func ciEnv(base []string, add map[string]string, workers int) []string {
-	m := map[string]string{}
-	for _, e := range base {
-		if i := strings.IndexByte(e, '='); i > 0 {
-			if e[:i] == config.CICompositionEnv {
-				continue
-			}
-			m[e[:i]] = e[i+1:]
-		}
-	}
-	if workers < 1 {
-		workers = 1
-	}
-	m["DVA_CI_JOBS"] = fmt.Sprint(workers)
-	for _, key := range []string{"GOMAXPROCS", "CARGO_BUILD_JOBS", "RUST_TEST_THREADS"} {
-		if m[key] == "" {
-			if key == "CARGO_BUILD_JOBS" {
-				m[key] = fmt.Sprint(workers)
-			} else {
-				m[key] = "1"
-			}
-		}
-	}
-	if !strings.Contains(" "+m["GOFLAGS"]+" ", " -p=") {
-		m["GOFLAGS"] = strings.TrimSpace(m["GOFLAGS"] + " -p=1")
-	}
-	for k, v := range add {
-		if k == "DVA_RESOURCE_WORKER_LIMIT" || k == "DVA_RESOURCE_SUPERVISED" || k == "DVA_CI_RUN_ID" || k == "DVA_CI_EVENTS_DIR" || k == "DVA_CI_STEP_NAME" || k == "DVA_CI_JOBS" || k == parentRunEnv || k == config.CISubprojectEnv || k == config.CICompositionEnv || k == config.CIFreshEnv || k == deadline.Env || k == deadline.BudgetEnv {
-			continue
-		}
-		m[k] = v
-	}
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	out := make([]string, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, k+"="+m[k])
-	}
-	if limit, err := strconv.Atoi(m["DVA_RESOURCE_WORKER_LIMIT"]); err == nil && limit > 0 {
-		out = resourceadmission.CapWorkerEnvironment(out, limit)
-	}
-	return out
-}
-
-func setCIEnvironment(env []string, key, value string) []string {
-	prefix := key + "="
-	out := make([]string, 0, len(env)+1)
-	for _, entry := range env {
-		if !strings.HasPrefix(entry, prefix) {
-			out = append(out, entry)
-		}
-	}
-	return append(out, prefix+value)
 }
 
 func runID() (string, error) {
