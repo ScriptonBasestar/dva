@@ -16,12 +16,13 @@ All notable changes to DVA are documented here.
 - `dva ci queue drain [--schedule <경로>] [--policy <경로>]`은 맡긴 `pending` 요청을 요청 순서대로
   한 번 처리합니다. 요청마다 `HostRoot()/drain/worktrees`에 head의 작업 트리를 새로 만들어 그 설정을
   읽고, 같은 열쇠의 동기 `--queue --wait` 결과가 있으면 받고(`joined`), 아니면 대기열 몫의 `queue`
-  lease를 직접 잡아 실행합니다. `admission` 없는 head(`admission_required`), 읽히지 않는 설정
-  (`config_error`, `admission`과 OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필 포함), submodule, 바뀐 설정
-  위치나 env 파일은 `skipped`입니다. 멈춤 문서 하나를 내고 0·2·3·4·5로 끝나며, 요청의 결과는 종료
-  코드가 아닙니다. `--dry-run`은 레코드·lease·작업 트리·flight 기록을 바꾸지 않고 후보마다 판정을
-  보입니다(`drain/`, `drain/worktrees/`, `drain.lock`은 만듭니다). 지우지 못한 작업
-  트리는 `worktree_retained`(3)로 남깁니다([비동기 CI 요청 drain](docs/ci-queue-drain.md),
+  lease를 직접 잡아 실행합니다. `admission` 없는 head(`admission_required`), 읽히지 않는
+  설정(`config_error`, `admission`과 OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필 포함),
+  submodule, 바뀐 설정 위치나 env 파일은 `skipped`입니다. 멈춤 문서 하나를 내고 0·2·3·4·5로
+  끝나며, 요청의 결과는 종료 코드가 아닙니다. `--dry-run`은 레코드·lease·작업 트리·flight
+  기록을 바꾸지 않고 후보마다 판정을 보입니다(`drain/`, `drain/worktrees/`, `drain.lock`은
+  만듭니다). 지우지 못한 작업 트리는 `worktree_retained`(3)로 남깁니다
+  ([비동기 CI 요청 drain](docs/ci-queue-drain.md),
   [남긴 작업 트리](docs/ci-resource-recovery.md#drain이-남긴-작업-트리), TASK-639).
 - CI 영수증은 drain이 실행한 요청(`request`: ID·root·head·시도)과 drain이 잡은 lease(`held` 입장)를
   남깁니다. 실행의 프로세스 정리가 확인되지 않으면 영수증에 그렇게 적고 drain은 lease를 quarantine합니다.
@@ -29,9 +30,9 @@ All notable changes to DVA are documented here.
   L(`EffectiveLimit` = `wait_timeout` + 실행 제한 + `grace`)로 본 창 판정(`dva ci queue window`)이
   거절하면 그 이유로, 그것은 통과했지만 지금 + 입장 대기 한계 + 실행 제한 + `grace`가 B를 넘으면
   `window_boundary`로 보류하고, 7일 안 어느 시각에도 맞지 않으면 `exceeds_window`로 `skipped`입니다.
-  열린 창의 heavy는 B 직전까지 한 번 기다리고, lease를 잡은
-  직후 창·부하를 다시 봐 `contended`·`load_high`로 되돌립니다. `watchdog_interval`마다 벽시계를 읽어
-  B에 닿은 heavy 실행을 끊고 `unknown`(`window_boundary`)으로 셉니다(첫 단계 전이면 `contended`).
+  열린 창의 heavy는 B 직전까지 한 번 기다리고, lease를 잡은 직후 창·부하를 다시 봐
+  `contended`·`load_high`로 되돌립니다. `watchdog_interval`마다 벽시계를 읽어 B에 닿은 heavy
+  실행을 끊고 `unknown`(`window_boundary`)으로 셉니다(첫 단계 전이면 `contended`).
   영수증 `failed`는 실패 단계가 있을 때만 `fail`이고, 모든 실패 단계가 프로세스를 띄우기 전에
   실패했으면 `unknown`(`launch_failed`)입니다. `skipped` 영수증은 시도에 세지 않습니다. 시도 기록에
   `mode`(감시가 끊은 때의 창)가 남고, 단계 환경에는 drain의 정책 경로가 `DVA_RESOURCE_POLICY`로

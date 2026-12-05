@@ -366,18 +366,26 @@ func TestDrainSignaledBeforeAnyRequest(t *testing.T) {
 }
 
 // A signal that arrives after the Git probe passed is the loop's: the drain
-// stops signaled before it takes a request (card 639 «drain 한 번» 6).
+// stops signaled before it samples the host for a request (card 639 «drain
+// 한 번» 6). A candidate the loop let through would also end signaled, at
+// its reachability check, so the test pins the loop by the sample it never
+// takes.
 func TestDrainSignaledAfterSetupBeforeAnyRequest(t *testing.T) {
 	d := newDrainFixture(t)
 	d.stubRun(t, "succeeded", false)
+	samples, sample := 0, sampleHost
+	sampleHost = func() HostSample {
+		samples++
+		return sample()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	doc := runDrain(ctx, d.opts, func() (drainPaths, error) {
 		cancel()
 		return d.paths, nil
 	})
-	if doc.State != DrainSignaled || doc.ExitCode != 4 || d.runCalls != 0 {
-		t.Fatalf("document = %+v", doc)
+	if doc.State != DrainSignaled || doc.ExitCode != 4 || d.runCalls != 0 || samples != 0 {
+		t.Fatalf("document = %+v after %d host samples, want signaled before any", doc, samples)
 	}
 	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 || rec.LeaseClaim != "" {
 		t.Fatalf("record after a signal before any request = %+v", rec)

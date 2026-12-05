@@ -14,7 +14,7 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
 - `DVA_FILE`, `DVA_DEADLINE`, `DVA_TIME_BUDGET_SECONDS`, `DVA_CI_SUPERVISOR`,
   `DVA_RESOURCE_SUPERVISED`, `DVA_CI_PARENT_RUN` 중 하나라도 있으면 거절한다. drain은 요청마다
   스스로 한도를 정하고 설정은 작업 트리에서만 읽는다.
-- `git cat-file -h`로 `-Z`를 지원하는지 먼저 본다. 지원하지 않으면 거절한다.
+- 위 확인을 통과하면 `git cat-file -h`로 `-Z`를 지원하는지 본다. 지원하지 않으면 거절한다.
 
 위 거절은 모두 `config_error`(2)이며 아무것도 바꾸지 않는다. 신호가 git 확인을 끊으면
 `signaled`(4)로 끝나고 역시 아무것도 바꾸지 않는다. 그 다음 drain은
