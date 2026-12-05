@@ -164,6 +164,26 @@ func (e *RequestStoreError) Unwrap() error { return e.Err }
 // ErrUnknownRequest means no record has the requested ID.
 var ErrUnknownRequest = errors.New("unknown request")
 
+// RequestRecordError is one record file the store cannot accept: unreadable,
+// not a current-user-owned 0600 regular file, malformed, or written by another
+// record layout version. It is a store error (exit 5) that names the file, so
+// the operator can recover by inspecting and removing that one file
+// (docs/ci-queue-requests.md «레코드 복구»). The store keeps failing closed:
+// it never skips or rewrites a record it cannot read.
+type RequestRecordError struct {
+	Path string
+	Err  error
+}
+
+func (e *RequestRecordError) Error() string {
+	return fmt.Sprintf("record %s: %v; inspect it and remove that file to recover (docs/ci-queue-requests.md)", e.Path, e.Err)
+}
+func (e *RequestRecordError) Unwrap() error { return e.Err }
+
+func recordError(path string, err error) error {
+	return storeError(&RequestRecordError{Path: path, Err: err})
+}
+
 func storeError(err error) error {
 	if _, ok := errors.AsType[*RequestStoreError](err); ok {
 		return err
@@ -343,6 +363,10 @@ func (s RequestStore) lock(exclusive bool) (*os.File, error) {
 	if s.Dir == "" {
 		return nil, storeError(errors.New("no request store directory"))
 	}
+	// Before makeDir, so an unsupported platform creates nothing.
+	if err := requestStoreSupported(); err != nil {
+		return nil, storeError(err)
+	}
 	if exclusive {
 		if err := s.makeDir(); err != nil {
 			return nil, err
@@ -426,6 +450,9 @@ func openOrCreatePrivate(path string) (*os.File, error) {
 }
 
 func checkPrivateDir(info os.FileInfo) error {
+	if err := requestStoreSupported(); err != nil {
+		return err
+	}
 	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
 		return errors.New("not a directory")
 	}
@@ -450,10 +477,13 @@ func (s RequestStore) readAll() ([]QueueRequestRecord, error) {
 			continue
 		}
 		r, err := s.readRecord(id)
-		if err != nil {
+		if errors.Is(err, ErrUnknownRequest) {
 			// The directory listed it under the lock, so a missing record is
-			// a store fault too.
-			return nil, storeError(err)
+			// a store fault too, named by its path.
+			err = recordError(filepath.Join(s.Dir, e.Name()), errors.New("listed but missing under the store lock"))
+		}
+		if err != nil {
+			return nil, err
 		}
 		records = append(records, r)
 	}
@@ -475,22 +505,27 @@ func (s RequestStore) readRecord(id string) (QueueRequestRecord, error) {
 		return QueueRequestRecord{}, fmt.Errorf("%w %s", ErrUnknownRequest, id)
 	}
 	if err != nil {
-		return QueueRequestRecord{}, storeError(fmt.Errorf("%s: %w", path, err))
+		return QueueRequestRecord{}, recordError(path, err)
 	}
 	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, maxRequestRecordBytes+1))
 	if err != nil {
-		return QueueRequestRecord{}, storeError(fmt.Errorf("%s: %w", path, err))
+		return QueueRequestRecord{}, recordError(path, err)
 	}
 	if len(data) > maxRequestRecordBytes {
-		return QueueRequestRecord{}, storeError(fmt.Errorf("%s exceeds %d bytes", path, maxRequestRecordBytes))
+		return QueueRequestRecord{}, recordError(path, fmt.Errorf("exceeds %d bytes", maxRequestRecordBytes))
 	}
 	var r QueueRequestRecord
 	if err := json.Unmarshal(data, &r); err != nil {
-		return QueueRequestRecord{}, storeError(fmt.Errorf("%s: %w", path, err))
+		return QueueRequestRecord{}, recordError(path, err)
 	}
-	if r.ID != id || r.Version != requestRecordVersion {
-		return QueueRequestRecord{}, storeError(fmt.Errorf("%s: record ID %q version %d does not match the file", path, r.ID, r.Version))
+	switch {
+	case r.Version > requestRecordVersion:
+		return QueueRequestRecord{}, recordError(path, fmt.Errorf("record version %d is newer than this dva reads (%d); use the dva that wrote it", r.Version, requestRecordVersion))
+	case r.Version != requestRecordVersion:
+		return QueueRequestRecord{}, recordError(path, fmt.Errorf("record version %d is not %d", r.Version, requestRecordVersion))
+	case r.ID != id:
+		return QueueRequestRecord{}, recordError(path, fmt.Errorf("record ID %q does not match the file name", r.ID))
 	}
 	return r, nil
 }

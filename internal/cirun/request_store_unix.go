@@ -8,6 +8,8 @@ import (
 	"syscall"
 )
 
+func requestStoreSupported() error { return nil }
+
 // flockTry takes the request store lock without blocking: exclusive for a
 // write, shared for a read.
 func flockTry(f *os.File, exclusive bool) error {

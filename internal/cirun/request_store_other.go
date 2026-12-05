@@ -9,6 +9,11 @@ import (
 
 var errRequestStoreUnsupported = errors.New("dva ci request store is unsupported on this operating system")
 
+// requestStoreSupported names the platform gap before any directory check, so
+// an unsupported host reports errRequestStoreUnsupported rather than a
+// misleading ownership or mode failure.
+func requestStoreSupported() error { return errRequestStoreUnsupported }
+
 func flockTry(*os.File, bool) error { return errRequestStoreUnsupported }
 
 func fileOwned(os.FileInfo) bool { return false }

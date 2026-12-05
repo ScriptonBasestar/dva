@@ -8,11 +8,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/output"
@@ -128,10 +130,36 @@ func TestRunQueueIntakeStoreUnavailableIsExit5(t *testing.T) {
 	}
 }
 
+// clearChangedFlags marks every flag cmd sees, local and inherited, as not set
+// for one test and restores the marks afterwards. Cobra keeps Changed on the
+// shared command between runs, so an earlier test's `ci --wait` would
+// otherwise turn this run into a wait instead of an intake.
+func clearChangedFlags(t *testing.T, cmd *cobra.Command) {
+	t.Helper()
+	type mark struct {
+		flag    *pflag.Flag
+		changed bool
+	}
+	var marks []mark
+	unset := func(f *pflag.Flag) {
+		marks = append(marks, mark{f, f.Changed})
+		f.Changed = false
+	}
+	cmd.Flags().VisitAll(unset)
+	cmd.InheritedFlags().VisitAll(unset)
+	t.Cleanup(func() {
+		// Reverse order: a flag seen twice gets its first, original mark back.
+		for _, m := range slices.Backward(marks) {
+			m.flag.Changed = m.changed
+		}
+	})
+}
+
 // TestCIQueueIntakeSkipsSupervisor drives ciCmd: the intake starts no step,
 // so DVA_CI_SUPERVISOR does not take the process.
 func TestCIQueueIntakeSkipsSupervisor(t *testing.T) {
 	queueFlags(t) // saves and clears the queue globals
+	clearChangedFlags(t, ciCmd)
 	seen := stubQueue(t, nil, cirun.IntakeResult{Intake: cirun.IntakeRecorded, Record: &cirun.QueueRequestRecord{ID: testRequestID, State: cirun.RequestPending}, State: cirun.RequestPending})
 	oldReplace, oldCtx := replaceCIProcess, ciCmd.Context()
 	t.Cleanup(func() { replaceCIProcess = oldReplace; ciCmd.SetContext(oldCtx) })

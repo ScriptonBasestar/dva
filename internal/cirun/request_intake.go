@@ -288,6 +288,13 @@ func resolveRequestLocation(ctx context.Context, root, head string) (requestLoca
 
 // worktreeDiffers reports whether tracked files of the worktree differ from
 // head (git diff exit 1). Any other Git failure is an internal error.
+//
+// It diffs against the given head, not the symbolic HEAD the card's «입구» 6
+// names. Without --head the caller passes HEAD as resolveRequestLocation
+// resolved it once, so the clean check and the record name the same commit
+// even if HEAD moves between the two Git calls. The --queue --wait handoff
+// passes the commit the wait measured, which may no longer be HEAD; the
+// worktree must match that commit for the handed-off request to mean it.
 func worktreeDiffers(ctx context.Context, top, head string) (bool, error) {
 	cmd := requestGit(ctx, top, "diff", "--quiet", head, "--")
 	var stderr bytes.Buffer

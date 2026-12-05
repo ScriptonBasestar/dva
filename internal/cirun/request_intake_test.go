@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -282,6 +283,117 @@ func TestSubmitQueueRequestStoreErrorIsExit5(t *testing.T) {
 	if res.Reason != ReasonStoreError || res.State != RequestError || res.ExitCode != 5 || res.Record != nil {
 		t.Fatalf("submit to a broken store = %+v", res)
 	}
+}
+
+// TestCheckCatFileNUL drives the -Z probe with fake git executables on PATH:
+// it needs exit 129 and an option list line for -Z, and nothing else passes.
+func TestCheckCatFileNUL(t *testing.T) {
+	const withZ = "usage: git cat-file <type> <object>\n\n    -e                    check if <object> exists\n    -Z                    input and output are NUL-delimited\n"
+	const withoutZ = "usage: git cat-file <type> <object>\n\n    -e                    check if <object> exists\n    -z                    input is NUL-delimited\n"
+	for name, tc := range map[string]struct {
+		out     string
+		code    int
+		wantErr string // empty: accepted
+	}{
+		"supported":       {withZ, 129, ""},
+		"no -Z":           {withoutZ, 129, "does not support -Z"},
+		"lowercase -z":    {"    -z  NUL input\n", 129, "does not support -Z"},
+		"-Z in prose":     {"usage: use -Z for NUL\n", 129, "does not support -Z"},
+		"exit 0":          {withZ, 0, "did not print its option list with exit 129"},
+		"other exit code": {withZ, 128, "did not print its option list with exit 129"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			script := "#!/bin/sh\ncat <<'EOF'\n" + tc.out + "EOF\nexit " + strconv.Itoa(tc.code) + "\n"
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			// The fake git comes first; the rest of PATH still serves cat.
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			err := checkCatFileNUL(context.Background())
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("checkCatFileNUL = %v, want nil", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("checkCatFileNUL = %v, want an error containing %q", err, tc.wantErr)
+			}
+		})
+	}
+	t.Run("git missing", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		if err := checkCatFileNUL(context.Background()); err == nil || !strings.Contains(err.Error(), "git cat-file -h") {
+			t.Fatalf("checkCatFileNUL without git = %v, want a git cat-file -h error", err)
+		}
+	})
+}
+
+// TestSubmitQueueRequestCommittedSymlinkInput drives the head kind "symlink"
+// end to end: a committed config input that is a link out of the worktree (or
+// to an absolute path) is config_outside_head even when the worktree no longer
+// has the file, so only the commit can show it.
+func TestSubmitQueueRequestCommittedSymlinkInput(t *testing.T) {
+	for name, target := range map[string]string{
+		"relative escape": "../outside" + config.OverrideExt,
+		"absolute":        filepath.Join(os.TempDir(), "dva-absent"+config.OverrideExt),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newIntakeFixture(t, nil)
+			override := filepath.Join(f.root, "dva"+config.OverrideExt)
+			if err := os.Symlink(target, override); err != nil {
+				t.Fatal(err)
+			}
+			commitIntakeFixture(t, f.root, "link the override")
+			head := headOf(t, f.root)
+			if err := os.Remove(override); err != nil {
+				t.Fatal(err)
+			}
+			res := f.submit(t, IntakeRequest{Head: head})
+			wantRefusal(t, res, ReasonConfigOutsideHead)
+			if !strings.Contains(res.Detail, "is a link in "+head) {
+				t.Fatalf("detail %q does not name the link in the commit", res.Detail)
+			}
+		})
+	}
+}
+
+// TestSubmitQueueRequestModuleInputs drives module files through the intake:
+// a committed module is an input like the config, and a module the commit
+// does not have is ignored_input named by its worktree-relative path.
+func TestSubmitQueueRequestModuleInputs(t *testing.T) {
+	const module = "ci:\n  profiles:\n    extra:\n      timeout: 1m\n      steps:\n        - name: unit\n          run: \"true\"\n"
+	withModule := "modules: [extra]\n" + intakeConfig
+	modulePath := filepath.Join(config.DotDirName, "extra.yml")
+
+	committed := newIntakeFixture(t, map[string]string{config.FileName: withModule, modulePath: module})
+	res := committed.submit(t, IntakeRequest{CheckDirty: true})
+	if res.Intake != IntakeRecorded || res.Record == nil {
+		t.Fatalf("submit with a committed module = %+v", res)
+	}
+
+	// The module is written after the commit: untracked, so the dirty check
+	// passes, but the drain could not read it from the commit.
+	untracked := newIntakeFixture(t, map[string]string{config.FileName: withModule, modulePath: module})
+	if err := runGit(untracked.root, "rm", "-q", "--cached", filepath.ToSlash(modulePath)); err != nil {
+		t.Fatalf("git rm --cached: %v", err)
+	}
+	commitIntakeFixture(t, untracked.root, "untrack the module")
+	got := untracked.submit(t, IntakeRequest{CheckDirty: true})
+	if got.Reason != ReasonIgnoredInput || got.State != RequestSkipped || got.ExitCode != 1 || !slices.Equal(got.Paths, []string{filepath.ToSlash(modulePath)}) {
+		t.Fatalf("submit with an untracked module = %+v", got)
+	}
+
+	// A module that links out of the worktree is refused like the config
+	// itself, before the commit is asked.
+	linked := newIntakeFixture(t, map[string]string{config.FileName: withModule})
+	outside := filepath.Join(t.TempDir(), "extra.yml")
+	writeIntakeFile(t, outside, module)
+	if err := os.MkdirAll(filepath.Join(linked.root, config.DotDirName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(linked.root, modulePath)); err != nil {
+		t.Fatal(err)
+	}
+	wantRefusal(t, linked.submit(t, IntakeRequest{CheckDirty: true}), ReasonConfigOutsideHead)
 }
 
 func TestParseBatchCheck(t *testing.T) {

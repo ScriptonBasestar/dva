@@ -281,7 +281,6 @@ var ciQueueCmd = &cobra.Command{
 }
 
 func init() {
-	setGroupParentBehavior(ciQueueCmd)
 	listCmd := &cobra.Command{
 		Use: "list", Short: "List queued CI requests in request order", Args: cobra.NoArgs,
 		Long: "List live queued CI requests (pending or running) in request order with each request's last drain reason. --all also lists finished requests the store still keeps. Exit 0, or 5 when the request store cannot be read.",
@@ -294,4 +293,5 @@ func init() {
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueShow(cmd, args[0]) },
 	})
 	ciCmd.AddCommand(ciQueueCmd)
+	setGroupParentBehavior(ciQueueCmd)
 }

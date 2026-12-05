@@ -21,9 +21,15 @@ All notable changes to DVA are documented here.
 
 - **Breaking.** 프로필 이름 `queue`는 `status`·`logs`처럼 `dva ci` 하위 명령 이름으로 예약되어
   검증 오류가 됩니다. 이 이름의 프로필은 다른 이름으로 바꾸십시오.
-- `--queue --wait`가 기다림 한계에 닿으면 요청을 비동기 대기열에 넘기고 `queue_wait_ended`와 넘김
-  결과(`handoff`: 요청 ID 또는 거절 까닭)를 보입니다. 종료 코드는 그대로 1입니다.
-- `--queue`는 `--project`와 함께 쓸 수 없고, `--schedule`은 `--queue --wait`에만 씁니다.
+- **Breaking.** `--queue --wait`가 기다림 한계에 닿으면 요청을 비동기 대기열에 넘기고
+  `queue_wait_ended`와 넘김 결과(`handoff`: 요청 ID 또는 거절 까닭)를 보입니다. 종료 코드는 그대로
+  1이지만, `--json` 출력은 0.5.3의 실행 보고서와 실패 envelope 대신 넘김 문서 하나입니다. 그 출력을
+  읽는 자동화는 `reason`·`handoff`를 읽도록 바꾸십시오.
+- **Breaking.** `--queue`는 `--project`와 함께 쓸 수 없습니다. 0.5.3에서 동작하던
+  `--queue --wait --project`는 이제 플래그 오류(1)입니다. subproject 자신의 디렉터리에서
+  실행하십시오. `--schedule`은 `--queue --wait`에만 씁니다.
+- 읽지 못하는 요청 레코드로 생긴 저장소 오류(5)는 그 파일 경로와 복구 방법을 적습니다
+  ([레코드 복구](docs/ci-queue-requests.md#레코드-복구)).
 
 ## [0.5.3] - 2026-12-05
 
