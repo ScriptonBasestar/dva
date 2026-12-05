@@ -99,6 +99,10 @@ budget with a hang guard.
   `reuseCommandTimeout-2s`, the most the probe's own cap allows; the dva-ci reference names
   every bound on the provider wait. `profile`'s 5s default stays for the other test files,
   whose deadline and composition tests depend on it.
+- From review attempt 6 (2026-12-06): the verification-scope test splits the probe cap
+  between the step command (`reuseCommandTimeout/2-1s`) and shell startup before the
+  `reuseCommandTimeout/2` verification sleep; the heavy-exclusion bridge test asserts the
+  marker is absent only after admission shows the step waiting, instead of after 200ms.
 
 ## 소유권 — 이 저장소다 (2026-12-05 명시)
 
@@ -157,3 +161,9 @@ budget with a hang guard.
   안의 홀더 시험, `Run` 시작부터 재는 probe 상한 구분, 30초에서 멈추는 취소 감시)과 nit 3건(10초 pipe
   read, 5초 단계 timeout, provider 대기 문서)은 같은 종류라 위 Plan의 «review attempt 5» 항목대로 범위
   안의 시험 파일 전체를 한 번에 정리했다.
+
+### 6. 2026-12-06 — reviewer: Grok 4.7 별도 세션(`grok:01a2475e-48c9-7fe2-b46a-f485c3f2a760`), executor: 실행 `host-slot-budget`(2dcf1553)
+
+- head `2dcf1553`에 대해 VERDICT: PASS. 1–5차 지적이 모두 해소됐고 제품 계약이 코드와 맞다고 확인했다.
+  남은 minor 1건(검증 범위 시험의 sh 기동 여유 1초)과 nit 1건(이전부터 있던 200ms 배타 확인)은 위
+  Plan의 «review attempt 6» 항목대로 반영했다.

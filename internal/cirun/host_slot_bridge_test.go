@@ -120,7 +120,19 @@ func TestHostBridgeHeavyMutualExclusionAndLightBackfill(t *testing.T) {
 		_, e := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: slotProfile(config.CIStep{Name: "one", Run: "touch " + marker, HostSlot: true})})
 		done <- e
 	}()
-	time.Sleep(200 * time.Millisecond)
+	// Only once the step is queued behind the heavy lease does an absent marker show exclusion.
+	waitUntil(t, "the bridged step queueing behind the heavy lease", func() bool {
+		entries, err := resourceadmission.Status(context.Background(), resource, digest)
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			if entry.State == "waiting" {
+				return true
+			}
+		}
+		return false
+	})
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("host slot ran concurrently with heavy provider")
 	}

@@ -166,8 +166,9 @@ func TestReuseStepCommandStillTimesOut(t *testing.T) {
 // step timeout must not time out a step whose command finished in time. The probe is fast while
 // planning and sleeps only when it runs again to verify; its output is the same both times, so
 // the inputs verify unchanged. A verification charged to the step timeout would end before the
-// probe finishes. The probe must stay under its own reuseCommandTimeout cap, so the step timeout
-// is as long as that allows: reuseCommandTimeout-2s for the command `true`.
+// probe finishes. Two margins share the probe's own reuseCommandTimeout cap: the step command
+// `true` gets reuseCommandTimeout/2-1s and the verification probe sleeps reuseCommandTimeout/2,
+// leaving it as much again for shell startup before its cap.
 func TestReuseVerificationNotChargedToStepTimeout(t *testing.T) {
 	root, state := reuseScopeRoot(t), t.TempDir()
 	seen := filepath.Join(t.TempDir(), "planned")
@@ -176,10 +177,10 @@ func TestReuseVerificationNotChargedToStepTimeout(t *testing.T) {
 		Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
 		Env: os.Environ(),
 		Profile: config.CIProfile{Timeout: "2m", MaxParallel: 1, Steps: []config.CIStep{
-			{Name: "cached", Run: "true", Timeout: (reuseCommandTimeout - 2*time.Second).String(),
+			{Name: "cached", Run: "true", Timeout: (reuseCommandTimeout/2 - time.Second).String(),
 				Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, MaxAge: "1h",
 					Probes: []string{fmt.Sprintf("if [ -e %s ]; then sleep %d; else touch %s; fi; echo v1",
-						seen, int((reuseCommandTimeout - time.Second).Seconds()), seen)}}},
+						seen, int((reuseCommandTimeout / 2).Seconds()), seen)}}},
 		}},
 	})
 	if err != nil || report.Status != "succeeded" {
