@@ -321,3 +321,54 @@ func TestQueueListAndShow(t *testing.T) {
 		}
 	}
 }
+
+// list shows each request's own last drain attempt reason, in text and JSON,
+// and show prints every attempt with its detail.
+func TestQueueListShowsEachRequestsLastDrainReason(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "requests")
+	stubQueue(t, func() (cirun.RequestStore, error) { return cirun.RequestStore{Dir: dir}, nil }, cirun.IntakeResult{})
+	cmd := &cobra.Command{Use: "queue"}
+	at := time.Date(2026, 12, 5, 1, 2, 3, 0, time.UTC)
+	ids := []string{"20261205T010203Z-0123abcd", "20261205T010204Z-0123abce"}
+	last := []string{cirun.ReasonWorktreeRetained, cirun.ReasonFlightBusy}
+	for i, id := range ids {
+		writeStoreRecord(t, dir, cirun.QueueRequestRecord{
+			Version: 1, ID: id, Key: "k" + id, Profile: "full", Head: strings.Repeat("a", 40), Top: "/r", RelPath: ".",
+			RequestedAt: at.Add(time.Duration(i) * time.Second), State: cirun.RequestPending,
+			DrainAttempts: []cirun.DrainAttempt{
+				{At: at, Reason: "load_wait"},
+				{At: at.Add(time.Minute), Reason: last[i], Detail: "why " + id},
+			},
+		})
+	}
+
+	jsonOutput = false
+	var err error
+	data := captureStdout(t, func() { err = runQueueList(cmd, false) })
+	lines := strings.Split(strings.TrimSpace(data), "\n")
+	if err != nil || len(lines) != 2 {
+		t.Fatalf("list text %q, %v", data, err)
+	}
+	for i, line := range lines {
+		if !strings.HasPrefix(line, ids[i]+" ") || !strings.HasSuffix(line, " last "+last[i]) {
+			t.Errorf("list line %d = %q, want %s ... last %s", i, line, ids[i], last[i])
+		}
+	}
+	data = captureStdout(t, func() { err = runQueueShow(cmd, ids[0]) })
+	if err != nil || !strings.Contains(data, " load_wait\n") || !strings.Contains(data, " "+last[0]+": why "+ids[0]) {
+		t.Fatalf("show text %q, %v", data, err)
+	}
+
+	jsonOutput = true
+	output.ResetStdoutDocument()
+	data = captureStdout(t, func() { err = runQueueList(cmd, false) })
+	requests, _ := decodeDocument(t, data)["requests"].([]any)
+	if err != nil || len(requests) != 2 {
+		t.Fatalf("list %s, %v", data, err)
+	}
+	for i, r := range requests {
+		if entry := r.(map[string]any); entry["request_id"] != ids[i] || entry["last_drain_reason"] != last[i] {
+			t.Errorf("list entry %d = %v, want %s last %s", i, entry, ids[i], last[i])
+		}
+	}
+}

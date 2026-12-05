@@ -27,7 +27,14 @@ type drainFixture struct {
 
 func newDrainFixture(t *testing.T) *drainFixture {
 	t.Helper()
-	f := newIntakeFixture(t, nil)
+	return newDrainFixtureWith(t, nil)
+}
+
+// newDrainFixtureWith commits files (see newIntakeFixture) before the request
+// is recorded.
+func newDrainFixtureWith(t *testing.T, files map[string]string) *drainFixture {
+	t.Helper()
+	f := newIntakeFixture(t, files)
 	for _, name := range append([]string{ScheduleEnv}, drainDisqualifyingEnv...) {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
@@ -108,6 +115,15 @@ func TestDrainRefusesBeforeChangingAnything(t *testing.T) {
 		"no schedule": func(_ *testing.T, d *drainFixture) { d.opts.SchedulePath = "" },
 		"max_heavy 0": func(t *testing.T, d *drainFixture) {
 			writeIntakeFile(t, d.opts.PolicyPath, `{"capacity":4,"max_running":3,"max_heavy":0,"weights":{"heavy":2,"light":1},"aging_interval":"5m"}`)
+		},
+		// A git whose cat-file has no -Z (the TestCheckCatFileNUL text).
+		"git cat-file without -Z": func(t *testing.T, _ *drainFixture) {
+			bin := t.TempDir()
+			script := "#!/bin/sh\ncat <<'EOF'\nusage: git cat-file <type> <object>\n\n    -e                    check if <object> exists\n    -z                    input is NUL-delimited\nEOF\nexit 129\n"
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		},
 	}
 	for _, name := range drainDisqualifyingEnv {
@@ -237,10 +253,11 @@ func TestDrainUncertainCleanupQuarantinesAndKeepsTheTree(t *testing.T) {
 
 // A signal during a run whose cleanup was not confirmed still keeps the
 // tree: the drain stops signaled (4), and the tree it kept on purpose is not
-// reported as retained.
+// reported as retained. The interrupted run reports canceled, which records
+// unknown and, below max_attempts, leaves the request pending.
 func TestDrainSignalDuringUncertainCleanupKeepsTheTree(t *testing.T) {
 	d := newDrainFixture(t)
-	d.stubRun(t, "failed", true)
+	d.stubRun(t, "canceled", true)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	run := drainRun
@@ -256,8 +273,8 @@ func TestDrainSignalDuringUncertainCleanupKeepsTheTree(t *testing.T) {
 	if _, err := os.Lstat(tree); err != nil {
 		t.Fatalf("quarantined tree: %v", err)
 	}
-	if rec := d.record(t); rec.State != RequestFail {
-		t.Fatalf("record = %+v", rec)
+	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 1 || rec.Reason != "canceled" || rec.LastDrainReason() != "canceled" {
+		t.Fatalf("record = %+v, want pending after an unknown (canceled) first attempt", rec)
 	}
 }
 

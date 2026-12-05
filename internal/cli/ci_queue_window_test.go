@@ -243,6 +243,38 @@ func TestQueueWindowCommandDocumentAndExit(t *testing.T) {
 	}
 }
 
+// Durations whose effective limit overflows the largest time.Duration are
+// refused by the command with exit 2, not wrapped to a negative limit.
+func TestQueueWindowCommandDurationOverflowExits2(t *testing.T) {
+	schedule := writeWindowFile(t, "schedule.json", windowSchedule)
+	policy := writeWindowFile(t, "policy.json", windowPolicy)
+	oldJSON := jsonOutput
+	oldFlags := []string{queueWindowClass, queueWindowWait, queueWindowExecution, queueWindowSchedule, queueWindowPolicy}
+	t.Cleanup(func() {
+		jsonOutput = oldJSON
+		queueWindowClass, queueWindowWait, queueWindowExecution, queueWindowSchedule, queueWindowPolicy = oldFlags[0], oldFlags[1], oldFlags[2], oldFlags[3], oldFlags[4]
+		output.ResetStdoutDocument()
+	})
+	jsonOutput = true
+	withWindowSeams(t, windowKST(t, "03:00"), windowIdleHost)
+	output.ResetStdoutDocument()
+	// Each term fits a time.Duration; their sum with the grace does not.
+	queueWindowClass, queueWindowWait, queueWindowExecution, queueWindowSchedule, queueWindowPolicy = "light", "2000000h", "2000000h", schedule, policy
+	var err error
+	data := captureStdout(t, func() { err = runQueueWindow(ciQueueCmd) })
+	if exit, ok := errors.AsType[*requestExit](err); !ok || exit.code != queueWindowError {
+		t.Fatalf("error = %v, want requestExit %d", err, queueWindowError)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(data), &doc); err != nil {
+		t.Fatalf("document %q: %v", data, err)
+	}
+	detail, _ := doc["detail"].(string)
+	if doc["exit_code"] != float64(2) || doc["reason"] != cirun.ReasonConfigError || !strings.Contains(detail, "overflows") {
+		t.Fatalf("document %q", data)
+	}
+}
+
 // window is a subcommand of dva ci queue and declares the resource run
 // duration flags with the same names.
 func TestQueueWindowRegistered(t *testing.T) {
