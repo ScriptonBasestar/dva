@@ -1,0 +1,229 @@
+package cirun
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Drain reasons recorded on a request (dva TASK-639). The per-outcome table of
+// TASK-640 «결과 대응» refines what each one does to the request.
+const (
+	ReasonDrainLost          = "drain_lost"
+	ReasonJoined             = "joined"
+	ReasonFlightBusy         = "flight_busy"
+	ReasonWorktreeRetained   = "worktree_retained"
+	ReasonWorktreeAddFailed  = "worktree_add_failed"
+	ReasonSparseCheckout     = "sparse_checkout"
+	ReasonUnsupported        = "unsupported_admission"
+	ReasonHostSlotPolicy     = "host_slot_policy"
+	ReasonSubmodules         = "submodules"
+	ReasonEnvFileDrift       = "env_file_drift"
+	ReasonConfigDrift        = "config_drift"
+	ReasonUnreachable        = "unreachable"
+	ReasonQuarantineBlocked  = "quarantine_blocked"
+	ReasonContended          = "contended"
+	ReasonSignaled           = "signaled"
+	ReasonExceedsWindow      = "exceeds_window"
+	ReasonCleanupUnconfirmed = "cleanup_unconfirmed"
+)
+
+// maxDrainAttemptLines bounds a request's drain attempt log («drain 한 번» 4.3).
+const maxDrainAttemptLines = 20
+
+// noteDrainAttempt appends one drain decision. A decision with the same reason
+// as the last line updates that line's time and count instead, so a request
+// held for hours keeps one line; the log keeps the latest 20 lines.
+func (r *QueueRequestRecord) noteDrainAttempt(at time.Time, reason string, env map[string]string) {
+	if n := len(r.DrainAttempts); n > 0 && r.DrainAttempts[n-1].Reason == reason {
+		last := &r.DrainAttempts[n-1]
+		last.At = at
+		last.Count = max(last.Count, 1) + 1
+		if env != nil {
+			last.Env = maps.Clone(env)
+		}
+		return
+	}
+	r.DrainAttempts = append(r.DrainAttempts, DrainAttempt{At: at, Reason: reason, Env: maps.Clone(env)})
+	if extra := len(r.DrainAttempts) - maxDrainAttemptLines; extra > 0 {
+		r.DrainAttempts = append([]DrainAttempt(nil), r.DrainAttempts[extra:]...)
+	}
+}
+
+// update changes one record under the exclusive store lock: one state change,
+// no other lock taken meanwhile. A record missing under the lock is a store
+// error, because the drain only changes records it has just read.
+func (s RequestStore) update(id string, change func(*QueueRequestRecord) error) (QueueRequestRecord, error) {
+	lock, err := s.lock(true)
+	if err != nil {
+		return QueueRequestRecord{}, err
+	}
+	defer releaseStoreLock(lock)
+	rec, err := s.readRecord(id)
+	if errors.Is(err, ErrUnknownRequest) {
+		return QueueRequestRecord{}, recordError(filepath.Join(s.Dir, id+".json"), errors.New("removed while the drain held the request"))
+	}
+	if err != nil {
+		return QueueRequestRecord{}, err
+	}
+	if err := change(&rec); err != nil {
+		return QueueRequestRecord{}, err
+	}
+	if err := s.writeRecord(rec); err != nil {
+		return QueueRequestRecord{}, err
+	}
+	return rec, nil
+}
+
+// drainNote is what a drain decision carries besides its reason: the head
+// config values of 4.2 («class·코어 수·입장 대기·실행 제한은 요청과 head 마다
+// 레코드에 남긴다») and HOME, PATH and XDG_CONFIG_HOME of the drain that read
+// them. Both are empty before the candidate's config was read.
+type drainNote struct {
+	Estimate *RequestEstimate
+	Env      map[string]string
+}
+
+func (n drainNote) apply(r *QueueRequestRecord, at time.Time, reason string) {
+	if n.Estimate != nil {
+		est := *n.Estimate
+		r.DrainEstimate = &est
+	}
+	r.noteDrainAttempt(at, reason, n.Env)
+}
+
+// noteAttempt records a drain decision that leaves the request pending.
+func (s RequestStore) noteAttempt(id, reason string, note drainNote, at time.Time) error {
+	_, err := s.update(id, func(r *QueueRequestRecord) error {
+		note.apply(r, at, reason)
+		return nil
+	})
+	return err
+}
+
+// markRunning takes a pending request out of the queue with the lease claim of
+// this attempt.
+func (s RequestStore) markRunning(id, claim string, note drainNote, at time.Time) (QueueRequestRecord, error) {
+	return s.update(id, func(r *QueueRequestRecord) error {
+		if r.State != RequestPending {
+			return storeError(fmt.Errorf("request %s is %s, not pending", id, r.State))
+		}
+		r.State, r.LeaseClaim, r.Reason = RequestRunning, claim, ""
+		note.apply(r, at, RequestRunning)
+		return nil
+	})
+}
+
+// revertPending returns a request the drain took out without a result: the
+// attempt count stays.
+func (s RequestStore) revertPending(id, reason string, note drainNote, at time.Time) error {
+	_, err := s.update(id, func(r *QueueRequestRecord) error {
+		r.State, r.LeaseClaim = RequestPending, ""
+		note.apply(r, at, reason)
+		return nil
+	})
+	return err
+}
+
+// drainResult is one outcome the drain records on a request.
+type drainResult struct {
+	State   string
+	Reason  string
+	Receipt string
+	// Counted adds the outcome to the attempt count.
+	Counted bool
+	Note    drainNote
+}
+
+// recordResult records a result. An unknown result under max_attempts
+// returns the request to pending with the same ID («`unknown` 과 시도 횟수»);
+// every other result, and unknown at the limit, is finished.
+func (s RequestStore) recordResult(id string, res drainResult, maxAttempts int, at time.Time) (QueueRequestRecord, error) {
+	return s.update(id, func(r *QueueRequestRecord) error {
+		applyResult(r, res, maxAttempts, at)
+		return nil
+	})
+}
+
+func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at time.Time) {
+	if res.Counted {
+		r.Attempts++
+	}
+	r.LeaseClaim, r.Reason, r.Receipt = "", res.Reason, res.Receipt
+	r.State = res.State
+	if r.State == RequestUnknown && r.Attempts < maxAttempts {
+		r.State = RequestPending
+	}
+	if !r.Live() {
+		r.FinishedAt = at
+	}
+	res.Note.apply(r, at, res.Reason)
+}
+
+// recoverLost is «drain 한 번» 3's first rule: a request still running from an
+// earlier drain is unknown with reason drain_lost, counted, and pending again
+// below max_attempts. With apply false nothing is written and the result is
+// what a real drain would record.
+func (s RequestStore) recoverLost(maxAttempts int, at time.Time, apply bool) ([]QueueRequestRecord, error) {
+	lock, err := s.lock(apply)
+	if err != nil || lock == nil {
+		return nil, err
+	}
+	defer releaseStoreLock(lock)
+	records, err := s.readAll()
+	if err != nil {
+		return nil, err
+	}
+	var lost []QueueRequestRecord
+	for _, r := range records {
+		if r.State != RequestRunning {
+			continue
+		}
+		applyResult(&r, drainResult{State: RequestUnknown, Reason: ReasonDrainLost, Counted: true}, maxAttempts, at)
+		if apply {
+			if err := s.writeRecord(r); err != nil {
+				return lost, err
+			}
+		}
+		lost = append(lost, r)
+	}
+	return lost, nil
+}
+
+// purgeFinished removes finished records whose retention has passed since
+// FinishedAt (RequestedAt for a record without one). Pair files under
+// drain/worktrees are not records and stay. With apply false it only counts.
+func (s RequestStore) purgeFinished(retention time.Duration, now time.Time, apply bool) (int, error) {
+	lock, err := s.lock(apply)
+	if err != nil || lock == nil {
+		return 0, err
+	}
+	defer releaseStoreLock(lock)
+	records, err := s.readAll()
+	if err != nil {
+		return 0, err
+	}
+	purged := 0
+	for _, r := range records {
+		if r.Live() {
+			continue
+		}
+		finished := r.FinishedAt
+		if finished.IsZero() {
+			finished = r.RequestedAt
+		}
+		if now.Sub(finished) <= retention {
+			continue
+		}
+		if apply {
+			if err := os.Remove(filepath.Join(s.Dir, r.ID+".json")); err != nil {
+				return purged, storeError(err)
+			}
+		}
+		purged++
+	}
+	return purged, nil
+}

@@ -93,8 +93,14 @@ type QueueRequestRecord struct {
 	// EnvFiles are the env_file declarations in declaration order.
 	EnvFiles []RequestEnvFile `json:"env_files"`
 	// Estimate is what the requester's working-copy config declared.
-	Estimate      RequestEstimate `json:"estimate"`
-	DrainAttempts []DrainAttempt  `json:"drain_attempts"`
+	Estimate RequestEstimate `json:"estimate"`
+	// DrainEstimate is what the drain read from the head config (dva TASK-639
+	// «drain 한 번» 4.2); it takes precedence over Estimate in the filter.
+	DrainEstimate *RequestEstimate `json:"drain_estimate,omitempty"`
+	DrainAttempts []DrainAttempt   `json:"drain_attempts"`
+	// FinishedAt is when the request reached a finished state; retention
+	// counts from it.
+	FinishedAt time.Time `json:"finished_at,omitzero"`
 }
 
 // RequestEnvFile is one env_file declaration: the literal path L (absolute,
@@ -125,6 +131,11 @@ type RequestEstimate struct {
 type DrainAttempt struct {
 	At     time.Time `json:"at"`
 	Reason string    `json:"reason"`
+	// Count is how many drain decisions in a row had Reason, absent for one.
+	Count int `json:"count,omitempty"`
+	// Env is HOME, PATH and XDG_CONFIG_HOME of the drain that read the head
+	// config, which user-level config and ci-budgets.yml come from.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // Live reports whether the request still waits for or holds a run.

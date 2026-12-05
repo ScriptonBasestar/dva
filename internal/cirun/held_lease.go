@@ -37,6 +37,8 @@ func applyWorkerTotal(opts *Options, total int) {
 		return
 	}
 	opts.Profile.MaxParallel = min(opts.Profile.MaxParallel, total)
-	perStep := max(1, total/min(opts.Profile.MaxParallel, len(opts.Profile.Steps)))
+	// ResolveCIProfile defaults max_parallel to 1; a hand-built profile may
+	// leave it 0, which must not divide by zero.
+	perStep := max(1, total/max(1, min(opts.Profile.MaxParallel, len(opts.Profile.Steps))))
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_WORKER_LIMIT", fmt.Sprint(perStep))
 }

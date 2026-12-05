@@ -41,11 +41,16 @@ type Schedule struct {
 	Retention        string           `json:"retention"`
 	MaxAttempts      int              `json:"max_attempts"`
 
-	location *time.Location
-	grace    time.Duration
-	tryWait  time.Duration
-	windows  []window
+	location  *time.Location
+	grace     time.Duration
+	tryWait   time.Duration
+	retention time.Duration
+	windows   []window
 }
+
+// RetentionPeriod is the parsed retention: how long a finished request record
+// stays before a drain purges it.
+func (s *Schedule) RetentionPeriod() time.Duration { return s.retention }
 
 // ScheduleWindow is one wall-clock window. Start is inclusive, end exclusive;
 // an end at or before the start continues into the next day.
@@ -164,7 +169,7 @@ func (s *Schedule) validate() error {
 		}
 		durations[name] = &d
 	}
-	s.grace, s.tryWait = *durations["grace"], *durations["try_wait"]
+	s.grace, s.tryWait, s.retention = *durations["grace"], *durations["try_wait"], *durations["retention"]
 	if s.grace < minScheduleGrace {
 		return fmt.Errorf("grace must be at least %s", minScheduleGrace)
 	}
