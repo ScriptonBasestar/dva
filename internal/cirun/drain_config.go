@@ -55,9 +55,10 @@ func skipWith(reason string, err error) *drainSkip { return &drainSkip{Reason: r
 // readDrainConfig reads the head config of rec in the work tree wt the way
 // `dva ci` does, without the package-global config, DVA_FILE or a change of
 // the working directory. The checks run in one order, so a request that two
-// rules refuse always carries the first: config_error, admission_required,
-// unsupported_admission, host_slot_policy, config_outside_head,
-// config_drift, submodules, env_file_drift, exceeds_queue_share. The returned
+// rules refuse always carries the first: config_error finding the file,
+// config_drift, config_error loading it, admission_required,
+// unsupported_admission, host_slot_policy, config_outside_head, submodules,
+// env_file_drift, exceeds_queue_share. The returned
 // estimate is set once the profile declares admission, skipped or not, so the
 // record keeps the head's values for the next filter.
 func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, policy resourceadmission.Policy) (drainConfig, *RequestEstimate, *drainSkip) {
@@ -70,6 +71,11 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 	file, err := config.DiscoverFile(start)
 	if err != nil {
 		return dc, nil, skipWith(ReasonConfigError, err)
+	}
+	// The found file is compared before it is loaded: an ancestor dva.yml
+	// outside the tree is config_drift, whatever loading it would say.
+	if want := filepath.Join(top, filepath.FromSlash(rec.ConfigPath)); file != want {
+		return dc, nil, skipWith(ReasonConfigDrift, fmt.Errorf("the head config is %s, the request's was %s", file, want))
 	}
 	c, err := config.Load(start, config.ForCI(), config.FromFile(file))
 	if err != nil {
@@ -105,9 +111,6 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 	}
 	if err := configInsideTop(top, file, c.Modules); err != nil {
 		return dc, estimate, skipWith(ReasonConfigOutsideHead, err)
-	}
-	if want := filepath.Join(top, filepath.FromSlash(rec.ConfigPath)); file != want {
-		return dc, estimate, skipWith(ReasonConfigDrift, fmt.Errorf("the head config is %s, the request's was %s", file, want))
 	}
 	kind, err := headObjectKind(ctx, top, rec.Head, ".gitmodules")
 	if err != nil {

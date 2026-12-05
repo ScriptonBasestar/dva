@@ -250,11 +250,16 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 	if d.state, err = stateDirectory(d.paths.State); err != nil {
 		return d.stop(DrainConfigError, err)
 	}
-	if err := os.MkdirAll(d.state, 0o700); err != nil {
-		return d.stop(DrainConfigError, err)
-	}
-	if d.receipts, err = canonicalPath(d.state); err != nil {
-		return d.stop(DrainConfigError, err)
+	// --dry-run takes only the drain lock («drain 한 번» 1): it takes no
+	// flight lock and reads no receipt, so the CI state directory is left as
+	// it is.
+	if !opts.DryRun {
+		if err := os.MkdirAll(d.state, 0o700); err != nil {
+			return d.stop(DrainConfigError, err)
+		}
+		if d.receipts, err = canonicalPath(d.state); err != nil {
+			return d.stop(DrainConfigError, err)
+		}
 	}
 	d.env = drainEnvNote()
 	return d.run(ctx)
@@ -288,6 +293,14 @@ func (d *drainer) retain(r DrainRetained) {
 	}
 	d.retainedAt[r.Path] = len(d.retained)
 	d.retained = append(d.retained, r)
+}
+
+// retainedReason is the reason path was first retained with, or "".
+func (d *drainer) retainedReason(path string) string {
+	if i, ok := d.retainedAt[path]; ok {
+		return d.retained[i].Reason
+	}
+	return ""
 }
 
 // stop ends the drain with state. A retained path turns a 0 stop into

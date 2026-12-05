@@ -5,8 +5,10 @@ package cirun
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func submitTestRecord(t *testing.T, s RequestStore, key string) QueueRequestRecord {
@@ -21,16 +23,34 @@ func submitTestRecord(t *testing.T, s RequestStore, key string) QueueRequestReco
 func TestNoteDrainAttemptDedupesAndCaps(t *testing.T) {
 	var r QueueRequestRecord
 	at := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)
-	r.noteDrainAttempt(at, "load_high", nil)
-	r.noteDrainAttempt(at.Add(time.Minute), "load_high", map[string]string{"HOME": "/h"})
+	r.noteDrainAttempt(at, "load_high", "", nil)
+	r.noteDrainAttempt(at.Add(time.Minute), "load_high", "", map[string]string{"HOME": "/h"})
 	if len(r.DrainAttempts) != 1 || r.DrainAttempts[0].Count != 2 || !r.DrainAttempts[0].At.Equal(at.Add(time.Minute)) || r.DrainAttempts[0].Env["HOME"] != "/h" {
 		t.Fatalf("same reason must update one line: %+v", r.DrainAttempts)
 	}
 	for i := range 30 {
-		r.noteDrainAttempt(at, string(rune('a'+i%2))+"x", nil)
+		r.noteDrainAttempt(at, string(rune('a'+i%2))+"x", "", nil)
 	}
 	if len(r.DrainAttempts) != maxDrainAttemptLines {
 		t.Fatalf("attempt log holds %d lines, want %d", len(r.DrainAttempts), maxDrainAttemptLines)
+	}
+}
+
+// An attempt's detail is kept with its reason, replaced on a repeat, and
+// bounded to maxDrainAttemptDetail bytes without splitting a rune.
+func TestNoteDrainAttemptDetailIsBounded(t *testing.T) {
+	var r QueueRequestRecord
+	at := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)
+	r.noteDrainAttempt(at, ReasonWorktreeRetained, "first", nil)
+	r.noteDrainAttempt(at, ReasonWorktreeRetained, "second", nil)
+	if len(r.DrainAttempts) != 1 || r.DrainAttempts[0].Detail != "second" {
+		t.Fatalf("detail = %+v", r.DrainAttempts)
+	}
+	long := strings.Repeat("가", maxDrainAttemptDetail)
+	r.noteDrainAttempt(at, ReasonFlightBusy, long, nil)
+	got := r.DrainAttempts[len(r.DrainAttempts)-1].Detail
+	if len(got) > maxDrainAttemptDetail || !utf8.ValidString(got) || !strings.HasPrefix(long, got) || got == "" {
+		t.Fatalf("bounded detail: %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }
 

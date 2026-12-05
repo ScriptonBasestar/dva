@@ -111,6 +111,11 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 			reason = err.Error()
 		}
 		d.retain(DrainRetained{Path: tree, Reason: reason})
+		// The attempt line carries why the path is kept: a recovery receipt
+		// step 3 could not read, the claim's state, or this Lstat error.
+		if why := d.retainedReason(tree); why != ReasonWorktreeRetained {
+			note.Detail = why
+		}
 		return d.hold(rec, ReasonWorktreeRetained, note)
 	}
 	// The filter: the record's values decide without a tree, except a heavy
@@ -214,13 +219,15 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		if lockContended(err) {
 			return d.hold(rec, ReasonFlightBusy, note)
 		}
-		return stopWith(DrainJoinCheckError, err)
+		// The flight lock is CI state on disk; only the join decision
+		// below is join_check_error.
+		return stopWith(DrainStoreError, fmt.Errorf("take flight lock: %w", err))
 	}
 	defer releaseLock(flight)
 	root, err := canonicalPath(dc.opts.Root)
 	if err != nil {
 		d.removeTree(ctx, h)
-		return stopWith(DrainJoinCheckError, fmt.Errorf("canonicalize ci root: %w", err))
+		return stopWith(DrainConfigError, fmt.Errorf("canonicalize ci root: %w", err))
 	}
 	joined, ok, err := joinFlight(ctx, flight, root, dc.opts, profileDigest, rec.RequestedAt, drainRekey(rec, dc.envFiles), rec.Key)
 	if err != nil {
@@ -236,7 +243,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	}
 	if err := writeFlight(flight, flightRecord{State: "pending"}); err != nil {
 		d.removeTree(ctx, h)
-		return stopWith(DrainJoinCheckError, err)
+		return stopWith(DrainStoreError, err)
 	}
 	heavy := dc.class == "heavy"
 	lease, state, err := d.admit(ctx, heavy, dc)

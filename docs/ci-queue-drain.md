@@ -28,17 +28,21 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
    걸리면 `load_high`로 멈춘다.
 3. 요청마다 공통 디렉터리로 정한 `HostRoot()/drain/worktrees/<h>`에 head의 작업 트리를 새로
    만든다. 같은 경로에 지우지 못한 트리가 있으면 요청은 `pending`으로 두고 `worktree_retained`를
-   기록한다. head를 찾지 못하면 `unreachable`, sparse-checkout이면 `sparse_checkout`으로
+   기록한다. 그 시도 기록의 `detail`에는 트리를 남긴 까닭(읽지 못한 복구 영수증의 오류 등)이 512바이트
+   까지 남는다. head를 찾지 못하면 `unreachable`, sparse-checkout이면 `sparse_checkout`으로
    `skipped`, `worktree add`가 실패하면(LFS 내용을 받지 못한 경우 포함) 시도 횟수 안의 `unknown`
    (`worktree_add_failed`)이다.
 4. 작업 트리의 head 설정을 읽는다. 아래 순서로 처음 걸린 규칙 하나로 `skipped`가 된다.
-   `config_error`, `admission_required`(`admission` 블록 없음), `unsupported_admission`(OCI 또는
+   `config_error`(설정 파일을 찾지 못함), `config_drift`(찾은 설정 파일이 요청 때와 다름, 작업
+   트리 밖 조상의 `dva.yml` 포함. 파일을 읽기 전에 본다), `config_error`(읽기 오류),
+   `admission_required`(`admission` 블록 없음), `unsupported_admission`(OCI 또는
    `child_ci` 단계), `host_slot_policy`(heavy와 `max_heavy` 1이 아닌 `host_slot`),
-   `config_outside_head`, `config_drift`(찾은 설정 파일이 요청 때와 다름), `submodules`,
+   `config_outside_head`, `submodules`,
    `env_file_drift`(요청자 작업 트리의 env 파일이 요청 때와 다름), `exceeds_queue_share`.
 5. 같은 열쇠의 flight 잠금을 기다리지 않고 잡는다. 동기 `--queue --wait` leader가 잡고 있으면
    `flight_busy`로 두고 다음 요청으로 간다. 그 leader가 끝낸 `done` 기록을 받을 수 있으면 실행하지
-   않고 그 결과(`joined`)를 기록한다. 받는 판정이 오류면 `join_check_error`(3)로 멈춘다.
+   않고 그 결과(`joined`)를 기록한다. 받는 판정이 오류면 `join_check_error`(3)로 멈춘다. flight
+   잠금 파일을 열거나 쓰지 못하면 `store_error`(5), 실행 root를 풀지 못하면 `config_error`(2)다.
 6. 대기열 몫(`queue` pool) lease를 drain이 직접 잡고, claim ID를 짝 파일과 레코드에 남긴 뒤
    그 lease로 실행한다(`HeldLease`). 실행 안에서 프로필 입장과 `host_slot` 입장은 다시 하지 않는다.
    영수증에는 `request`와 `held` 입장이 남고, 같은 열쇠의 flight 기록에 `done`과 영수증 절대
@@ -83,7 +87,8 @@ drain은 멈출 때 문서 하나를 표준 출력에 낸다(`--json`이면 JSON
 
 ## `--dry-run`
 
-전역 `--dry-run`은 drain.lock만 잡는다. 레코드, lease, 작업 트리, flight 기록을 바꾸지 않는다.
+전역 `--dry-run`은 drain.lock만 잡는다. 만드는 것은 `HostRoot()/drain/`, `drain/worktrees/`와
+`drain.lock`뿐이고 CI 상태 디렉터리는 만들지 않는다. 레코드, lease, 작업 트리, flight 기록을 바꾸지 않는다.
 실제 실행이 남길 경로만 `retained`에 보이고 그에 따른 `stop_reason`을 낸다. `candidates`에는
 `pending` 요청마다 레코드에 남은 class·입장 대기·실행 제한으로 낸 판정(`start`, `limit_unknown`,
 `exceeds_window`, `worktree_retained`, 창의 보류 이유)이 실린다.

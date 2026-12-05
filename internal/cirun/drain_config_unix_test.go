@@ -136,6 +136,34 @@ func TestReadDrainConfigAncestorConfigIsDrift(t *testing.T) {
 	wantDrainSkip(t, skip, ReasonConfigDrift)
 }
 
+// An ancestor dva.yml outside the work tree is config_drift before anything
+// reads it: neither a file that does not load (config_error) nor a profile
+// without admission and with a light host_slot step (admission_required,
+// host_slot_policy) nor a file outside the head (config_outside_head) wins.
+func TestReadDrainConfigAncestorOutsideTheTreeIsDriftFirst(t *testing.T) {
+	admission := "      admission:\n        class: heavy\n        priority: normal\n        wait_timeout: 10s\n"
+	for name, content := range map[string]string{
+		"does not load": "ci: [unclosed\n",
+		"no admission and host_slot": strings.Replace(strings.Replace(intakeConfig, admission, "", 1),
+			"          run: \"true\"\n", "          run: \"true\"\n          host_slot: true\n", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newIntakeFixture(t, nil)
+			rec := f.recorded(t, IntakeRequest{})
+			tree := drainTree(t, rec)
+			if err := os.Remove(filepath.Join(tree, config.FileName)); err != nil {
+				t.Fatal(err)
+			}
+			writeIntakeFile(t, filepath.Join(filepath.Dir(tree), config.FileName), content)
+			_, estimate, skip := readDrainConfig(context.Background(), rec, tree, drainTestPolicy())
+			wantDrainSkip(t, skip, ReasonConfigDrift)
+			if estimate != nil {
+				t.Fatalf("a drifted config must not give an estimate: %+v", estimate)
+			}
+		})
+	}
+}
+
 func TestReadDrainConfigSubmodulesAreSkipped(t *testing.T) {
 	f := newIntakeFixture(t, map[string]string{".gitmodules": "[submodule \"x\"]\n\tpath = x\n\turl = ./x\n"})
 	rec := f.recorded(t, IntakeRequest{})

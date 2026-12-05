@@ -133,6 +133,10 @@ type DrainAttempt struct {
 	Reason string    `json:"reason"`
 	// Count is how many drain decisions in a row had Reason, absent for one.
 	Count int `json:"count,omitempty"`
+	// Detail is the error behind Reason when there is one, for example the
+	// recovery receipt a retained tree could not be read through; at most
+	// maxDrainAttemptDetail bytes.
+	Detail string `json:"detail,omitempty"`
 	// Env is HOME, PATH and XDG_CONFIG_HOME of the drain that read the head
 	// config, which user-level config and ci-budgets.yml come from.
 	Env map[string]string `json:"env,omitempty"`

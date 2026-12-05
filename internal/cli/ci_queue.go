@@ -260,6 +260,9 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 		fmt.Fprintf(&text, "\nprofile %s head %s root %s attempts %d", rec.Profile, rec.Head, rec.Root, rec.Attempts)
 		for _, a := range rec.DrainAttempts {
 			fmt.Fprintf(&text, "\ndrain %s %s", a.At.Format(time.RFC3339), a.Reason)
+			if a.Detail != "" {
+				fmt.Fprintf(&text, ": %s", a.Detail)
+			}
 		}
 		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{rec, 0}, text.String(), 0)
 	case errors.Is(err, cirun.ErrUnknownRequest):

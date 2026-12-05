@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+	"unicode/utf8"
 )
 
 // Drain reasons recorded on a request (dva TASK-639). The per-outcome table of
@@ -34,20 +35,38 @@ const (
 // maxDrainAttemptLines bounds a request's drain attempt log («drain 한 번» 4.3).
 const maxDrainAttemptLines = 20
 
+// maxDrainAttemptDetail bounds one attempt line's Detail, so an error text
+// cannot grow a record without limit.
+const maxDrainAttemptDetail = 512
+
+// boundDetail cuts detail to maxDrainAttemptDetail bytes on a rune boundary.
+func boundDetail(detail string) string {
+	if len(detail) <= maxDrainAttemptDetail {
+		return detail
+	}
+	cut := maxDrainAttemptDetail
+	for cut > 0 && !utf8.RuneStart(detail[cut]) {
+		cut--
+	}
+	return detail[:cut]
+}
+
 // noteDrainAttempt appends one drain decision. A decision with the same reason
-// as the last line updates that line's time and count instead, so a request
-// held for hours keeps one line; the log keeps the latest 20 lines.
-func (r *QueueRequestRecord) noteDrainAttempt(at time.Time, reason string, env map[string]string) {
+// as the last line updates that line's time, count and detail instead, so a
+// request held for hours keeps one line; the log keeps the latest 20 lines.
+func (r *QueueRequestRecord) noteDrainAttempt(at time.Time, reason, detail string, env map[string]string) {
+	detail = boundDetail(detail)
 	if n := len(r.DrainAttempts); n > 0 && r.DrainAttempts[n-1].Reason == reason {
 		last := &r.DrainAttempts[n-1]
 		last.At = at
 		last.Count = max(last.Count, 1) + 1
+		last.Detail = detail
 		if env != nil {
 			last.Env = maps.Clone(env)
 		}
 		return
 	}
-	r.DrainAttempts = append(r.DrainAttempts, DrainAttempt{At: at, Reason: reason, Env: maps.Clone(env)})
+	r.DrainAttempts = append(r.DrainAttempts, DrainAttempt{At: at, Reason: reason, Detail: detail, Env: maps.Clone(env)})
 	if extra := len(r.DrainAttempts) - maxDrainAttemptLines; extra > 0 {
 		r.DrainAttempts = append([]DrainAttempt(nil), r.DrainAttempts[extra:]...)
 	}
@@ -85,6 +104,8 @@ func (s RequestStore) update(id string, change func(*QueueRequestRecord) error) 
 type drainNote struct {
 	Estimate *RequestEstimate
 	Env      map[string]string
+	// Detail is the attempt line's Detail.
+	Detail string
 }
 
 func (n drainNote) apply(r *QueueRequestRecord, at time.Time, reason string) {
@@ -92,7 +113,7 @@ func (n drainNote) apply(r *QueueRequestRecord, at time.Time, reason string) {
 		est := *n.Estimate
 		r.DrainEstimate = &est
 	}
-	r.noteDrainAttempt(at, reason, n.Env)
+	r.noteDrainAttempt(at, reason, n.Detail, n.Env)
 }
 
 // noteAttempt records a drain decision that leaves the request pending.
