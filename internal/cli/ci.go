@@ -95,7 +95,9 @@ var ciCmd = &cobra.Command{
 			}
 		}
 		// The asynchronous intake starts no step, so it is never handed to the
-		// supervisor and spends no budget.
+		// supervisor and spends no budget. `dva ci queue drain` is a subcommand
+		// whose RunE never reaches this branch, and it refuses DVA_CI_SUPERVISOR
+		// itself: the drain sets its own bounds per request (dva TASK-639).
 		intake := ciQueue && !cmd.Flags().Changed("wait")
 		if supervisor, configured := os.LookupEnv(ciSupervisorEnv); configured && !dryRun && !ciLookup && !ciPlan && !intake {
 			if !filepath.IsAbs(supervisor) {

@@ -271,14 +271,15 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 	}
 }
 
-// ciQueueCmd groups the queue's read-only queries. list and show read request
-// records only, and window reads only the schedule, the policy and the host
-// load: no project config, no lease, no worktree, no wait. An unknown
-// subcommand (such as the drain, which belongs to dva TASK-639) is an error.
+// ciQueueCmd groups the queue's commands. list and show read request records
+// only, and window reads only the schedule, the policy and the host load: no
+// project config, no lease, no worktree, no wait. drain (dva TASK-639) is the
+// one that runs requests. There is no command that waits for a request ID; an
+// unknown subcommand is an error.
 var ciQueueCmd = &cobra.Command{
 	Use:   "queue",
-	Short: "Inspect asynchronous CI requests queued with dva ci --queue and the queue window",
-	Long:  "Read the host's queued CI request records (list, show) or ask the CI schedule whether a queued job may start now (window). These read-only queries do not load project configuration, change request state or leases, or start checks.",
+	Short: "Inspect and drain asynchronous CI requests queued with dva ci --queue",
+	Long:  "Read the host's queued CI request records (list, show), ask the CI schedule whether a queued job may start now (window), or run the pending requests once (drain). list, show and window do not load project configuration, change request state or leases, or start checks.",
 }
 
 func init() {
