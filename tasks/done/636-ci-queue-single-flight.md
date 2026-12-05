@@ -5,7 +5,10 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: review
+status: done
+delivered-by: e59036e4
+quality-review: pass
+quality-review-evidence: "card ## Review Attempts 1 (Grok 4.7 separate session, VERDICT: PASS, v3 independent-ai-review on e59036e4)"
 created: 2026-12-04
 ---
 
@@ -96,14 +99,35 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
 
 ## Completion Criteria
 
-- [ ] `--queue`·`--wait`·`--schedule` 플래그가 있다 | verify: `/usr/bin/grep -q 'DurationVar(&ciWait, "wait"' internal/cli/ci.go`
-- [ ] `--wait` 없는 `--queue`는 TASK-635를 가리키며 거부한다 | verify: `/usr/bin/grep -q 'asynchronous queue (dva TASK-635)' internal/cli/ci.go`
-- [ ] 대기열 진입 조건 거절이 구현된다 | verify: `/usr/bin/grep -q 'requires profile %q to declare admission' internal/cirun/queue.go`
-- [ ] 실행 창 판정이 공유 함수다 | verify: `/usr/bin/grep -q 'func (s \*Schedule) Gate(' internal/cirun/schedule.go`
-- [ ] 요청 키에 root 절대 경로가 없고 env_file 내용이 들어간다 | verify: `/usr/bin/grep -q 'state.Digest = hex.EncodeToString' internal/cirun/requestkey.go`
-- [ ] 받는 시점에 입력 digest를 다시 잰다 | verify: `/usr/bin/grep -q 'now.Before != r.Attestation.Before' internal/cirun/queue.go`
-- [ ] 도착 전에 끝난 실행은 받지 않는다 | verify: `/usr/bin/grep -q 'r.FinishedAt.Before(arrived)' internal/cirun/queue.go`
-- [ ] 대기열 문서와 색인이 있다 | verify: `/usr/bin/grep -q '(ci-queue.md)' docs/README.md`
-- [ ] busy 문단이 `--queue --wait`를 가리킨다 | verify: `/usr/bin/grep -q 'queue --wait' docs/53-ci-profiles.md`
-- [ ] CHANGELOG에 적힌다 | verify: `/usr/bin/grep -q 'dva ci <profile> --queue --wait <max>' CHANGELOG.md`
-- [ ] 시험이 통과한다 | verify: human — `go test ./internal/cirun/ ./internal/cli/ ./internal/config/ ./internal/resourceadmission/` 실행 기록을 확인한다
+- [x] `--queue`·`--wait`·`--schedule` 플래그가 있다 | verify: `/usr/bin/grep -q 'DurationVar(&ciWait, "wait"' internal/cli/ci.go` (observed 2026-12-05)
+- [x] `--wait` 없는 `--queue`는 TASK-635를 가리키며 거부한다 | verify: `/usr/bin/grep -q 'asynchronous queue (dva TASK-635)' internal/cli/ci.go` (observed 2026-12-05)
+- [x] 대기열 진입 조건 거절이 구현된다 | verify: `/usr/bin/grep -q 'requires profile %q to declare admission' internal/cirun/queue.go` (observed 2026-12-05)
+- [x] 실행 창 판정이 공유 함수다 | verify: `/usr/bin/grep -q 'func (s \*Schedule) Gate(' internal/cirun/schedule.go` (observed 2026-12-05)
+- [x] 요청 키에 root 절대 경로가 없고 env_file 내용이 들어간다 | verify: `/usr/bin/grep -q 'state.Digest = hex.EncodeToString' internal/cirun/requestkey.go` (observed 2026-12-05)
+- [x] 받는 시점에 입력 digest를 다시 잰다 | verify: `/usr/bin/grep -q 'now.Before != r.Attestation.Before' internal/cirun/queue.go` (observed 2026-12-05)
+- [x] 도착 전에 끝난 실행은 받지 않는다 | verify: `/usr/bin/grep -q 'r.FinishedAt.Before(arrived)' internal/cirun/queue.go` (observed 2026-12-05)
+- [x] 대기열 문서와 색인이 있다 | verify: `/usr/bin/grep -q '(ci-queue.md)' docs/README.md` (observed 2026-12-05)
+- [x] busy 문단이 `--queue --wait`를 가리킨다 | verify: `/usr/bin/grep -q 'queue --wait' docs/53-ci-profiles.md` (observed 2026-12-05)
+- [x] CHANGELOG에 적힌다 | verify: `/usr/bin/grep -q 'dva ci <profile> --queue --wait <max>' CHANGELOG.md` (observed 2026-12-05)
+- [x] 시험이 통과한다 | verify: human — `go test ./internal/cirun/ ./internal/cli/ ./internal/config/ ./internal/resourceadmission/` 실행 기록을 확인한다
+
+## Review Attempts
+
+### 1. 2026-12-04 — reviewer: Grok 4.7 별도 세션(`grok:01a24213-a576-7922-aa30-c7727e819ff6`), executor: 실행 `ci-single-flight`(e59036e4)
+
+- head `e59036e4`(base `5edfcff6`)에 대해 VERDICT: PASS, BLOCKING 없음. v3 `independent-ai-review` 증거로
+  기록했고 `run-finish`가 그 증거로 develop에 통합했다. 앞선 리뷰 1–5차의 지적과 반영은 위 «변경» 에 있다.
+- 2026-12-05 종결 확인(develop `6a1d335c`, 0.5.3 준비 커밋):
+  - grep 기준 10개를 다시 실행해 모두 통과했다.
+  - `DVA_CI_FRESH=1 dva ci core`(대기열 없이, 집중 시간대 실행은 사용자 허용): 정적 단계 8개 통과.
+    test 단계에서 `internal/cirun` 이 FAIL했다. 실패는 host slot 시험 3개
+    (`TestHostBridgeQueueWaitSeparateFromExecutionTimeout`, `TestHostSlotWaitExcludedFromStepTimeout`,
+    `host_slot_test.go:277` 직렬 reuse)뿐이고 모두 100ms·1s 단계 예산 안의 `context deadline exceeded` 다
+    (load 10–27). 실행은 프로필 timeout 10분에 걸려 끝났다.
+  - 첫 시험은 이 카드 이전 커밋 `5edfcff6` 에서도 5회 중 2회 실패했다(load 27). 이 카드는 host slot 시험
+    파일을 고치지 않았고, `resourceadmission/policy.go` 변경은 동작이 같은 `ReadHostFile` 추출이다.
+    ISSUE-627 과 같은 부류의 기존 부하 의존 실패로 본다.
+  - `go test ./internal/cli/ ./internal/config/ ./internal/resourceadmission/ -count=1` 은 통과했다.
+  - 사용자가 2026-12-05 cirun 의 위 기존 실패를 이번 한정으로 수용했다(선택 «a»). 그래서 마지막 기준을
+    체크했다. 부하 의존 시험 정리는 후보로만 보고했다(dva 의 발견 기록 경로가 선언되지 않음).
+- 다음 전환: done.
