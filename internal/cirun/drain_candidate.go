@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -402,11 +403,15 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 // drainRunSettled reports whether the run ended on its own result. Run
 // settles a receipt as canceled or timed_out whenever its context is done by
 // then, so succeeded, failed or skipped means the watchdog's cut, if any,
-// came after the run had finished and did not end it.
+// came after the run had finished and did not end it. A failed log close
+// also settles failed after a cut, so failed with a canceled step is not
+// settled: only a done context cancels a step.
 func drainRunSettled(report Report) bool {
 	switch report.Status {
-	case "succeeded", "failed", "skipped":
+	case "succeeded", "skipped":
 		return true
+	case "failed":
+		return !slices.ContainsFunc(report.Steps, func(s StepReport) bool { return s.Status == "canceled" })
 	}
 	return false
 }

@@ -103,6 +103,30 @@ func TestDrainAdmissionStopsBetweenAttempts(t *testing.T) {
 	}
 }
 
+// A receipt settles on the run's own result unless its context was done:
+// canceled and timed_out never, failed only without a canceled step.
+func TestDrainRunSettled(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		step   string
+		want   bool
+	}{
+		{"succeeded", "succeeded", true},
+		{"skipped", "skipped", true},
+		{"failed", "failed", true},
+		{"failed", "timed_out", true},
+		{"failed", "canceled", false},
+		{"canceled", "canceled", false},
+		{"timed_out", "timed_out", false},
+		{"stale", "succeeded", false},
+	} {
+		r := Report{Status: tc.status, Steps: []StepReport{{Name: "unit", Status: tc.step}}}
+		if got := drainRunSettled(r); got != tc.want {
+			t.Errorf("%s with a %s step: settled %v, want %v", tc.status, tc.step, got, tc.want)
+		}
+	}
+}
+
 // A run that settled on its own result before the watchdog's cut landed is
 // recorded by that result: the cut after the run returned is not its cause.
 func TestDrainWatchdogAfterTheRunSettled(t *testing.T) {
