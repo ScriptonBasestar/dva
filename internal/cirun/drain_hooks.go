@@ -121,11 +121,16 @@ func drainRefusal(s *Schedule, now time.Time, heavy bool, limit time.Duration, h
 	if g.Start {
 		return "", ""
 	}
-	if heavy && (g.Mode == modeFocus || now.Add(limit).After(s.NextFocusStart(now))) {
+	// A sample with no load and no swap passes every host check, so Gate
+	// refusing it is the window's refusal.
+	if !s.Gate(now, heavy, limit, drainCalmHost).Start {
 		return DrainContended, g.Reason
 	}
 	return DrainLoadHigh, g.Reason
 }
+
+// drainCalmHost is a host sample every host check of Gate accepts.
+var drainCalmHost = HostSample{CPUs: 1}
 
 // drainRecheck is the re-check right after the lease is held and the claim
 // recorded («입장»): Gate with R, since admission is over and the run starts

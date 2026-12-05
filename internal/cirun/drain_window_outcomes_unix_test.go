@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
@@ -84,6 +85,30 @@ func TestDrainWatchdogCutsAtTheFocusWindow(t *testing.T) {
 				t.Fatalf("record = %+v", rec)
 			}
 		})
+	}
+}
+
+// A heavy profile longer than every room in the next seven days (18h against
+// the 17h KST night) passes the filter and ends at 4.3 as skipped
+// exceeds_window, not held: the drain stops idle without running it.
+func TestDrainExceedsWindowIsSkipped(t *testing.T) {
+	long := strings.Replace(intakeConfig, "timeout: 1m\n      admission:", "timeout: 18h\n      admission:", 1)
+	if long == intakeConfig {
+		t.Fatal("fixture lacks the heavy profile timeout")
+	}
+	d := newDrainFixtureWith(t, map[string]string{config.FileName: long})
+	d.stubRun(t, "succeeded", false)
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainIdle || doc.Processed.Skipped != 1 || d.runCalls != 0 {
+		t.Fatalf("document = %+v, runs %d", doc, d.runCalls)
+	}
+	if rec := d.record(t); rec.State != RequestSkipped || rec.Reason != ReasonExceedsWindow || rec.Attempts != 0 {
+		t.Fatalf("record = %+v", rec)
+	}
+	for _, e := range d.treeEntries(t) {
+		if e.IsDir() {
+			t.Fatalf("tree %s left after exceeds_window", e.Name())
+		}
 	}
 }
 
