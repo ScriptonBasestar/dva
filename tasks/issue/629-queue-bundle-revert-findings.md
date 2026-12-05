@@ -15,7 +15,9 @@ created: 2026-12-06
 
 ## Summary
 
-TASK-637–640 묶음을 통합했다가 되돌리면서 범위 밖이라 남긴 결함 세 가지(F1–F3)와 제안 하나(F4)를 모았다.
+TASK-637–640 묶음을 통합했다가 되돌리면서 범위 밖이라 남긴 결함 두 가지(F1, F2), 리뷰 NIT 3건(F3),
+제안 하나(F4)를 모았다. F3 은 재착지 실행(`dev/claude/mst/fix/queue-reland`)에서 고쳤다. 카드 유형
+`bug` 는 F1·F2 를 따른 것이고, F4 는 결함이 아니다.
 
 ## 소유권 — 이 저장소
 
@@ -35,10 +37,11 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - `tools/internal/cimetrics/run.go:113` 이 `cmd.WaitDelay = 100 * time.Millisecond` 를 둔다.
   Go `os/exec` 의 WaitDelay 타이머는 컨텍스트가 끝날 때뿐 아니라 `Wait` 가 자식의 종료를 본 때에도
   시작한다. 자식이 끝난 뒤 파이프 복사가 100ms 안에 끝나지 않으면 `exec.ErrWaitDelay` 가 난다.
-- 관측: 브랜치 CI run 47545048425(되돌림 커밋의 선언을 보태기 전 head 85a707f1, 트리는 run 47486580437 에서 초록이던 98079092 와
-  같음)에서 `TestMetricsCompletedCheckWinsLaterCancellation` 이
+- 관측: 브랜치 CI run 47545048425 에서 `TestMetricsCompletedCheckWinsLaterCancellation` 이
   `run_unix_test.go:67: exec: WaitDelay expired before I/O complete` 로 실패했다. 명령은
-  `/bin/sh -c "exit 0"` 이다. 같은 트리가 한 번은 통과했으니 부하에 따른 타이밍 실패로 본다(추론,
+  `/bin/sh -c "exit 0"` 이다. 그 run 의 head 는 선언 줄을 보태 다시 만들기 전의 되돌림 커밋이라 지금
+  브랜치에 없다. 트리는 c549ee51 로, 통합된 되돌림 커밋 9d6e2140 과 run 47486580437 에서 초록이던
+  98079092 의 트리와 같다. 같은 트리가 한 번은 통과했으니 부하에 따른 타이밍 실패로 본다(추론,
   재현하지 않음).
 - `preserveCancellation`(`run.go:213-216`)은 취소가 있을 때만 `ErrWaitDelay` 에 취소를 묶고
   (`errors.Join`), 기록은 `run.go:183-186` 에서 `timed_out` 이나 `canceled` 가 된다. 취소가 없는 완료된
@@ -54,11 +57,13 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   v0.5.2(a9b1da5b) 100693 바이트·1178 줄, v0.5.3(6a1d335c) 101993 바이트·1194 줄이다. 세 릴리스 모두
   트리거를 넘었는데 보관하지 않았다. bb40b661 에서는 109146 바이트였다.
 
-### F3. TASK-640 리뷰에서 고치지 않은 NIT 3건 (재착지 때 함께 본다)
+### F3. TASK-640 리뷰에서 고치지 않은 NIT 3건 (재착지 실행에서 고침)
 
-- `CHANGELOG.md:31` 한 줄이 길다(bb40b661 기준).
-- `docs/ci-queue-drain-outcomes.md:66` 이 checkpoint 실패를 빠뜨린다(bb40b661 기준).
+- `CHANGELOG.md:31` 한 줄이 길다(bb40b661 기준). 줄을 나눴다.
+- `docs/ci-queue-drain-outcomes.md:66` 이 checkpoint 실패를 빠뜨린다(bb40b661 기준). 문서에 넣었다.
 - 반환 뒤 경합에서 `timed_out` 영수증이 `window_boundary` 로 분류될 수 있다(bb40b661 기준).
+  감시는 원인을 붙여 취소하므로 그 실행은 `canceled` 가 되고, `timed_out` 은 프로필 실행 제한으로만
+  생긴다. `drainRunSettled`(`internal/cirun/drain_candidate.go`)가 `timed_out` 을 영수증대로 기록한다.
 
 ### F4. 통합 판정이 작업 head 의 CI 결과를 보지 않는다 (제안)
 
@@ -81,3 +86,10 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - Expected: 0 으로 끝난 검사는 파이프 복사가 늦어도 성공으로 기록된다.
 - Actual: 자식이 종료하고 100ms 안에 파이프 복사가 끝나지 않으면 `exec: WaitDelay expired before I/O
   complete` 가 나서 실패로 기록된다.
+
+## Completion Criteria
+
+- [ ] F1: 완료된 검사의 `exec.ErrWaitDelay` 가 성공을 실패로 바꾸지 않거나, 바꾸는 조건이 문서에 있다 | verify: human — cimetrics 의 WaitDelay 처리와 시험을 확인한다
+- [ ] F2: `CHANGELOG.md` 가 DECISION-001 의 보관 트리거 아래로 내려가거나, 트리거를 바꾼 결정이 있다 | verify: human — `CHANGELOG.md` 크기와 보관 문서를 확인한다
+- [x] F3: TASK-640 리뷰 NIT 3건을 고쳤다 | verify: human — 재착지 실행의 diff 를 확인한다
+- [ ] F4: 통합 판정에 head CI 결과를 넣을지 `ce` 소유자가 정했다 | verify: human — 결정 기록을 확인한다

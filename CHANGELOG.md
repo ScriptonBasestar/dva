@@ -28,7 +28,8 @@ All notable changes to DVA are documented here.
 - drain은 heavy 요청을 다음 `focus` 창 시작(B) 전에 끝나도록만 꺼냅니다.
   L(`EffectiveLimit` = `wait_timeout` + 실행 제한 + `grace`)로 본 창 판정(`dva ci queue window`)이
   거절하면 그 이유로, 그것은 통과했지만 지금 + 입장 대기 한계 + 실행 제한 + `grace`가 B를 넘으면
-  `window_boundary`로 보류하고, 7일 안 어느 시각에도 맞지 않으면 `exceeds_window`로 `skipped`입니다. 열린 창의 heavy는 B 직전까지 한 번 기다리고, lease를 잡은
+  `window_boundary`로 보류하고, 7일 안 어느 시각에도 맞지 않으면 `exceeds_window`로 `skipped`입니다.
+  열린 창의 heavy는 B 직전까지 한 번 기다리고, lease를 잡은
   직후 창·부하를 다시 봐 `contended`·`load_high`로 되돌립니다. `watchdog_interval`마다 벽시계를 읽어
   B에 닿은 heavy 실행을 끊고 `unknown`(`window_boundary`)으로 셉니다(첫 단계 전이면 `contended`).
   영수증 `failed`는 실패 단계가 있을 때만 `fail`이고, 모든 실패 단계가 프로세스를 띄우기 전에

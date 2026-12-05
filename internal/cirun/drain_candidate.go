@@ -404,15 +404,18 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 // watchdog cut that fired after the run returned is not its cause.
 // succeeded, skipped and stale need every step to have finished without an
 // error (stale is set only then), so the run did its work whatever the
-// context said. A failed run with an error settles canceled or timed_out
-// when its context is done by then; failed is still written after a cut
-// when the log close fails, so failed with a canceled step is not settled.
-// That is cautious: Run also cancels sibling steps itself on fail-fast and
-// on a checkpoint failure, so such a run caught by the watchdog after it
-// returned is recorded window_boundary instead of fail.
+// context said. timed_out is the profile deadline: the watchdog cancels with
+// a cause, which Run reports as canceled, so a timed_out run was ended by its
+// own limit even when the watchdog fired before it returned. A failed run
+// with an error settles canceled or timed_out when its context is done by
+// then; failed is still written after a cut when the log close fails, so
+// failed with a canceled step is not settled. That is cautious: Run also
+// cancels sibling steps itself on fail-fast and on a checkpoint failure, so
+// such a run caught by the watchdog after it returned is recorded
+// window_boundary instead of fail.
 func drainRunSettled(report Report) bool {
 	switch report.Status {
-	case "succeeded", "skipped", "stale":
+	case "succeeded", "skipped", "stale", "timed_out":
 		return true
 	case "failed":
 		return !slices.ContainsFunc(report.Steps, func(s StepReport) bool { return s.Status == "canceled" })

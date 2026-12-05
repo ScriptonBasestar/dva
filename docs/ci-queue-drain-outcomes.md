@@ -61,10 +61,11 @@ heavy 실행만 감시한다. `watchdog_interval`마다 벽시계를 읽어, 실
 - 첫 단계가 시작한 뒤 끊기면 금지 창에 걸친 실행으로 센다: `unknown`, 이유 `window_boundary`, 시도에
   넣는다.
 - 첫 단계 전에 끊기면 `pending`으로 되돌리고 `contended`로 멈춘다.
-- 영수증이 `succeeded`·`skipped`·`stale`이나 취소된 단계 없는 `failed`면 감시가 실행이 끝난 뒤에
-  발동했어도 영수증대로 기록한다. 예외로, 단계 사이에 끊겨 취소된 단계가 남지 않은 실행은 로그 닫기에
-  실패하면 `failed`가 되어 영수증대로 기록된다. 반대로 fail-fast로 취소된 단계가 있는 `failed`는 감시가
-  끝난 뒤에 발동했어도 `window_boundary`로 기록된다.
+- 영수증이 `succeeded`·`skipped`·`stale`·`timed_out`이나 취소된 단계 없는 `failed`면 감시가 실행이
+  끝난 뒤에 발동했어도 영수증대로 기록한다. `timed_out`은 프로필 실행 제한으로만 생긴다. 감시가 끊은
+  실행은 `canceled`다. 예외로, 단계 사이에 끊겨 취소된 단계가 남지 않은 실행은 로그 닫기에 실패하면
+  `failed`가 되어 영수증대로 기록된다. 반대로 fail-fast나 checkpoint 실패로 취소된 단계가 있는
+  `failed`는 감시가 끝난 뒤에 발동했어도 `window_boundary`로 기록된다.
 - heavy가 아닌 실행은 `focus` 창에도 돌므로 끊지 않는다. 프로필 `timeout`이 그 상한이다.
 
 ## 결과 대응

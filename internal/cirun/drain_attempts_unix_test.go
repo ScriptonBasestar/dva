@@ -104,8 +104,9 @@ func TestDrainAdmissionStopsBetweenAttempts(t *testing.T) {
 }
 
 // A receipt settles on the run's own result unless a cut may have ended it:
-// canceled and timed_out never, failed only without a canceled step; stale
-// is written only after every step finished, so it settles.
+// canceled never, failed only without a canceled step; stale is written only
+// after every step finished, and timed_out only by the profile deadline,
+// since a watchdog cut is canceled, so both settle.
 func TestDrainRunSettled(t *testing.T) {
 	for _, tc := range []struct {
 		status string
@@ -118,7 +119,7 @@ func TestDrainRunSettled(t *testing.T) {
 		{"failed", "timed_out", true},
 		{"failed", "canceled", false},
 		{"canceled", "canceled", false},
-		{"timed_out", "timed_out", false},
+		{"timed_out", "timed_out", true},
 		{"stale", "succeeded", true},
 		{"running", "succeeded", false},
 	} {
