@@ -4,7 +4,6 @@ package cirun
 
 import (
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,8 +11,8 @@ import (
 	"time"
 )
 
-// adrSchedule is an example schedule in the devenv ADR-0013 shape, not a copy
-// of any host's file: open 02–08, load 08–09 and 16–02, focus 09–16 (KST).
+// adrSchedule is the devenv ADR-0013 schedule: open 02–08, load 08–09 and
+// 16–02, focus 09–16 (KST).
 const adrSchedule = `{
   "version": 1,
   "timezone": "Asia/Seoul",
@@ -301,28 +300,6 @@ func TestScheduleEffectiveLimit(t *testing.T) {
 	}
 	if _, err := s.EffectiveLimit(ProfileLimits{Timeout: time.Minute}); err == nil {
 		t.Error("a profile without an admission wait_timeout got a limit")
-	}
-}
-
-// TestScheduleEffectiveLimitOverflow pins that a sum past the largest duration
-// is refused instead of wrapping to a negative limit every window admits.
-func TestScheduleEffectiveLimitOverflow(t *testing.T) {
-	s := mustSchedule(t, adrSchedule)
-	largest := time.Duration(math.MaxInt64)
-	for name, limits := range map[string]ProfileLimits{
-		"timeout":      {Timeout: largest, WaitTimeout: time.Minute},
-		"wait_timeout": {Timeout: time.Minute, WaitTimeout: largest},
-		"grace":        {Timeout: largest / 2, WaitTimeout: largest / 2},
-	} {
-		got, err := s.EffectiveLimit(limits)
-		if !errors.Is(err, ErrLimitOverflow) || got != 0 {
-			t.Errorf("%s: limit = %s, %v; want ErrLimitOverflow", name, got, err)
-		}
-	}
-	// The largest representable sum is still a limit.
-	got, err := s.EffectiveLimit(ProfileLimits{Timeout: largest - 5*time.Second - time.Minute, WaitTimeout: time.Minute})
-	if err != nil || got != largest {
-		t.Errorf("largest sum: limit = %s, %v", got, err)
 	}
 }
 

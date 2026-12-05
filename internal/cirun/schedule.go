@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"runtime"
 	"slices"
 	"time"
@@ -41,35 +40,11 @@ type Schedule struct {
 	Retention        string           `json:"retention"`
 	MaxAttempts      int              `json:"max_attempts"`
 
-	location  *time.Location
-	grace     time.Duration
-	tryWait   time.Duration
-	retry     time.Duration
-	retention time.Duration
-	minWait   time.Duration
-	watchdog  time.Duration
-	windows   []window
+	location *time.Location
+	grace    time.Duration
+	tryWait  time.Duration
+	windows  []window
 }
-
-// MinWaitPeriod is the parsed min_wait: the shortest admission wait limit W
-// the drain gives a request.
-func (s *Schedule) MinWaitPeriod() time.Duration { return s.minWait }
-
-// WatchdogPeriod is the parsed watchdog_interval: how often the drain reads
-// the wall clock while a heavy run holds its lease.
-func (s *Schedule) WatchdogPeriod() time.Duration { return s.watchdog }
-
-// RetentionPeriod is the parsed retention: how long a finished request record
-// stays before a drain purges it.
-func (s *Schedule) RetentionPeriod() time.Duration { return s.retention }
-
-// TryWaitPeriod is the parsed try_wait: the deadline of one drain admission
-// attempt outside an open window.
-func (s *Schedule) TryWaitPeriod() time.Duration { return s.tryWait }
-
-// RetryPeriod is the parsed retry_interval: the wall-clock pause between two
-// drain admission attempts outside an open window.
-func (s *Schedule) RetryPeriod() time.Duration { return s.retry }
 
 // ScheduleWindow is one wall-clock window. Start is inclusive, end exclusive;
 // an end at or before the start continues into the next day.
@@ -188,8 +163,7 @@ func (s *Schedule) validate() error {
 		}
 		durations[name] = &d
 	}
-	s.grace, s.tryWait, s.retry, s.retention = *durations["grace"], *durations["try_wait"], *durations["retry_interval"], *durations["retention"]
-	s.minWait, s.watchdog = *durations["min_wait"], *durations["watchdog_interval"]
+	s.grace, s.tryWait = *durations["grace"], *durations["try_wait"]
 	if s.grace < minScheduleGrace {
 		return fmt.Errorf("grace must be at least %s", minScheduleGrace)
 	}
@@ -406,9 +380,6 @@ func (s *Schedule) LongestHeavyRoom(from, until time.Time) time.Duration {
 
 // EffectiveLimit is admission wait_timeout + profile timeout + schedule grace.
 // A profile without a declared timeout or admission has no limit and is refused.
-// A sum beyond the largest time.Duration is refused with ErrLimitOverflow
-// rather than wrapping to a negative limit that every window would admit;
-// callers report it as a configuration or argument error (exit 2).
 func (s *Schedule) EffectiveLimit(profile ProfileLimits) (time.Duration, error) {
 	if profile.Timeout <= 0 {
 		return 0, errors.New("the queue needs a declared profile timeout to compute the effective limit")
@@ -416,28 +387,7 @@ func (s *Schedule) EffectiveLimit(profile ProfileLimits) (time.Duration, error) 
 	if profile.WaitTimeout <= 0 {
 		return 0, errors.New("the queue needs a declared admission wait_timeout to compute the effective limit")
 	}
-	limit, ok := addDurations(profile.WaitTimeout, profile.Timeout, s.grace)
-	if !ok {
-		return 0, fmt.Errorf("%w: wait_timeout %s + timeout %s + grace %s", ErrLimitOverflow, profile.WaitTimeout, profile.Timeout, s.grace)
-	}
-	return limit, nil
-}
-
-// ErrLimitOverflow is an effective limit whose terms add up past the largest
-// time.Duration.
-var ErrLimitOverflow = errors.New("the effective limit overflows the largest duration")
-
-// addDurations sums non-negative durations, reporting false when the sum
-// exceeds math.MaxInt64 nanoseconds.
-func addDurations(terms ...time.Duration) (time.Duration, bool) {
-	var sum time.Duration
-	for _, d := range terms {
-		if d < 0 || sum > time.Duration(math.MaxInt64)-d {
-			return 0, false
-		}
-		sum += d
-	}
-	return sum, true
+	return profile.WaitTimeout + profile.Timeout + s.grace, nil
 }
 
 // ProfileLimits are the declared durations of a queued profile.

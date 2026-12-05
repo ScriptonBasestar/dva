@@ -16,8 +16,8 @@ import (
 // RequestKey names one queued CI request independently of the worktree it came
 // from (devenv ADR-0013 §9): identical requests from different worktrees of one
 // repository share a key, so both the synchronous `--queue --wait` path and the
-// asynchronous queue run them once. The request intake (dva TASK-637) builds
-// its key with this type as well.
+// asynchronous drain run them once. The drain (dva TASK-635) builds its key with
+// this type as well.
 type RequestKey struct {
 	// CommonDir is the absolute Git common directory.
 	CommonDir string
@@ -53,7 +53,7 @@ type EnvFileState struct {
 // ["v2", common dir, relative path, subproject, profile, head, config path,
 // [[location, present, content sha256 or ""], ...], fresh] with
 // "dirty:<digest>" appended for a dirty tree. Changing this layout changes every
-// key; queued request records (dva TASK-637) store it.
+// key; TASK-635 records it.
 func (k RequestKey) Digest() (string, error) {
 	envFiles := make([][3]any, 0, len(k.EnvFiles))
 	for _, f := range k.EnvFiles {
@@ -88,7 +88,7 @@ type EnvFileLocation struct {
 
 // KeyLocation resolves where root sits for a RequestKey: the canonical Git
 // common directory, the canonical worktree top, and root relative to that top
-// (slash-separated, "." for the top itself). The request intake (TASK-637)
+// (slash-separated, "." for the top itself). The asynchronous drain (TASK-635)
 // uses it to key a request the same way this package does.
 func KeyLocation(ctx context.Context, root string) (commonDir, top, relPath string, err error) {
 	root, err = canonicalPath(root)
@@ -138,9 +138,23 @@ func requestKey(ctx context.Context, root string, opts Options, source KeySource
 	}
 	key := RequestKey{CommonDir: common, RelPath: rel, Subproject: opts.Subproject, Profile: opts.ProfileName, Head: attestation.Commit, ConfigPath: configRel, Fresh: opts.Fresh || opts.Profile.Fresh}
 	for _, f := range source.EnvFiles {
-		state, err := measureEnvFile(top, f.Path, f.Present)
-		if err != nil {
-			return RequestKey{}, err
+		location := filepath.Clean(f.Path)
+		if resolved, err := filepath.EvalSymlinks(location); err == nil {
+			location = resolved
+		}
+		state := EnvFileState{Location: location, Present: f.Present}
+		if f.Present {
+			// The run reads the file again; a change in between is the same race
+			// a single-worktree run already has between load and execution.
+			data, err := os.ReadFile(location)
+			if err != nil {
+				return RequestKey{}, fmt.Errorf("env_file %s: %w", f.Path, err)
+			}
+			sum := sha256.Sum256(data)
+			state.Digest = hex.EncodeToString(sum[:])
+		}
+		if r, err := insideTop(top, location); err == nil {
+			state.Location = r
 		}
 		key.EnvFiles = append(key.EnvFiles, state)
 	}
@@ -151,32 +165,6 @@ func requestKey(ctx context.Context, root string, opts Options, source KeySource
 		key.DirtyDigest = attestation.Before
 	}
 	return key, nil
-}
-
-// measureEnvFile is one env_file's EnvFileState: the symlink-resolved location
-// (relative to top when inside it, absolute otherwise) and, when present, the
-// sha256 hex of its contents. The synchronous key and the asynchronous request
-// (dva TASK-637) measure with this one rule so equal inputs give equal keys.
-func measureEnvFile(top, path string, present bool) (EnvFileState, error) {
-	location := filepath.Clean(path)
-	if resolved, err := filepath.EvalSymlinks(location); err == nil {
-		location = resolved
-	}
-	state := EnvFileState{Location: location, Present: present}
-	if present {
-		// The run reads the file again; a change in between is the same race
-		// a single-worktree run already has between load and execution.
-		data, err := os.ReadFile(location)
-		if err != nil {
-			return EnvFileState{}, fmt.Errorf("env_file %s: %w", path, err)
-		}
-		sum := sha256.Sum256(data)
-		state.Digest = hex.EncodeToString(sum[:])
-	}
-	if r, err := insideTop(top, location); err == nil {
-		state.Location = r
-	}
-	return state, nil
 }
 
 // insideTop returns path relative to top, slash-separated, or an error when

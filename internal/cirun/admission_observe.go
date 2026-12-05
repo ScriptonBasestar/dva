@@ -20,7 +20,7 @@ type AdmissionObservation struct {
 	ClaimID           string  `json:"claim_id,omitempty"`
 }
 
-func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, digest, class, priority string, share resourceadmission.Share, label string, out io.Writer) (*resourceadmission.Lease, *AdmissionObservation, error) {
+func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, digest, class, priority, label string, out io.Writer) (*resourceadmission.Lease, *AdmissionObservation, error) {
 	obs := &AdmissionObservation{Class: class, Priority: priority, PolicyFingerprint: digest, Outcome: "waiting"}
 	start := time.Now()
 	_, _ = fmt.Fprintf(out, "ci admission %s waiting class=%s priority=%s\n", label, class, priority)
@@ -39,7 +39,7 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 			}
 		}
 	}()
-	lease, err := resourceadmission.AcquireShare(ctx, dir, p, digest, class, priority, share)
+	lease, err := resourceadmission.Acquire(ctx, dir, p, digest, class, priority)
 	close(stop)
 	<-done
 	duration := time.Since(start).String()

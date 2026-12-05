@@ -59,32 +59,6 @@ func TestAdmissionProfileSharesWorkersAndReleasesLease(t *testing.T) {
 	}
 }
 
-// An admission profile run inside a `dva resource run` lease (including one
-// taken with --queue-share) is still refused as nested admission (dva
-// TASK-638 criterion 3, ADR-0006 6): no lease, no step.
-func TestAdmissionInsideResourceLeaseIsRefused(t *testing.T) {
-	t.Setenv("DVA_RESOURCE_SUPERVISED", "1")
-	t.Setenv("DVA_CI_PARENT_RUN", "")
-	root, state, resource := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "resource")
-	policy := filepath.Join(root, "policy.json")
-	data := `{"capacity":4,"max_running":3,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"5m"}`
-	if err := os.WriteFile(policy, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-	marker := filepath.Join(root, "ran")
-	p := config.CIProfile{Timeout: "5s", MaxParallel: 1, Admission: &config.CIAdmission{Class: "light", Priority: "normal", WaitTimeout: "1s"}, Steps: []config.CIStep{{Name: "one", Run: "touch " + marker}}}
-	_, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + policy}, Profile: p})
-	if err == nil || err.Error() != "nested resource admission is unsupported" {
-		t.Fatalf("nested admission: %v", err)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatalf("a step ran under nested admission: %v", err)
-	}
-	if _, err := os.Stat(resource); !os.IsNotExist(err) {
-		t.Fatalf("nested admission touched resource state: %v", err)
-	}
-}
-
 func TestAdmissionQuarantinesUnconfirmedNativeCleanup(t *testing.T) {
 	t.Setenv("DVA_RESOURCE_SUPERVISED", "")
 	t.Setenv("DVA_CI_PARENT_RUN", "")

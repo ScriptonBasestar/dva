@@ -5,14 +5,14 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: review
+status: todo
 created: 2026-12-05
 depends-on: []
 ---
 
 ## Summary
 
-[TASK-635](../todo/635-queued-run-requests.md) 의 1단계다. 비동기 입구 `dva ci <profile> --queue` 가 어떤 프로필
+[TASK-635](635-queued-run-requests.md) 의 1단계다. 비동기 입구 `dva ci <profile> --queue` 가 어떤 프로필
 단계도 시작하지 않고 요청 레코드를 쓰거나 이미 있는 요청·결과를 돌려주고 곧바로 끝나게 한다. 예약 이름
 `queue`(«이름과 자리»), 입구의 플래그·거절 순서와 기다림 끝의 넘김(«입구»), 요청 레코드와 중복 열쇠·`env_file`
 판정(«요청 레코드»), 요청 상태와 중복(«요청 상태와 중복»), 조회 `dva ci queue list`·`show`

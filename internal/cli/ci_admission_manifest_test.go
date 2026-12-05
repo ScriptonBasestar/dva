@@ -21,7 +21,7 @@ func TestCIAdmissionModeManifestAndDryRun(t *testing.T) {
 	}
 	withEnvPolicyGlobals(t, c, true)
 	m := buildManifest(c)
-	if m.SchemaVersion != "1.14" || m.CIProfiles["commit"].Admission.Mode != "when-policy-configured" {
+	if m.SchemaVersion != "1.13" || m.CIProfiles["commit"].Admission.Mode != "when-policy-configured" {
 		t.Fatalf("manifest: %+v", m.CIProfiles)
 	}
 	oldProject := ciProject

@@ -220,21 +220,6 @@ func TestCIProfileLockNamesAreCaseSensitive(t *testing.T) {
 	}
 }
 
-// TestCIProfileNamesOfDvaCISubcommandsAreReserved covers both checks: a
-// dva ci subcommand (status, logs, queue) hides a profile of its name.
-func TestCIProfileNamesOfDvaCISubcommandsAreReserved(t *testing.T) {
-	for _, name := range []string{"status", "logs", "queue"} {
-		cfg := &Config{CI: &CIConfig{Profiles: map[string]CIProfile{name: {Timeout: "1m", Steps: []CIStep{{Name: "unit", Run: "true"}}}}}}
-		if _, err := cfg.ResolveCIProfile(name); err == nil || !strings.Contains(err.Error(), "name is reserved") {
-			t.Errorf("ResolveCIProfile(%q) error = %v, want reserved", name, err)
-		}
-		err := loadCIConfig(t, "ci:\n  profiles:\n    "+name+":\n      timeout: 1m\n      steps:\n        - name: unit\n          run: \"true\"\n")
-		if err == nil || !strings.Contains(err.Error(), "name is reserved") {
-			t.Errorf("Load() with profile %q error = %v, want reserved", name, err)
-		}
-	}
-}
-
 func TestLoadRejectsCIStepDependencyCycle(t *testing.T) {
 	err := loadCIConfig(t, `ci:
   profiles:

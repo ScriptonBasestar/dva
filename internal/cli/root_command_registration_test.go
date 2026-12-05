@@ -176,10 +176,10 @@ func TestCommandHelpGroupsAndDiscoveryDescriptions(t *testing.T) {
 		}
 	}
 
-	// Keep the current public shape pinned: 1.14 adds profile admission cores.
+	// Keep the current public shape pinned: 1.13 adds profile admission mode.
 	manifest := buildManifest(&config.Config{})
-	if manifest.SchemaVersion != "1.14" {
-		t.Errorf("manifest schema version = %q, want 1.14 (optional CI admission cores)", manifest.SchemaVersion)
+	if manifest.SchemaVersion != "1.13" {
+		t.Errorf("manifest schema version = %q, want 1.13 (optional CI admission mode)", manifest.SchemaVersion)
 	}
 	for _, name := range []string{"manifest", "show", "status"} {
 		entry, ok := manifest.StaticCommands[name]

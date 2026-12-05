@@ -6,33 +6,70 @@
 마찬가지다. 여러 에이전트 세션이 같은 검사를 요청하는 경우를 위한 명시적 opt-in이며, 플래그
 없는 `dva ci`는 [CI 프로필](53-ci-profiles.md)대로 기다리지 않는다.
 
-`--wait` 없는 `--queue`는 요청만 맡기고 요청 ID를 받아 끝난다. 실패한 결과를 다시 돌리려면
-`--rerun`, 맡긴 요청은 `dva ci queue list`와 `dva ci queue show <요청 ID>`로 본다.
-[비동기 CI 요청](ci-queue-requests.md)을 본다.
+`--wait` 없는 `--queue`는 결과를 기다리지 않고 요청만 맡기는 비동기 대기열(dva TASK-635)의
+자리다. 그 기능이 생기기 전에는 거부하므로, 요청이 모르는 사이 동기 실행으로 바뀌지 않는다.
 
 ## 전제
 
 - 프로필이 `admission`과 그 `wait_timeout`을 선언하고 `DVA_RESOURCE_POLICY`가 설정되어
   있어야 한다. 대기열로 실행하는 모든 run은 [로컬 자원 입장](ci-resource-admission.md)의
-  host lease도 기다린다. 그 lease는 [대기열 몫](ci-resource-admission.md#대기열-몫)의 `queue`
-  pool lease이며, 몫보다 큰 프로필은 기다리기 전에 `exceeds_queue_share` 오류로 끝난다.
-  `when-policy-configured` 프로필이라도 정책이 없으면 거부한다.
+  host lease도 기다린다. `when-policy-configured` 프로필이라도 정책이 없으면 거부한다.
 - 실행 창 파일이 있어야 한다: `--schedule <절대 경로>`, 없으면 `DVA_CI_SCHEDULE`.
 - 다른 `dva ci` 실행 안(nested)과 composition child에서는 거부한다. 부모가 자식을 기다리는
   동안 자식이 부모를 기다리는 교착을 막기 위해서다.
-- `--lookup`, `--dry-run`, `--plan`, `--static-only`, `--project`와 함께 쓸 수 없다. `--wait`는
-  양수 duration(예: `30m`)이어야 하고, `--schedule`은 `--queue --wait`에만 쓴다.
+- `--lookup`, `--dry-run`, `--plan`, `--static-only`와 함께 쓸 수 없다. `--wait`는 양수
+  duration(예: `30m`)이어야 하고, `--wait`·`--schedule`은 `--queue` 없이 쓸 수 없다.
 
 ## 실행 창 (schedule)
 
-devenv ADR-0013의 시간대별 실행 규칙을 담은 JSON 파일이다. 형식, 시작 판정 표, 유효 한도
-(admission `wait_timeout` + 프로필 `timeout` + `grace`)와 7일 안 heavy 거부는
-[실행 창](ci-queue-schedule.md)을 본다. light 요청은 `focus` 창에서도 시작하고, 보류된 요청은
-30초마다, root 차례를 받은 직후에도 한 번 더 판정한다.
+devenv ADR-0013의 시간대별 실행 규칙을 담은 JSON 파일이다. 자원 정책 파일과 같은 검사를
+거친다(절대 경로, symlink 아님, 현재 사용자 소유 일반 파일, 64KiB 이하). 모르는 필드나
+값이 둘 이상이면 거부한다.
 
-호스트의 예약 실행기는 같은 판정을 `dva ci queue window --class <class> --wait-timeout <기간>
---execution-timeout <기간>`으로 묻는다. 읽기 전용이며 시작 가능 0, 보류 6, 설정·인자 오류 2로
-끝난다([창 질의](ci-queue-schedule.md#창-질의-dva-ci-queue-window)).
+```json
+{
+  "version": 1,
+  "timezone": "Asia/Seoul",
+  "windows": [
+    {"start": "02:00", "end": "08:00", "mode": "open"},
+    {"start": "08:00", "end": "09:00", "mode": "load"},
+    {"start": "09:00", "end": "16:00", "mode": "focus"},
+    {"start": "16:00", "end": "02:00", "mode": "load"}
+  ],
+  "load": {"max_load5_per_cpu": 0.25, "max_swap_used_bytes": 8589934592},
+  "grace": "5s",
+  "min_wait": "1m",
+  "try_wait": "30s",
+  "retry_interval": "1m",
+  "watchdog_interval": "10s",
+  "retention": "168h",
+  "max_attempts": 3
+}
+```
+
+- 창은 하루의 모든 분을 정확히 한 번 덮어야 하고 `focus` 창이 하나 이상 있어야 한다. 시작은
+  포함, 끝은 제외이며 끝이 시작보다 이르면 다음 날로 이어진다. 시간대 데이터는 바이너리에
+  들어 있다. 일광 절약 시간에 두 번 오는 시각은 앞의 것, 건너뛰는 시각은 건너뛴 구간의 끝이다.
+- `grace`는 2.75s 이상, `watchdog_interval`은 30s 이하, `try_wait`는 자원 정책
+  `aging_interval`보다 2s 이상 짧아야 한다. `min_wait`·`retry_interval`·`retention`·
+  `max_attempts`는 비동기 대기열이 쓰지만 여기서도 같이 검사해 두 경로가 같은 파일만 받는다.
+
+시작 판정(시작 시점에만 본다):
+
+| 조건 | 결과 |
+|------|------|
+| heavy 요청이 `focus` 창 안 | 보류 |
+| heavy 요청의 지금 + 유효 한도가 다음 `focus` 시작을 넘음 | 보류 |
+| 호스트 부하를 읽을 수 없음 | 보류 |
+| swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류 |
+| `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` (모든 class) | 보류 |
+| 그 밖 | 시작 |
+
+유효 한도는 admission `wait_timeout` + 프로필 `timeout` + `grace`다. heavy 요청은 지금부터
+max(`--wait`, 7일) 안의 어느 시작 시각에서도 다음 `focus` 창 전까지 유효 한도를 채울 수 없으면
+기다리지 않고 바로 거부한다. 이미 시작된 비-`focus` 구간은 지금부터 센다. 시간은 실제 시간이라
+일광 절약 시간이 끝나는 밤은 한 시간 길다. 오류는 "cannot start before its wait ends"다. light 요청은 `focus` 창에서도 시작한다. 보류된 요청은 30초마다 다시 판정하며, root 차례를 받은 직후에도 한 번 더
+판정한다.
 
 ## 같은 요청의 공유 (single-flight)
 
@@ -107,5 +144,5 @@ root나 `locks` 공유 락을 잡고 있으면 `busy`를 받은 뒤 같은 대�
 그 실행의 보고를 이 요청의 결과로 내지 않는다. `DVA_DEADLINE`·`DVA_TIME_BUDGET_SECONDS`가 먼저 끝나면
 대기 예산이 아니라 그 기한 오류로 끝난다.
 
-예산이 끝난 요청은 같은 commit으로 비동기 대기열에 넘긴다. 출력은 `queue_wait_ended`와 넘김 결과
-`handoff`(요청 ID 또는 거절 까닭)이고 종료 코드는 1이다([넘김](ci-queue-requests.md#기다림-끝의-넘김)).
+예산이 끝난 요청을 비동기 대기열로 넘겨 요청 ID를 주는 일은 dva TASK-635가 생긴 뒤에 한다.
+그 전에는 요청 ID 없이 끝나므로 호출자가 다시 요청해야 한다.

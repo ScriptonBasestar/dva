@@ -80,31 +80,3 @@ priority는 대기 순서다. host 정책을 지정한 경우에만 참가하므
 취소는 대기 시간과 함께 같은 ID로 기록한다. 강제 종료로 `waiting`이 남으면 생존
 상태는 unknown이며 완료·성공으로 간주하지 않는다. wait 출력은 감독 상태이지 작업
 진행의 증거가 아니다.
-
-## 대기열 몫
-
-대기열과 호스트 예약 실행기의 lease(`queue` pool)는 정책 한도에 더해 두 몫 안에서만
-실행된다(devenv ADR-0013 3절). 사람이 띄운 pool 없는 lease는 몫에 묶이지 않는다.
-
-- `QueueCoreShare` = max(1, CPU 수/2): 실행 중인 `queue` lease의 선언 코어 합 상한.
-- `QueuePointShare` = floor(`capacity`/2): 그 lease 가중치 합 상한. 정책 스키마는 늘지 않는다.
-
-`dva resource run --queue-share [--cpu <코어>]`가 `queue` pool로 lease를 잡는다. `--cpu`는
-`--queue-share`와만 쓰는 양의 정수이고, 생략하면 light 1, heavy는 코어 몫 전체다. 한 작업이
-몫보다 크면 대기·보고 파일·자식 없이 `exceeds_queue_share`로 종료 코드 2를 낸다(코어를 먼저
-본다). 표준 오류는 `ERROR: exceeds_queue_share: ...`, `--json` 오류 envelope의 `exit_code`는 2다.
-자식의 worker 한도는 min(`worker_limits`[class], 코어)다. 지금 몫에 들지 않는 `queue` 요청은
-다른 요청을 막지 않고 오래 기다린 heavy의 용량 확보도 하지 않는다. `dva resource status`는
-`queue` claim에 `pool`·`cores`를 보인다. 한 호스트의 dva는 같은 버전이어야 한다. 예전 dva의
-선택은 몫에 막힌 `queue` 요청을 건너뛰지 않아 그 요청을 자기 요청보다 먼저 골라 뒤를 막고, 오래
-기다린 `queue` heavy의 용량 확보도 그대로 한다.
-
-CI 프로필은 `admission.cores`(양의 정수, 선택)로 코어 수를 선언한다. 비동기 요청의 추정치에
-그대로 남고 manifest와 `--dry-run` 프로필에 보인다. 선언한 프로필만 configuration shape
-fingerprint가 바뀐다. `dva resource run` lease 안에서 admission 프로필이 lease를 잡으려 하면
-(정책이 있거나 `mode`가 `required`) `--queue-share` 여부와 상관없이 중첩 입장으로 거부한다.
-조건부 모드에서 정책이 없으면 위 규칙대로 lease 없이 실행한다. 창 판정은 [창 질의](ci-queue-schedule.md#창-질의-dva-ci-queue-window)를
-본다. `dva ci queue drain`은 요청마다 이 몫으로 `queue` lease를 직접 잡고 그 lease로 실행하며
-(`HeldLease`), 몫보다 큰 요청은 `exceeds_queue_share`로 `skipped`다. CLI와 종료 코드(0·2·3·4·5)는
-[비동기 CI 요청 drain](ci-queue-drain.md)을 본다. heavy 요청이 다음 `focus` 창 전에 끝나는지 보는
-창 경계 판정과 실행 결과별 요청 상태 표는 [drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md)에 있다.
