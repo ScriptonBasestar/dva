@@ -111,4 +111,5 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
   검사나 유효 한도 계산이 거절함. `invalid_request`는 `--class`나 기간 값이 없거나 잘못됨.
 
 0·2·6 밖의 코드는 판정이 아니라 실패이므로 실행기는 실패로 기록한다. 이미 시작한 작업이 `focus`
-창에 닿을 때의 처리는 이 명령의 범위가 아니다(dva TASK-640).
+창에 닿을 때의 처리는 이 명령의 범위가 아니다. drain의 처리는
+[drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md)을 본다.

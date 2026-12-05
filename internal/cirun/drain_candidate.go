@@ -124,8 +124,9 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	if limits, err := estimateLimits(est); err == nil && est.Timeout != "" && est.WaitTimeout != "" {
 		heavy := est.Class == "heavy"
 		if now := queueNow(); !drainExceedsWindow(d.sched, now, heavy, limits) {
-			if ok, reason, err := drainPick(d.sched, now, heavy, limits, d.host); err == nil && !ok {
-				return d.hold(rec, reason, note)
+			if pick, err := drainPick(d.sched, now, heavy, limits, d.host); err == nil && !pick.Start {
+				note.Detail = pick.Detail
+				return d.hold(rec, pick.Reason, note)
 			}
 		}
 	}
@@ -164,18 +165,19 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	// 4.3: the window from the head values, at this time.
 	heavy := dc.class == "heavy"
 	now := queueNow()
-	if heavy && drainExceedsWindow(d.sched, now, heavy, dc.limits) {
-		return d.skipTree(ctx, h, rec, ReasonExceedsWindow, note, errors.New("the heavy job cannot start before the next focus window"))
+	if drainExceedsWindow(d.sched, now, heavy, dc.limits) {
+		return d.skipTree(ctx, h, rec, ReasonExceedsWindow, note, fmt.Errorf("the heavy job's limits never fit before a focus window in the next %s", drainHorizon))
 	}
-	ok, reason, err := drainPick(d.sched, now, heavy, dc.limits, sampleHost())
+	pick, err := drainPick(d.sched, now, heavy, dc.limits, sampleHost())
 	if err != nil {
 		return d.skipTree(ctx, h, rec, ReasonConfigError, note, err)
 	}
-	if !ok {
+	if !pick.Start {
 		d.removeTree(ctx, h)
-		return d.hold(rec, reason, note)
+		note.Detail = pick.Detail
+		return d.hold(rec, pick.Reason, note)
 	}
-	return d.flight(ctx, h, rec, dc, note)
+	return d.flight(ctx, h, rec, dc, note, pick)
 }
 
 // skipTree removes the tree and finishes the request skipped.
@@ -208,7 +210,7 @@ func tryFlight(state, key string) (*os.File, error) {
 
 // flight is 4.4: the flight lock, the join decision, admission, the claim,
 // the run and its result.
-func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, dc drainConfig, note drainNote) candidateOutcome {
+func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, dc drainConfig, note drainNote, pick drainDecision) candidateOutcome {
 	profileDigest, err := resolvedProfileDigest(dc.opts)
 	if err != nil {
 		return d.skipTree(ctx, h, rec, ReasonConfigError, note, err)
@@ -248,9 +250,12 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		return stopWith(DrainStoreError, err)
 	}
 	heavy := dc.class == "heavy"
-	lease, state, err := d.admit(ctx, heavy, dc)
+	lease, state, err := d.admit(ctx, heavy, dc, pick)
 	if lease == nil {
 		d.removeTree(ctx, h)
+		if err != nil {
+			note.Detail = err.Error()
+		}
 		return d.revert(rec, admissionReason(state), note, state, err)
 	}
 	// The claim: the pair file first (it guards the tree), then the record.
@@ -260,10 +265,13 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		return d.revert(rec, ReasonStoreError, note, DrainStoreError, err)
 	}
-	if ok, reason := drainRecheck(d.sched, queueNow(), heavy, dc.limits); !ok {
+	// The re-check: the run starts now, so only R is left. A refusal returns
+	// the request as contended (the window) or load_high (the host).
+	if state, reason := drainRecheck(d.sched, queueNow(), heavy, pick.Remaining, sampleHost()); state != "" {
 		d.completeLease(ctx, lease)
 		d.removeTree(ctx, h)
-		return d.revert(rec, reason, note, DrainContended, errors.New(reason))
+		note.Detail = reason
+		return d.revert(rec, admissionReason(state), note, state, fmt.Errorf("re-check after admission: %s", reason))
 	}
 	return d.execute(ctx, h, rec, running, dc, lease, flight, profileDigest, note)
 }
@@ -324,8 +332,13 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	if d.paths.State != "" {
 		opts.StateDir, opts.lockDirectory = d.paths.State, d.paths.State
 	}
-	runCtx, fired := drainWatchdog(ctx, d.sched, heavy, dc.limits)
+	// A step's own admission `dva ci` finds the policy this drain used, even
+	// when the drain had it only from --policy («그 밖»).
+	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY", d.opts.PolicyPath)
+	runCtx, watch := drainWatchdog(ctx, d.sched, heavy)
 	report, runErr := drainRun(runCtx, opts)
+	watch.stop()
+	fired, firedMode := watch.result()
 	d.doc.Processed.Ran++
 	quarantined := report.CleanupUncertain
 	if quarantined {
@@ -338,15 +351,27 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	}
 	signaled := ctx.Err() != nil
 	_, busy := errors.AsType[*BusyError](runErr)
-	beforeSteps := len(report.Steps) == 0
+	beforeSteps := !stepStarted(report)
 	var out candidateOutcome
 	switch {
 	case busy:
 		out = d.revert(rec, ReasonContended, note, DrainContended, runErr)
 	case beforeSteps && signaled:
 		out = d.revert(rec, ReasonSignaled, note, DrainSignaled, context.Cause(ctx))
-	case beforeSteps && fired():
-		out = d.revert(rec, ReasonContended, note, DrainContended, errors.New("the watchdog ended the run before its first step"))
+	case beforeSteps && fired:
+		note.Mode = firedMode
+		out = d.revert(rec, ReasonContended, note, DrainContended, errors.New("the watchdog ended the run at the focus window before its first step"))
+	case fired && !signaled:
+		// Cut at B after a step started: a run across the focus boundary,
+		// counted, whatever the receipt says.
+		res := d.runResult(report, runErr, note)
+		res.State, res.Reason, res.Counted = RequestUnknown, ReasonWindowBoundary, true
+		res.Note.Mode = firedMode
+		res.Note.Detail = errWindowBoundary.Error()
+		out = d.finish(rec, res, outcomeRan)
+		if out.kind == outcomeHeld {
+			out.kind = outcomeRan
+		}
 	default:
 		out = d.finish(rec, d.runResult(report, runErr, note), outcomeRan)
 		if out.kind == outcomeHeld {
@@ -371,60 +396,120 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	return out
 }
 
-// runResult is the result a run records: pass or fail for a verdict, unknown
-// otherwise, always counted. A run that wrote no receipt records its error as
-// the reason and no receipt path.
+// stepStarted reports whether any step of the report started: the report
+// lists every step from the start, pending until it runs.
+func stepStarted(report Report) bool {
+	for _, s := range report.Steps {
+		if !s.StartedAt.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+// failedVerdict reads a failed receipt's steps: verdict when a step failed or
+// timed out after its process started (a step over its limit fails the
+// test), launchOnly when every failing step failed before its process
+// started. Neither means no step failed: an internal error, or only
+// canceled steps.
+func failedVerdict(steps []StepReport) (verdict, launchOnly bool) {
+	failing := 0
+	for _, s := range steps {
+		if s.Status != "failed" && s.Status != "timed_out" {
+			continue
+		}
+		failing++
+		if !s.LaunchFailed {
+			return true, false
+		}
+	}
+	return false, failing > 0
+}
+
+// runResult maps a run to its result («결과 대응»). succeeded is pass; failed
+// is fail when a step failed after it started, unknown otherwise (reason
+// launch_failed when every failing step failed to launch); skipped is skipped
+// with the receipt's SkipReason, not counted; timed_out, stale and canceled
+// are unknown. A run that wrote no receipt is unknown with its error as the
+// reason and no receipt path. Every result but skipped is counted.
 func (d *drainer) runResult(report Report, runErr error, note drainNote) drainResult {
-	res := drainResult{State: resultState(report.Status), Counted: true, Note: note}
+	res := drainResult{State: RequestUnknown, Counted: true, Note: note}
 	if report.ID != "" {
 		path := filepath.Join(d.receipts, report.ID+".json")
 		if _, err := os.Stat(path); err == nil {
 			res.Receipt = path
 		}
 	}
-	switch {
-	case res.Receipt == "" && runErr != nil:
+	if res.Receipt == "" && runErr != nil {
 		res.Reason = runErr.Error()
-	case res.State == RequestUnknown:
+		return res
+	}
+	switch report.Status {
+	case "succeeded":
+		res.State = RequestPass
+	case "failed":
+		verdict, launchOnly := failedVerdict(report.Steps)
+		switch {
+		case verdict:
+			res.State = RequestFail
+		case launchOnly:
+			res.Reason = ReasonLaunchFailed
+		default:
+			res.Reason = report.Status
+			if runErr != nil {
+				res.Note.Detail = runErr.Error()
+			}
+		}
+	case "skipped":
+		res.State, res.Counted, res.Reason = RequestSkipped, false, report.SkipReason
+		if res.Reason == "" {
+			res.Reason = report.Status
+		}
+	default:
 		res.Reason = report.Status
 	}
 	return res
 }
 
-// admit takes the queue-pool lease («입장»). In an open window it is one
-// Acquire bounded by W. Elsewhere each attempt first checks swap, load and
-// the window, waits at most try_wait and pauses retry_interval before the
-// next, until W has passed since the first.
-func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig) (*resourceadmission.Lease, string, error) {
-	w := drainWaitLimit(d.sched, dc.limits)
+// admit takes the queue-pool lease («입장») within W of the pick, in the
+// window the pick read: W, its deadline and the mode come from the 4.3
+// decision, so time spent on the flight lock does not move them. In an open
+// window it is one Acquire until the deadline. Elsewhere each attempt first
+// passes Gate (a host refusal stops load_high, a window refusal contended),
+// waits at most try_wait and pauses retry_interval before the next, until
+// the deadline. A heavy deadline is never past B − R, so Gate's boundary
+// check with the time left + R holds throughout.
+func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick drainDecision) (*resourceadmission.Lease, string, error) {
 	share := resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: dc.cores}
 	acquire := func(limit time.Duration) (*resourceadmission.Lease, error) {
 		actx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		return drainAcquire(actx, d.paths.Claims, d.policy, d.digest, dc.class, "background", share)
 	}
-	if d.sched.ModeAt(queueNow()) == modeOpen {
-		lease, err := acquire(w)
+	expired := func(err error) error {
+		return fmt.Errorf("no admission within %s: %w", pick.Wait, err)
+	}
+	if pick.Mode == modeOpen {
+		lease, err := acquire(max(pick.Deadline.Sub(queueNow()), 0))
 		if err != nil {
 			state, _ := admissionFailure(ctx, err)
+			if state == DrainContended {
+				err = expired(err)
+			}
 			return nil, state, err
 		}
 		return lease, "", nil
 	}
-	first := queueNow()
 	for {
-		now, host := queueNow(), sampleHost()
-		if hostOverloaded(d.sched, now, host) {
-			return nil, DrainLoadHigh, errors.New("host swap or load reached the schedule limit while waiting for admission")
+		now := queueNow()
+		left := pick.Deadline.Sub(now)
+		if left <= 0 {
+			return nil, DrainContended, expired(context.DeadlineExceeded)
 		}
-		ok, reason, err := drainPick(d.sched, now, heavy, dc.limits, host)
-		if err != nil {
-			return nil, DrainConfigError, err
+		if state, reason := drainRefusal(d.sched, now, heavy, left+pick.Remaining, sampleHost()); state != "" {
+			return nil, state, fmt.Errorf("while waiting for admission: %s", reason)
 		}
-		if !ok {
-			return nil, DrainContended, errors.New(reason)
-		}
-		lease, err := acquire(d.sched.TryWaitPeriod())
+		lease, err := acquire(min(d.sched.TryWaitPeriod(), left))
 		if err == nil {
 			return lease, "", nil
 		}
@@ -432,16 +517,13 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig) (*resou
 		if !retry {
 			return nil, state, err
 		}
-		if queueNow().Sub(first) >= w {
-			return nil, DrainContended, fmt.Errorf("no admission within %s: %w", w, err)
+		if !queueNow().Before(pick.Deadline) {
+			return nil, DrainContended, expired(err)
 		}
 		select {
 		case <-ctx.Done():
 			return nil, DrainSignaled, context.Cause(ctx)
 		case <-time.After(d.sched.RetryPeriod()):
-		}
-		if queueNow().Sub(first) >= w {
-			return nil, DrainContended, fmt.Errorf("no admission within %s: %w", w, err)
 		}
 	}
 }

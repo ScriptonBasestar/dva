@@ -329,12 +329,10 @@ func (d *drainer) warnf(format string, args ...any) {
 
 // hostOverloaded is the loop's stop condition: no candidate can start while
 // swap is at its limit, the sample failed, or a load window is over its load.
-// A focus window holds only heavy work, so it does not stop the drain.
+// It is Gate for work that is not heavy, which checks exactly those: a focus
+// window holds only heavy work, so it does not stop the drain.
 func hostOverloaded(s *Schedule, now time.Time, host HostSample) bool {
-	if host.Err != nil || host.SwapUsed >= s.Load.MaxSwapUsedBytes {
-		return true
-	}
-	return s.ModeAt(now) == modeLoad && (host.CPUs < 1 || host.Load5/float64(host.CPUs) >= s.Load.MaxLoad5PerCPU)
+	return !s.Gate(now, false, 0, host).Start
 }
 
 // run is «drain 한 번» 3 and 4.
@@ -466,13 +464,13 @@ func (d *drainer) recordDecision(rec QueueRequestRecord, est RequestEstimate, no
 	if drainExceedsWindow(d.sched, now, heavy, limits) {
 		return ReasonExceedsWindow
 	}
-	ok, reason, err := drainPick(d.sched, now, heavy, limits, host)
+	pick, err := drainPick(d.sched, now, heavy, limits, host)
 	switch {
 	case err != nil:
 		return "limit_unknown"
-	case ok:
+	case pick.Start:
 		return "start"
 	default:
-		return reason
+		return pick.Reason
 	}
 }

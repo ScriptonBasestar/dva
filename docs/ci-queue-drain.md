@@ -50,9 +50,9 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
 7. 실행이 끝나면 lease를 완료하고 작업 트리를 지운 뒤 다시 2로 간다. 실행의 프로세스 정리가
    확인되지 않으면 lease를 quarantine하고 작업 트리를 남긴 채 `self_quarantined`로 멈춘다.
 
-실행 창의 꺼냄 조건, 창을 넘는 heavy의 `exceeds_window`, 입장 뒤 재확인, 입장 대기 한도, 첫
-단계 전 watchdog은 dva TASK-640이 정한다. 그 전까지 drain은 창 질의와 같은 `Gate` 판정과
-프로필의 `wait_timeout`을 쓴다.
+꺼냄 조건, 창을 넘는 heavy의 `exceeds_window`, 입장 대기 한계, 입장 뒤 재확인, heavy 실행의
+벽시계 감시와 결과마다의 요청 상태는 [drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md)을
+본다.
 
 ## 멈춤 상태와 종료 코드
 
@@ -63,8 +63,8 @@ drain은 멈출 때 문서 하나를 표준 출력에 낸다(`--json`이면 JSON
 | --- | --- | --- |
 | `idle` | 0 | 처리할 `pending` 요청이 없다 |
 | `deferred` | 0 | 남은 요청이 모두 보류됐다(창, `flight_busy`, 시도 횟수 안의 `unknown`) |
-| `load_high` | 0 | swap·부하가 한도다 |
-| `contended` | 0 | 입장 대기 한도 안에 lease를 잡지 못했다 |
+| `load_high` | 0 | swap·부하가 한도다(시작 전, 입장 시도 사이, 입장 뒤 재확인) |
+| `contended` | 0 | 입장 대기 한계 안에 lease를 잡지 못했거나, 입장 중·뒤에 창이 거절했거나, 첫 단계 전에 B에 닿았다 |
 | `already_running` | 0 | 다른 drain이 실행 중이다 |
 | `self_quarantined` | 0 | 이 drain이 lease를 quarantine하고 트리를 남겼다 |
 | `ready` | 0 | `--dry-run`에서 시도할 후보가 있다 |

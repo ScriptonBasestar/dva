@@ -46,8 +46,18 @@ type Schedule struct {
 	tryWait   time.Duration
 	retry     time.Duration
 	retention time.Duration
+	minWait   time.Duration
+	watchdog  time.Duration
 	windows   []window
 }
+
+// MinWaitPeriod is the parsed min_wait: the shortest admission wait limit W
+// the drain gives a request.
+func (s *Schedule) MinWaitPeriod() time.Duration { return s.minWait }
+
+// WatchdogPeriod is the parsed watchdog_interval: how often the drain reads
+// the wall clock while a heavy run holds its lease.
+func (s *Schedule) WatchdogPeriod() time.Duration { return s.watchdog }
 
 // RetentionPeriod is the parsed retention: how long a finished request record
 // stays before a drain purges it.
@@ -179,6 +189,7 @@ func (s *Schedule) validate() error {
 		durations[name] = &d
 	}
 	s.grace, s.tryWait, s.retry, s.retention = *durations["grace"], *durations["try_wait"], *durations["retry_interval"], *durations["retention"]
+	s.minWait, s.watchdog = *durations["min_wait"], *durations["watchdog_interval"]
 	if s.grace < minScheduleGrace {
 		return fmt.Errorf("grace must be at least %s", minScheduleGrace)
 	}

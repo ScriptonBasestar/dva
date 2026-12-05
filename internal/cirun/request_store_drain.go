@@ -10,8 +10,9 @@ import (
 	"unicode/utf8"
 )
 
-// Drain reasons recorded on a request (dva TASK-639). The per-outcome table of
-// TASK-640 «결과 대응» refines what each one does to the request.
+// Drain reasons recorded on a request (dva TASK-639, TASK-640). What each run
+// outcome does to the request (TASK-640 «결과 대응») is drainer.runResult and
+// the reverts in drain_candidate.go.
 const (
 	ReasonDrainLost          = "drain_lost"
 	ReasonJoined             = "joined"
@@ -30,6 +31,13 @@ const (
 	ReasonSignaled           = "signaled"
 	ReasonExceedsWindow      = "exceeds_window"
 	ReasonCleanupUnconfirmed = "cleanup_unconfirmed"
+	// ReasonWindowBoundary holds a heavy request whose admission wait and
+	// run cannot end by the next focus start, and records a heavy run the
+	// watchdog cut there.
+	ReasonWindowBoundary = "window_boundary"
+	// ReasonLaunchFailed is a failed receipt whose failing steps all failed
+	// before their process started.
+	ReasonLaunchFailed = "launch_failed"
 )
 
 // maxDrainAttemptLines bounds a request's drain attempt log («drain 한 번» 4.3).
@@ -106,6 +114,9 @@ type drainNote struct {
 	Env      map[string]string
 	// Detail is the attempt line's Detail.
 	Detail string
+	// Mode is the attempt line's Mode: the window the watchdog read when it
+	// cut a heavy run.
+	Mode string
 }
 
 func (n drainNote) apply(r *QueueRequestRecord, at time.Time, reason string) {
@@ -114,6 +125,7 @@ func (n drainNote) apply(r *QueueRequestRecord, at time.Time, reason string) {
 		r.DrainEstimate = &est
 	}
 	r.noteDrainAttempt(at, reason, n.Detail, n.Env)
+	r.DrainAttempts[len(r.DrainAttempts)-1].Mode = n.Mode
 }
 
 // noteAttempt records a drain decision that leaves the request pending.

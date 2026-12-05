@@ -137,6 +137,9 @@ type DrainAttempt struct {
 	// recovery receipt a retained tree could not be read through; at most
 	// maxDrainAttemptDetail bytes.
 	Detail string `json:"detail,omitempty"`
+	// Mode is the window the drain's watchdog read on the wall clock when it
+	// cut a heavy run at the next focus start (reason window_boundary).
+	Mode string `json:"mode,omitempty"`
 	// Env is HOME, PATH and XDG_CONFIG_HOME of the drain that read the head
 	// config, which user-level config and ci-budgets.yml come from.
 	Env map[string]string `json:"env,omitempty"`

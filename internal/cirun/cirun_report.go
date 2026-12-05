@@ -104,6 +104,9 @@ type StepReport struct {
 	Duration          time.Duration         `json:"duration"`
 	HostSlotWait      time.Duration         `json:"host_slot_wait,omitempty"`
 	WorkerBudget      *WorkerBudget         `json:"worker_budget,omitempty"`
+	// LaunchFailed marks a step that failed before its process started
+	// (the launch record on the resource lease, or the start itself).
+	LaunchFailed bool `json:"launch_failed,omitempty"`
 }
 
 // OSWaitResources contains usage returned when DVA waits for the step process.

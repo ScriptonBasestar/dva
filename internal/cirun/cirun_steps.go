@@ -295,6 +295,7 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 		}
 		if ret != nil {
 			r.Error = ret.Error()
+			_, r.LaunchFailed = errors.AsType[*launchFailedError](ret)
 		}
 	}()
 	workdir := root

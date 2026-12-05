@@ -21,6 +21,15 @@ type resourceCleanupTracker struct {
 	lease *resourceadmission.Lease
 }
 
+// launchFailedError is a failure before the process started: the launch
+// record on the lease (BeginLaunch) or the start itself. Its text and chain
+// are the wrapped error's, so receipts and callers read what they did
+// before; a step whose error carries it is marked launch_failed.
+type launchFailedError struct{ err error }
+
+func (e *launchFailedError) Error() string { return e.err.Error() }
+func (e *launchFailedError) Unwrap() error { return e.err }
+
 // startResourceProcess starts cmd and records its process group on the
 // lease. The launch is announced on the claim before Start, so a supervisor
 // crash between Start and the record leaves the claim unprovable instead of
@@ -29,17 +38,20 @@ type resourceCleanupTracker struct {
 func startResourceProcess(ctx context.Context, cmd *exec.Cmd) error {
 	tracker, ok := ctx.Value(resourceCleanupKey{}).(*resourceCleanupTracker)
 	if !ok || tracker.lease == nil {
-		return startProcess(cmd)
+		if err := startProcess(cmd); err != nil {
+			return &launchFailedError{err: err}
+		}
+		return nil
 	}
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	if err := tracker.lease.BeginLaunch(recordCtx); err != nil {
-		return fmt.Errorf("record process launch on resource lease: %w", err)
+		return &launchFailedError{err: fmt.Errorf("record process launch on resource lease: %w", err)}
 	}
 	if err := startProcess(cmd); err != nil {
 		endCtx, endCancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer endCancel()
-		return errors.Join(err, tracker.lease.EndLaunch(endCtx))
+		return &launchFailedError{err: errors.Join(err, tracker.lease.EndLaunch(endCtx))}
 	}
 	if err := tracker.lease.TrackProcessGroup(recordCtx, cmd.Process.Pid); err != nil {
 		tracker.mu.Lock()

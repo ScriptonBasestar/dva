@@ -65,14 +65,21 @@ func (d *drainFixture) drain(t *testing.T, ctx context.Context) DrainDocument {
 	return doc
 }
 
-// stubRun makes the run seam report status with one step and write the
-// receipt the drain records.
+// stubRun makes the run seam report status with one started step of the
+// same status and write the receipt the drain records.
 func (d *drainFixture) stubRun(t *testing.T, status string, uncertain bool) {
+	t.Helper()
+	d.stubSteps(t, status, uncertain, StepReport{Name: "unit", Status: status, StartedAt: time.Now()})
+}
+
+// stubSteps makes the run seam report status with steps and write the
+// receipt the drain records.
+func (d *drainFixture) stubSteps(t *testing.T, status string, uncertain bool, steps ...StepReport) {
 	t.Helper()
 	drainRun = func(_ context.Context, opts Options) (Report, error) {
 		d.runCalls++
 		d.runs = append(d.runs, opts)
-		r := Report{ID: "0123456789abcdef0123456789abcdef", Profile: opts.ProfileName, Status: status, Steps: []StepReport{{}}, CleanupUncertain: uncertain}
+		r := Report{ID: "0123456789abcdef0123456789abcdef", Profile: opts.ProfileName, Status: status, Steps: steps, CleanupUncertain: uncertain}
 		r.Attestation.Commit = d.rec.Head
 		writeIntakeFile(t, filepath.Join(opts.StateDir, r.ID+".json"), "{}\n")
 		return r, nil
@@ -214,6 +221,9 @@ func TestDrainRunsTheRequestWithAHeldLease(t *testing.T) {
 	}
 	if !filepath.IsAbs(opts.Root) || opts.Root == d.rec.Root {
 		t.Fatalf("run root %s is not a drain work tree", opts.Root)
+	}
+	if got, ok := lookupCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY"); !ok || got != d.opts.PolicyPath {
+		t.Fatalf("step DVA_RESOURCE_POLICY = %q (set %v), want the drain's policy %s", got, ok, d.opts.PolicyPath)
 	}
 	rec := d.record(t)
 	if rec.State != RequestPass || rec.Attempts != 1 || rec.Receipt == "" || rec.LeaseClaim == "" {

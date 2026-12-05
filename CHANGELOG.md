@@ -25,6 +25,16 @@ All notable changes to DVA are documented here.
   [남긴 작업 트리](docs/ci-resource-recovery.md#drain이-남긴-작업-트리), TASK-639).
 - CI 영수증은 drain이 실행한 요청(`request`: ID·root·head·시도)과 drain이 잡은 lease(`held` 입장)를
   남깁니다. 실행의 프로세스 정리가 확인되지 않으면 영수증에 그렇게 적고 drain은 lease를 quarantine합니다.
+- drain은 heavy 요청을 다음 `focus` 창 시작(B) 전에 끝나도록만 꺼냅니다. 지금 + 입장 대기 한계 +
+  실행 제한 + `grace`가 B를 넘으면 `window_boundary`로 보류하고, 7일 안 어느 시각에도 맞지 않으면
+  `exceeds_window`로 `skipped`입니다. 열린 창의 heavy는 B 직전까지 한 번 기다리고, lease를 잡은
+  직후 창·부하를 다시 봐 `contended`·`load_high`로 되돌립니다. `watchdog_interval`마다 벽시계를 읽어
+  B에 닿은 heavy 실행을 끊고 `unknown`(`window_boundary`)으로 셉니다(첫 단계 전이면 `contended`).
+  영수증 `failed`는 실패 단계가 있을 때만 `fail`이고, 모든 실패 단계가 프로세스를 띄우기 전에
+  실패했으면 `unknown`(`launch_failed`)입니다. `skipped` 영수증은 시도에 세지 않습니다. 영수증 단계에
+  `launch_failed`, 시도 기록에 `mode`(감시가 끊은 때의 창)가 남고, 단계 환경에는 drain의 정책 경로가
+  `DVA_RESOURCE_POLICY`로 들어갑니다([drain의 창 경계와 결과 대응](docs/ci-queue-drain-outcomes.md),
+  TASK-640).
 - `dva ci queue list [--all]`과 `dva ci queue show <요청 ID>`는 요청 레코드만 읽어 보입니다. 없는 ID는
   `unknown_request`(2), 저장소 오류는 5로 끝납니다. `list`는 요청마다 drain의 마지막 시도 이유를,
   `show`는 시도 기록(`drain_attempts[]`, 512바이트 이하의 `detail` 포함)을 보입니다.
