@@ -121,13 +121,18 @@ func TestReuseToolHashesMiseSelectedExecutable(t *testing.T) {
 	}
 }
 
-func TestReuseProbeCountsAgainstStepTimeout(t *testing.T) {
+// A reuse probe is DVA's bookkeeping, so the profile deadline bounds it, not the step timeout
+// (ISSUE-628). A probe that hangs past the profile deadline times the step out and its
+// dependents are skipped. The 1s profile deadline is the expected outcome, not a speed budget:
+// a loaded host only makes the deadline fire later in the probe.
+func TestReuseProbeBoundedByProfileDeadline(t *testing.T) {
 	root, step := reuseFixture(t)
 	state := t.TempDir()
-	step.Timeout = "50ms"
-	step.Reuse.Probes = []string{"sleep 2"}
+	step.Timeout = "30s"
+	step.Reuse.Probes = []string{"sleep 30"}
 	dependent := config.CIStep{Name: "dependent", Run: "touch should-not-run", DependsOn: []string{step.Name}}
 	p := profile(step, dependent)
+	p.Timeout = "1s"
 	no := false
 	p.FailFast = &no
 	p.MaxParallel = 1
@@ -136,11 +141,47 @@ func TestReuseProbeCountsAgainstStepTimeout(t *testing.T) {
 	if err == nil || len(r.Steps) != 2 || r.Steps[0].Status != "timed_out" || r.Steps[1].Status != "skipped" {
 		t.Fatalf("probe timeout report=%+v err=%v", r.Steps, err)
 	}
-	if elapsed := time.Since(started); elapsed > time.Second {
-		t.Fatalf("probe ignored step timeout: %s", elapsed)
+	if elapsed := time.Since(started); elapsed >= slotHangGuard {
+		t.Fatalf("profile deadline did not stop the probe: %s", elapsed)
 	}
 	if _, err := os.Stat(filepath.Join(root, "should-not-run")); !os.IsNotExist(err) {
 		t.Fatalf("dependent ran after probe timeout: %v", err)
+	}
+}
+
+// Post-execution verification stopped by cancellation or the profile deadline is reported as
+// such, not as a reuse integrity failure: the inputs did not change, the check was cut short.
+// The probe signals when it runs for verification, and the test cancels then.
+func TestReuseVerificationInterruptedIsNotIntegrityFailure(t *testing.T) {
+	root, step := reuseFixture(t)
+	state, marks := t.TempDir(), t.TempDir()
+	ran, verifying := filepath.Join(marks, "ran"), filepath.Join(marks, "verifying")
+	step.Run = "touch " + ran
+	step.Reuse.Outputs = nil
+	step.Reuse.Probes = []string{"if [ -e " + ran + " ]; then touch " + verifying + "; sleep 30; fi; echo v1"}
+	p := profile(step)
+	p.Timeout = "2m"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		deadline := time.Now().Add(slotHangGuard)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(verifying); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	r, err := Run(ctx, Options{Root: root, ProfileName: "full", Profile: p, StateDir: state, lockDirectory: state, Env: os.Environ()})
+	if err == nil || len(r.Steps) != 1 {
+		t.Fatalf("report=%+v err=%v", r.Steps, err)
+	}
+	if got := r.Steps[0]; got.Status != "canceled" || strings.Contains(got.Error, "changed declared reuse inputs") {
+		t.Fatalf("interrupted verification reported as %s: %s", got.Status, got.Error)
+	}
+	if _, err := os.Stat(verifying); err != nil {
+		t.Fatalf("verification probe never ran: %v", err)
 	}
 }
 
