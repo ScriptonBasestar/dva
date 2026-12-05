@@ -80,10 +80,11 @@ workload 소유자가 작업과 자손의 종료를 확인한 경우다. 에이�
 
 [`dva ci queue drain`](ci-queue-drain.md)은 지워도 되는지 증명하지 못한 작업 트리를 지우지 않고
 멈춤 문서의 `retained`에 (경로, 이유)로 남긴 뒤 `worktree_retained`(3)로 멈춘다. 그 경로의 요청은
-`pending` 그대로이며 `dva ci queue list`가 마지막 이유 `worktree_retained`를 보인다. 남기는 경우는
+`pending` 그대로이며 `dva ci queue list`가 마지막 이유 `worktree_retained`를 보이고, `dva ci queue
+show`가 그 시도의 `detail`에 남긴 까닭을 보인다. 남기는 경우는
 짝 파일(`HostRoot()/drain/worktrees/<h>.claim`)의 claim이 아직 끝나지 않았거나(quarantine 포함),
-claim이 `workload_state` `unknown`으로 복구됐거나, 복구 영수증을 읽지 못했거나, git이 트리를
-지우지 못한 경우다.
+claim이 `workload_state` `unknown`으로 복구됐거나, 복구 영수증을 읽지 못했거나(근거 객체가 없는
+영수증 포함), git이 트리를 지우지 못한 경우다.
 
 1. `dva ci queue drain --dry-run --json`으로 `retained`의 경로와 이유를 확인한다. 다른 drain이
    돌고 있으면 `already_running`이므로 끝나기를 기다린다.

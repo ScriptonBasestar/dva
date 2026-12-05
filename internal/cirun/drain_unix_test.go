@@ -254,10 +254,14 @@ func TestDrainUncertainCleanupQuarantinesAndKeepsTheTree(t *testing.T) {
 // A signal during a run whose cleanup was not confirmed still keeps the
 // tree: the drain stops signaled (4), and the tree it kept on purpose is not
 // reported as retained. The interrupted run reports canceled, which records
-// unknown and, below max_attempts, leaves the request pending.
+// unknown: at max_attempts (3 in the fixture schedule, two used before) the
+// request stays unknown.
 func TestDrainSignalDuringUncertainCleanupKeepsTheTree(t *testing.T) {
 	d := newDrainFixture(t)
 	d.stubRun(t, "canceled", true)
+	if _, err := d.store.update(d.rec.ID, func(r *QueueRequestRecord) error { r.Attempts = 2; return nil }); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	run := drainRun
@@ -273,8 +277,8 @@ func TestDrainSignalDuringUncertainCleanupKeepsTheTree(t *testing.T) {
 	if _, err := os.Lstat(tree); err != nil {
 		t.Fatalf("quarantined tree: %v", err)
 	}
-	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 1 || rec.Reason != "canceled" || rec.LastDrainReason() != "canceled" {
-		t.Fatalf("record = %+v, want pending after an unknown (canceled) first attempt", rec)
+	if rec := d.record(t); rec.State != RequestUnknown || rec.Attempts != 3 || rec.Reason != "canceled" || rec.LastDrainReason() != "canceled" {
+		t.Fatalf("record = %+v, want unknown (canceled) at max_attempts", rec)
 	}
 }
 

@@ -117,7 +117,8 @@ dir, commit, 설정 경로, `env_file` 목록, 추정치(admission class, `wait_
 
 - `dva ci queue list [--all]`: 살아 있는 요청(`pending`·`running`)을 요청 순서로, 각 요청의
   마지막 drain 까닭과 함께 보인다. `--all`은 끝난 요청도 보인다. 종료 코드 0, 저장소 오류는 5.
-- `dva ci queue show <요청 ID>`: 한 요청의 상태, 까닭, receipt, 시도와 drain 기록을 보인다.
+- `dva ci queue show <요청 ID>`: 한 요청의 상태, 까닭, receipt, 시도와 drain 기록(까닭과,
+  있으면 512바이트까지의 `detail`)을 보인다.
   작업 트리가 회수된 요청도 ID로 찾는다. 요청 결과와 관계없이 0이고, 없는 ID는
   `unknown_request`(2), 저장소 오류는 5다.
 
