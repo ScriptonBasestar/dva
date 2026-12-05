@@ -166,9 +166,10 @@ TASK-636 과 나눈 일(TASK-635 의 같은 절) 가운데 이 단계의 것이�
       보지 않는다. 짝 파일을 쓰지 못하면 `store_error`(5)다. 실패한 `add` 가 남긴 경로와 짝 파일은 다음 후보로
       가기 전에 «작업 트리» 의 지우기로 지운다(claim ID 가 비어 지울 수 있다).
    2. 설정을 읽어 프로필·class·코어 수·입장 대기·실행 제한을 정한다(아래 «cirun 변경» 의 설정 읽기, «입장» 의
-      class, TASK-638 «CPU 몫» 의 코어 수 선언). 실패(`admission` 과 OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필 포함), `admission` 블록 없음(`admission_required`),
-      작업 트리에 없는 입력(아래 «작업 트리»), 몫보다 큰 작업(`exceeds_queue_share`)은 `skipped` 다. `skipped`
-      면 다음 후보로 가기 전에 작업 트리와 짝 파일을 지운다. class·코어 수·입장 대기·실행 제한은 요청과 head 마다
+      class, TASK-638 «CPU 몫» 의 코어 수 선언). 실패(`admission` 과 OCI·`child_ci`·`host_slot` 단계를 함께
+      쓴 프로필 포함), `admission` 블록 없음(`admission_required`), 작업 트리에 없는 입력(아래 «작업 트리»),
+      몫보다 큰 작업(`exceeds_queue_share`)은 `skipped` 다. `skipped` 면 다음 후보로 가기 전에 작업 트리와 짝 파일을
+      지운다. class·코어 수·입장 대기·실행 제한은 요청과 head 마다
       레코드에 남긴다.
    3. heavy 이고 4.2 의 값으로 `exceeds_window`(TASK-640 «창 경계») 이면 작업 트리와 짝 파일을 지우고
       `skipped`(이유 `exceeds_window`)로 끝내고 다음 후보로 간다. 아니면 지금 시각으로 TASK-640 «창 경계» 의 꺼냄
@@ -206,7 +207,7 @@ TASK-636 과 나눈 일(TASK-635 의 같은 절) 가운데 이 단계의 것이�
    - 3: `quarantine_blocked`·`join_check_error`·`worktree_retained`. 운영자 복구가
      필요하다(`docs/ci-resource-recovery.md`). 다만 재측정의 일시 오류로 낸 `join_check_error` 는 다음 drain 에서
      저절로 풀린다(4.4).
-   - 4: `signaled`(6).
+   - 4: `signaled`(1 의 git 확인, 6).
    - 2: `config_error`(1, «입장» 의 그 밖의 입장 오류).
    - 5: `store_error`(레코드·짝 파일 저장 오류). 문서를 내기 전의 저장소 오류도 5 다.
    요청의 실행 결과는 종료 코드에 넣지 않는다. 0·1 밖의 코드는 새 타입 종료 오류(`drainExit`)로 낸다. 루트의
@@ -299,8 +300,9 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
     `Complete()` 를 부르고, quarantine 이면 작업 트리를 지우지 않는다.
   - 영수증의 `admission` 에는 결과 `held` 와 claim ID 를 남긴다(정리 미확인이면 `quarantined`).
 - `host_slot` 단계: held lease 는 그 슬롯을 대신하지 않는다. 위 «입장» 대로 drain 의 프로필에는 `host_slot`
-  단계가 없고, `HeldLease` 실행에 `host_slot` 단계가 오면 `Run` 이 `host_slot` 해석 전에 «held resource lease
-  cannot run host_slot step» 으로 거절한다.
+  단계가 없다. 그런 프로필은 `Run` 의 설정 해석이 먼저 «profile admission and host_slot cannot be combined» 로
+  거절하고(`internal/config/ci.go:255`), `admission` 없는 프로필의 `host_slot` 단계는 `Run` 이 `host_slot` 해석
+  전에 «held resource lease cannot run host_slot step» 으로 거절한다.
 - 단계 안에서 부른 `dva ci`·`dva resource run` 이 admission 이나 `host_slot` 을 쓰면 지금의 바깥 lease 아래와
   같이 거절되어 `fail` 이 된다. 거절 문구는 «nested resource admission is unsupported»
   (`internal/cirun/cirun.go:108`, `dva resource run` 은 `internal/cli/resource.go:63`)와 «nested

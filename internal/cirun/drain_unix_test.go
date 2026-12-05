@@ -365,6 +365,25 @@ func TestDrainSignaledBeforeAnyRequest(t *testing.T) {
 	}
 }
 
+// A signal that arrives after the Git probe passed is the loop's: the drain
+// stops signaled before it takes a request (card 639 «drain 한 번» 6).
+func TestDrainSignaledAfterSetupBeforeAnyRequest(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	doc := runDrain(ctx, d.opts, func() (drainPaths, error) {
+		cancel()
+		return d.paths, nil
+	})
+	if doc.State != DrainSignaled || doc.ExitCode != 4 || d.runCalls != 0 {
+		t.Fatalf("document = %+v", doc)
+	}
+	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 || rec.LeaseClaim != "" {
+		t.Fatalf("record after a signal before any request = %+v", rec)
+	}
+}
+
 // Only the Git probe runs under the signal: a policy refusal that meets a
 // signal is still the refusal, and nothing changes.
 func TestDrainSetupRefusalUnderASignalIsConfigError(t *testing.T) {

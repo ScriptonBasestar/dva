@@ -142,6 +142,8 @@ func TestRunWithHeldLeaseSkipsAdmission(t *testing.T) {
 // A held run refuses a host_slot step before it resolves any host_slot
 // admission: the held lease is not a slot, and the drain never runs such a
 // profile because admission and host_slot do not load together (ISSUE-626).
+// The profile drops admission so the load refusal does not answer first and
+// the held run's own guard is what the test reaches.
 func TestRunWithHeldLeaseRefusesHostSlot(t *testing.T) {
 	f := newHeldFixture(t)
 	opts := f.options(f.lease(t))
