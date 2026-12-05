@@ -338,7 +338,10 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	runCtx, watch := drainWatchdog(ctx, d.sched, heavy)
 	report, runErr := drainRun(runCtx, opts)
 	watch.stop()
+	// The watchdog can fire after the run returned and before stop: a cut
+	// counts only when the run did not settle on its own result.
 	fired, firedMode := watch.result()
+	fired = fired && !drainRunSettled(report)
 	d.doc.Processed.Ran++
 	quarantined := report.CleanupUncertain
 	if quarantined {
@@ -394,6 +397,18 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		return stopWith(DrainSelfQuarantined, fmt.Errorf("request %s: the run's process cleanup was not confirmed; lease %s is quarantined and %s is kept", rec.ID, lease.ID(), d.dirs.treePath(h)))
 	}
 	return out
+}
+
+// drainRunSettled reports whether the run ended on its own result. Run
+// settles a receipt as canceled or timed_out whenever its context is done by
+// then, so succeeded, failed or skipped means the watchdog's cut, if any,
+// came after the run had finished and did not end it.
+func drainRunSettled(report Report) bool {
+	switch report.Status {
+	case "succeeded", "failed", "skipped":
+		return true
+	}
+	return false
 }
 
 // stepStarted reports whether any step of the report started: the report
