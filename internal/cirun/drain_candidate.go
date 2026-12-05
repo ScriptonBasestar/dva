@@ -400,15 +400,19 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	return out
 }
 
-// drainRunSettled reports whether the run ended on its own result. Run
-// settles a receipt as canceled or timed_out whenever its context is done by
-// then, so succeeded, failed or skipped means the watchdog's cut, if any,
-// came after the run had finished and did not end it. A failed log close
-// also settles failed after a cut, so failed with a canceled step is not
-// settled: only a done context cancels a step.
+// drainRunSettled reports whether the run ended on its own result, so a
+// watchdog cut that fired after the run returned is not its cause.
+// succeeded, skipped and stale need every step to have finished without an
+// error (stale is set only then), so the run did its work whatever the
+// context said. A failed run with an error settles canceled or timed_out
+// when its context is done by then; failed is still written after a cut
+// when the log close fails, so failed with a canceled step is not settled.
+// That is cautious: Run also cancels sibling steps itself on fail-fast and
+// on a checkpoint failure, so such a run caught by the watchdog after it
+// returned is recorded window_boundary instead of fail.
 func drainRunSettled(report Report) bool {
 	switch report.Status {
-	case "succeeded", "skipped":
+	case "succeeded", "skipped", "stale":
 		return true
 	case "failed":
 		return !slices.ContainsFunc(report.Steps, func(s StepReport) bool { return s.Status == "canceled" })

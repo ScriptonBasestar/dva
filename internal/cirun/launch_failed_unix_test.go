@@ -4,7 +4,9 @@ package cirun
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -42,5 +44,48 @@ func TestRunStepMarksALaunchFailure(t *testing.T) {
 				t.Fatalf("step = %+v", r)
 			}
 		})
+	}
+}
+
+// The drain always holds a lease: its start goes BeginLaunch, a refused
+// Start, then EndLaunch. That step is launch_failed with Start's own text,
+// and the claim no longer announces a launch.
+func TestRunStepMarksALaunchFailureUnderALease(t *testing.T) {
+	root, _, resource, p, digest := bridgeFixture(t)
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	lease, err := resourceadmission.Acquire(ctx, resource, p, digest, "heavy", "normal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lease.Complete(context.Background()) }()
+	tracker := &resourceCleanupTracker{lease: lease}
+	step := config.CIStep{Name: "start", Run: "true", Environment: map[string]string{"DVA_LAUNCH_PROBE": "a\x00b"}}
+	r, err := runStep(context.WithValue(ctx, resourceCleanupKey{}, tracker), root, step, nil, 1, "test", io.Discard, time.Now())
+	const text = "exec: environment variable contains NUL"
+	if err == nil || err.Error() != text || r.Error != text {
+		t.Fatalf("error = %v, receipt error %q, want %q", err, r.Error, text)
+	}
+	if r.Status != "failed" || !r.LaunchFailed || tracker.isUncertain() {
+		t.Fatalf("step = %+v, tracker uncertain %v", r, tracker.isUncertain())
+	}
+	data, err := os.ReadFile(filepath.Join(resource, lease.ID()+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claim struct {
+		ID        string
+		Launching int
+		PGIDs     []int
+	}
+	if err := json.Unmarshal(data, &claim); err != nil || claim.ID != lease.ID() {
+		t.Fatalf("claim = %s, %v", data, err)
+	}
+	if claim.Launching != 0 || len(claim.PGIDs) != 0 {
+		t.Fatalf("claim after a refused start = %+v, want no launch and no process group", claim)
 	}
 }

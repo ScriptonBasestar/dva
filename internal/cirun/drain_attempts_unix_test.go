@@ -103,8 +103,9 @@ func TestDrainAdmissionStopsBetweenAttempts(t *testing.T) {
 	}
 }
 
-// A receipt settles on the run's own result unless its context was done:
-// canceled and timed_out never, failed only without a canceled step.
+// A receipt settles on the run's own result unless a cut may have ended it:
+// canceled and timed_out never, failed only without a canceled step; stale
+// is written only after every step finished, so it settles.
 func TestDrainRunSettled(t *testing.T) {
 	for _, tc := range []struct {
 		status string
@@ -118,7 +119,8 @@ func TestDrainRunSettled(t *testing.T) {
 		{"failed", "canceled", false},
 		{"canceled", "canceled", false},
 		{"timed_out", "timed_out", false},
-		{"stale", "succeeded", false},
+		{"stale", "succeeded", true},
+		{"running", "succeeded", false},
 	} {
 		r := Report{Status: tc.status, Steps: []StepReport{{Name: "unit", Status: tc.step}}}
 		if got := drainRunSettled(r); got != tc.want {
