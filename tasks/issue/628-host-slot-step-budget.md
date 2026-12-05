@@ -7,6 +7,7 @@ effort: M
 exec-tier: strong
 status: todo
 severity: medium
+ownership: local
 discovered-in: "host slot tests and reuse bookkeeping consume the declared step timeout under load"
 discovered-at: 2026-12-05
 created: 2026-12-05
@@ -60,10 +61,15 @@ budget with a hang guard.
   `hostSlotOriginKey` and the re-arm block that compensated for the slot wait.
 - Document the contract in the reuse docs, the CI configuration reference and CHANGELOG.
 
+## 소유권 — 이 저장소다 (2026-12-05 명시)
+
+실패하는 것은 dva 자체의 host slot 시험과, dva가 선언된 단계 timeout을 자기 준비 작업에
+쓰는 방식이다. 고칠 곳은 이 저장소의 `internal/cirun`과 문서이고 상류 도구에 넘길 몫은 없다.
+
 ## Completion Criteria
 
-- [ ] Host slot wait tests assert the step command deadline through a probe instead of a short wall-clock budget | verify: `grep -q withStepDeadlineProbe internal/cirun/host_slot_test.go && grep -q withStepDeadlineProbe internal/cirun/host_slot_bridge_test.go`
-- [ ] runReusableStep no longer arms the step timeout around reuse bookkeeping | verify: `! grep -q context.WithTimeout internal/cirun/ci_reuse_step.go`
-- [ ] runConditionedStep no longer arms the step timeout around the condition and reuse bookkeeping | verify: `! grep -q context.WithDeadline internal/cirun/ci_condition.go`
-- [ ] Docs and CHANGELOG state that the step timeout bounds only the step command | verify: `grep -q "step command" CHANGELOG.md`
+- [ ] Host slot wait tests assert the step command deadline through a probe instead of a short wall-clock budget | verify: `/usr/bin/grep -q withStepDeadlineProbe internal/cirun/host_slot_test.go && /usr/bin/grep -q withStepDeadlineProbe internal/cirun/host_slot_bridge_test.go`
+- [ ] runReusableStep no longer arms the step timeout around reuse bookkeeping | verify: `! /usr/bin/grep -q context.WithTimeout internal/cirun/ci_reuse_step.go`
+- [ ] runConditionedStep no longer arms the step timeout around the condition and reuse bookkeeping | verify: `! /usr/bin/grep -q context.WithDeadline internal/cirun/ci_condition.go`
+- [ ] Docs and CHANGELOG state that the step timeout bounds only the step command | verify: `/usr/bin/grep -q "step command" CHANGELOG.md`
 - [ ] cirun tests pass repeatedly under concurrent load and fail when the timer is armed before the slot wait | verify: human — 부하 중 반복 실행 결과와 변이 확인을 독립 리뷰가 확인
