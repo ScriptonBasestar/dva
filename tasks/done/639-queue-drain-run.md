@@ -5,14 +5,17 @@ type: feature
 priority: P1
 effort: L
 exec-tier: strong
-status: review
+status: done
+delivered-by: 5776db52
+quality-review: pass
+quality-review-evidence: "card ## Review Attempts 1 (Claude Opus 5.5 subagent, VERDICT: PASS, review-evidence 1348b94c on 5776db52)"
 created: 2026-12-05
 depends-on: ["637-queue-request-intake.md", "638-queue-window-and-share.md"]
 ---
 
 ## Summary
 
-[TASK-635](../todo/635-queued-run-requests.md) 의 3단계다. `dva ci queue drain` 한 번(«drain 한 번»)이 요청을 요청
+[TASK-635](635-queued-run-requests.md) 의 3단계다. `dva ci queue drain` 한 번(«drain 한 번»)이 요청을 요청
 시각 순으로 꺼내, 요청마다 새 작업 트리(«작업 트리»)에서 host admission 으로 입장하고(«입장») `HeldLease`
 로 실행한다(«cirun 변경»). 636 의 flight 잠금과 합류 판정을 같이 쓰는 자리와 잠금 순서(«동기 경로와 같이
 쓰는 것» 의 drain 몫)도 이 카드의 것이다. 요청 레코드([TASK-637](637-queue-request-intake.md))와 창 질의·CPU
@@ -418,18 +421,40 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
 
 ## Completion Criteria
 
-- [ ] drain 의 CLI·종료 코드가 문서에 적힌다 | verify: `rg -q -F 'dva ci queue drain' docs/ci-resource-admission.md`
-- [ ] 둘째 기다림 명령이 없다(요청 ID 로 기다리는 하위 명령을 두지 않음) | verify: human — `dva ci queue --help` 의 하위 명령이 `list`·`show`·`window`·`drain` 뿐이고 `dva resource --help` 에 `wait` 가 없음을 확인한다
-- [ ] 같은 열쇠의 살아 있는 요청과 끝난 결과는 새 요청을 만들지 않고, `--rerun` 은 열쇠마다 1회뿐이며, 같은 저장소의 다른 작업 트리에서 같은 커밋·상대 경로·프로필을 요청하면 같은 요청 ID 를 받고 실행은 한 번이고, `--fresh` 요청은 fresh 가 아닌 요청과 다른 열쇠이고, 대문자 head 는 소문자 head 와 같은 열쇠이고, `${VAR}` 나 꼭대기 밖 파일로 `env_file` 목록이 다르거나 같은 위치의 `env_file` 내용(무시된 `.env` 포함)이 다르면 다른 열쇠이며, 열쇠의 fresh 는 `--fresh` 또는 프로필 `fresh` 이고, 열쇠는 636 `RequestKey{…}`·`KeyLocation`·`Digest()` 로 만들어(이 카드에 따로 계산·새 열쇠 함수가 없음) 깨끗한 작업 트리에서 v2 배열의 sha256 과 같다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
-- [ ] drain 은 같은 K 를 동기 leader 가 잡고 있으면 `flight_busy` 로 넘기고, 636 의 받는 판정에 자기 작업 트리와 요청 시각(`arrived`), 그리고 레코드 값과 다시 잰 `env_file` 목록으로 만든 열쇠를 넘겨(패키지 안에서 재검사의 열쇠 함수를 부른 쪽이 주게 나눔) 받을 수 있는 `done` 기록이면 실행하지 않고 `joined` 로 받고(`joinFlight` 의 `source` 를 열쇠 함수로 바꾸고, 레코드의 열쇠 설정 경로로 열쇠를 만들며, 636 `TestJoinFlightKeysTheRequestAgain` 의 단정을 지키고, 요청자 트리 안 `env_file` 과 다른 drain root 로 합류·비합류·설정 링크 시험을 더함) 판정이 오류면 작업 트리를 지우고 잠금을 놓고 `join_check_error`(종료 3)로 drain 을 멈추며, 자기 실행 뒤 `done` 과 영수증 절대 경로를 써 같은 K 의 동기 요청이 그 결과를 받는다, drain 본체는 패키지 `cirun` 의 `internal/cirun/drain.go` 에서 636 의 내보내지 않은 flight 함수와 `tryLock` 을 쓰며(636 에 flight·잠금 함수 내보내기를 요구하지 않음), 잠금은 flight → 창 판정 → root 의 queue 잠금 → `Run` 의 입장 순서로만 잡는다 | verify: human — 코드 검토와 비동기·동기 합침 시험의 결과를 확인한다
-- [ ] drain 은 환경 변수(`DVA_FILE`·`DVA_CI_SUPERVISOR`·`DVA_RESOURCE_SUPERVISED`·`DVA_CI_PARENT_RUN` 포함)·policy·schedule 오류나 `max_heavy` < 1 이면 아무것도 바꾸지 않고, 두 번째 drain 은 `already_running` 이며, 멈춤 상태(`self_quarantined` 포함)와 종료 코드가 위와 같고, 멈춤 문서의 `exit_code` 가 종료 코드와 같고, 요청 입구도 1·2·5, `list`·`show` 도 2·5 를 타입 종료로 내며, `--dry-run` 은 상태·lease·작업 트리·flight 기록을 바꾸지 않는다 | verify: human — 단위 시험의 실행 기록을 확인한다
-- [ ] 대기열 lease(drain, `QueueShare` 동기 leader, `dva resource run --queue-share`)는 `running` 인 대기열 lease 의 코어 수 합 + 자기 코어 수 ≤ ⌊논리 CPU / 2⌋(최소 1)이고 class 무게 합 + 자기 class 무게 ≤ ⌊`capacity` / 2⌋ 일 때만 입장하고, 기존 `capacity`·`max_running`·`max_heavy` 판정도 그대로 받으며, 몫에 막혀 기다리는 항목은 뒤의 항목을 막지 않고, 사람의 light 입장은 점수 몫 때문에 막히지 않으며(heavy 자리는 `max_heavy` 1 이라 보장하지 않음), 코어 수는 `admission.cores`·`--cpu` 이거나 없으면 light 1·heavy 코어 몫 전체이며, `--cpu` 는 `--queue-share` 없이 거절되고, 어느 몫보다 큰 작업은 `exceeds_queue_share` 이며, 대기열 lease 의 worker 총량은 코어 수를 넘지 않고, 옛 dva 가 새 대기 항목을 읽는다 | verify: human — 입장 시험의 결과를 확인한다
-- [ ] `HeldLease` 실행은 프로필 입장을 하지 않고 `host_slot` 단계를 거절하며, 영수증에 `request` 와 `held` 입장을 남긴다 | verify: human — drain 실행 영수증 1건과 시험 결과를 확인한다
-- [ ] `HeldLease` 실행의 단계 프로세스 그룹이 lease 에 증거로 남고 worker 총량이 적용되며, 정리 미확인이면 drain 이 lease 를 quarantine 하고 작업 트리를 남긴다(신호로 멈출 때도) | verify: human — 정리 미확인 시험과 lease 상태를 확인한다
-- [ ] head 설정에 `admission` 블록이 없으면 `admission_required`, `admission` 과 OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필은 `config_error` 로 `skipped` 다 | verify: human — 프로필 분류 시험의 결과를 확인한다
-- [ ] claim ID 가 실행 전에 레코드와 짝 파일에 남고, 이전 drain 의 흔적 정리가 짝 파일의 claim 상태에 따라 작업 트리를 지우거나 남기며, 남긴 경로의 요청은 `pending` 그대로다(레코드가 지워진 뒤에도) | verify: human — 충돌 복구 시험의 결과를 확인한다
-- [ ] 죽은 drain 이 남긴 작업 트리 등록과 반쯤 만든 트리(짝 파일 쓰기 뒤, `worktree add` 중·뒤), git 이 지우지 못하는 트리(claim 이 비었거나 `Ended` 이거나 놓여 없는 것, 읽기 전용 디렉터리 포함)가 다음 요청을 `skipped` 로 만들거나 `pending` 에 묶지 않고, 남긴 경로의 요청은 `worktree_retained` 를 기록하고 drain 은 `worktree_retained`(3)로 멈추며, `workload_state` `unknown` 으로 복구된 claim 의 트리와 영수증을 읽지 못한 트리는 지우지 않되 스윕이 놓은 claim(기계 증거 영수증)·운영자 `recover`(`RecoveryEvidence`) 영수증이나 영수증 없는 claim 의 트리는 지우고, 영수증의 `schema` 가 다르거나 64 KiB 를 넘으면 남기고, `--dry-run` 은 실제 실행이 남길 경로만 `retained` 에, 그에 따른 `stop_reason` 을 읽기만 해서 보이고, 남은 `<h>.claim.tmp` 가 다음 짝 파일 쓰기를 막지 않고, 3 에서 남기거나 이 drain 이 지우지 못하고 남기거나 4.0 에서 건너뛴 뒤 0 으로 멈출 상태는 `worktree_retained` 와 `stop_reason`·`retained` 가 되되 이 drain 의 quarantine 으로 일부러 남긴 트리만 있으면 `self_quarantined` 그대로이며, 꼴이 틀린 claim ID 와 이름이 다른 항목은 지우지 않고 남은 `<h>.claim.tmp` 는 지우며, 실패한 `add`·`skipped` 의 트리는 다음 후보 전에 지워지고, `list` 는 요청마다 마지막 시도 이유를 보이고, `docs/ci-resource-recovery.md` 가 남긴 트리를 지우는 운영자 절차를 적으며, `worktree add` 의 일시 실패는 시도 횟수 안의 `unknown` 이다 | verify: human — 충돌 복구 시험의 결과를 확인한다
-- [ ] drain 작업 트리 경로는 공통 디렉터리로 정해지고, sparse-checkout 이 켜진 작업 트리는 `sparse_checkout` 으로 `skipped` 이며, LFS 내용을 받지 못한 `add` 는 `worktree_add_failed` 다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
-- [ ] 요청 root 가 head 의 디렉터리가 아니거나 요청이 찾은 설정 파일이 head 에 없으면 `ignored_input` 이고, drain 이 찾은 설정 파일이 레코드의 글자 경로와 다르면(조상의 `dva.yml`) `config_drift` 로 `skipped` 이되 링크 아래의 `HostRoot()` 와 커밋된 설정 링크는 `config_drift` 가 아니며, 요청자 작업 트리에 없는 필수 env 파일은 요청이 `env_incomplete`(2)로 거절하고(내용의 올바름은 보지 않는다), 한 입력이 여러 규칙에 걸리면 정한 순서를 따르며, `cat-file -Z` 답의 `blob` 만 있음이고 `tree`·`commit`·`submodule` 은 없음이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
-- [ ] 요청과 drain 은 저장소 밖(`/` 포함)에서도 `git cat-file -h` 로 `-Z` 를 시험하고, 없으면 요청은 플래그 모양·환경 검사 뒤 설정 찾기·root·head 검증 전에 2(`config_error`), drain 은 아무것도 바꾸지 않고 2 로 끝난다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
-- [ ] 보존 기간이 지난 끝난 레코드는 drain 이 지운다 | verify: human — 단위 시험의 실행 기록을 확인한다
+- [x] drain 의 CLI·종료 코드가 문서에 적힌다 | verify: `rg -q -F 'dva ci queue drain' docs/ci-resource-admission.md` (observed 2026-12-06)
+- [x] 둘째 기다림 명령이 없다(요청 ID 로 기다리는 하위 명령을 두지 않음) | verify: human — `dva ci queue --help` 의 하위 명령이 `list`·`show`·`window`·`drain` 뿐이고 `dva resource --help` 에 `wait` 가 없음을 확인한다
+- [x] 같은 열쇠의 살아 있는 요청과 끝난 결과는 새 요청을 만들지 않고, `--rerun` 은 열쇠마다 1회뿐이며, 같은 저장소의 다른 작업 트리에서 같은 커밋·상대 경로·프로필을 요청하면 같은 요청 ID 를 받고 실행은 한 번이고, `--fresh` 요청은 fresh 가 아닌 요청과 다른 열쇠이고, 대문자 head 는 소문자 head 와 같은 열쇠이고, `${VAR}` 나 꼭대기 밖 파일로 `env_file` 목록이 다르거나 같은 위치의 `env_file` 내용(무시된 `.env` 포함)이 다르면 다른 열쇠이며, 열쇠의 fresh 는 `--fresh` 또는 프로필 `fresh` 이고, 열쇠는 636 `RequestKey{…}`·`KeyLocation`·`Digest()` 로 만들어(이 카드에 따로 계산·새 열쇠 함수가 없음) 깨끗한 작업 트리에서 v2 배열의 sha256 과 같다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
+- [x] drain 은 같은 K 를 동기 leader 가 잡고 있으면 `flight_busy` 로 넘기고, 636 의 받는 판정에 자기 작업 트리와 요청 시각(`arrived`), 그리고 레코드 값과 다시 잰 `env_file` 목록으로 만든 열쇠를 넘겨(패키지 안에서 재검사의 열쇠 함수를 부른 쪽이 주게 나눔) 받을 수 있는 `done` 기록이면 실행하지 않고 `joined` 로 받고(`joinFlight` 의 `source` 를 열쇠 함수로 바꾸고, 레코드의 열쇠 설정 경로로 열쇠를 만들며, 636 `TestJoinFlightKeysTheRequestAgain` 의 단정을 지키고, 요청자 트리 안 `env_file` 과 다른 drain root 로 합류·비합류·설정 링크 시험을 더함) 판정이 오류면 작업 트리를 지우고 잠금을 놓고 `join_check_error`(종료 3)로 drain 을 멈추며, 자기 실행 뒤 `done` 과 영수증 절대 경로를 써 같은 K 의 동기 요청이 그 결과를 받는다, drain 본체는 패키지 `cirun` 의 `internal/cirun/drain.go` 에서 636 의 내보내지 않은 flight 함수와 `tryLock` 을 쓰며(636 에 flight·잠금 함수 내보내기를 요구하지 않음), 잠금은 flight → 창 판정 → root 의 queue 잠금 → `Run` 의 입장 순서로만 잡는다 | verify: human — 코드 검토와 비동기·동기 합침 시험의 결과를 확인한다
+- [x] drain 은 환경 변수(`DVA_FILE`·`DVA_CI_SUPERVISOR`·`DVA_RESOURCE_SUPERVISED`·`DVA_CI_PARENT_RUN` 포함)·policy·schedule 오류나 `max_heavy` < 1 이면 아무것도 바꾸지 않고, 두 번째 drain 은 `already_running` 이며, 멈춤 상태(`self_quarantined` 포함)와 종료 코드가 위와 같고, 멈춤 문서의 `exit_code` 가 종료 코드와 같고, 요청 입구도 1·2·5, `list`·`show` 도 2·5 를 타입 종료로 내며, `--dry-run` 은 상태·lease·작업 트리·flight 기록을 바꾸지 않는다 | verify: human — 단위 시험의 실행 기록을 확인한다
+- [x] 대기열 lease(drain, `QueueShare` 동기 leader, `dva resource run --queue-share`)는 `running` 인 대기열 lease 의 코어 수 합 + 자기 코어 수 ≤ ⌊논리 CPU / 2⌋(최소 1)이고 class 무게 합 + 자기 class 무게 ≤ ⌊`capacity` / 2⌋ 일 때만 입장하고, 기존 `capacity`·`max_running`·`max_heavy` 판정도 그대로 받으며, 몫에 막혀 기다리는 항목은 뒤의 항목을 막지 않고, 사람의 light 입장은 점수 몫 때문에 막히지 않으며(heavy 자리는 `max_heavy` 1 이라 보장하지 않음), 코어 수는 `admission.cores`·`--cpu` 이거나 없으면 light 1·heavy 코어 몫 전체이며, `--cpu` 는 `--queue-share` 없이 거절되고, 어느 몫보다 큰 작업은 `exceeds_queue_share` 이며, 대기열 lease 의 worker 총량은 코어 수를 넘지 않고, 옛 dva 가 새 대기 항목을 읽는다 | verify: human — 입장 시험의 결과를 확인한다
+- [x] `HeldLease` 실행은 프로필 입장을 하지 않고 `host_slot` 단계를 거절하며, 영수증에 `request` 와 `held` 입장을 남긴다 | verify: human — drain 실행 영수증 1건과 시험 결과를 확인한다
+- [x] `HeldLease` 실행의 단계 프로세스 그룹이 lease 에 증거로 남고 worker 총량이 적용되며, 정리 미확인이면 drain 이 lease 를 quarantine 하고 작업 트리를 남긴다(신호로 멈출 때도) | verify: human — 정리 미확인 시험과 lease 상태를 확인한다
+- [x] head 설정에 `admission` 블록이 없으면 `admission_required`, `admission` 과 OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필은 `config_error` 로 `skipped` 다 | verify: human — 프로필 분류 시험의 결과를 확인한다
+- [x] claim ID 가 실행 전에 레코드와 짝 파일에 남고, 이전 drain 의 흔적 정리가 짝 파일의 claim 상태에 따라 작업 트리를 지우거나 남기며, 남긴 경로의 요청은 `pending` 그대로다(레코드가 지워진 뒤에도) | verify: human — 충돌 복구 시험의 결과를 확인한다
+- [x] 죽은 drain 이 남긴 작업 트리 등록과 반쯤 만든 트리(짝 파일 쓰기 뒤, `worktree add` 중·뒤), git 이 지우지 못하는 트리(claim 이 비었거나 `Ended` 이거나 놓여 없는 것, 읽기 전용 디렉터리 포함)가 다음 요청을 `skipped` 로 만들거나 `pending` 에 묶지 않고, 남긴 경로의 요청은 `worktree_retained` 를 기록하고 drain 은 `worktree_retained`(3)로 멈추며, `workload_state` `unknown` 으로 복구된 claim 의 트리와 영수증을 읽지 못한 트리는 지우지 않되 스윕이 놓은 claim(기계 증거 영수증)·운영자 `recover`(`RecoveryEvidence`) 영수증이나 영수증 없는 claim 의 트리는 지우고, 영수증의 `schema` 가 다르거나 64 KiB 를 넘으면 남기고, `--dry-run` 은 실제 실행이 남길 경로만 `retained` 에, 그에 따른 `stop_reason` 을 읽기만 해서 보이고, 남은 `<h>.claim.tmp` 가 다음 짝 파일 쓰기를 막지 않고, 3 에서 남기거나 이 drain 이 지우지 못하고 남기거나 4.0 에서 건너뛴 뒤 0 으로 멈출 상태는 `worktree_retained` 와 `stop_reason`·`retained` 가 되되 이 drain 의 quarantine 으로 일부러 남긴 트리만 있으면 `self_quarantined` 그대로이며, 꼴이 틀린 claim ID 와 이름이 다른 항목은 지우지 않고 남은 `<h>.claim.tmp` 는 지우며, 실패한 `add`·`skipped` 의 트리는 다음 후보 전에 지워지고, `list` 는 요청마다 마지막 시도 이유를 보이고, `docs/ci-resource-recovery.md` 가 남긴 트리를 지우는 운영자 절차를 적으며, `worktree add` 의 일시 실패는 시도 횟수 안의 `unknown` 이다 | verify: human — 충돌 복구 시험의 결과를 확인한다
+- [x] drain 작업 트리 경로는 공통 디렉터리로 정해지고, sparse-checkout 이 켜진 작업 트리는 `sparse_checkout` 으로 `skipped` 이며, LFS 내용을 받지 못한 `add` 는 `worktree_add_failed` 다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
+- [x] 요청 root 가 head 의 디렉터리가 아니거나 요청이 찾은 설정 파일이 head 에 없으면 `ignored_input` 이고, drain 이 찾은 설정 파일이 레코드의 글자 경로와 다르면(조상의 `dva.yml`) `config_drift` 로 `skipped` 이되 링크 아래의 `HostRoot()` 와 커밋된 설정 링크는 `config_drift` 가 아니며, 요청자 작업 트리에 없는 필수 env 파일은 요청이 `env_incomplete`(2)로 거절하고(내용의 올바름은 보지 않는다), 한 입력이 여러 규칙에 걸리면 정한 순서를 따르며, `cat-file -Z` 답의 `blob` 만 있음이고 `tree`·`commit`·`submodule` 은 없음이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
+- [x] 요청과 drain 은 저장소 밖(`/` 포함)에서도 `git cat-file -h` 로 `-Z` 를 시험하고, 없으면 요청은 플래그 모양·환경 검사 뒤 설정 찾기·root·head 검증 전에 2(`config_error`), drain 은 아무것도 바꾸지 않고 2 로 끝난다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다
+- [x] 보존 기간이 지난 끝난 레코드는 drain 이 지운다 | verify: human — 단위 시험의 실행 기록을 확인한다
+
+## Review Attempts
+
+### 1. 2026-12-06 — reviewer: Claude Opus 5.5 subagent(effort high, 읽기 전용), executor: 실행 `queue-reland`(5776db52)
+
+- head `5776db52`(base `b60dba84`, 11 커밋)에 대해 VERDICT: PASS, BLOCKER·MAJOR 없음.
+  `ce task review-evidence` 증거
+  `1348b94c8aafcb014e1ddc013c2ea4aa49b12fac712e35262cf5252f8b1d6868` 로
+  기록했고 `run-finish` 가 그 증거로 develop 에 통합했다. MINOR 4건은
+  [ISSUE-629](../issue/629-queue-bundle-revert-findings.md) F5 끝 항목과 F6–F8 에 남겼다.
+  앞선 리뷰 1–5차의 지적은 재착지 브랜치의 커밋에 반영했다.
+- 시험 기록: 브랜치 CI run 47566901539, develop CI run 47568884764(둘 다 `5776db52`,
+  success). 개발 장비에서는 시험을 돌리지 않았다.
+- 2026-12-06 종결 확인(develop `de4acf81`): 명령 기준 1개를 다시 실행해 모두
+  통과했다.
+- 둘째 기다림 명령 기준: 설치본(`5776db52`)의 `dva ci queue --help` 하위 명령이
+  `drain`·`list`·`show`·`window` 뿐이고 `dva resource --help` 에 `wait` 가 없음을
+  2026-12-06 확인했다.
+- 사용자가 2026-12-06 위 CI 기록을 `verify: human` 기준의 시험 기록으로 수용했다
+  (TASK-639 의 `HeldLease` 영수증 기준과 정리 미확인 quarantine 기준 포함). 그래서 그
+  기준들을 체크했다.
+- 다음 전환: done.

@@ -5,14 +5,17 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: review
+status: done
+delivered-by: 5776db52
+quality-review: pass
+quality-review-evidence: "card ## Review Attempts 1 (Claude Opus 5.5 subagent, VERDICT: PASS, review-evidence 1348b94c on 5776db52)"
 created: 2026-12-05
 depends-on: []
 ---
 
 ## Summary
 
-[TASK-635](../todo/635-queued-run-requests.md) 의 1단계다. 비동기 입구 `dva ci <profile> --queue` 가 어떤 프로필
+[TASK-635](635-queued-run-requests.md) 의 1단계다. 비동기 입구 `dva ci <profile> --queue` 가 어떤 프로필
 단계도 시작하지 않고 요청 레코드를 쓰거나 이미 있는 요청·결과를 돌려주고 곧바로 끝나게 한다. 예약 이름
 `queue`(«이름과 자리»), 입구의 플래그·거절 순서와 기다림 끝의 넘김(«입구»), 요청 레코드와 중복 열쇠·`env_file`
 판정(«요청 레코드»), 요청 상태와 중복(«요청 상태와 중복»), 조회 `dva ci queue list`·`show`
@@ -368,14 +371,33 @@ TASK-636 과 나눈 일(TASK-635 의 같은 절) 가운데 이 단계의 것이�
 
 ## Completion Criteria
 
-- [ ] 비동기 입구와 그 플래그·거절 순서가 문서에 적힌다 | verify: `rg -q -F -- '--rerun' docs/ci-queue.md`
-- [ ] 대기 목록 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue list' docs/ci-queue.md`
-- [ ] 요청 조회 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue show' docs/ci-queue.md`
-- [ ] 기다림 끝의 넘김이 문서에 적힌다 | verify: `rg -q -F 'queue_wait_ended' docs/ci-queue.md`
-- [ ] `queue` 가 `status`·`logs` 옆의 예약 프로필 이름이다(`internal/config/ci.go` 의 두 검사) | verify: `rg -q -F '"queue"' internal/config/ci.go`
-- [ ] 프로필 이름 `queue` 의 거절이 CHANGELOG `[Unreleased]` 에 호환을 깨는 변경으로 적힌다 | verify: `rg -q 'Breaking.*queue' CHANGELOG.md`
-- [ ] `--wait` 없는 `--queue` 는 어떤 프로필 단계도 시작하지 않고 supervisor 로 넘기지 않으며, 레코드는 `statedir.HostRoot()` 아래에 잠금과 rename 으로 쓰인다 | verify: human — 단위 시험의 실행 기록을 확인한다(시험은 대기열·CI·사용자가 돌린다)
-- [ ] 플래그 모양 오류(`--queue=false`, `--queue` 없는 `--wait`·`--head`·`--rerun`, `--queue` 와 `--lookup`·`--dry-run`·`--plan`·`--static-only`·`--project`, `--wait` 와 `--head`·`--rerun`)는 문서 없는 1 이고, `DVA_FILE`·중첩 표시는 `invalid_request`(2), `--head` 없이 추적 파일이 바뀐 작업 트리는 `dirty_worktree`(2), `admission` 블록이 없는 프로필은 `admission_required`(2)이며, root 는 현재 디렉터리에서 찾은 설정 파일의 디렉터리다 | verify: human — 입구 시험의 사례와 실행 기록을 확인한다
-- [ ] `--queue --wait` 가 기다림 한계에 닿으면 넘김이 요청을 넣거나 같은 열쇠의 요청을 찾아 그 ID 를 보이고(`queue_wait_ended`, `handoff`), 더러운 작업 트리 등 넘김 거절이면 ID 없이 까닭을 보이며, 어느 쪽이든 종료 코드는 1 이다 | verify: human — 넘김 시험의 사례와 실행 기록을 확인한다
-- [ ] `list`·`show` 는 설정을 읽지 않고 상태·lease·작업 트리를 바꾸지 않으며, `show` 는 회수된 작업 트리의 요청도 ID 로 찾고, 없는 ID 는 2(`unknown_request`), 저장소 오류는 5 를 타입 종료로 낸다 | verify: human — 단위 시험의 실행 기록을 확인한다
-- [ ] 요청 입구의 종료 코드(환경·root·head 검증 실패 2 `invalid_request`, `dirty_worktree` 2, `admission_required` 2, 설정 오류 2, 플래그 모양 오류와 내부 오류 1 은 문서 없음)와 꼭대기 밖 설정 거절(심볼릭 링크를 푼 경로)이 위와 같다 | verify: human — 요청 시험의 결과를 확인한다
+- [x] 비동기 입구와 그 플래그·거절 순서가 문서에 적힌다 | verify: `rg -q -F -- '--rerun' docs/ci-queue.md` (observed 2026-12-06)
+- [x] 대기 목록 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue list' docs/ci-queue.md` (observed 2026-12-06)
+- [x] 요청 조회 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue show' docs/ci-queue.md` (observed 2026-12-06)
+- [x] 기다림 끝의 넘김이 문서에 적힌다 | verify: `rg -q -F 'queue_wait_ended' docs/ci-queue.md` (observed 2026-12-06)
+- [x] `queue` 가 `status`·`logs` 옆의 예약 프로필 이름이다(`internal/config/ci.go` 의 두 검사) | verify: `rg -q -F '"queue"' internal/config/ci.go` (observed 2026-12-06)
+- [x] 프로필 이름 `queue` 의 거절이 CHANGELOG `[Unreleased]` 에 호환을 깨는 변경으로 적힌다 | verify: `rg -q 'Breaking.*queue' CHANGELOG.md` (observed 2026-12-06)
+- [x] `--wait` 없는 `--queue` 는 어떤 프로필 단계도 시작하지 않고 supervisor 로 넘기지 않으며, 레코드는 `statedir.HostRoot()` 아래에 잠금과 rename 으로 쓰인다 | verify: human — 단위 시험의 실행 기록을 확인한다(시험은 대기열·CI·사용자가 돌린다)
+- [x] 플래그 모양 오류(`--queue=false`, `--queue` 없는 `--wait`·`--head`·`--rerun`, `--queue` 와 `--lookup`·`--dry-run`·`--plan`·`--static-only`·`--project`, `--wait` 와 `--head`·`--rerun`)는 문서 없는 1 이고, `DVA_FILE`·중첩 표시는 `invalid_request`(2), `--head` 없이 추적 파일이 바뀐 작업 트리는 `dirty_worktree`(2), `admission` 블록이 없는 프로필은 `admission_required`(2)이며, root 는 현재 디렉터리에서 찾은 설정 파일의 디렉터리다 | verify: human — 입구 시험의 사례와 실행 기록을 확인한다
+- [x] `--queue --wait` 가 기다림 한계에 닿으면 넘김이 요청을 넣거나 같은 열쇠의 요청을 찾아 그 ID 를 보이고(`queue_wait_ended`, `handoff`), 더러운 작업 트리 등 넘김 거절이면 ID 없이 까닭을 보이며, 어느 쪽이든 종료 코드는 1 이다 | verify: human — 넘김 시험의 사례와 실행 기록을 확인한다
+- [x] `list`·`show` 는 설정을 읽지 않고 상태·lease·작업 트리를 바꾸지 않으며, `show` 는 회수된 작업 트리의 요청도 ID 로 찾고, 없는 ID 는 2(`unknown_request`), 저장소 오류는 5 를 타입 종료로 낸다 | verify: human — 단위 시험의 실행 기록을 확인한다
+- [x] 요청 입구의 종료 코드(환경·root·head 검증 실패 2 `invalid_request`, `dirty_worktree` 2, `admission_required` 2, 설정 오류 2, 플래그 모양 오류와 내부 오류 1 은 문서 없음)와 꼭대기 밖 설정 거절(심볼릭 링크를 푼 경로)이 위와 같다 | verify: human — 요청 시험의 결과를 확인한다
+
+## Review Attempts
+
+### 1. 2026-12-06 — reviewer: Claude Opus 5.5 subagent(effort high, 읽기 전용), executor: 실행 `queue-reland`(5776db52)
+
+- head `5776db52`(base `b60dba84`, 11 커밋)에 대해 VERDICT: PASS, BLOCKER·MAJOR 없음.
+  `ce task review-evidence` 증거
+  `1348b94c8aafcb014e1ddc013c2ea4aa49b12fac712e35262cf5252f8b1d6868` 로
+  기록했고 `run-finish` 가 그 증거로 develop 에 통합했다. MINOR 4건은
+  [ISSUE-629](../issue/629-queue-bundle-revert-findings.md) F5 끝 항목과 F6–F8 에 남겼다.
+  앞선 리뷰 1–5차의 지적은 재착지 브랜치의 커밋에 반영했다.
+- 시험 기록: 브랜치 CI run 47566901539, develop CI run 47568884764(둘 다 `5776db52`,
+  success). 개발 장비에서는 시험을 돌리지 않았다.
+- 2026-12-06 종결 확인(develop `de4acf81`): 명령 기준 6개를 다시 실행해 모두
+  통과했다.
+- 사용자가 2026-12-06 위 CI 기록을 `verify: human` 기준의 시험 기록으로 수용했다
+  (TASK-639 의 `HeldLease` 영수증 기준과 정리 미확인 quarantine 기준 포함). 그래서 그
+  기준들을 체크했다.
+- 다음 전환: done.

@@ -5,7 +5,10 @@ type: feature
 priority: P1
 effort: L
 exec-tier: strong
-status: todo
+status: done
+delivered-by: 5776db52
+quality-review: pass
+quality-review-evidence: "stage cards TASK-637–640 ## Review Attempts 1 (Claude Opus 5.5 subagent, VERDICT: PASS, review-evidence 1348b94c on 5776db52)"
 created: 2026-12-04
 depends-on: ["637-queue-request-intake.md", "638-queue-window-and-share.md", "639-queue-drain-run.md", "640-queue-window-boundary-outcomes.md"]
 ---
@@ -82,13 +85,13 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
   로 보관해도 그 줄이 남아야 기준이 선다. 카드를 지우는 마감(`done-finalize`, `tasks/README.md`)을 쓰면 이
   기준은 깨진다.
 
-- [TASK-637](../review/637-queue-request-intake.md) 요청 입구와 레코드: «이름과 자리»·«입구»·«요청 레코드»·«요청 상태와 중복»·«조회», 그리고
+- [TASK-637](637-queue-request-intake.md) 요청 입구와 레코드: «이름과 자리»·«입구»·«요청 레코드»·«요청 상태와 중복»·«조회», 그리고
   «동기 경로와 같이 쓰는 것» 의 중복 열쇠·636 이 정할 것.
-- [TASK-638](../review/638-queue-window-and-share.md) 창 질의와 CPU 몫: «창 질의»·«CPU 몫»·«schedule 파일», 그리고
+- [TASK-638](638-queue-window-and-share.md) 창 질의와 CPU 몫: «창 질의»·«CPU 몫»·«schedule 파일», 그리고
   «동기 경로와 같이 쓰는 것» 의 schedule 읽기·창 판정·CPU 몫 참가.
-- [TASK-639](../review/639-queue-drain-run.md) drain 실행: «drain 한 번»·«입장»·«cirun 변경»·«작업 트리», 그리고
+- [TASK-639](639-queue-drain-run.md) drain 실행: «drain 한 번»·«입장»·«cirun 변경»·«작업 트리», 그리고
   «동기 경로와 같이 쓰는 것» 의 drain 의 자리·잠금 순서·flight 잠금과 기록·영수증 경로.
-- [TASK-640](../review/640-queue-window-boundary-outcomes.md) 창 경계와 결과 대응: «창 경계»·«결과 대응»·«그 밖».
+- [TASK-640](640-queue-window-boundary-outcomes.md) 창 경계와 결과 대응: «창 경계»·«결과 대응»·«그 밖».
 
 ### 동기 경로와 같이 쓰는 것
 
@@ -127,7 +130,16 @@ TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동�
 
 ## Completion Criteria
 
-- [ ] 1단계 TASK-637 이 끝난다 | verify: `rg -q -g '637-*.md' '^status: done' tasks`
-- [ ] 2단계 TASK-638 이 끝난다 | verify: `rg -q -g '638-*.md' '^status: done' tasks`
-- [ ] 3단계 TASK-639 가 끝난다 | verify: `rg -q -g '639-*.md' '^status: done' tasks`
-- [ ] 4단계 TASK-640 이 끝난다 | verify: `rg -q -g '640-*.md' '^status: done' tasks`
+- [x] 1단계 TASK-637 이 끝난다 | verify: `rg -q -g '637-*.md' '^status: done' tasks` (observed 2026-12-06)
+- [x] 2단계 TASK-638 이 끝난다 | verify: `rg -q -g '638-*.md' '^status: done' tasks` (observed 2026-12-06)
+- [x] 3단계 TASK-639 가 끝난다 | verify: `rg -q -g '639-*.md' '^status: done' tasks` (observed 2026-12-06)
+- [x] 4단계 TASK-640 이 끝난다 | verify: `rg -q -g '640-*.md' '^status: done' tasks` (observed 2026-12-06)
+
+## Review Attempts
+
+### 1. 2026-12-06 — 단계 카드로 종결
+
+- 단계 카드 TASK-637–640 이 재착지 실행 `queue-reland`(`5776db52`)로 develop 에 들어가
+  done 이 됐다. 리뷰와 시험 기록은 각 단계 카드의 «Review Attempts» 에 있다.
+- 기준 4개(단계 카드의 `status: done`)를 2026-12-06 다시 실행해 모두 통과했다.
+- 다음 전환: done.

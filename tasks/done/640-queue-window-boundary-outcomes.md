@@ -5,14 +5,17 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: review
+status: done
+delivered-by: 5776db52
+quality-review: pass
+quality-review-evidence: "card ## Review Attempts 1 (Claude Opus 5.5 subagent, VERDICT: PASS, review-evidence 1348b94c on 5776db52)"
 created: 2026-12-05
 depends-on: ["639-queue-drain-run.md"]
 ---
 
 ## Summary
 
-[TASK-635](../todo/635-queued-run-requests.md) 의 4단계다. heavy 요청의 꺼냄 조건·재확인·벽시계 감시와
+[TASK-635](635-queued-run-requests.md) 의 4단계다. heavy 요청의 꺼냄 조건·재확인·벽시계 감시와
 `exceeds_window`(«창 경계»), 실행 결과마다 요청 상태·시도 횟수·drain 의 다음 동작을 정한 표(«결과 대응»),
 그리고 문서·CHANGELOG 의 자리와 남은 규칙(«그 밖»)을 맡는다. 시도 횟수 안의 `unknown` 을 `pending` 으로
 돌리는 `max_attempts` 처리는 TASK-639 «drain 한 번» 끝의 «`unknown` 과 시도 횟수» 에 있다(그 기준이
@@ -135,10 +138,27 @@ B 만 쓴다. 이 절에서 L 은 `Schedule.EffectiveLimit`(636 `schedule.go:383
 
 ## Completion Criteria
 
-- [ ] drain 은 636 의 `ReadSchedule`·`Schedule.Gate`·`EffectiveLimit`·`CheckPolicy`·`ModeAt`·`NextFocusStart`·`LongestHeavyRoom` 만 쓰고(창·시간대·유효 한계 계산을 따로 두지 않음), `--schedule`·`DVA_CI_SCHEDULE` 로 schedule 을 받으며, `CheckPolicy` 가 거절하면(`try_wait` 이 `aging_interval` − 2s 보다 큼) 2 로 끝난다 | verify: human — 코드 검토와 설정 검증 시험의 결과를 확인한다
-- [ ] drain 의 입장은 `background` 이고 class 는 `admission.class` 이며, 열린 창 밖의 대기 항목은 `try_wait` 보다 오래 남지 않고 시도 사이 `retry_interval` 을 두며 W(`wait_timeout`) 뒤 되돌리고, 열린 창에서는 W 까지 한 번 기다린다 | verify: human — 입장 시험의 결과를 확인한다
-- [ ] `busy`·대기 한계·창 판정 거절 뒤 drain 이 같은 요청을 다시 꺼내지 않고 멈춘다 | verify: human — 경합 시험의 결과를 확인한다
-- [ ] `focus` 창은 heavy 만 보류해 heavy 가 아닌 요청은 꺼내고, `load` 창의 부하 초과와 모든 창의 스왑 초과는 drain 을 `load_high` 로 멈추며, heavy 의 꺼냄 조건은 `Gate` 에 L = `EffectiveLimit`(`wait_timeout` + 실행 제한 + `grace`)을 넘기고 W = max(`wait_timeout`, `min_wait`, 열린 창이면 B − 지금 − R)로 «지금 + W + R ≤ B» 를 따로 보며(아니면 `window_boundary`), 재확인은 R = 실행 제한 + `grace` 로 하고, 벽시계 감시는 heavy 를 B 에서만 끊고 heavy 가 아닌 실행은 끊지 않으며, `exceeds_window` 는 max(L, `min_wait` + R)를 `LongestHeavyRoom(지금, 지금 + 7일)`(이미 들어선 비-`focus` 구간은 지금부터 잼)과 견주어 정하고, DST 로 한 시간 긴 밤에만 맞는 한계는 그 밤 7일 전부터만 꺼내며, 거르기는 그런 후보를 넘기지 않아 4.3 에서 `skipped`(`exceeds_window`)로 끝난다(New York 2026-10-31 시험) | verify: human — 창·부하·경계 판정 시험의 결과를 확인한다
-- [ ] 결과 대응 표의 모든 줄과 `max_attempts` 처리가 구현된다 | verify: human — 결과 대응 시험의 결과를 확인한다
-- [ ] drain 작업 트리가 모든 결과 뒤 지워지고, 정리는 `HostRoot()/drain/worktrees/` 아래만 건드리며 quarantine 된 요청의 트리는 남긴다 | verify: human — 임시 저장소 시험의 결과를 확인한다
-- [ ] 작업 트리 밖 설정(`config_outside_head`, 설정·덮어쓰기·모듈 파일의 심볼릭 링크 포함)·서브모듈·`env_file` 의 (L, `EnvFileState`) 목록의 차이(`env_file_drift`: 선언·`${VAR}` 풀이가 달라진 목록, 어느 쪽으로든 바뀐 있음, 요청자 작업 트리가 회수되어 없어진 파일, 바뀐 내용 sha256, `--head` 요청 포함)는 실행 전에 `skipped` 이고, 목록이 같으면 drain 은 레코드의 요청자 설정 디렉터리에서 `env_file` 을 읽어 실행하며(무시된 `.env` 는 `ignored_input` 이 아님), 레코드에는 `env_file` 내용이나 사본 없이 sha256 만 남고, head 에 없는 꼭대기 안 설정 입력(끌어낸 덮어쓰기 파일·모듈 파일, 스테이지만 한 파일, 무시된 심볼릭 링크와 경로 중간의 무시된 디렉터리 링크 포함, `--follow-symlinks` 로 본 head 기준)은 요청이 레코드 없이 `ignored_input` 으로 돌려주되 커밋된 디렉터리 링크를 거친 head 의 입력은 받아들이고, 열쇠는 `RequestKey{…}` 와 `KeyLocation`·`Digest()` 로만 만들고, 입력 검사는 열쇠를 만들기 전에 합쳐질 요청에도 매번 돌고 중복 규칙과 `--rerun` 상한은 잠금 안에서 다시 보며 검사에서 끝난 요청은 `--rerun` 몫을 쓰지 않으며, 프로세스를 띄우기 전 실패한 단계(`launch_failed`)만 있는 결과는 `unknown` 이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
+- [x] drain 은 636 의 `ReadSchedule`·`Schedule.Gate`·`EffectiveLimit`·`CheckPolicy`·`ModeAt`·`NextFocusStart`·`LongestHeavyRoom` 만 쓰고(창·시간대·유효 한계 계산을 따로 두지 않음), `--schedule`·`DVA_CI_SCHEDULE` 로 schedule 을 받으며, `CheckPolicy` 가 거절하면(`try_wait` 이 `aging_interval` − 2s 보다 큼) 2 로 끝난다 | verify: human — 코드 검토와 설정 검증 시험의 결과를 확인한다
+- [x] drain 의 입장은 `background` 이고 class 는 `admission.class` 이며, 열린 창 밖의 대기 항목은 `try_wait` 보다 오래 남지 않고 시도 사이 `retry_interval` 을 두며 W(`wait_timeout`) 뒤 되돌리고, 열린 창에서는 W 까지 한 번 기다린다 | verify: human — 입장 시험의 결과를 확인한다
+- [x] `busy`·대기 한계·창 판정 거절 뒤 drain 이 같은 요청을 다시 꺼내지 않고 멈춘다 | verify: human — 경합 시험의 결과를 확인한다
+- [x] `focus` 창은 heavy 만 보류해 heavy 가 아닌 요청은 꺼내고, `load` 창의 부하 초과와 모든 창의 스왑 초과는 drain 을 `load_high` 로 멈추며, heavy 의 꺼냄 조건은 `Gate` 에 L = `EffectiveLimit`(`wait_timeout` + 실행 제한 + `grace`)을 넘기고 W = max(`wait_timeout`, `min_wait`, 열린 창이면 B − 지금 − R)로 «지금 + W + R ≤ B» 를 따로 보며(아니면 `window_boundary`), 재확인은 R = 실행 제한 + `grace` 로 하고, 벽시계 감시는 heavy 를 B 에서만 끊고 heavy 가 아닌 실행은 끊지 않으며, `exceeds_window` 는 max(L, `min_wait` + R)를 `LongestHeavyRoom(지금, 지금 + 7일)`(이미 들어선 비-`focus` 구간은 지금부터 잼)과 견주어 정하고, DST 로 한 시간 긴 밤에만 맞는 한계는 그 밤 7일 전부터만 꺼내며, 거르기는 그런 후보를 넘기지 않아 4.3 에서 `skipped`(`exceeds_window`)로 끝난다(New York 2026-10-31 시험) | verify: human — 창·부하·경계 판정 시험의 결과를 확인한다
+- [x] 결과 대응 표의 모든 줄과 `max_attempts` 처리가 구현된다 | verify: human — 결과 대응 시험의 결과를 확인한다
+- [x] drain 작업 트리가 모든 결과 뒤 지워지고, 정리는 `HostRoot()/drain/worktrees/` 아래만 건드리며 quarantine 된 요청의 트리는 남긴다 | verify: human — 임시 저장소 시험의 결과를 확인한다
+- [x] 작업 트리 밖 설정(`config_outside_head`, 설정·덮어쓰기·모듈 파일의 심볼릭 링크 포함)·서브모듈·`env_file` 의 (L, `EnvFileState`) 목록의 차이(`env_file_drift`: 선언·`${VAR}` 풀이가 달라진 목록, 어느 쪽으로든 바뀐 있음, 요청자 작업 트리가 회수되어 없어진 파일, 바뀐 내용 sha256, `--head` 요청 포함)는 실행 전에 `skipped` 이고, 목록이 같으면 drain 은 레코드의 요청자 설정 디렉터리에서 `env_file` 을 읽어 실행하며(무시된 `.env` 는 `ignored_input` 이 아님), 레코드에는 `env_file` 내용이나 사본 없이 sha256 만 남고, head 에 없는 꼭대기 안 설정 입력(끌어낸 덮어쓰기 파일·모듈 파일, 스테이지만 한 파일, 무시된 심볼릭 링크와 경로 중간의 무시된 디렉터리 링크 포함, `--follow-symlinks` 로 본 head 기준)은 요청이 레코드 없이 `ignored_input` 으로 돌려주되 커밋된 디렉터리 링크를 거친 head 의 입력은 받아들이고, 열쇠는 `RequestKey{…}` 와 `KeyLocation`·`Digest()` 로만 만들고, 입력 검사는 열쇠를 만들기 전에 합쳐질 요청에도 매번 돌고 중복 규칙과 `--rerun` 상한은 잠금 안에서 다시 보며 검사에서 끝난 요청은 `--rerun` 몫을 쓰지 않으며, 프로세스를 띄우기 전 실패한 단계(`launch_failed`)만 있는 결과는 `unknown` 이다 | verify: human — 설정·입력 분류 시험의 결과를 확인한다
+
+## Review Attempts
+
+### 1. 2026-12-06 — reviewer: Claude Opus 5.5 subagent(effort high, 읽기 전용), executor: 실행 `queue-reland`(5776db52)
+
+- head `5776db52`(base `b60dba84`, 11 커밋)에 대해 VERDICT: PASS, BLOCKER·MAJOR 없음.
+  `ce task review-evidence` 증거
+  `1348b94c8aafcb014e1ddc013c2ea4aa49b12fac712e35262cf5252f8b1d6868` 로
+  기록했고 `run-finish` 가 그 증거로 develop 에 통합했다. MINOR 4건은
+  [ISSUE-629](../issue/629-queue-bundle-revert-findings.md) F5 끝 항목과 F6–F8 에 남겼다.
+  앞선 리뷰 1–5차의 지적은 재착지 브랜치의 커밋에 반영했다.
+- 시험 기록: 브랜치 CI run 47566901539, develop CI run 47568884764(둘 다 `5776db52`,
+  success). 개발 장비에서는 시험을 돌리지 않았다.
+- 사용자가 2026-12-06 위 CI 기록을 `verify: human` 기준의 시험 기록으로 수용했다
+  (TASK-639 의 `HeldLease` 영수증 기준과 정리 미확인 quarantine 기준 포함). 그래서 그
+  기준들을 체크했다.
+- 다음 전환: done.

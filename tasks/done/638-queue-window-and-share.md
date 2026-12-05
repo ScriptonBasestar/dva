@@ -5,14 +5,17 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: review
+status: done
+delivered-by: 5776db52
+quality-review: pass
+quality-review-evidence: "card ## Review Attempts 1 (Claude Opus 5.5 subagent, VERDICT: PASS, review-evidence 1348b94c on 5776db52)"
 created: 2026-12-05
 depends-on: []
 ---
 
 ## Summary
 
-[TASK-635](../todo/635-queued-run-requests.md) 의 2단계다. 예약 실행기가 묻는 창 질의 `dva ci queue window`
+[TASK-635](635-queued-run-requests.md) 의 2단계다. 예약 실행기가 묻는 창 질의 `dva ci queue window`
 («창 질의»), drain 이 쓰는 schedule 파일의 뜻(«schedule 파일»), 대기열의 코어 몫·점수 몫과 코어 수 선언
 (`admission.cores`, `dva resource run --queue-share --cpu`, «CPU 몫»)을 더한다. 636 의 schedule 읽기·창
 판정을 부르고 따로 계산하지 않는다. 이 단계의 구현은 다른 단계 카드에 기대지 않는다. drain(TASK-639)과 636 의
@@ -209,9 +212,28 @@ schedule 은 resource policy 와 다른 파일이다. resource policy 는 `Disal
 
 ## Completion Criteria
 
-- [ ] 창 질의 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue window' docs/ci-queue.md`
-- [ ] `dva ci queue window` 는 636 의 `cirun.ReadSchedule`·`CheckPolicy`·`EffectiveLimit`·`Gate`·`SampleHost` 로만 판정하고, schedule·policy 파일과 호스트 표본 밖의 것을 읽지 않고 아무것도 바꾸지 않으며, 시작 가능 0·보류 6·schedule·policy·인자 오류 2 를 문서와 함께 낸다 | verify: human — 코드 검토와 창 질의 시험의 실행 기록을 확인한다
-- [ ] `dva resource run` lease 안의 admission `dva ci <profile>` 은 지금처럼 중첩 입장으로 거절된다 | verify: human — 중첩 입장 시험의 실행 기록을 확인한다
-- [ ] 대기열의 코어 몫과 점수 몫이 문서에 적힌다 | verify: `rg -q -F 'QueueCoreShare' docs/ci-resource-admission.md`
-- [ ] 프로필의 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F 'admission.cores' docs/ci-resource-admission.md`
-- [ ] `dva resource run` 의 대기열 몫 참가와 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F -e '--cpu' docs/ci-resource-admission.md`
+- [x] 창 질의 명령이 문서에 적힌다 | verify: `rg -q -F 'dva ci queue window' docs/ci-queue.md` (observed 2026-12-06)
+- [x] `dva ci queue window` 는 636 의 `cirun.ReadSchedule`·`CheckPolicy`·`EffectiveLimit`·`Gate`·`SampleHost` 로만 판정하고, schedule·policy 파일과 호스트 표본 밖의 것을 읽지 않고 아무것도 바꾸지 않으며, 시작 가능 0·보류 6·schedule·policy·인자 오류 2 를 문서와 함께 낸다 | verify: human — 코드 검토와 창 질의 시험의 실행 기록을 확인한다
+- [x] `dva resource run` lease 안의 admission `dva ci <profile>` 은 지금처럼 중첩 입장으로 거절된다 | verify: human — 중첩 입장 시험의 실행 기록을 확인한다
+- [x] 대기열의 코어 몫과 점수 몫이 문서에 적힌다 | verify: `rg -q -F 'QueueCoreShare' docs/ci-resource-admission.md` (observed 2026-12-06)
+- [x] 프로필의 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F 'admission.cores' docs/ci-resource-admission.md` (observed 2026-12-06)
+- [x] `dva resource run` 의 대기열 몫 참가와 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F -e '--cpu' docs/ci-resource-admission.md` (observed 2026-12-06)
+
+## Review Attempts
+
+### 1. 2026-12-06 — reviewer: Claude Opus 5.5 subagent(effort high, 읽기 전용), executor: 실행 `queue-reland`(5776db52)
+
+- head `5776db52`(base `b60dba84`, 11 커밋)에 대해 VERDICT: PASS, BLOCKER·MAJOR 없음.
+  `ce task review-evidence` 증거
+  `1348b94c8aafcb014e1ddc013c2ea4aa49b12fac712e35262cf5252f8b1d6868` 로
+  기록했고 `run-finish` 가 그 증거로 develop 에 통합했다. MINOR 4건은
+  [ISSUE-629](../issue/629-queue-bundle-revert-findings.md) F5 끝 항목과 F6–F8 에 남겼다.
+  앞선 리뷰 1–5차의 지적은 재착지 브랜치의 커밋에 반영했다.
+- 시험 기록: 브랜치 CI run 47566901539, develop CI run 47568884764(둘 다 `5776db52`,
+  success). 개발 장비에서는 시험을 돌리지 않았다.
+- 2026-12-06 종결 확인(develop `de4acf81`): 명령 기준 4개를 다시 실행해 모두
+  통과했다.
+- 사용자가 2026-12-06 위 CI 기록을 `verify: human` 기준의 시험 기록으로 수용했다
+  (TASK-639 의 `HeldLease` 영수증 기준과 정리 미확인 quarantine 기준 포함). 그래서 그
+  기준들을 체크했다.
+- 다음 전환: done.
