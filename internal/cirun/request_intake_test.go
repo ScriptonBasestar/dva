@@ -299,7 +299,8 @@ func TestSubmitQueueRequestStoreErrorIsExit5(t *testing.T) {
 }
 
 // TestCheckCatFileNUL drives the -Z probe with fake git executables on PATH:
-// it needs exit 129 and an option list line for -Z, and nothing else passes.
+// it needs an option list line for -Z printed with exit 129 or 0 (Git 2.56.1
+// prints -h help with 0), and nothing else passes.
 func TestCheckCatFileNUL(t *testing.T) {
 	const withZ = "usage: git cat-file <type> <object>\n\n    -e                    check if <object> exists\n    -Z                    input and output are NUL-delimited\n"
 	const withoutZ = "usage: git cat-file <type> <object>\n\n    -e                    check if <object> exists\n    -z                    input is NUL-delimited\n"
@@ -312,8 +313,10 @@ func TestCheckCatFileNUL(t *testing.T) {
 		"no -Z":           {withoutZ, 129, "does not support -Z"},
 		"lowercase -z":    {"    -z  NUL input\n", 129, "does not support -Z"},
 		"-Z in prose":     {"usage: use -Z for NUL\n", 129, "does not support -Z"},
-		"exit 0":          {withZ, 0, "did not print its option list with exit 129"},
-		"other exit code": {withZ, 128, "did not print its option list with exit 129"},
+		"exit 0":          {withZ, 0, ""},
+		"exit 0 no -Z":    {withoutZ, 0, "does not support -Z"},
+		"other exit code": {withZ, 128, "did not print its option list: exit 128"},
+		"exit 1":          {withZ, 1, "did not print its option list: exit 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bin := t.TempDir()

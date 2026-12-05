@@ -184,7 +184,9 @@ type requestLocation struct {
 var catFileNULOption = regexp.MustCompile(`^\s+-Z\s`)
 
 // checkCatFileNUL proves git cat-file accepts -Z without a repository: the
-// help is printed with exit 129 before any repository discovery.
+// help is printed before any repository discovery. The option list is the
+// contract; the exit code is only "help was printed", which Git has given as
+// 129 and, from 2.56 (seen on 2.56.1), as 0. Any other code is a failure.
 func checkCatFileNUL(ctx context.Context) error {
 	cmd := requestGit(ctx, "", "cat-file", "-h")
 	out, err := cmd.Output()
@@ -192,8 +194,8 @@ func checkCatFileNUL(ctx context.Context) error {
 	if err != nil && !ok {
 		return fmt.Errorf("git cat-file -h: %w", err)
 	}
-	if !ok || exitErr.ExitCode() != 129 {
-		return fmt.Errorf("git cat-file -h did not print its option list with exit 129 (%v)", err)
+	if ok && exitErr.ExitCode() != 129 {
+		return fmt.Errorf("git cat-file -h did not print its option list: exit %d, want 0 or 129", exitErr.ExitCode())
 	}
 	for line := range strings.SplitSeq(string(out), "\n") {
 		if catFileNULOption.MatchString(line) {
