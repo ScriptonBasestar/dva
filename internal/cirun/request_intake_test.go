@@ -1,0 +1,310 @@
+//go:build darwin || linux || freebsd || netbsd || openbsd
+
+package cirun
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
+)
+
+const intakeConfig = `ci:
+  profiles:
+    full:
+      timeout: 1m
+      admission:
+        class: heavy
+        priority: normal
+        wait_timeout: 10s
+      steps:
+        - name: unit
+          run: "true"
+    plain:
+      timeout: 1m
+      steps:
+        - name: unit
+          run: "true"
+`
+
+// intakeFixture is a committed Git worktree with an admission profile, a
+// private request store, and none of the variables that refuse a request.
+type intakeFixture struct {
+	root  string
+	store RequestStore
+}
+
+func newIntakeFixture(t *testing.T, files map[string]string) intakeFixture {
+	t.Helper()
+	for _, name := range append(slices.Clone(requestDisqualifyingEnv), "DVA_RESOURCE_POLICY", "DVA_CI_SUPERVISOR") {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(root, "init", "-q"); err != nil {
+		t.Skipf("git unavailable: %v", err)
+	}
+	if files == nil {
+		files = map[string]string{}
+	}
+	if _, ok := files[config.FileName]; !ok {
+		files[config.FileName] = intakeConfig
+	}
+	if _, ok := files["src/input"]; !ok {
+		files["src/input"] = "one\n"
+	}
+	for name, data := range files {
+		writeIntakeFile(t, filepath.Join(root, name), data)
+	}
+	commitIntakeFixture(t, root, "init")
+	return intakeFixture{root: root, store: RequestStore{Dir: filepath.Join(t.TempDir(), "requests")}}
+}
+
+func writeIntakeFile(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func commitIntakeFixture(t *testing.T, root, msg string) {
+	t.Helper()
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", msg}} {
+		if err := runGit(root, args...); err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+	}
+}
+
+func headOf(t *testing.T, root string) string {
+	t.Helper()
+	out, err := requestGitOutput(context.Background(), root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(out)
+}
+
+func (f intakeFixture) submit(t *testing.T, in IntakeRequest) IntakeResult {
+	t.Helper()
+	if in.Dir == "" {
+		in.Dir = f.root
+	}
+	if in.Profile == "" {
+		in.Profile = "full"
+	}
+	res, err := SubmitQueueRequest(context.Background(), f.store, in)
+	if err != nil {
+		t.Fatalf("SubmitQueueRequest(%+v) internal error: %v", in, err)
+	}
+	return res
+}
+
+// wantRefusal expects a rejected request: exit 2 and no record.
+func wantRefusal(t *testing.T, res IntakeResult, reason string) {
+	t.Helper()
+	if res.Reason != reason || res.State != RequestRejected || res.ExitCode != 2 || res.Record != nil {
+		t.Fatalf("result = %+v, want rejected %s exit 2 without a record", res, reason)
+	}
+}
+
+func TestSubmitQueueRequestRecordsDedupsAndReruns(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	first := f.submit(t, IntakeRequest{CheckDirty: true})
+	if first.Intake != IntakeRecorded || first.State != RequestPending || first.ExitCode != 0 || first.Record == nil {
+		t.Fatalf("first submit = %+v", first)
+	}
+	rec := first.Record
+	if rec.Head != headOf(t, f.root) || rec.Root != f.root || rec.Top != f.root || rec.RelPath != "." || rec.ConfigPath != config.FileName ||
+		rec.Profile != "full" || rec.Estimate.Class != "heavy" || rec.Estimate.WaitTimeout != "10s" || rec.UID != os.Getuid() {
+		t.Fatalf("record = %+v", rec)
+	}
+
+	live := f.submit(t, IntakeRequest{CheckDirty: true})
+	if live.Intake != IntakeLive || live.Record.ID != rec.ID || live.ExitCode != 0 {
+		t.Fatalf("second submit = %+v, want the live request %s", live, rec.ID)
+	}
+
+	finishRequest(t, f.store, rec.ID, RequestFail)
+	finished := f.submit(t, IntakeRequest{CheckDirty: true})
+	if finished.Intake != IntakeFinished || finished.State != RequestFail || finished.ExitCode != 1 || finished.Record.Receipt == "" {
+		t.Fatalf("submit after a fail = %+v", finished)
+	}
+	rerun := f.submit(t, IntakeRequest{CheckDirty: true, Rerun: true})
+	if rerun.Intake != IntakeRecorded || rerun.Record.ID == rec.ID || rerun.ExitCode != 0 {
+		t.Fatalf("rerun = %+v", rerun)
+	}
+	finishRequest(t, f.store, rerun.Record.ID, RequestFail)
+	limited := f.submit(t, IntakeRequest{CheckDirty: true, Rerun: true})
+	if limited.Intake != IntakeFinished || limited.Reason != ReasonRerunLimit || limited.Record.ID != rerun.Record.ID || limited.ExitCode != 1 {
+		t.Fatalf("third request = %+v, want rerun_limit with the last result", limited)
+	}
+}
+
+func TestSubmitQueueRequestRefusesNestedOrRedirectedRuns(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	for _, name := range requestDisqualifyingEnv {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "set")
+			wantRefusal(t, f.submit(t, IntakeRequest{CheckDirty: true}), ReasonInvalidRequest)
+		})
+	}
+	if all, err := f.store.List(true); err != nil || len(all) != 0 {
+		t.Fatalf("refused requests were recorded: %v, %v", all, err)
+	}
+}
+
+func TestSubmitQueueRequestRootIsTheDiscoveredConfigDir(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	res := f.submit(t, IntakeRequest{Dir: filepath.Join(f.root, "src"), CheckDirty: true})
+	if res.Intake != IntakeRecorded || res.Record.Root != f.root || res.Record.RelPath != "." {
+		t.Fatalf("submit from src = %+v", res)
+	}
+	// The same request from the root is the same key.
+	if again := f.submit(t, IntakeRequest{CheckDirty: true}); again.Intake != IntakeLive || again.Record.ID != res.Record.ID {
+		t.Fatalf("submit from root = %+v, want %s", again, res.Record.ID)
+	}
+}
+
+func TestSubmitQueueRequestRootOutsideHeadIsIgnoredInput(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	writeIntakeFile(t, filepath.Join(f.root, "new", config.FileName), intakeConfig)
+	res := f.submit(t, IntakeRequest{Dir: filepath.Join(f.root, "new")})
+	if res.Reason != ReasonIgnoredInput || res.State != RequestSkipped || res.ExitCode != 1 || !slices.Equal(res.Paths, []string{"new"}) {
+		t.Fatalf("submit from an untracked root = %+v", res)
+	}
+}
+
+func TestSubmitQueueRequestDirtyWorktreeAndHead(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	head := headOf(t, f.root)
+	writeIntakeFile(t, filepath.Join(f.root, "src", "input"), "changed\n")
+	wantRefusal(t, f.submit(t, IntakeRequest{CheckDirty: true}), ReasonDirtyWorktree)
+	// --head names the commit, so the dirty check does not apply.
+	res := f.submit(t, IntakeRequest{Head: strings.ToUpper(head)})
+	if res.Intake != IntakeRecorded || res.Record.Head != head {
+		t.Fatalf("submit with --head = %+v", res)
+	}
+	for _, bad := range []string{head[:12], strings.Repeat("0", 40), "HEAD", strings.Repeat("g", 40)} {
+		wantRefusal(t, f.submit(t, IntakeRequest{Head: bad}), ReasonInvalidRequest)
+	}
+}
+
+func TestSubmitQueueRequestConfigRules(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	wantRefusal(t, f.submit(t, IntakeRequest{Profile: "plain", CheckDirty: true}), ReasonAdmissionRequired)
+	wantRefusal(t, f.submit(t, IntakeRequest{Profile: "missing", CheckDirty: true}), ReasonConfigError)
+	wantRefusal(t, f.submit(t, IntakeRequest{Subproject: "nope", CheckDirty: true}), ReasonConfigError)
+
+	// An override the commit does not have is an input the drain cannot see.
+	override := filepath.Join(f.root, "dva"+config.OverrideExt)
+	writeIntakeFile(t, override, "ci:\n  profiles:\n    full:\n      timeout: 2m\n")
+	res := f.submit(t, IntakeRequest{CheckDirty: true})
+	if res.Reason != ReasonIgnoredInput || res.State != RequestSkipped || res.ExitCode != 1 || !slices.Equal(res.Paths, []string{"dva" + config.OverrideExt}) {
+		t.Fatalf("submit with an untracked override = %+v", res)
+	}
+	if err := os.Remove(override); err != nil {
+		t.Fatal(err)
+	}
+
+	// A config that resolves outside the worktree is refused even when the
+	// commit has the file.
+	outside := filepath.Join(t.TempDir(), config.FileName)
+	writeIntakeFile(t, outside, intakeConfig)
+	configPath := filepath.Join(f.root, config.FileName)
+	if err := os.Remove(configPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, configPath); err != nil {
+		t.Fatal(err)
+	}
+	wantRefusal(t, f.submit(t, IntakeRequest{Head: headOf(t, f.root)}), ReasonConfigOutsideHead)
+	if all, err := f.store.List(true); err != nil || len(all) != 0 {
+		t.Fatalf("refused requests were recorded: %v, %v", all, err)
+	}
+}
+
+func TestSubmitQueueRequestEnvFiles(t *testing.T) {
+	required := strings.Replace(intakeConfig, "ci:\n", "env_file:\n  - {path: .env.ci, required: true}\nci:\n", 1)
+	f := newIntakeFixture(t, map[string]string{config.FileName: required})
+	wantRefusal(t, f.submit(t, IntakeRequest{CheckDirty: true}), ReasonEnvIncomplete)
+
+	// An ignored env file is measured in the worktree, not in the commit.
+	optional := strings.Replace(intakeConfig, "ci:\n", "env_file:\n  - {path: .env}\nci:\n", 1)
+	g := newIntakeFixture(t, map[string]string{config.FileName: optional, ".gitignore": ".env\n"})
+	writeIntakeFile(t, filepath.Join(g.root, ".env"), "TOKEN=one\n")
+	res := g.submit(t, IntakeRequest{CheckDirty: true})
+	if res.Intake != IntakeRecorded || len(res.Record.EnvFiles) != 1 {
+		t.Fatalf("submit with an ignored .env = %+v", res)
+	}
+	env := res.Record.EnvFiles[0]
+	if !env.Present || env.Digest == "" || env.Location != ".env" || env.Path != filepath.Join(g.root, ".env") {
+		t.Fatalf("env file = %+v", env)
+	}
+	// A changed env file is another key.
+	writeIntakeFile(t, filepath.Join(g.root, ".env"), "TOKEN=two\n")
+	changed := g.submit(t, IntakeRequest{CheckDirty: true})
+	if changed.Intake != IntakeRecorded || changed.Record.ID == res.Record.ID || changed.Record.Key == res.Record.Key {
+		t.Fatalf("submit after the env file changed = %+v", changed)
+	}
+}
+
+func TestSubmitQueueRequestWorktreesShareTheKey(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	other := filepath.Join(t.TempDir(), "other")
+	if err := runGit(f.root, "worktree", "add", "-q", "--detach", other, "HEAD"); err != nil {
+		t.Fatalf("git worktree add: %v", err)
+	}
+	first := f.submit(t, IntakeRequest{CheckDirty: true})
+	second := f.submit(t, IntakeRequest{Dir: other, CheckDirty: true})
+	if first.Intake != IntakeRecorded || second.Intake != IntakeLive || second.Record.ID != first.Record.ID || second.Record.Key != first.Record.Key {
+		t.Fatalf("worktree submits = %+v and %+v, want one request", first, second)
+	}
+}
+
+func TestSubmitQueueRequestStoreErrorIsExit5(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	blocked := filepath.Join(t.TempDir(), "requests")
+	writeIntakeFile(t, blocked, "not a directory\n")
+	f.store = RequestStore{Dir: blocked}
+	res := f.submit(t, IntakeRequest{CheckDirty: true})
+	if res.Reason != ReasonStoreError || res.State != RequestError || res.ExitCode != 5 || res.Record != nil {
+		t.Fatalf("submit to a broken store = %+v", res)
+	}
+}
+
+func TestParseBatchCheck(t *testing.T) {
+	oid := strings.Repeat("a", 40)
+	for record, want := range map[string]string{
+		oid + " blob 12":         "blob",
+		oid + " tree 40":         "tree",
+		oid + " commit 200":      "commit",
+		oid + " submodule":       "submodule",
+		"symlink 9":              "symlink",
+		"dangling 4":             "dangling",
+		"loop 4":                 "loop",
+		"notdir 4":               "notdir",
+		oid + ":dva.yml missing": "missing",
+	} {
+		got, err := parseBatchCheck(record)
+		if err != nil || got != want {
+			t.Errorf("parseBatchCheck(%q) = %q, %v; want %q", record, got, err, want)
+		}
+	}
+	for _, record := range []string{"", oid, oid + " weird 3", "symlink"} {
+		if got, err := parseBatchCheck(record); err == nil {
+			t.Errorf("parseBatchCheck(%q) = %q, want an error", record, got)
+		}
+	}
+}

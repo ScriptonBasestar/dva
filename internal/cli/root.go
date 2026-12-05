@@ -272,6 +272,11 @@ func Execute() {
 		if childExit, ok := errors.AsType[*resourceChildExit](err); ok {
 			os.Exit(childExit.code)
 		}
+		// A queue command printed its document already; it ends with the
+		// document's exit code and no failure envelope.
+		if reqExit, ok := errors.AsType[*requestExit](err); ok {
+			os.Exit(reqExit.code)
+		}
 		// A command DVA supervised instead of exec-replacing itself (DVA_DEADLINE
 		// set) exits with the child's status and no extra message, as exec would.
 		if childExit, ok := errors.AsType[*dvaexec.ChildExitError](err); ok {

@@ -6,8 +6,9 @@
 마찬가지다. 여러 에이전트 세션이 같은 검사를 요청하는 경우를 위한 명시적 opt-in이며, 플래그
 없는 `dva ci`는 [CI 프로필](53-ci-profiles.md)대로 기다리지 않는다.
 
-`--wait` 없는 `--queue`는 결과를 기다리지 않고 요청만 맡기는 비동기 대기열(dva TASK-635)의
-자리다. 그 기능이 생기기 전에는 거부하므로, 요청이 모르는 사이 동기 실행으로 바뀌지 않는다.
+`--wait` 없는 `--queue`는 요청만 맡기고 요청 ID를 받아 끝난다. 실패한 결과를 다시 돌리려면
+`--rerun`, 맡긴 요청은 `dva ci queue list`와 `dva ci queue show <요청 ID>`로 본다.
+[비동기 CI 요청](ci-queue-requests.md)을 본다.
 
 ## 전제
 
@@ -17,8 +18,8 @@
 - 실행 창 파일이 있어야 한다: `--schedule <절대 경로>`, 없으면 `DVA_CI_SCHEDULE`.
 - 다른 `dva ci` 실행 안(nested)과 composition child에서는 거부한다. 부모가 자식을 기다리는
   동안 자식이 부모를 기다리는 교착을 막기 위해서다.
-- `--lookup`, `--dry-run`, `--plan`, `--static-only`와 함께 쓸 수 없다. `--wait`는 양수
-  duration(예: `30m`)이어야 하고, `--wait`·`--schedule`은 `--queue` 없이 쓸 수 없다.
+- `--lookup`, `--dry-run`, `--plan`, `--static-only`, `--project`와 함께 쓸 수 없다. `--wait`는
+  양수 duration(예: `30m`)이어야 하고, `--schedule`은 `--queue --wait`에만 쓴다.
 
 ## 실행 창 (schedule)
 
@@ -144,5 +145,5 @@ root나 `locks` 공유 락을 잡고 있으면 `busy`를 받은 뒤 같은 대�
 그 실행의 보고를 이 요청의 결과로 내지 않는다. `DVA_DEADLINE`·`DVA_TIME_BUDGET_SECONDS`가 먼저 끝나면
 대기 예산이 아니라 그 기한 오류로 끝난다.
 
-예산이 끝난 요청을 비동기 대기열로 넘겨 요청 ID를 주는 일은 dva TASK-635가 생긴 뒤에 한다.
-그 전에는 요청 ID 없이 끝나므로 호출자가 다시 요청해야 한다.
+예산이 끝난 요청은 같은 commit으로 비동기 대기열에 넘긴다. 출력은 `queue_wait_ended`와 넘김 결과
+`handoff`(요청 ID 또는 거절 까닭)이고 종료 코드는 1이다([넘김](ci-queue-requests.md#기다림-끝의-넘김)).

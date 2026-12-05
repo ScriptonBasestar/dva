@@ -94,7 +94,10 @@ var ciCmd = &cobra.Command{
 				}
 			}
 		}
-		if supervisor, configured := os.LookupEnv(ciSupervisorEnv); configured && !dryRun && !ciLookup && !ciPlan {
+		// The asynchronous intake starts no step, so it is never handed to the
+		// supervisor and spends no budget.
+		intake := ciQueue && !cmd.Flags().Changed("wait")
+		if supervisor, configured := os.LookupEnv(ciSupervisorEnv); configured && !dryRun && !ciLookup && !ciPlan && !intake {
 			if !filepath.IsAbs(supervisor) {
 				return fmt.Errorf("%s requires an absolute executable path", ciSupervisorEnv)
 			}
@@ -111,6 +114,9 @@ var ciCmd = &cobra.Command{
 				}
 			}
 			return replaceCIProcess(append([]string{supervisor, self}, os.Args[1:]...), environ)
+		}
+		if intake {
+			return runQueueIntake(cmd, args)
 		}
 		if ciStaticOnly {
 			if len(args) > 0 && args[0] != "commit" {
@@ -192,6 +198,11 @@ var ciCmd = &cobra.Command{
 				return err
 			}
 			report, runErr = runQueuedCI(ctx, opts, req)
+			if errors.Is(runErr, cirun.ErrQueueWait) {
+				// The wait ended before the profile ran: queue the request
+				// instead of discarding it (ADR-0013 §5).
+				return queueHandoff(ctx, cmd, name, runErr)
+			}
 		} else {
 			report, runErr = runCI(ctx, opts)
 		}
@@ -250,9 +261,11 @@ func init() {
 	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
 	ciCmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "Run the registered host static provider independently of project CI commands")
 	ciCmd.Flags().BoolVar(&ciFresh, "fresh", false, "Execute all steps without result reuse; exports DVA_CI_FRESH=1 for project-owned test caches")
-	ciCmd.Flags().BoolVar(&ciQueue, "queue", false, "Queue the run: with --wait, wait for the window gate, the root and an identical run instead of failing busy; requires a profile with admission and timeout")
-	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m")
-	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
+	ciCmd.Flags().BoolVar(&ciQueue, "queue", false, "Queue the run: alone, record an asynchronous request of the committed head and exit; with --wait, wait for the window gate, the root and an identical run instead of failing busy. Requires a profile with admission")
+	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m; when it ends first the request is queued asynchronously")
+	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue --wait, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
+	ciCmd.Flags().StringVar(&ciHead, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")
+	ciCmd.Flags().BoolVar(&ciRerun, "rerun", false, "With --queue (no --wait), queue once more when the last identical request did not pass")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
 	ciCmd.AddCommand(&cobra.Command{
@@ -283,26 +296,44 @@ func init() {
 	rootCmd.AddCommand(ciCmd)
 }
 
-// checkQueueFlags enforces the queue flag combinations. Bare --queue is the
-// asynchronous submission of dva TASK-635 and is refused until that exists, so
-// no request silently runs synchronously.
+// checkQueueFlags enforces the queue flag combinations before anything is read.
+// Each refusal is an untyped flag-shape error (exit 1, no document). Bare
+// --queue is the asynchronous intake (dva TASK-637); --queue --wait is the
+// synchronous queue, which runs the working copy, so it takes no --head or
+// --rerun. --schedule only configures the wait, so it needs --wait.
 func checkQueueFlags(cmd *cobra.Command) error {
-	waitSet, scheduleSet := cmd.Flags().Changed("wait"), cmd.Flags().Changed("schedule")
-	if cmd.Flags().Changed("queue") && !ciQueue {
+	changed := func(name string) bool { return cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) }
+	if changed("queue") && !ciQueue {
 		return errors.New("--queue=false is not supported")
 	}
 	if !ciQueue {
-		if waitSet {
-			return errors.New("--wait applies only with --queue")
-		}
-		if scheduleSet {
-			return errors.New("--schedule applies only with --queue")
+		for _, name := range []string{"wait", "schedule", "head", "rerun"} {
+			if changed(name) {
+				return fmt.Errorf("--%s applies only with --queue", name)
+			}
 		}
 		return nil
 	}
-	if !waitSet {
-		return errors.New("--queue without --wait is the asynchronous queue (dva TASK-635), which is not available yet; use --queue --wait <max> to wait for the result")
+	for _, name := range []string{"lookup", "dry-run", "plan", "static-only", "project"} {
+		if changed(name) {
+			return fmt.Errorf("--queue cannot be combined with --%s", name)
+		}
 	}
+	if !changed("wait") {
+		if changed("schedule") {
+			return errors.New("--schedule applies only with --queue --wait")
+		}
+		if changed("head") && ciHead == "" {
+			return errors.New("--head requires a commit")
+		}
+		return nil
+	}
+	for _, name := range []string{"head", "rerun"} {
+		if changed(name) {
+			return fmt.Errorf("--wait cannot be combined with --%s: --queue --wait runs the working copy", name)
+		}
+	}
+	scheduleSet := changed("schedule")
 	if ciWait <= 0 {
 		return errors.New("--wait requires a positive duration such as 30m")
 	}

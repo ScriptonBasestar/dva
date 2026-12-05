@@ -1,0 +1,545 @@
+package cirun
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/statedir"
+)
+
+// Queued request states (dva TASK-637). pending and running are live; the rest
+// are finished results.
+const (
+	RequestPending = "pending"
+	RequestRunning = "running"
+	RequestPass    = "pass"
+	RequestFail    = "fail"
+	RequestUnknown = "unknown"
+	RequestSkipped = "skipped"
+)
+
+// requestRecordVersion is the layout version of a request record file.
+const requestRecordVersion = 1
+
+// maxRequestsPerKey bounds the records one key may have: the first request
+// and one --rerun, so a deterministic failure uses at most two heavy runs.
+const maxRequestsPerKey = 2
+
+// maxRequestRecordBytes bounds one record read; a record is a few KiB.
+const maxRequestRecordBytes = 1 << 20
+
+// requestStoreLockWait is how long a store operation waits for requests/lock
+// before it fails as a store error. A variable so tests can shorten it.
+var requestStoreLockWait = 5 * time.Second
+
+const requestStorePoll = 50 * time.Millisecond
+
+// requestIDPattern is <UTC yyyymmddThhmmssZ>-<8 lower-case hex>.
+var requestIDPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
+
+// ValidRequestID reports whether id has the request ID form.
+func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
+
+// QueueRequestRecord is one asynchronous CI request (`dva ci --queue`). The
+// drain (dva TASK-639) reads it to run the request; `dva ci queue list/show`
+// read it to report. Root and Top are the first requester's; requests joined
+// to this record are not recorded and find it by its ID.
+type QueueRequestRecord struct {
+	Version int    `json:"version"`
+	ID      string `json:"request_id"`
+	// Key is the RequestKey digest identical requests share.
+	Key        string `json:"key"`
+	Profile    string `json:"profile"`
+	Subproject string `json:"subproject,omitempty"`
+	Fresh      bool   `json:"fresh"`
+	// Root is the directory of the discovered config file, symlink-resolved.
+	Root string `json:"root"`
+	// Top is the symlink-resolved worktree top.
+	Top string `json:"top"`
+	// RelPath is Root relative to Top, slash-separated, "." for the top.
+	RelPath string `json:"rel_path"`
+	// CommonDir is the symlink-resolved absolute Git common directory.
+	CommonDir string `json:"common_dir"`
+	// Head is the full lower-case object name of the requested commit.
+	Head         string    `json:"head"`
+	ObjectFormat string    `json:"object_format"`
+	RequestedAt  time.Time `json:"requested_at"`
+	UID          int       `json:"uid"`
+	State        string    `json:"state"`
+	Attempts     int       `json:"attempts"`
+	// Reason is the reason of the current state, empty for a new request.
+	Reason string `json:"reason,omitempty"`
+	// Receipt is the absolute path of the result's CI receipt.
+	Receipt string `json:"receipt,omitempty"`
+	// LeaseClaim is the resource lease claim ID of the current attempt.
+	LeaseClaim string `json:"lease_claim,omitempty"`
+	// ConfigPath is the config file relative to Top as discovered, its own
+	// symlink not resolved: the drain reads the config inside its worktree.
+	ConfigPath string `json:"config_path"`
+	// KeyConfigPath is the config path the key holds: symlink-resolved,
+	// relative to Top.
+	KeyConfigPath string `json:"key_config_path"`
+	// EnvFiles are the env_file declarations in declaration order.
+	EnvFiles []RequestEnvFile `json:"env_files"`
+	// Estimate is what the requester's working-copy config declared.
+	Estimate      RequestEstimate `json:"estimate"`
+	DrainAttempts []DrainAttempt  `json:"drain_attempts"`
+}
+
+// RequestEnvFile is one env_file declaration: the literal path L (absolute,
+// symlinks not resolved) and the EnvFileState the key holds. Contents are never
+// recorded, only their sha256.
+type RequestEnvFile struct {
+	Path     string `json:"path"`
+	Location string `json:"location"`
+	Present  bool   `json:"present"`
+	Digest   string `json:"digest"`
+}
+
+// RequestEstimate is the request-time estimate of the profile's admission
+// class, admission wait and execution limit, read from the working-copy config.
+// The drain uses it only to filter candidates; it re-reads the head config.
+type RequestEstimate struct {
+	Class       string `json:"class,omitempty"`
+	WaitTimeout string `json:"wait_timeout,omitempty"`
+	Timeout     string `json:"timeout,omitempty"`
+}
+
+// DrainAttempt is one drain decision about the request.
+type DrainAttempt struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+// Live reports whether the request still waits for or holds a run.
+func (r QueueRequestRecord) Live() bool {
+	return r.State == RequestPending || r.State == RequestRunning
+}
+
+// LastDrainReason is the reason of the latest drain attempt, empty when none.
+func (r QueueRequestRecord) LastDrainReason() string {
+	if len(r.DrainAttempts) == 0 {
+		return ""
+	}
+	return r.DrainAttempts[len(r.DrainAttempts)-1].Reason
+}
+
+// RequestStore is the host-wide request directory: <id>.json records and the
+// lock file every read and write takes.
+type RequestStore struct {
+	Dir string
+}
+
+// HostRequestStore is statedir.HostRoot()/requests. HOME and XDG_STATE_HOME are
+// not used: agent sessions write requests and a launchd drain reads them, and
+// the two may see different values.
+func HostRequestStore() (RequestStore, error) {
+	root, err := statedir.HostRoot()
+	if err != nil {
+		return RequestStore{}, &RequestStoreError{Err: fmt.Errorf("resolve host state directory: %w", err)}
+	}
+	return RequestStore{Dir: filepath.Join(root, "requests")}, nil
+}
+
+// RequestStoreError is a request store failure: the lock was not taken in
+// time, or a record could not be read or written. The CLI exits 5 with it.
+type RequestStoreError struct {
+	Err error
+}
+
+func (e *RequestStoreError) Error() string { return "request store: " + e.Err.Error() }
+func (e *RequestStoreError) Unwrap() error { return e.Err }
+
+// ErrUnknownRequest means no record has the requested ID.
+var ErrUnknownRequest = errors.New("unknown request")
+
+func storeError(err error) error {
+	if _, ok := errors.AsType[*RequestStoreError](err); ok {
+		return err
+	}
+	return &RequestStoreError{Err: err}
+}
+
+// Get reads one request by ID under the shared lock. A malformed ID, a missing
+// store and a missing record are ErrUnknownRequest; nothing is created.
+func (s RequestStore) Get(id string) (QueueRequestRecord, error) {
+	if !ValidRequestID(id) {
+		return QueueRequestRecord{}, fmt.Errorf("%w %q: not a request ID", ErrUnknownRequest, id)
+	}
+	lock, err := s.lock(false)
+	if err != nil {
+		return QueueRequestRecord{}, err
+	}
+	if lock == nil {
+		return QueueRequestRecord{}, fmt.Errorf("%w %s", ErrUnknownRequest, id)
+	}
+	defer releaseStoreLock(lock)
+	return s.readRecord(id)
+}
+
+// List reads the live requests, or with all every request the store keeps, in
+// request order. A missing store is an empty list; nothing is created.
+func (s RequestStore) List(all bool) ([]QueueRequestRecord, error) {
+	lock, err := s.lock(false)
+	if err != nil || lock == nil {
+		return nil, err
+	}
+	defer releaseStoreLock(lock)
+	records, err := s.readAll()
+	if err != nil {
+		return nil, err
+	}
+	if all {
+		return records, nil
+	}
+	live := records[:0]
+	for _, r := range records {
+		if r.Live() {
+			live = append(live, r)
+		}
+	}
+	return live, nil
+}
+
+// LastByKey reads the latest request with key, or nil when there is none. The
+// synchronous queue (TASK-636) can use it to decide about a finished
+// asynchronous result for its own key.
+func (s RequestStore) LastByKey(key string) (*QueueRequestRecord, error) {
+	lock, err := s.lock(false)
+	if err != nil || lock == nil {
+		return nil, err
+	}
+	defer releaseStoreLock(lock)
+	records, err := s.readAll()
+	if err != nil {
+		return nil, err
+	}
+	for i := len(records) - 1; i >= 0; i-- {
+		if records[i].Key == key {
+			return &records[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// submitOutcome says what submit returned.
+type submitOutcome string
+
+const (
+	// submitRecorded: a new pending request was written.
+	submitRecorded submitOutcome = "recorded"
+	// submitLive: a live request with the key already existed.
+	submitLive submitOutcome = "live"
+	// submitFinished: the key's last request had finished.
+	submitFinished submitOutcome = "finished"
+)
+
+type submitResult struct {
+	Record     QueueRequestRecord
+	Outcome    submitOutcome
+	RerunLimit bool
+}
+
+// submit applies the dedup and --rerun rules to rec.Key under the exclusive
+// lock and writes rec as a new pending request when they allow one. The rules
+// are decided here, immediately before the rename, so a request another
+// process created since the caller's checks is returned instead of duplicated.
+func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, error) {
+	lock, err := s.lock(true)
+	if err != nil {
+		return submitResult{}, err
+	}
+	defer releaseStoreLock(lock)
+	records, err := s.readAll()
+	if err != nil {
+		return submitResult{}, err
+	}
+	var same []QueueRequestRecord
+	ids := make(map[string]bool, len(records))
+	for _, r := range records {
+		ids[r.ID] = true
+		if r.Key == rec.Key {
+			same = append(same, r)
+		}
+	}
+	for _, r := range same {
+		if r.Live() {
+			return submitResult{Record: r, Outcome: submitLive}, nil
+		}
+	}
+	now := time.Now().UTC()
+	if len(same) > 0 {
+		last := same[len(same)-1]
+		if !rerun || last.State == RequestPass {
+			return submitResult{Record: last, Outcome: submitFinished}, nil
+		}
+		if len(same) >= maxRequestsPerKey {
+			return submitResult{Record: last, Outcome: submitFinished, RerunLimit: true}, nil
+		}
+		// "Last" is request order; a wall clock that stepped back must not
+		// put the rerun before the request it reruns.
+		if !now.After(last.RequestedAt) {
+			now = last.RequestedAt.Add(time.Nanosecond)
+		}
+	}
+	for {
+		id, err := newRequestID(now)
+		if err != nil {
+			return submitResult{}, err
+		}
+		if !ids[id] {
+			rec.ID = id
+			break
+		}
+	}
+	rec.Version = requestRecordVersion
+	rec.RequestedAt = now
+	rec.State = RequestPending
+	rec.Attempts = 0
+	rec.Reason = ""
+	if rec.EnvFiles == nil {
+		rec.EnvFiles = []RequestEnvFile{}
+	}
+	if rec.DrainAttempts == nil {
+		rec.DrainAttempts = []DrainAttempt{}
+	}
+	if err := s.writeRecord(rec); err != nil {
+		return submitResult{}, err
+	}
+	return submitResult{Record: rec, Outcome: submitRecorded}, nil
+}
+
+func newRequestID(now time.Time) (string, error) {
+	suffix, err := randomHex(4)
+	if err != nil {
+		return "", err
+	}
+	return now.UTC().Format("20060102T150405Z") + "-" + suffix, nil
+}
+
+func randomHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("random request ID: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// lock takes requests/lock: exclusive for a write, which creates the directory
+// and lock file, shared for a read, which creates nothing and returns nil, nil
+// when the store does not exist yet. Either waits at most requestStoreLockWait.
+func (s RequestStore) lock(exclusive bool) (*os.File, error) {
+	if s.Dir == "" {
+		return nil, storeError(errors.New("no request store directory"))
+	}
+	if exclusive {
+		if err := s.makeDir(); err != nil {
+			return nil, err
+		}
+	}
+	info, err := os.Lstat(s.Dir)
+	if err != nil {
+		if !exclusive && errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, storeError(err)
+	}
+	if err := checkPrivateDir(info); err != nil {
+		return nil, storeError(fmt.Errorf("%s: %w", s.Dir, err))
+	}
+	path := filepath.Join(s.Dir, "lock")
+	var f *os.File
+	if exclusive {
+		f, err = openOrCreatePrivate(path)
+	} else {
+		f, err = openPrivateFile(path, os.O_RDONLY)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+	}
+	if err != nil {
+		return nil, storeError(fmt.Errorf("%s: %w", path, err))
+	}
+	deadline := time.Now().Add(requestStoreLockWait)
+	for {
+		err := flockTry(f, exclusive)
+		if err == nil {
+			return f, nil
+		}
+		if !lockContended(err) {
+			_ = f.Close()
+			return nil, storeError(fmt.Errorf("lock %s: %w", path, err))
+		}
+		if !time.Now().Before(deadline) {
+			_ = f.Close()
+			return nil, storeError(fmt.Errorf("%s stayed locked for more than %s", path, requestStoreLockWait))
+		}
+		time.Sleep(requestStorePoll)
+	}
+}
+
+func releaseStoreLock(f *os.File) {
+	_ = unlock(f)
+	_ = f.Close()
+}
+
+// makeDir creates the store directory with mode 0700 regardless of umask.
+func (s RequestStore) makeDir() error {
+	if err := os.MkdirAll(filepath.Dir(s.Dir), 0o700); err != nil {
+		return storeError(err)
+	}
+	err := os.Mkdir(s.Dir, 0o700)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return storeError(err)
+	}
+	if err := os.Chmod(s.Dir, 0o700); err != nil {
+		return storeError(err)
+	}
+	return nil
+}
+
+// openOrCreatePrivate opens the lock file, creating it when it is missing.
+func openOrCreatePrivate(path string) (*os.File, error) {
+	f, err := openPrivateFile(path, os.O_RDWR)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return f, err
+	}
+	f, err = createPrivateFile(path)
+	if errors.Is(err, fs.ErrExist) {
+		return openPrivateFile(path, os.O_RDWR)
+	}
+	return f, err
+}
+
+func checkPrivateDir(info os.FileInfo) error {
+	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+		return errors.New("not a directory")
+	}
+	if info.Mode().Perm() != 0o700 || !fileOwned(info) {
+		return errors.New("not a current-user-owned directory with mode 0700")
+	}
+	return nil
+}
+
+// readAll reads every record in request order. The caller holds the lock.
+// Temporary files from an interrupted write do not have the record name form
+// and are skipped.
+func (s RequestStore) readAll() ([]QueueRequestRecord, error) {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return nil, storeError(err)
+	}
+	var records []QueueRequestRecord
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok || !ValidRequestID(id) {
+			continue
+		}
+		r, err := s.readRecord(id)
+		if err != nil {
+			// The directory listed it under the lock, so a missing record is
+			// a store fault too.
+			return nil, storeError(err)
+		}
+		records = append(records, r)
+	}
+	sort.SliceStable(records, func(i, j int) bool {
+		if !records[i].RequestedAt.Equal(records[j].RequestedAt) {
+			return records[i].RequestedAt.Before(records[j].RequestedAt)
+		}
+		return records[i].ID < records[j].ID
+	})
+	return records, nil
+}
+
+// readRecord opens <id>.json without following a symlink and accepts only a
+// current-user-owned regular file with mode 0600.
+func (s RequestStore) readRecord(id string) (QueueRequestRecord, error) {
+	path := filepath.Join(s.Dir, id+".json")
+	f, err := openPrivateFile(path, os.O_RDONLY)
+	if errors.Is(err, fs.ErrNotExist) {
+		return QueueRequestRecord{}, fmt.Errorf("%w %s", ErrUnknownRequest, id)
+	}
+	if err != nil {
+		return QueueRequestRecord{}, storeError(fmt.Errorf("%s: %w", path, err))
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxRequestRecordBytes+1))
+	if err != nil {
+		return QueueRequestRecord{}, storeError(fmt.Errorf("%s: %w", path, err))
+	}
+	if len(data) > maxRequestRecordBytes {
+		return QueueRequestRecord{}, storeError(fmt.Errorf("%s exceeds %d bytes", path, maxRequestRecordBytes))
+	}
+	var r QueueRequestRecord
+	if err := json.Unmarshal(data, &r); err != nil {
+		return QueueRequestRecord{}, storeError(fmt.Errorf("%s: %w", path, err))
+	}
+	if r.ID != id || r.Version != requestRecordVersion {
+		return QueueRequestRecord{}, storeError(fmt.Errorf("%s: record ID %q version %d does not match the file", path, r.ID, r.Version))
+	}
+	return r, nil
+}
+
+// writeRecord writes rec through a private temporary file and a rename, so a
+// reader sees the old record or the new one, never a partial one. The caller
+// holds the exclusive lock.
+func (s RequestStore) writeRecord(rec QueueRequestRecord) (retErr error) {
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return storeError(err)
+	}
+	data = append(data, '\n')
+	suffix, err := randomHex(4)
+	if err != nil {
+		return storeError(err)
+	}
+	tmp := filepath.Join(s.Dir, "."+rec.ID+".tmp-"+suffix)
+	f, err := createPrivateFile(tmp)
+	if err != nil {
+		return storeError(fmt.Errorf("%s: %w", tmp, err))
+	}
+	defer func() {
+		if retErr != nil {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return storeError(fmt.Errorf("%s: %w", tmp, err))
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return storeError(fmt.Errorf("%s: %w", tmp, err))
+	}
+	if err := f.Close(); err != nil {
+		return storeError(fmt.Errorf("%s: %w", tmp, err))
+	}
+	final := filepath.Join(s.Dir, rec.ID+".json")
+	if err := os.Rename(tmp, final); err != nil {
+		return storeError(err)
+	}
+	dir, err := os.Open(s.Dir)
+	if err != nil {
+		return storeError(err)
+	}
+	defer func() { _ = dir.Close() }()
+	if err := dir.Sync(); err != nil {
+		return storeError(fmt.Errorf("sync %s: %w", s.Dir, err))
+	}
+	return nil
+}

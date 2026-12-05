@@ -49,6 +49,25 @@ type QueueObservation struct {
 // join a run. Only this request detaches; runs already started continue.
 var ErrQueueWait = errors.New("dva ci queue wait ended before the profile could run")
 
+// QueueWaitError is the ErrQueueWait a keyed request returns. Head is the commit
+// the request key named, so the CLI can hand the request to the asynchronous
+// queue for that same commit (dva TASK-637); Gate is the window gate's last
+// reason for holding the request, empty when another wait ended it.
+type QueueWaitError struct {
+	Head string
+	Gate string
+}
+
+func (e *QueueWaitError) Error() string {
+	if e.Gate != "" {
+		return ErrQueueWait.Error() + ": " + e.Gate
+	}
+	return ErrQueueWait.Error()
+}
+
+// Is makes errors.Is(err, ErrQueueWait) hold for every queue wait end.
+func (e *QueueWaitError) Is(target error) bool { return target == ErrQueueWait }
+
 // QueueRequest is what a synchronous queued run needs beyond Options.
 type QueueRequest struct {
 	// Wait bounds the time spent queued: on locks, behind the window gate and
@@ -202,10 +221,7 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 			return context.Cause(ctx)
 		}
 		if errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled) {
-			if gate != "" {
-				return fmt.Errorf("%w: %s", ErrQueueWait, gate)
-			}
-			return ErrQueueWait
+			return &QueueWaitError{Head: key.Head, Gate: gate}
 		}
 		return cause
 	}

@@ -1,0 +1,126 @@
+# 비동기 CI 요청 (`dva ci --queue`)
+
+`dva ci [profile] --queue [--subproject <이름>] [--fresh] [--head <commit>] [--rerun]`은 CI
+요청을 호스트의 요청 저장소에 맡기고 바로 끝난다. 프로필 단계를 하나도 시작하지 않으므로
+`DVA_CI_SUPERVISOR`로 넘기지 않고 `DVA_DEADLINE` 예산도 쓰지 않는다. 결과가 그 자리에서
+필요하면 [`--queue --wait`](ci-queue.md)를 쓴다. 맡긴 요청을 꺼내 실행하는 drain은 따로
+들어온다(dva TASK-639). 그 전까지 요청은 `pending`으로 남는다.
+
+## root와 commit
+
+- root는 현재 디렉터리(symlink를 푼 경로)에서 위로 찾은 `dva.yml`의 디렉터리다. `DVA_FILE`은
+  쓰지 않는다. 실행할 drain이 요청자의 환경을 보지 못하기 때문이다.
+- commit은 root가 든 Git 작업 트리의 `HEAD`, 또는 `--head`로 준 전체 객체 이름(sha1 40자,
+  sha256 64자)이다. 짧은 이름이나 `HEAD` 같은 이름은 받지 않는다.
+- `--head`가 없으면 작업 트리의 추적 파일이 그 commit과 같아야 한다. 다르면 `dirty_worktree`다.
+  커밋하거나 `--head`로 commit을 정한다.
+
+## 입구 검사 순서
+
+앞의 검사에 걸리면 거기서 끝난다. 거절은 레코드를 남기지 않는다.
+
+1. 플래그 모양: `--queue=false`, `--queue` 없는 `--wait`·`--head`·`--rerun`, `--queue`와
+   `--lookup`·`--dry-run`·`--plan`·`--static-only`·`--project`, `--wait`와 `--head`·`--rerun`,
+   `--wait` 없는 `--schedule`, 빈 `--head`. 문서 없는 오류이고 종료 코드 1이다.
+2. 환경: `DVA_FILE`, `DVA_CI_PARENT_RUN`(다른 `dva ci` 안), `DVA_RESOURCE_SUPERVISED` 중 하나라도
+   있으면 `invalid_request`(2).
+3. `git cat-file`이 `-Z`를 지원하지 않으면 `config_error`(2).
+4. `dva.yml`을 찾지 못하면 `config_error`(2).
+5. root·commit 검증(작업 트리가 아님, commit 형식·존재)에 걸리면 `invalid_request`(2). root가
+   그 commit의 디렉터리가 아니면 `ignored_input`(1, 상태 `skipped`).
+6. `--head`가 없을 때 더러운 작업 트리는 `dirty_worktree`(2).
+7. 설정을 읽은 뒤 차례로: 설정 오류(읽기 실패, 모르는 subproject, 프로필 풀이 실패, 풀리지 않거나
+   읽을 수 없는 `env_file`)는 `config_error`(2), `admission` 블록이 없는 프로필은
+   `admission_required`(2), 꼭대기 밖 설정은 `config_outside_head`(2), commit에 없는 입력은
+   `ignored_input`(1), 없는 필수 `env_file`은 `env_incomplete`(2).
+
+## 설정 입력
+
+drain은 commit의 설정으로 실행하므로, 요청자가 읽은 설정 파일(`dva.yml`, `dva.override.yml`,
+`.sb/dva/` 모듈)이 모두 그 commit에 일반 파일로 있어야 한다.
+
+- 경로나 symlink를 푼 경로가 작업 트리 꼭대기 밖이면 `config_outside_head`다. commit 안에서
+  symlink인 입력도 같다.
+- 작업 트리에는 있는데 commit에 없는 입력(추적하지 않는 override 등)은 `ignored_input`이고,
+  출력의 `paths`에 그 경로를 적는다.
+- `env_file`은 commit이 아니라 요청자의 작업 트리에서 잰다. gitignore된 `.env`도 받는다. 위치,
+  존재 여부, 내용 sha256이 레코드와 요청 키에 들어간다.
+
+## 요청 키와 중복
+
+요청 키는 [`--queue --wait`의 키](ci-queue.md#같은-요청의-공유-single-flight)와 같다. root의
+절대 경로가 없으므로 같은 저장소·같은 commit의 다른 worktree는 같은 요청이 된다. 키의 한계도
+같다.
+
+- 프로세스 환경 변수는 키에 없다. 같은 키로 합친 요청은 처음 요청자(비동기면 drain)의
+  환경에서 나온 결과를 받는다.
+- Git 입력 digest는 파일 권한 비트 전체를 잰다. 권한이 다른 worktree끼리는 키가 같아도
+  digest가 달라 결과를 공유하지 않는다.
+
+| 같은 키의 마지막 요청 | `--rerun` 없음 | `--rerun` |
+|------|------|------|
+| 없음 | 새 요청 (`recorded`) | 새 요청 (`recorded`) |
+| `pending`·`running` | 그 요청 (`live`) | 그 요청 (`live`) |
+| `pass` | 그 결과 (`finished`) | 그 결과 (`finished`) |
+| `fail`·`unknown`·`skipped`, 요청 1개 | 그 결과 (`finished`) | 새 요청 (`recorded`) |
+| `fail`·`unknown`·`skipped`, 요청 2개 | 그 결과 (`finished`) | 그 결과, `reason: rerun_limit` |
+
+한 키의 요청은 둘까지다. 다시 돌린 요청도 실패하면 원인을 고친 새 commit으로 요청한다.
+
+## 출력과 종료 코드
+
+`--json`이면 문서 하나를 낸다.
+
+```json
+{"request_id": "20261205T010203Z-0123abcd", "intake": "recorded", "state": "pending", "exit_code": 0}
+```
+
+`request_id`·`receipt`는 레코드가 있을 때만, `paths`는 `ignored_input`일 때만 있다. `reason`과
+`detail`은 거절이나 `rerun_limit`의 까닭이다. 텍스트 출력은 `request <ID>: <state> (<intake>)`
+뒤에 까닭을 붙인 한 줄이다.
+
+| 종료 코드 | 경우 |
+|------|------|
+| 0 | `pending`·`running`·`pass` |
+| 1 | `fail`·`unknown`·`skipped`(`ignored_input` 포함), 플래그 모양 오류, 내부 오류(뒤 둘은 문서 없음) |
+| 2 | 상태 `rejected`: `invalid_request`, `config_error`, `dirty_worktree`, `admission_required`, `config_outside_head`, `env_incomplete` |
+| 5 | 상태 `error`: `store_error`(요청 저장소를 읽거나 쓰지 못함) |
+
+## 요청 저장소
+
+레코드는 `~/.local/state/sb/dva/requests/<요청 ID>.json`에 쓴다(`HOME`·`XDG_STATE_HOME`과
+무관하게 UID의 홈). 디렉터리는 0700, 파일은 0600이며 현재 사용자 소유가 아니거나 symlink인
+파일은 읽지 않는다. 쓰기는 배타 잠금(`lock` 파일의 flock), 읽기는 공유 잠금 아래에서 하고,
+5초 안에 잠금을 얻지 못하면 `store_error`다. 쓰기는 임시 파일을 fsync한 뒤 rename한다. 요청 ID는
+`yyyymmddThhmmssZ-<8자리 hex>`(UTC 요청 시각)다.
+
+레코드는 요청 키, 프로필, subproject, fresh, root, 작업 트리 꼭대기와 그 안 상대 경로, Git common
+dir, commit, 설정 경로, `env_file` 목록, 추정치(admission class, `wait_timeout`, 프로필
+`timeout`), 상태, 시도 횟수, drain 기록을 담는다. 추정치의 코어 수는 아직 없다(dva TASK-638).
+
+## 조회: `dva ci queue list`·`show`
+
+둘 다 요청 레코드만 읽는다. 프로젝트 설정을 읽지 않고, 상태·lease·작업 트리를 바꾸지 않으며,
+기다리지 않는다. 저장소가 아직 없으면 `list`는 빈 목록이다.
+
+- `dva ci queue list [--all]`: 살아 있는 요청(`pending`·`running`)을 요청 순서로, 각 요청의
+  마지막 drain 까닭과 함께 보인다. `--all`은 끝난 요청도 보인다. 종료 코드 0, 저장소 오류는 5.
+- `dva ci queue show <요청 ID>`: 한 요청의 상태, 까닭, receipt, 시도와 drain 기록을 보인다.
+  작업 트리가 회수된 요청도 ID로 찾는다. 요청 결과와 관계없이 0이고, 없는 ID는
+  `unknown_request`(2), 저장소 오류는 5다.
+
+`queue`는 `dva ci`의 하위 명령이므로 `status`·`logs`처럼 프로필 이름으로 쓸 수 없다.
+
+## 기다림 끝의 넘김
+
+`--queue --wait`가 기다림 한계에 닿아 프로필을 실행하지 못하면, 그 요청을 버리지 않고 이
+입구에 넘긴다. 넘김은 동기 요청의 키를 만든 commit과 프로필, subproject, `--fresh`를 쓰고, 언제나
+더러운 작업 트리를 검사하며 `--rerun`은 쓰지 않는다.
+
+```json
+{"reason": "queue_wait_ended", "detail": "dva ci queue wait ended before the profile could run ...", "handoff": {"request_id": "…", "intake": "recorded", "state": "pending"}, "exit_code": 1}
+```
+
+`handoff`는 위 출력의 필드와 같다. 같은 키의 요청이 이미 있으면 그 ID를, 더러운 작업 트리처럼
+넘김이 거절되면 ID 없이 까닭을 보인다. 이 호출은 결과를 받지 못했으므로 종료 코드는 어느 쪽이든
+1이다. 나중 세션은 `dva ci queue show <요청 ID>`로 확인한다.

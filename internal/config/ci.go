@@ -100,7 +100,7 @@ func (c *Config) ResolveCIProfile(name string) (CIProfile, error) {
 	if !validCIName(name) {
 		return CIProfile{}, fmt.Errorf("ci profile %q: name must match %s", name, ciNamePattern.String())
 	}
-	if name == "status" || name == "logs" {
+	if name == "status" || name == "logs" || name == "queue" {
 		return CIProfile{}, fmt.Errorf("ci profile %q: name is reserved", name)
 	}
 	if c == nil || c.CI == nil {
@@ -172,7 +172,7 @@ func validateCIProfile(name string, profile CIProfile) error {
 	if !validCIName(name) {
 		return fmt.Errorf("ci profile %q: name must match %s", name, ciNamePattern.String())
 	}
-	if name == "status" || name == "logs" {
+	if name == "status" || name == "logs" || name == "queue" {
 		return fmt.Errorf("ci profile %q: name is reserved", name)
 	}
 	seenLocks := make(map[string]struct{}, len(profile.Locks))

@@ -5,6 +5,26 @@ All notable changes to DVA are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `dva ci [profile] --queue`(`--wait` 없음)는 CI 요청을 호스트 요청 저장소에 맡기고 요청 ID를 받아
+  바로 끝납니다. 단계를 시작하지 않고 `DVA_CI_SUPERVISOR`로 넘기지 않습니다. 같은 저장소·commit·
+  프로필·입력의 요청은 다른 worktree에서 왔어도 한 요청이 되고, 끝난 요청은 그 결과를 돌려줍니다.
+  `--head <commit>`은 HEAD 대신 그 commit을, `--rerun`은 통과하지 못한 결과를 한 번 더 요청합니다.
+  `admission` 블록이 없는 프로필, 더러운 작업 트리, commit에 없거나 꼭대기 밖인 설정 입력은
+  거절합니다. 요청을 실행하는 drain은 아직 없습니다([비동기 CI 요청](docs/ci-queue-requests.md),
+  TASK-637).
+- `dva ci queue list [--all]`과 `dva ci queue show <요청 ID>`는 요청 레코드만 읽어 보입니다. 없는 ID는
+  `unknown_request`(2), 저장소 오류는 5로 끝납니다.
+
+### Changed
+
+- **Breaking.** 프로필 이름 `queue`는 `status`·`logs`처럼 `dva ci` 하위 명령 이름으로 예약되어
+  검증 오류가 됩니다. 이 이름의 프로필은 다른 이름으로 바꾸십시오.
+- `--queue --wait`가 기다림 한계에 닿으면 요청을 비동기 대기열에 넘기고 `queue_wait_ended`와 넘김
+  결과(`handoff`: 요청 ID 또는 거절 까닭)를 보입니다. 종료 코드는 그대로 1입니다.
+- `--queue`는 `--project`와 함께 쓸 수 없고, `--schedule`은 `--queue --wait`에만 씁니다.
+
 ## [0.5.3] - 2026-12-05
 
 ### Added

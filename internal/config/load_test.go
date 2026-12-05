@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,37 @@ func TestFindConfigDVAFILE(t *testing.T) {
 	}
 	if found != customFile {
 		t.Errorf("got %s, want %s", found, customFile)
+	}
+}
+
+// TestDiscoverFileIgnoresDVAFILE pins the queued request's discovery (dva
+// TASK-637): the drain never sees the requester's DVA_FILE, so discovery walks
+// up from the directory and does not consult it.
+func TestDiscoverFileIgnoresDVAFILE(t *testing.T) {
+	tmpDir := t.TempDir()
+	projectDir := filepath.Join(tmpDir, "project")
+	subDir := filepath.Join(projectDir, "src")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dvaYml := filepath.Join(projectDir, FileName)
+	customFile := filepath.Join(tmpDir, "custom.yml")
+	for _, path := range []string{dvaYml, customFile} {
+		if err := os.WriteFile(path, []byte("version: '0.1.0'\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(EnvFileKey, customFile)
+
+	found, err := DiscoverFile(subDir)
+	if err != nil {
+		t.Fatalf("DiscoverFile(%s) error: %v", subDir, err)
+	}
+	if found != dvaYml {
+		t.Errorf("DiscoverFile(%s) = %s, want %s (DVA_FILE must not apply)", subDir, found, dvaYml)
+	}
+	if _, err := DiscoverFile(t.TempDir()); !errors.Is(err, ErrConfigNotFound) {
+		t.Errorf("DiscoverFile without dva.yml: err = %v, want ErrConfigNotFound", err)
 	}
 }
 
