@@ -21,3 +21,5 @@ func fileOwned(os.FileInfo) bool { return false }
 func openPrivateFile(string, int) (*os.File, error) { return nil, errRequestStoreUnsupported }
 
 func createPrivateFile(string) (*os.File, error) { return nil, errRequestStoreUnsupported }
+
+func truncatePrivateFile(string) (*os.File, error) { return nil, errRequestStoreUnsupported }

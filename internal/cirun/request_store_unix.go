@@ -49,6 +49,29 @@ func openPrivateFile(path string, flags int) (*os.File, error) {
 	return f, nil
 }
 
+// truncatePrivateFile opens path for writing with O_CREAT|O_TRUNC|O_NOFOLLOW
+// (not O_EXCL), so a temporary file a dead writer left is overwritten, and
+// sets mode 0600 regardless of umask. A symlink is refused.
+func truncatePrivateFile(path string) (*os.File, error) {
+	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_TRUNC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	f := os.NewFile(uintptr(fd), path)
+	info, err := f.Stat()
+	if err == nil && (!info.Mode().IsRegular() || !fileOwned(info)) {
+		err = errors.New("not a current-user-owned regular file")
+	}
+	if err == nil {
+		err = f.Chmod(0o600)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 // createPrivateFile creates a new file with mode 0600 regardless of umask; it
 // fails with fs.ErrExist when the name is taken, a symlink included.
 func createPrivateFile(path string) (*os.File, error) {
