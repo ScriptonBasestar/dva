@@ -357,6 +357,23 @@ func TestDrainSignaledBeforeAnyRequest(t *testing.T) {
 	}
 }
 
+// Only the Git probe runs under the signal: a policy refusal that meets a
+// signal is still the refusal, and nothing changes.
+func TestDrainSetupRefusalUnderASignalIsConfigError(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	d.opts.PolicyError = errors.New("no resource policy")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	doc := d.drain(t, ctx)
+	if doc.State != DrainConfigError || doc.ExitCode != 2 || d.runCalls != 0 {
+		t.Fatalf("document = %+v, want config_error 2", doc)
+	}
+	if _, err := os.Lstat(d.paths.Drain); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("drain directory after a refusal: %v", err)
+	}
+}
+
 // An overloaded host stops the drain before it takes a request.
 func TestDrainLoadHigh(t *testing.T) {
 	d := newDrainFixture(t)

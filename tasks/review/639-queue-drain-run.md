@@ -102,6 +102,8 @@ TASK-636 과 나눈 일(TASK-635 의 같은 절) 가운데 이 단계의 것이�
    - policy 파일이 없거나 잘못됨, `ReadSchedule` 이 거절함, policy 의 `max_heavy` 가 1 보다 작음,
      `CheckPolicy(aging_interval)` 가 거절함(`try_wait` 이 `aging_interval` − 2s 보다 큼).
    - git 의 `cat-file -h` 에 `-Z` 가 없음(TASK-637 «요청 레코드»).
+   이 확인 가운데 신호를 받는 것은 git 확인뿐이다. 신호가 그 확인을 끊으면 아무것도 바꾸지 않고 `signaled`
+   (종료 코드 4)로 끝나고, 다른 거절은 신호와 겹쳐도 종료 코드 2 다.
    drain 은 supervisor 로 자신을 넘기지 않는다(`internal/cli/ci.go:97` 의 `DVA_CI_SUPERVISOR` 경로에서 뺀다).
    drain 은 경계를 스스로 정하고 꺼낸 실행에 `DVA_DEADLINE`·`DVA_TIME_BUDGET_SECONDS` 를 넘기지 않는다.
    `DVA_FILE` 은 설정을 작업 트리 밖에서 읽게 하므로 받지 않는다. 형식이 잘못된 `DVA_DEADLINE` 은 루트가 명령

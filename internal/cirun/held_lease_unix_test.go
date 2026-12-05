@@ -134,7 +134,7 @@ func TestRunWithHeldLeaseSkipsAdmission(t *testing.T) {
 	if a := receipt.Admission; a == nil || a.Outcome != "held" || a.ClaimID != lease.ID() || a.Class != "heavy" {
 		t.Fatalf("receipt admission = %+v", a)
 	}
-	if receipt.CleanupUncertain {
+	if r.CleanupUncertain {
 		t.Fatal("confirmed cleanup reported uncertain")
 	}
 }
