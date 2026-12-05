@@ -15,15 +15,14 @@ depends-on: []
 [TASK-635](635-queued-run-requests.md) 의 2단계다. 예약 실행기가 묻는 창 질의 `dva ci queue window`
 («창 질의»), drain 이 쓰는 schedule 파일의 뜻(«schedule 파일»), 대기열의 코어 몫·점수 몫과 코어 수 선언
 (`admission.cores`, `dva resource run --queue-share --cpu`, «CPU 몫»)을 더한다. 636 의 schedule 읽기·창
-판정을 부르고 따로 계산하지 않는다. 다른 단계 카드에 기대지 않는다. drain(TASK-639)과 636 의 동기 leader 가
-이 몫으로 입장한다.
+판정을 부르고 따로 계산하지 않는다. 이 단계의 구현은 다른 단계 카드에 기대지 않는다. drain(TASK-639)과 636 의
+동기 leader 가 이 몫으로 입장한다. 몫의 판정·선언과 `dva resource run --queue-share` 는 TASK-638 이 구현하고,
+drain 과 `QueueShare` 동기 leader 의 참가(`cirun.Options.QueueShare`, `HeldLease`)는 TASK-639 «cirun 변경» 이
+구현한다. 세 참가자를 함께 묶는 몫 기준은 TASK-635 «단계 카드» 의 배치 규칙대로 TASK-639 에 있다.
 
 구현·리뷰 capability grade: 둘 다 `strong`.
 
-이 카드는 TASK-635 의 본문을 단계로 나눈 것이다. 사용자 결정, 이름, 636 file:line 의 기준 커밋과 «636 이
-내보낸 것» 은 TASK-635 에 있다. 본문의 «…» 는 절 이름이고, 이 카드에 없는 절은 TASK-635 의 «단계 카드»
-표에서 찾는다. 번호만 쓴 단계(1–6, 4.0–4.4)는 «drain 한 번»(TASK-639)의 단계다. 본문의 «이 카드» 는
-TASK-635 묶음 전체를 뜻한다.
+본문을 읽는 규칙(절 이름 «…», 번호만 쓴 단계, «이 카드» 의 뜻)은 TASK-635 «단계 카드» 에 있다.
 
 ### 창 질의 `dva ci queue window`
 
@@ -47,12 +46,12 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
      `GateDecision{Start, Mode, Reason}` 을 낸다. `SampleHost()` 는 load5·CPU 수·스왑 사용량을 읽는다.
   이 명령은 창·한계 계산을 따로 두지 않는다. `grace` 는 schedule 에서 오므로 예약 실행기는 그 값을 몰라도 된다.
 - 문서(`--json` 이면 한 줄 JSON): `start`, `mode`(`open`·`load`·`focus`), `reason`(보류 까닭, 시작 가능이면
-  없음), `effective_limit`(L), `next_focus_start`(B, `(*Schedule).NextFocusStart(지금)`, «636 에 필요한
-  것»), `host`
+  없음), `effective_limit`(L), `next_focus_start`(B, `(*Schedule).NextFocusStart(지금)`, «636 이 내보낸
+  것»(TASK-635)), `host`
   (`load5`·`cpus`·`swap_used`, 읽지 못했으면 오류 글).
 - 읽기 전용이다. 읽는 것은 schedule 파일, policy 파일(`aging_interval` 만 쓴다), 호스트 표본뿐이다. 프로젝트
   설정·요청 레코드·lease 상태를 읽지 않고, lease·상태·파일을 바꾸지 않으며, 단계를 띄우지 않고 기다리지
-  않는다. 그래서 가드가 조회로 허용한다(«이름과 자리»). 대답은 그 순간의 것이고 자리를 잡아 두지 않는다. 실제
+  않는다. 그래서 가드가 조회로 허용한다(TASK-637 «이름과 자리»). 대답은 그 순간의 것이고 자리를 잡아 두지 않는다. 실제
   입장은 그 뒤의 `dva resource run --queue-share` 가 한다(«CPU 몫»). heavy 자리(`max_heavy`)와 ADR-0006 점수
   계산은 이 명령도 636 도 바꾸지 않는다.
 - 종료 코드(0 이 아니면 예약 실행기는 시작하지 않는다):
@@ -62,12 +61,12 @@ ADR-0013 은 devenv 의 bash 예약 실행기(`config/nightly-audit/run.sh`)가 
     의 실패를 매일 밤 «보류» 로 읽어 조용히 돌지 않게 된다(MON-007 과 같은 실패). 6 은 dva 의 어떤 종료에도
     쓰이지 않는다(2026-12-05 확인). dva 가 정해 내는 코드는 0·1·124
     뿐이고(`internal/cli/root.go:205–330`·`:518` 의 `os.Exit`, `internal/cli/ci_deadline.go:18` 의
-    `deadlineExitCode`), `:273`·`:278` 의 자식 종료 코드 전달은 자식을 띄우는 `dva resource run`·
-    `DVA_DEADLINE` 감독에만 있어 자식이 없는 `window` 에는 닿지 않는다. 이 카드
-    밑의 트렁크와 636 브랜치의 `internal/`·`docs/` 를 grep 하면 6 은 시험 자료 `internal/cirun/testdata/oci/
+    `deadlineExitCode`), `internal/cli/root.go:273`·`:278` 의 자식 종료 코드 전달은 자식을 띄우는
+    `dva resource run`·`DVA_DEADLINE` 감독에만 있어 자식이 없는 `window` 에는 닿지 않는다. 636 이 들어온
+    develop(e59036e4)의 `internal/`·`docs/` 를 grep 하면 6 은 시험 자료 `internal/cirun/testdata/oci/
     pids.c:22` 의 `_exit(6)` 뿐이다.
   - 2(상태 `rejected`): schedule·policy 를 읽지 못했거나 잘못됨, `CheckPolicy` 나 `EffectiveLimit` 가
-    거절함(`config_error`, drain 의 «drain 한 번» 1 과 같은 이유 이름), `--class`·기간 값이 없거나
+    거절함(`config_error`, drain 의 TASK-639 «drain 한 번» 1 과 같은 이유 이름), `--class`·기간 값이 없거나
     잘못됨(`invalid_request`). 플래그 값 검사는 `RunE` 안에서 해 타입 종료로 낸다.
   2·6 은 `requestExit` 로 낸다(문서 하나). 0·2·6 밖의 코드는 판정이 아니라 실패이므로 예약 실행기는 실패로
   기록한다.
@@ -81,7 +80,7 @@ TASK-636 과 나눈 일(TASK-635 의 같은 절) 가운데 이 단계의 것이�
   `resourceadmission.ReadHostFile`(`:82`), `DisallowUnknownFields` 와 값 하나(`:87–95`), 검증
   (`validate`, `:102–177`)을 한다. 기본 경로 환경 변수는 `ScheduleEnv` = `DVA_CI_SCHEDULE`(`:19`)이고,
   시간대 자료는 `time/tzdata` 로 바이너리에 들어 있다(`:12`). policy 에 걸리는 검사는
-  `CheckPolicy(aging_interval)`(`:180–185`)이고 drain 도 «drain 한 번» 1 에서 부른다.
+  `CheckPolicy(aging_interval)`(`:180–185`)이고 drain 도 TASK-639 «drain 한 번» 1 에서 부른다.
 - **창 판정.** 636 `Schedule.Gate(now, heavy, limit, host) GateDecision{Start, Mode, Reason}`
   (`:238–284`)다.
   - heavy 는 `focus` 창에서 시작하지 않고, 다른 창에서는 «지금 + limit» 이 다음 `focus` 시작을 넘지 않을 때만
@@ -91,7 +90,7 @@ TASK-636 과 나눈 일(TASK-635 의 같은 절) 가운데 이 단계의 것이�
   - 표본은 636 `SampleHost()`(`:231–234`, `hostload_*.go`)다.
   - limit 는 부르는 쪽이 넘긴다. 꺼냄은 `Schedule.EffectiveLimit(ProfileLimits{Timeout, WaitTimeout})`
     (`:383–391`, 곧 `wait_timeout` + 실행 제한 + `grace`)를 넘기고, lease 를 받은 직후 재확인은 «그 값 −
-    `wait_timeout`»(실행 제한 + `grace`)을 넘긴다(«창 경계»). 그래서 drain 은 `grace` 값을 따로 읽지 않는다.
+    `wait_timeout`»(실행 제한 + `grace`)을 넘긴다(TASK-640 «창 경계»). 그래서 drain 은 `grace` 값을 따로 읽지 않는다.
 - **CPU 몫 참가.** 636 의 동기 leader 는 프로필 입장 때 대기열 몫에 참가한다(`cirun.Options.QueueShare`,
   «CPU 몫»). 이 필드는 이 카드가 더하고 636 이 켠다.
 
@@ -100,19 +99,19 @@ TASK-636 과 나눈 일(TASK-635 의 같은 절) 가운데 이 단계의 것이�
 ADR-0013 3절(develop d452720f1): 대기열과 예약 실행기가 동시에 낸 작업은 모든 창에서 두 상한을 함께 지킨다. 사람이
 직접 낸 실행에는 어느 상한도 걸리지 않는다. 두 상한은 ADR-0006 3항의 점수 규칙에 더해지는 조건이고 그것을
 대신하지 않는다. 지금 정책으로는 표현할 수 없다. `capacity` 는 사람 실행까지 묶는 하나의 전역 예산이고 무게는
-class 별 둘뿐이며(`internal/resourceadmission/policy.go:18–21`·`:60`), 코어 선언이 없다. 그래서 같은 dva
+class 별 둘뿐이며(`internal/resourceadmission/policy.go:18–21`·`:72`), 코어 선언이 없다. 그래서 같은 dva
 admission 안에 셋을 더한다. 코어 수 선언, 코어 몫, 점수 몫이다. 판정자는 여전히 `resourceadmission.Acquire`
 하나다(ADR-0006 2항, ADR-0013 6절). 코어 선언도 협력적 분류이지 CPU 강제가 아니다(ADR-0006 6항,
 `docs/ci-resource-admission.md:21`).
 
 - **코어 몫.** `resourceadmission.QueueCoreShare()` = max(1, ⌊`runtime.NumCPU()` / 2⌋)다(20 이면 10).
-  dva 가 호스트에서 계산하고 정책 필드로 두지 않는다. 정책은 `DisallowUnknownFields` 이고(`policy.go:52`)
+  dva 가 호스트에서 계산하고 정책 필드로 두지 않는다. 정책은 `DisallowUnknownFields` 이고(`policy.go:64`)
   모든 입장이 함께 읽으므로, 필드를 더하면 같은 호스트의 옛 dva 가 정책을 읽지 못한다. «항상 절반은 아니»
   므로 MON-007 에서 다시 정할 때 이 함수를 바꾸거나 별도 카드에서 정책 필드를 연다.
 - **점수 몫.** `QueuePointShare(policy)` = ⌊`capacity` / 2⌋ 다(첫값 4 면 2). 정책 값에서 계산하므로
   정책을 넓히지 않는다. ADR-0006 3항의 첫값은 «총 4점, 실행 최대 3개, heavy 최대 1개이며 heavy 2점/light
-  1점» 이다(devenv `config/agents/ci-resource-policy.base.json` 의 `capacity` 4·`max_running` 3·
-  `max_heavy` 1·`weights`). 점수 몫이 보장하는 것은 남는 점수와 사람의 light 입장뿐이다. 대기열이 점수를
+  1점» 이다(devenv `config/agents/ci-resource-policy.base.json` 의 `capacity` 4·`max_running` 3·`max_heavy`
+  1·`weights`). 점수 몫이 보장하는 것은 남는 점수와 사람의 light 입장뿐이다. 대기열이 점수를
   다 쥐지 못하므로 사람의 light 실행은 점수가 모자라 막히지 않는다.
 - **heavy 자리는 보장하지 않는다.** `max_heavy` 1 은 점수와 따로 heavy 를 한 번에 하나만 들이고, 지금
   프로필은 모두 heavy 다. 그래서 대기열(drain, 동기 leader)이나 예약 실행의 heavy 가 돌고 있으면 그 하나뿐인
@@ -141,7 +140,7 @@ admission 안에 셋을 더한다. 코어 수 선언, 코어 몫, 점수 몫이�
     `internal/cli/resource.go:60–62`, ADR-0006 6항 «검증된 상속이 없는 중첩 admission … fail-closed로
     거부»). 그래서 `--queue-share` 는 dva 프로필이 아닌 단계만 감싸고,
     예약 실행기의 dva 프로필은 감싸지 않고 `dva ci <profile> --queue` 로 대기열에 넣는다. drain 은
-    `DVA_RESOURCE_SUPERVISED` 가 있으면 시작하지 않는다(«drain 한 번» 1).
+    `DVA_RESOURCE_SUPERVISED` 가 있으면 시작하지 않는다(TASK-639 «drain 한 번» 1).
   - 선언이 없으면 light 는 1코어, heavy 는 코어 몫 전체다(ADR-0013 3절). 작업마다 선언하므로 가벼운 작업은
     여럿, 무거운 작업은 적게 동시에 돈다(«작업스펙에 따라 조율»). 짧고 가벼운 프로필을 `class: light` 와 작은
     `cores` 로 다시 선언하는 일은 ADR-0013 Consequences «분류의 틈» 대로 이 카드의 후속이다.
@@ -174,12 +173,12 @@ admission 안에 셋을 더한다. 코어 수 선언, 코어 몫, 점수 몫이�
   `json.Unmarshal`(`admission.go:163`)로 모르는 필드를 무시하므로 상태를 읽는다. 다만 옛 dva 가 `pick` 을
   계산하면 몫을 모른다. 그래서 같은 호스트에 두 판이 섞여 도는 동안은 몫이 지켜지지 않을 수 있다.
   `docs/ci-resource-admission.md` 에 같은 호스트의 dva 를 한 판으로 맞추라고 적는다. `dva resource status`
-  (`internal/resourceadmission/status.go:23` 의 항목)는 `pool`·`cores` 를 보인다.
+  (`internal/resourceadmission/status.go:21` 의 `StatusEntry`)는 `pool`·`cores` 를 보인다.
 
 ### schedule 파일
 
 schedule 은 resource policy 와 다른 파일이다. resource policy 는 `DisallowUnknownFields` 이고 모든 입장이 함께
-읽으므로(`internal/resourceadmission/policy.go:52`) 그 스키마를 넓히지 않는다. 형식·읽기·검증의 정본은 636 의
+읽으므로(`internal/resourceadmission/policy.go:64`) 그 스키마를 넓히지 않는다. 형식·읽기·검증의 정본은 636 의
 `Schedule`(636 `internal/cirun/schedule.go:30–47`)과 `ReadSchedule`·`validate`(`:81–177`)다. 이 카드는
 형식을 다시 정하지 않고, drain 이 쓰는 뜻만 적는다.
 
@@ -194,7 +193,7 @@ schedule 은 resource policy 와 다른 파일이다. resource policy 는 `Disal
 - 기간 값(Go duration, 모두 0 보다 큼, `:158–165`):
   - `grace`: 중단 유예다. 모든 요청에 같은 값이고 `minScheduleGrace` = `procgroup.TerminateGrace` + 2s 이상이다
     (`:21–23`·`:167–169`). drain 은 이 값을 `EffectiveLimit` 을 거쳐서만 쓴다.
-  - `min_wait`: drain 의 입장 대기 한계 W 의 하한이다(«창 경계»). 동기 경로는 쓰지 않는다.
+  - `min_wait`: drain 의 입장 대기 한계 W 의 하한이다(TASK-640 «창 경계»). 동기 경로는 쓰지 않는다.
   - `try_wait`: 열린 창 밖 입장 시도 한 번의 대기다. `CheckPolicy` 가 policy 의 `aging_interval` − 2s 이하를
     본다(`:180–185`, ADR-0013 5절의 «aging 첫값보다 짧게» 와 만료 뒤 대기 항목 정리 1s 의 여유).
   - `retry_interval`: 열린 창 밖 입장 시도 사이 간격(벽시계)이다.
@@ -202,7 +201,10 @@ schedule 은 resource policy 와 다른 파일이다. resource policy 는 `Disal
   - `retention`: 끝난 레코드 보존 기간이다.
 - 정수 `max_attempts`(1 이상, `:173–175`).
 - devenv 의 값(02:00–08:00 `open`, 08:00–09:00·16:00–02:00 `load`, 09:00–16:00 `focus`, `Asia/Seoul`)과
-  임계값은 ADR-0013 1·3절이 정하고 devenv TASK-215 가 이 파일을 만든다. 그 launchd 설정의 `ExitTimeOut` 은
+  임계값은 ADR-0013 1·3절이 정한다. 이 파일은 devenv ISSUE-210(브랜치 `dev/claude/mst/fix/dva-ci-schedule-210`,
+  ce-devenv develop 에는 아직 통합되지 않음)이 만들고, 설치 경로는 `${XDG_CONFIG_HOME:-~/.config}/ce/ci-schedule.json`
+  이다. `DVA_CI_SCHEDULE` 은 devenv 의 44-env 와 nightly-audit `run.sh` 가 내보낸다. drain 의 launchd 설정(devenv
+  TASK-215)의 `ExitTimeOut` 은
   `grace` + 작업 트리 제거(30s)보다 길어야 한다. 짧으면 launchd 의 SIGKILL 이 `drain_lost` 를 남긴다.
 
 ## Completion Criteria
@@ -213,4 +215,3 @@ schedule 은 resource policy 와 다른 파일이다. resource policy 는 `Disal
 - [ ] 대기열의 코어 몫과 점수 몫이 문서에 적힌다 | verify: `rg -q -F 'QueueCoreShare' docs/ci-resource-admission.md`
 - [ ] 프로필의 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F 'admission.cores' docs/ci-resource-admission.md`
 - [ ] `dva resource run` 의 대기열 몫 참가와 코어 수 선언이 문서에 적힌다 | verify: `rg -q -F -e '--cpu' docs/ci-resource-admission.md`
-- [ ] 대기열 lease(drain, `QueueShare` 동기 leader, `dva resource run --queue-share`)는 `running` 인 대기열 lease 의 코어 수 합 + 자기 코어 수 ≤ ⌊논리 CPU / 2⌋(최소 1)이고 class 무게 합 + 자기 class 무게 ≤ ⌊`capacity` / 2⌋ 일 때만 입장하고, 기존 `capacity`·`max_running`·`max_heavy` 판정도 그대로 받으며, 몫에 막혀 기다리는 항목은 뒤의 항목을 막지 않고, 사람의 light 입장은 점수 몫 때문에 막히지 않으며(heavy 자리는 `max_heavy` 1 이라 보장하지 않음), 코어 수는 `admission.cores`·`--cpu` 이거나 없으면 light 1·heavy 코어 몫 전체이며, `--cpu` 는 `--queue-share` 없이 거절되고, 어느 몫보다 큰 작업은 `exceeds_queue_share` 이며, 대기열 lease 의 worker 총량은 코어 수를 넘지 않고, 옛 dva 가 새 대기 항목을 읽는다 | verify: human — 입장 시험의 결과를 확인한다

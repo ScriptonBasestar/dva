@@ -7,6 +7,7 @@ effort: L
 exec-tier: strong
 status: todo
 created: 2026-12-04
+depends-on: ["637-queue-request-intake.md", "638-queue-window-and-share.md", "639-queue-drain-run.md", "640-queue-window-boundary-outcomes.md"]
 ---
 
 ## Summary
@@ -32,7 +33,7 @@ ADR-0013(«미룬 테스트는 dva 대기열과 KST 시간대 창에서 돈다»
     («동기 경로와 같이 쓰는 것»).
 - CPU 몫은 «cpu 20이면 10정도는 풀어주면 여기서 큐를 돌리면 된다», «항상 절반은 아니고 작업스펙에 따라
   조율필요. 적절히» 에서 온다. ADR-0013 3절(develop d452720f1)이 모든 창에서 함께 걸리는 두 상한으로 정하고 이 카드에
-  맡겼다(아래 «CPU 몫»). 선언한 코어 수의 합은 논리 코어의 절반 이하, 입장 점수는 전체의 절반 이하다.
+  맡겼다(TASK-638 «CPU 몫»). 선언한 코어 수의 합은 논리 코어의 절반 이하, 입장 점수는 전체의 절반 이하다.
 - 중복 기준은 «중복 기준 root 빼는 걸로» 다. 같은 내용의 요청은 작업 트리가 달라도 한 번만 돈다.
 - 큐의 역할은 «둘 다 유지» 다. foundation-devbox `docs/dev-loop-speed-direction.md` 의 D3·D7 은 통합 검증
   큐와 호스트 실행기를 pipechain 에 둔다(ce-agent-kit TASK-581 의 제출·재개 포트). 이 카드의 대기열은 **이
@@ -44,7 +45,7 @@ ADR-0013(«미룬 테스트는 dva 대기열과 KST 시간대 창에서 돈다»
 devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220, TASK-215 범위 3) 이름을 바꾸면 가드도 같이
 바꾼다.
 
-1. **요청** `dva ci [profile] --queue [--subproject <이름>] [--head <커밋>] [--fresh] [--rerun]`(아래
+1. **요청** `dva ci [profile] --queue [--subproject <이름>] [--head <커밋>] [--fresh] [--rerun]`(TASK-637
    «입구»): 요청 레코드를 쓰거나 이미 있는 요청·결과를 돌려주고 곧바로 끝난다. 어떤 프로필 단계도 시작하지
    않는다.
 2. **대기 목록** `dva ci queue list [--all]`: 요청 레코드만 읽어 대기·실행 중 요청을 요청 시각 순으로, 요청마다
@@ -54,7 +55,7 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
    트리가 회수된 뒤에도 요청 ID 만으로 결과를 찾는다(ADR-0013 7절의 «다음 에이전트 세션이 영수증을 확인»).
 4. **비우기** `dva ci queue drain --policy <절대경로> --schedule <절대경로>`(`--policy` 는
    `DVA_RESOURCE_POLICY`, `--schedule` 은 `DVA_CI_SCHEDULE` 로도 받는다): 호스트 실행기(devenv launchd,
-   ADR-0013 4절의 30분 주기)가 부르는 한 번의 비우기다. 아래 «drain 한 번» 을 따른다.
+   ADR-0013 4절의 30분 주기)가 부르는 한 번의 비우기다. TASK-639 «drain 한 번» 을 따른다.
 
 모두 루트의 전역 `--json` 으로 한 줄 JSON 을 낸다(`dva --json ci --queue …` 도 같은 꼴이다).
 
@@ -64,12 +65,25 @@ devenv 가드가 이 이름을 글자 그대로 판정하므로(devenv TASK-220,
 ### 단계 카드
 
 구현은 아래 네 단계 카드로 나눈다. 637 과 638 은 서로 기대지 않고, 639 는 둘 뒤에, 640 은 639 뒤에
-구현한다. 카드마다 아래 절과 그 절이 정한 Completion Criteria 를 가진다. 기준 하나는 한 카드에만 있고,
-그 기준이 묶는 규칙을 가장 많이 정한 절의 카드에 둔다. 이 카드에는 사용자 결정(위), 636 과 나눈 일의 처음
-문단과 «636 이 내보낸 것» 이 남는다.
+구현한다(카드의 `depends-on`). 카드마다 아래 목록의 절과 Completion Criteria 를 가진다. 이 카드에는 사용자
+결정(위), 636 과 나눈 일의 처음 문단과 «636 이 내보낸 것» 이 남고, 이 카드의 기준은 네 단계 카드가 끝나는
+것뿐이다.
 
-- [TASK-637](637-queue-request-intake.md) 요청 입구와 레코드: «이름과 자리»·«입구»·«요청 레코드»·
-  «요청 상태와 중복»·«조회», 그리고 «동기 경로와 같이 쓰는 것» 의 중복 열쇠·636 이 정할 것.
+- 기준을 두는 자리: 기준 하나는 한 카드에만 있다. 기준은 그 기준의 모든 조건을 검증할 수 있는 가장 이른
+  단계의 카드에 둔다. 한 단계에서 검증할 수 있다는 것은 그 카드의 본문과 그 카드가 `depends-on` 으로 기대는
+  카드들의 본문이 기준의 모든 조건을 정한다는 뜻이다. 그래서 뒤 단계가 정하는 규칙(예 drain 의
+  `config_drift` 판정)을 하나라도 묶는 기준은, 그 기준이 나온 절이 앞 단계 카드에 있어도 뒤 단계 카드에 둔다.
+- 앞 단계 카드가 뒤 단계에서야 구현되는 규칙을 정의하면, 그 자리에 그 규칙을 구현·검증하는 카드를 적는다.
+- 단계 카드 본문을 읽는 규칙: 단계 카드는 이 카드의 본문을 단계로 나눈 것이다. 사용자 결정, 이름, 636
+  file:line 의 기준 커밋과 «636 이 내보낸 것» 은 이 카드에 있다. 본문의 «…» 는 절 이름이고, 읽는 카드에 없는
+  절은 아래 목록에서 찾는다. 번호만 쓴 단계(1–6, 4.0–4.4)는 «drain 한 번»(TASK-639)의 단계다. 단계 카드
+  본문의 «이 카드» 는 TASK-635 묶음 전체를 뜻한다.
+- 이 카드의 기준 넷은 `tasks` 아래에서 단계 카드의 `status: done` 을 찾는다. 단계 카드를 `tasks/_archive/YYYY-MM/`
+  로 보관해도 그 줄이 남아야 기준이 선다. 카드를 지우는 마감(`done-finalize`, `tasks/README.md`)을 쓰면 이
+  기준은 깨진다.
+
+- [TASK-637](637-queue-request-intake.md) 요청 입구와 레코드: «이름과 자리»·«입구»·«요청 레코드»·«요청 상태와 중복»·«조회», 그리고
+  «동기 경로와 같이 쓰는 것» 의 중복 열쇠·636 이 정할 것.
 - [TASK-638](638-queue-window-and-share.md) 창 질의와 CPU 몫: «창 질의»·«CPU 몫»·«schedule 파일», 그리고
   «동기 경로와 같이 쓰는 것» 의 schedule 읽기·창 판정·CPU 몫 참가.
 - [TASK-639](639-queue-drain-run.md) drain 실행: «drain 한 번»·«입장»·«cirun 변경»·«작업 트리», 그리고
@@ -84,9 +98,9 @@ TASK-636 과 나눈 일이다(2026-12-04 합의, ADR-0013 1·9절, Consequences 
 이다. `internal/cirun/queue.go`·`internal/cirun/queue_test.go`·`docs/ci-queue.md` 는 그 뒤
 8584d496(leader 커밋 검사의 계약 문서와 시험)과 e59036e4(다시 기다리기 전 busy 보고 비움)가 바꾸었으므로
 e59036e4 로 잰다. 636 의 나머지 파일은 두 커밋에서 같다. 줄이 바뀔 수 있으므로 구현 때는
-이름(`ReadSchedule`·`Gate`·`EffectiveLimit`·`CheckPolicy`·`SampleHost`·
-`RequestKey`)으로 다시 찾는다. 636 이 내보낸 넷(`KeyLocation`·`ModeAt`·`NextFocusStart`·
-`LongestHeavyRoom`, 아래 «636 이 내보낸 것»)도 이름으로 쓴다. 이 카드의 구현은 636 이 들어온 뒤에
+이름(`ReadSchedule`·`Gate`·`EffectiveLimit`·`CheckPolicy`·`SampleHost`·`RequestKey`)으로
+다시 찾는다. 636 이 내보낸 넷(`KeyLocation`·`ModeAt`·`NextFocusStart`·`LongestHeavyRoom`,
+아래 «636 이 내보낸 것»)도 이름으로 쓴다. 이 카드의 구현은 636 이 들어온 뒤에
 시작한다. 636 은 `--queue --wait <최대> [--schedule <경로>]` 만 맡고 `--wait` 없는 `--queue` 는
 TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동기 `--queue`, drain, CPU 몫, 창 질의는
 이 카드의 것이다. 636 은 heavy 상한과 ADR-0006 점수 계산을 바꾸지 않는다.
@@ -100,12 +114,12 @@ TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동�
   - `(*Schedule).ModeAt(now) string`(`schedule.go:287–305`). drain 은 꺼낼 때 창 이름을
     `GateDecision.Mode` 로 얻으므로, `Gate` 를 부르지 않는 벽시계 감시의 시도 기록에만 쓴다.
   - `(*Schedule).NextFocusStart(now) time.Time`(`:310–325`): 7일 앞까지 본다. drain 의
-    W(«창 경계»)와 `dva ci queue window` 의 `next_focus_start` 에 쓴다.
+    W(TASK-640 «창 경계»)와 `dva ci queue window` 의 `next_focus_start` 에 쓴다.
   - `(*Schedule).LongestHeavyRoom(from, until time.Time) time.Duration`(`:334–379`): [from, until]
     안의 비-`focus` 시각 t 에서 `NextFocusStart(t)` − t 의 최댓값이다. 이미 들어선 비-`focus` 구간은 `from`
     부터 잰다(실제 시각, DST 반영, `wallInstant` `:198–219` 와 같은 규칙). drain 의 `exceeds_window`
     판정에 쓴다. drain 이 `Windows` 문자열로 따로 계산하지 않는다.
-  flight·잠금 함수는 drain 이 패키지 `cirun` 안에 있으므로(«drain 의 자리») 내보내지 않아도 된다.
+  flight·잠금 함수는 drain 이 패키지 `cirun` 안에 있으므로(TASK-639 «동기 경로와 같이 쓰는 것» 의 «drain 의 자리») 내보내지 않아도 된다.
 
 관련: devenv ADR-0013, devenv TASK-215, devenv TASK-220, devenv MON-007, dva TASK-636,
 `decisions/621-host-slot-serialization.md`, `docs/ci-resource-admission.md`,
