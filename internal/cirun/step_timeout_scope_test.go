@@ -3,6 +3,7 @@ package cirun
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +77,15 @@ func (s *syncBuffer) String() string {
 }
 
 // waitUntil polls cond until it holds, failing at the hang guard.
+// slotProfile is profile with room for setup and slot waits on a loaded host. In the host
+// slot tests only step timeouts and caller deadlines the test fires are meant to stop a step,
+// never profile's short default.
+func slotProfile(steps ...config.CIStep) config.CIProfile {
+	p := profile(steps...)
+	p.Timeout = "2m"
+	return p
+}
+
 func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(slotHangGuard)
@@ -155,8 +165,9 @@ func TestReuseStepCommandStillTimesOut(t *testing.T) {
 // Post-execution reuse verification is bookkeeping too: a verification probe slower than the
 // step timeout must not time out a step whose command finished in time. The probe is fast while
 // planning and sleeps only when it runs again to verify; its output is the same both times, so
-// the inputs verify unchanged. A verification charged to the step timeout would end at
-// started+5s, before the 6s probe finishes.
+// the inputs verify unchanged. A verification charged to the step timeout would end before the
+// probe finishes. The probe must stay under its own reuseCommandTimeout cap, so the step timeout
+// is as long as that allows: reuseCommandTimeout-2s for the command `true`.
 func TestReuseVerificationNotChargedToStepTimeout(t *testing.T) {
 	root, state := reuseScopeRoot(t), t.TempDir()
 	seen := filepath.Join(t.TempDir(), "planned")
@@ -165,9 +176,10 @@ func TestReuseVerificationNotChargedToStepTimeout(t *testing.T) {
 		Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
 		Env: os.Environ(),
 		Profile: config.CIProfile{Timeout: "2m", MaxParallel: 1, Steps: []config.CIStep{
-			{Name: "cached", Run: "true", Timeout: "5s",
+			{Name: "cached", Run: "true", Timeout: (reuseCommandTimeout - 2*time.Second).String(),
 				Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, MaxAge: "1h",
-					Probes: []string{"if [ -e " + seen + " ]; then sleep 6; else touch " + seen + "; fi; echo v1"}}},
+					Probes: []string{fmt.Sprintf("if [ -e %s ]; then sleep %d; else touch %s; fi; echo v1",
+						seen, int((reuseCommandTimeout - time.Second).Seconds()), seen)}}},
 		}},
 	})
 	if err != nil || report.Status != "succeeded" {

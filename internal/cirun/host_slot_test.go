@@ -102,7 +102,7 @@ func startHostSlotHolder(t *testing.T, state, id, step string) *hostSlotHolder {
 
 func (h *hostSlotHolder) line(t *testing.T) string {
 	t.Helper()
-	if err := h.pipe.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	if err := h.pipe.SetReadDeadline(time.Now().Add(slotHangGuard)); err != nil {
 		t.Fatalf("holder read deadline: %v", err)
 	}
 	raw, err := h.reader.ReadString('\n')
@@ -156,7 +156,7 @@ func TestHostSlotStepWaitsForRealHolderProcess(t *testing.T) {
 		defer close(done)
 		report, runErr = Run(context.Background(), Options{
 			Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
-			Env: os.Environ(), Profile: profile(config.CIStep{Name: "heavy", Run: "touch " + marker, HostSlot: true}),
+			Env: os.Environ(), Profile: slotProfile(config.CIStep{Name: "heavy", Run: "touch " + marker, HostSlot: true}),
 		})
 	}()
 	// The holder keeps the slot until the step has logged that it is queued, however long
@@ -302,7 +302,7 @@ func TestHostSlotReleasedAfterStepFailure(t *testing.T) {
 	state, root := t.TempDir(), t.TempDir()
 	_, err := Run(context.Background(), Options{
 		Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(),
-		Profile: profile(config.CIStep{Name: "heavy", Run: "exit 1", HostSlot: true}),
+		Profile: slotProfile(config.CIStep{Name: "heavy", Run: "exit 1", HostSlot: true}),
 	})
 	if err == nil {
 		t.Fatal("failing slot step unexpectedly succeeded")
@@ -329,7 +329,7 @@ func TestHostSlotNotTakenByUnmarkedSteps(t *testing.T) {
 	output := &bytes.Buffer{}
 	report, err := Run(context.Background(), Options{
 		Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
-		Env: os.Environ(), Profile: profile(config.CIStep{Name: "light", Run: "touch " + marker}),
+		Env: os.Environ(), Profile: slotProfile(config.CIStep{Name: "light", Run: "touch " + marker}),
 	})
 	if err != nil || report.Status != "succeeded" {
 		t.Fatalf("unmarked step blocked by the host slot: status=%s err=%v", report.Status, err)

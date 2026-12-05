@@ -90,6 +90,15 @@ budget with a hang guard.
   the holder until the step logs that it is queued instead of for 500ms;
   `TestReuseVerificationNotChargedToStepTimeout` fails if post-execution verification is
   charged to the step timeout.
+- From review attempt 5 (2026-12-06), as one sweep of the host slot test files rather than
+  per finding: their profiles come from `slotProfile` (2m) instead of `profile`'s 5s; their
+  acquire contexts, completion waits and holder pipe read use the 30s hang guard; the reuse
+  probe deadline test fires a caller deadline once the probe runs and measures from there
+  (`TestReuseProbeBoundedByRunDeadline`); the interrupted-verification watcher waits until the
+  probe starts however late; the verification-scope test's step timeout is
+  `reuseCommandTimeout-2s`, the most the probe's own cap allows; the dva-ci reference names
+  every bound on the provider wait. `profile`'s 5s default stays for the other test files,
+  whose deadline and composition tests depend on it.
 
 ## 소유권 — 이 저장소다 (2026-12-05 명시)
 
@@ -141,3 +150,10 @@ budget with a hang guard.
 - head `16aa5bc0`에 대해 VERDICT: PASS. 3차 잔여 4건이 해소됐다고 확인했다. 남은 minor 1건(홀더를
   500ms만 잡는 실제 홀더 시험)과 nit 1건(실행 후 검증을 단계 timeout에 넣는 회귀를 잡는 시험이
   없음)은 위 Plan의 «review attempt 4» 항목대로 반영했다.
+
+### 5. 2026-12-06 — reviewer: Grok 4.7 별도 세션(`grok:01a24741-c4ec-7c52-b310-ebd30ea9cbc1`), executor: 실행 `host-slot-budget`(b1fdf9a2)
+
+- head `b1fdf9a2`에 대해 VERDICT: PASS. 4차 잔여 2건이 해소됐다고 확인했다. 남은 minor 3건(5초 프로필
+  안의 홀더 시험, `Run` 시작부터 재는 probe 상한 구분, 30초에서 멈추는 취소 감시)과 nit 3건(10초 pipe
+  read, 5초 단계 timeout, provider 대기 문서)은 같은 종류라 위 Plan의 «review attempt 5» 항목대로 범위
+  안의 시험 파일 전체를 한 번에 정리했다.

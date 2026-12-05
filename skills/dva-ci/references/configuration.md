@@ -85,7 +85,8 @@ composition 기한 포함)과 외부 취소다.
 `DVA_RESOURCE_POLICY`가 선언되면 `host_slot`은 공용 admission provider의
 `heavy`/`normal` 요청으로 바뀐다. 정책의 `max_heavy`는 정확히 1이어야 한다.
 빈 값·무효 정책·0 또는 2 이상의 `max_heavy`는 실패하며 이전 락으로 우회하지
-않는다. 대기는 최대 5분과 profile deadline 중 빠른 쪽으로 제한하며 단계 실행
+않는다. 대기는 최대 5분으로 제한하고, 그보다 먼저 profile deadline·호출자 기한
+(`DVA_DEADLINE`)·상위 CI의 composition 기한·취소가 오면 그때 끝난다. 단계 실행
 제한은 획득 후 적용한다. 조건 거짓과 재사용 hit은 요청하지 않는다. 프로필
 `admission`과 `host_slot`의 혼합, provider로 감싼 중첩 실행, `child_ci`와의
 혼합은 거부한다. worker 제한은 실제 단계 환경에 적용한다. 종료 확인 실패 시

@@ -123,29 +123,53 @@ func TestReuseToolHashesMiseSelectedExecutable(t *testing.T) {
 	}
 }
 
-// A reuse probe is DVA's bookkeeping, so the profile deadline bounds it, not the step timeout
-// (ISSUE-628). A probe that hangs past the profile deadline times the step out and its
-// dependents are skipped. The 1s profile deadline is the expected outcome, not a speed budget:
-// a loaded host only makes the deadline fire later in the probe.
-func TestReuseProbeBoundedByProfileDeadline(t *testing.T) {
+// A reuse probe is DVA's bookkeeping, so the run's deadline bounds it, not the step timeout
+// (ISSUE-628). The profile timeout and the caller deadline reach the probe through the same
+// parent context; the test fires a caller deadline once the probe is running, so a loaded host
+// cannot make the deadline fire before the probe starts. A probe that hangs past it times the
+// step out and its dependents are skipped.
+func TestReuseProbeBoundedByRunDeadline(t *testing.T) {
 	root, step := reuseFixture(t)
 	state := t.TempDir()
-	step.Reuse.Probes = []string{"sleep 30"}
+	running := filepath.Join(t.TempDir(), "probe-running")
+	step.Reuse.Probes = []string{"touch " + running + "; sleep 30"}
 	dependent := config.CIStep{Name: "dependent", Run: "touch should-not-run", DependsOn: []string{step.Name}}
 	p := profile(step, dependent)
-	p.Timeout = "1s"
+	p.Timeout = "2m"
 	no := false
 	p.FailFast = &no
 	p.MaxParallel = 1
-	started := time.Now()
-	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", Profile: p, StateDir: state, lockDirectory: state, Env: os.Environ()})
+	ctx := newTriggeredDeadline()
+	type result struct {
+		r   Report
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		r, err := Run(ctx, Options{Root: root, ProfileName: "full", Profile: p, StateDir: state, lockDirectory: state, Env: os.Environ()})
+		done <- result{r, err}
+	}()
+	waitUntil(t, "the reuse probe starting", func() bool {
+		_, err := os.Stat(running)
+		return err == nil
+	})
+	fired := time.Now()
+	ctx.expire()
+	var got result
+	select {
+	case got = <-done:
+	case <-time.After(slotHangGuard):
+		t.Fatal("the run deadline did not stop the probe")
+	}
+	r, err := got.r, got.err
 	if err == nil || len(r.Steps) != 2 || r.Steps[0].Status != "timed_out" || r.Steps[1].Status != "skipped" {
 		t.Fatalf("probe timeout report=%+v err=%v", r.Steps, err)
 	}
-	// The probe's own cap also reports timed_out, so only the elapsed time shows that the
-	// profile deadline stopped it: the cap cannot fire before reuseCommandTimeout has passed.
-	if elapsed := time.Since(started); elapsed >= reuseCommandTimeout {
-		t.Fatalf("profile deadline did not stop the probe, its own cap did: %s", elapsed)
+	// The probe's own cap also reports timed_out, so only the elapsed time shows that the run
+	// deadline stopped it: the cap cannot fire until reuseCommandTimeout after the probe started,
+	// which was before the deadline fired.
+	if elapsed := time.Since(fired); elapsed >= reuseCommandTimeout {
+		t.Fatalf("the run deadline did not stop the probe, its own cap did: %s", elapsed)
 	}
 	if _, err := os.Stat(filepath.Join(root, "should-not-run")); !os.IsNotExist(err) {
 		t.Fatalf("dependent ran after probe timeout: %v", err)
@@ -166,9 +190,9 @@ func TestReuseVerificationInterruptedIsNotIntegrityFailure(t *testing.T) {
 	p.Timeout = "2m"
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Cancel as soon as verification starts, however late that is; the 2m profile bounds the run.
 	go func() {
-		deadline := time.Now().Add(slotHangGuard)
-		for time.Now().Before(deadline) {
+		for ctx.Err() == nil {
 			if _, err := os.Stat(verifying); err == nil {
 				cancel()
 				return

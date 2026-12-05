@@ -60,7 +60,7 @@ func TestHostBridgePolicyAndNesting(t *testing.T) {
 	root, state, resource, _, _ := bridgeFixture(t)
 	policy := filepath.Join(root, "policy.json")
 	step := config.CIStep{Name: "one", Run: "true", HostSlot: true}
-	base := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + policy}, Profile: profile(step)}
+	base := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + policy}, Profile: slotProfile(step)}
 	for _, tc := range []struct {
 		name   string
 		change func(*Options)
@@ -101,7 +101,7 @@ func TestHostBridgePolicyAndNesting(t *testing.T) {
 
 func TestHostBridgeHeavyMutualExclusionAndLightBackfill(t *testing.T) {
 	root, state, resource, p, digest := bridgeFixture(t)
-	acquireCtx, cancelAcquire := context.WithTimeout(context.Background(), 3*time.Second)
+	acquireCtx, cancelAcquire := context.WithTimeout(context.Background(), slotHangGuard)
 	defer cancelAcquire()
 	held, err := resourceadmission.Acquire(acquireCtx, resource, p, digest, "heavy", "normal")
 	if err != nil {
@@ -117,7 +117,7 @@ func TestHostBridgeHeavyMutualExclusionAndLightBackfill(t *testing.T) {
 	done := make(chan error, 1)
 	marker := filepath.Join(root, "started")
 	go func() {
-		_, e := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: profile(config.CIStep{Name: "one", Run: "touch " + marker, HostSlot: true})})
+		_, e := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: slotProfile(config.CIStep{Name: "one", Run: "touch " + marker, HostSlot: true})})
 		done <- e
 	}()
 	time.Sleep(200 * time.Millisecond)
@@ -132,7 +132,7 @@ func TestHostBridgeHeavyMutualExclusionAndLightBackfill(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(slotHangGuard):
 		t.Fatal("bridge failed to proceed")
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -142,7 +142,7 @@ func TestHostBridgeHeavyMutualExclusionAndLightBackfill(t *testing.T) {
 
 func TestHostBridgeConditionFalseDoesNotClaim(t *testing.T) {
 	root, state, resource, p, digest := bridgeFixture(t)
-	acquireCtx, cancelAcquire := context.WithTimeout(context.Background(), 3*time.Second)
+	acquireCtx, cancelAcquire := context.WithTimeout(context.Background(), slotHangGuard)
 	defer cancelAcquire()
 	held, err := resourceadmission.Acquire(acquireCtx, resource, p, digest, "heavy", "normal")
 	if err != nil {
@@ -151,7 +151,7 @@ func TestHostBridgeConditionFalseDoesNotClaim(t *testing.T) {
 	defer func() { _ = held.Complete(context.Background()) }()
 	ctx := noClaimContext(t)
 	step := config.CIStep{Name: "one", Run: "exit 1", HostSlot: true, Condition: &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "5s"}}
-	r, err := Run(ctx, Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: profile(step), Output: io.Discard})
+	r, err := Run(ctx, Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: slotProfile(step), Output: io.Discard})
 	if err != nil || r.Steps[0].SkipReason != "condition-false" {
 		failNoClaim(t, ctx, r, err)
 	}
@@ -160,7 +160,7 @@ func TestHostBridgeConditionFalseDoesNotClaim(t *testing.T) {
 func TestHostBridgeWorkerCapAndQuarantine(t *testing.T) {
 	root, state, resource, p, digest := bridgeFixture(t)
 	step := config.CIStep{Name: "one", Run: `test "$CARGO_BUILD_JOBS" -eq 2 && test "$RUST_TEST_THREADS" -eq 2 && test "$DVA_CI_JOBS" -le 2`, HostSlot: true, Environment: map[string]string{"CARGO_BUILD_JOBS": "8", "RUST_TEST_THREADS": "8"}}
-	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: profile(step)}
+	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: slotProfile(step)}
 	r, err := Run(context.Background(), opts)
 	if err != nil {
 		t.Fatalf("report=%+v err=%v", r, err)
@@ -244,12 +244,12 @@ func TestHostBridgeReuseHitDoesNotClaim(t *testing.T) {
 	}
 	commitAll(t, root)
 	step := config.CIStep{Name: "cached", Run: "printf x >> count", HostSlot: true, Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, Outputs: []string{"count"}, MaxAge: "1h"}}
-	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"PATH=" + os.Getenv("PATH"), "DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: profile(step)}
+	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"PATH=" + os.Getenv("PATH"), "DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: slotProfile(step)}
 	r, err := Run(context.Background(), opts)
 	if err != nil || r.Steps[0].Reuse == nil || r.Steps[0].Reuse.Disposition != "executed" {
 		t.Fatalf("first=%+v err=%v", r, err)
 	}
-	acquireCtx, cancelAcquire := context.WithTimeout(context.Background(), 3*time.Second)
+	acquireCtx, cancelAcquire := context.WithTimeout(context.Background(), slotHangGuard)
 	defer cancelAcquire()
 	held, err := resourceadmission.Acquire(acquireCtx, resource, p, digest, "heavy", "normal")
 	if err != nil {
@@ -280,7 +280,7 @@ func TestHostBridgeReuseTracksEffectiveWorkerCap(t *testing.T) {
 		Condition:   &config.CICondition{Run: `test "$CARGO_BUILD_JOBS" -eq "$DVA_RESOURCE_WORKER_LIMIT"; printf '{"selected":true}'`, Timeout: "5s"},
 		Reuse:       &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, Outputs: []string{"count"}, MaxAge: "1h"}}
 	policy := filepath.Join(root, "policy.json")
-	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"PATH=" + os.Getenv("PATH"), "DVA_RESOURCE_POLICY=" + policy}, Profile: profile(step)}
+	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"PATH=" + os.Getenv("PATH"), "DVA_RESOURCE_POLICY=" + policy}, Profile: slotProfile(step)}
 	for i, limit := range []int{2, 4, 4} {
 		data := fmt.Sprintf(`{"capacity":4,"max_running":3,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"5m","worker_limits":{"heavy":%d,"light":1}}`, limit)
 		if err := os.WriteFile(policy, []byte(data), 0600); err != nil {
@@ -319,7 +319,7 @@ func TestHostBridgeReuseTracksSupervisionMarker(t *testing.T) {
 	commitAll(t, root)
 	step := config.CIStep{Name: "cached", Run: `printf '%s\n' "${DVA_RESOURCE_SUPERVISED:-absent}" >> count`, HostSlot: true,
 		Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, Outputs: []string{"count"}, Environment: []string{"DVA_RESOURCE_SUPERVISED"}, MaxAge: "1h"}}
-	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"PATH=" + os.Getenv("PATH"), "DVA_RESOURCE_POLICY=" + policy}, Profile: profile(step)}
+	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"PATH=" + os.Getenv("PATH"), "DVA_RESOURCE_POLICY=" + policy}, Profile: slotProfile(step)}
 	for i := range 3 {
 		if i == 1 {
 			opts.Env = []string{"PATH=" + os.Getenv("PATH")}
@@ -342,7 +342,7 @@ func TestHostBridgeReuseTracksSupervisionMarker(t *testing.T) {
 func TestHostBridgeExternalSupervisorWithoutPolicyFails(t *testing.T) {
 	root, state, resource, _, _ := bridgeFixture(t)
 	t.Setenv("DVA_RESOURCE_SUPERVISED", "1")
-	_, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{}, Profile: profile(config.CIStep{Name: "one", Run: "true", HostSlot: true})})
+	_, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{}, Profile: slotProfile(config.CIStep{Name: "one", Run: "true", HostSlot: true})})
 	if err == nil || !strings.Contains(err.Error(), "nested") {
 		t.Fatalf("got %v", err)
 	}
@@ -350,10 +350,7 @@ func TestHostBridgeExternalSupervisorWithoutPolicyFails(t *testing.T) {
 
 func TestHostBridgeExecutionTimeoutAndQueueDeadline(t *testing.T) {
 	root, state, resource, p, digest := bridgeFixture(t)
-	// The profile leaves room for setup on a loaded host: only the step timeout and, below,
-	// the caller deadline fired by the test are meant to stop the step.
-	prof := profile(config.CIStep{Name: "one", Run: "sleep 2", Timeout: "100ms", HostSlot: true})
-	prof.Timeout = "2m"
+	prof := slotProfile(config.CIStep{Name: "one", Run: "sleep 2", Timeout: "100ms", HostSlot: true})
 	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: prof}
 	r, err := Run(context.Background(), opts)
 	if err == nil || r.Steps[0].Status != "timed_out" {
@@ -369,9 +366,7 @@ func TestHostBridgeExecutionTimeoutAndQueueDeadline(t *testing.T) {
 	// The caller deadline expires only once the step is queued for the held lease, so it is
 	// the queue wait that times out, however long setup takes on a loaded host. The step
 	// timeout is long here, so only that caller deadline can stop the queued step.
-	queued := profile(config.CIStep{Name: "one", Run: "sleep 2", Timeout: scopeStepTimeout.String(), HostSlot: true})
-	queued.Timeout = "2m"
-	opts.Profile = queued
+	opts.Profile = slotProfile(config.CIStep{Name: "one", Run: "sleep 2", Timeout: scopeStepTimeout.String(), HostSlot: true})
 	ctx := newTriggeredDeadline()
 	done := make(chan struct {
 		r   Report
