@@ -44,6 +44,7 @@ type Schedule struct {
 	location  *time.Location
 	grace     time.Duration
 	tryWait   time.Duration
+	retry     time.Duration
 	retention time.Duration
 	windows   []window
 }
@@ -51,6 +52,14 @@ type Schedule struct {
 // RetentionPeriod is the parsed retention: how long a finished request record
 // stays before a drain purges it.
 func (s *Schedule) RetentionPeriod() time.Duration { return s.retention }
+
+// TryWaitPeriod is the parsed try_wait: the deadline of one drain admission
+// attempt outside an open window.
+func (s *Schedule) TryWaitPeriod() time.Duration { return s.tryWait }
+
+// RetryPeriod is the parsed retry_interval: the wall-clock pause between two
+// drain admission attempts outside an open window.
+func (s *Schedule) RetryPeriod() time.Duration { return s.retry }
 
 // ScheduleWindow is one wall-clock window. Start is inclusive, end exclusive;
 // an end at or before the start continues into the next day.
@@ -169,7 +178,7 @@ func (s *Schedule) validate() error {
 		}
 		durations[name] = &d
 	}
-	s.grace, s.tryWait, s.retention = *durations["grace"], *durations["try_wait"], *durations["retention"]
+	s.grace, s.tryWait, s.retry, s.retention = *durations["grace"], *durations["try_wait"], *durations["retry_interval"], *durations["retention"]
 	if s.grace < minScheduleGrace {
 		return fmt.Errorf("grace must be at least %s", minScheduleGrace)
 	}

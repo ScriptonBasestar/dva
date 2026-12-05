@@ -1,0 +1,299 @@
+//go:build darwin || linux || freebsd || netbsd || openbsd
+
+package cirun
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
+)
+
+// drainFixture is a committed repository with one pending request, a host
+// policy and schedule outside it, and drain state in private directories.
+// The clock is in the open window and the host is idle.
+type drainFixture struct {
+	intakeFixture
+	paths    drainPaths
+	opts     DrainOptions
+	rec      QueueRequestRecord
+	runs     []Options
+	runCalls int
+}
+
+func newDrainFixture(t *testing.T) *drainFixture {
+	t.Helper()
+	f := newIntakeFixture(t, nil)
+	for _, name := range append([]string{ScheduleEnv}, drainDisqualifyingEnv...) {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	rec := f.recorded(t, IntakeRequest{})
+	oldNow, oldSample, oldAcquire, oldRun := queueNow, sampleHost, drainAcquire, drainRun
+	open := kst(t, "03:00")
+	queueNow = func() time.Time { return open }
+	sampleHost = func() HostSample { return idleHost }
+	t.Cleanup(func() { queueNow, sampleHost, drainAcquire, drainRun = oldNow, oldSample, oldAcquire, oldRun })
+	outside := t.TempDir()
+	policy := filepath.Join(outside, "policy.json")
+	writeIntakeFile(t, policy, drainTestPolicyJSON)
+	d := &drainFixture{intakeFixture: f, rec: rec}
+	d.paths = drainPaths{Drain: filepath.Join(outside, "drain"), Store: f.store, Claims: filepath.Join(outside, "claims"), State: filepath.Join(outside, "state")}
+	d.opts = DrainOptions{PolicyPath: policy, SchedulePath: writeSchedule(t, adrSchedule), Output: t.Output()}
+	return d
+}
+
+func (d *drainFixture) drain(t *testing.T, ctx context.Context) DrainDocument {
+	t.Helper()
+	doc := runDrain(ctx, d.opts, func() (drainPaths, error) { return d.paths, nil })
+	if doc.ExitCode != DrainStateExit(doc.State) {
+		t.Fatalf("document exit_code %d differs from the exit of %s", doc.ExitCode, doc.State)
+	}
+	return doc
+}
+
+// stubRun makes the run seam report status with one step and write the
+// receipt the drain records.
+func (d *drainFixture) stubRun(t *testing.T, status string, uncertain bool) {
+	t.Helper()
+	drainRun = func(_ context.Context, opts Options) (Report, error) {
+		d.runCalls++
+		d.runs = append(d.runs, opts)
+		r := Report{ID: "0123456789abcdef0123456789abcdef", Profile: opts.ProfileName, Status: status, Steps: []StepReport{{}}, CleanupUncertain: uncertain}
+		r.Attestation.Commit = d.rec.Head
+		writeIntakeFile(t, filepath.Join(opts.StateDir, r.ID+".json"), "{}\n")
+		return r, nil
+	}
+}
+
+func (d *drainFixture) record(t *testing.T) QueueRequestRecord {
+	t.Helper()
+	rec, err := d.store.Get(d.rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func (d *drainFixture) treeEntries(t *testing.T) []os.DirEntry {
+	t.Helper()
+	entries, err := os.ReadDir(d.paths.dirs().Worktrees)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return entries
+}
+
+func TestDrainStateExit(t *testing.T) {
+	for state, want := range map[string]int{
+		DrainLoadHigh: 0, DrainIdle: 0, DrainDeferred: 0, DrainContended: 0, DrainAlreadyRunning: 0, DrainSelfQuarantined: 0, DrainReady: 0,
+		DrainQuarantineBlocked: 3, DrainJoinCheckError: 3, DrainWorktreeRetained: 3,
+		DrainSignaled: 4, DrainConfigError: 2, DrainStoreError: 5, "unheard": 1,
+	} {
+		if got := DrainStateExit(state); got != want {
+			t.Errorf("DrainStateExit(%s) = %d, want %d", state, got, want)
+		}
+	}
+}
+
+// Environment, policy and schedule refusals change nothing: no drain
+// directory and the request untouched.
+func TestDrainRefusesBeforeChangingAnything(t *testing.T) {
+	cases := map[string]func(t *testing.T, d *drainFixture){
+		"no policy":   func(_ *testing.T, d *drainFixture) { d.opts.PolicyError = errors.New("no resource policy") },
+		"no schedule": func(_ *testing.T, d *drainFixture) { d.opts.SchedulePath = "" },
+		"max_heavy 0": func(t *testing.T, d *drainFixture) {
+			writeIntakeFile(t, d.opts.PolicyPath, `{"capacity":4,"max_running":3,"max_heavy":0,"weights":{"heavy":2,"light":1},"aging_interval":"5m"}`)
+		},
+	}
+	for _, name := range drainDisqualifyingEnv {
+		cases[name] = func(t *testing.T, _ *drainFixture) { t.Setenv(name, "x") }
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := newDrainFixture(t)
+			setup(t, d)
+			doc := d.drain(t, context.Background())
+			if doc.State != DrainConfigError || doc.ExitCode != 2 || doc.Detail == "" {
+				t.Fatalf("document = %+v, want config_error 2", doc)
+			}
+			if _, err := os.Lstat(d.paths.Drain); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("drain directory after a refusal: %v", err)
+			}
+			if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 || rec.Reason != "" {
+				t.Fatalf("record after a refusal = %+v", rec)
+			}
+		})
+	}
+}
+
+func TestDrainSecondDrainIsAlreadyRunning(t *testing.T) {
+	d := newDrainFixture(t)
+	if err := makeDrainDirs(d.paths); err != nil {
+		t.Fatal(err)
+	}
+	held, err := openOrCreatePrivate(filepath.Join(d.paths.Drain, "drain.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	if err := tryLock(held); err != nil {
+		t.Fatal(err)
+	}
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainAlreadyRunning || doc.ExitCode != 0 {
+		t.Fatalf("document = %+v, want already_running 0", doc)
+	}
+	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
+// --dry-run shows the decision and writes no record, tree, lease or flight.
+func TestDrainDryRunChangesNothing(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	d.opts.DryRun = true
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainReady || !doc.DryRun || len(doc.Candidates) != 1 || doc.Candidates[0].Decision != "start" || doc.Candidates[0].RequestID != d.rec.ID {
+		t.Fatalf("document = %+v", doc)
+	}
+	if d.runCalls != 0 || len(d.treeEntries(t)) != 0 {
+		t.Fatalf("dry run ran %d times and left %d tree entries", d.runCalls, len(d.treeEntries(t)))
+	}
+	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 || rec.Reason != "" || rec.LeaseClaim != "" {
+		t.Fatalf("record after a dry run = %+v", rec)
+	}
+	if _, err := os.Lstat(lockPath(d.paths.State, "flight", d.rec.Key)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("flight lock after a dry run: %v", err)
+	}
+	entries, err := os.ReadDir(d.paths.Claims)
+	if err == nil && len(entries) != 0 {
+		t.Fatalf("dry run left lease state: %v", entries)
+	}
+}
+
+// A drain runs the request under its own queue lease with HeldLease, records
+// the result and the request observation, removes the tree and offers its
+// receipt on the flight record.
+func TestDrainRunsTheRequestWithAHeldLease(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainIdle || doc.ExitCode != 0 || doc.Processed.Ran != 1 || len(doc.Retained) != 0 {
+		t.Fatalf("document = %+v", doc)
+	}
+	if len(d.runs) != 1 {
+		t.Fatalf("runs = %d", len(d.runs))
+	}
+	opts := d.runs[0]
+	if opts.HeldLease == nil || opts.HeldLease.Lease == nil || opts.HeldLease.Class != "heavy" || opts.Request == nil || opts.Request.ID != d.rec.ID || opts.Request.Attempt != 1 || opts.Request.Head != d.rec.Head {
+		t.Fatalf("run options held=%+v request=%+v", opts.HeldLease, opts.Request)
+	}
+	if !filepath.IsAbs(opts.Root) || opts.Root == d.rec.Root {
+		t.Fatalf("run root %s is not a drain work tree", opts.Root)
+	}
+	rec := d.record(t)
+	if rec.State != RequestPass || rec.Attempts != 1 || rec.Receipt == "" || rec.LeaseClaim == "" {
+		t.Fatalf("record = %+v", rec)
+	}
+	for _, e := range d.treeEntries(t) {
+		if e.IsDir() {
+			t.Fatalf("tree %s left after the run", e.Name())
+		}
+	}
+	flight, err := tryFlight(d.paths.State, d.rec.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLock(flight)
+	if record, err := readFlight(flight); err != nil || record.State != "done" || record.Receipt != rec.Receipt {
+		t.Fatalf("flight record = %+v %v", record, err)
+	}
+}
+
+// A run whose process cleanup was not confirmed quarantines the lease, keeps
+// the tree and stops self_quarantined, which a kept tree does not turn into
+// worktree_retained.
+func TestDrainUncertainCleanupQuarantinesAndKeepsTheTree(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "failed", true)
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainSelfQuarantined || doc.ExitCode != 0 || len(doc.Retained) != 0 {
+		t.Fatalf("document = %+v", doc)
+	}
+	tree := d.paths.dirs().treePath(drainTreeHash(d.rec.CommonDir))
+	if _, err := os.Lstat(tree); err != nil {
+		t.Fatalf("quarantined tree: %v", err)
+	}
+	if rec := d.record(t); rec.State != RequestFail {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
+// A synchronous leader holding the key's flight lock holds the request as
+// flight_busy without running it.
+func TestDrainHoldsAKeyASynchronousLeaderHolds(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	held, err := tryFlight(d.paths.State, d.rec.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseLock(held)
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainDeferred || doc.Processed.Held != 1 || d.runCalls != 0 {
+		t.Fatalf("document = %+v, runs %d", doc, d.runCalls)
+	}
+	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 {
+		t.Fatalf("record = %+v", rec)
+	}
+	for _, e := range d.treeEntries(t) {
+		if e.IsDir() {
+			t.Fatalf("tree %s left after flight_busy", e.Name())
+		}
+	}
+}
+
+// A quarantine that blocks admission returns the request to pending and
+// stops the drain with exit 3.
+func TestDrainQuarantineBlockedStops(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	drainAcquire = func(context.Context, string, resourceadmission.Policy, string, string, string, resourceadmission.Share) (*resourceadmission.Lease, error) {
+		return nil, &resourceadmission.QuarantineBlockedError{ClaimIDs: []string{"c1"}}
+	}
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainQuarantineBlocked || doc.ExitCode != 3 || d.runCalls != 0 {
+		t.Fatalf("document = %+v", doc)
+	}
+	if rec := d.record(t); rec.State != RequestPending || rec.Reason != ReasonQuarantineBlocked {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
+func TestDrainSignaledBeforeAnyRequest(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	doc := d.drain(t, ctx)
+	if doc.State != DrainSignaled || doc.ExitCode != 4 || d.runCalls != 0 {
+		t.Fatalf("document = %+v", doc)
+	}
+}
+
+// An overloaded host stops the drain before it takes a request.
+func TestDrainLoadHigh(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	sampleHost = func() HostSample { return HostSample{Err: errors.New("no sample")} }
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainLoadHigh || doc.ExitCode != 0 || d.runCalls != 0 {
+		t.Fatalf("document = %+v", doc)
+	}
+}

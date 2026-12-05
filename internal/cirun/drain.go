@@ -1,0 +1,464 @@
+package cirun
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/deadline"
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
+	"github.com/ScriptonBasestar/dva/internal/statedir"
+)
+
+// `dva ci queue drain` (dva TASK-639): one drain takes pending requests in
+// request order, gives each a fresh work tree under HostRoot()/drain, admits
+// it with a queue-pool lease it holds itself and runs it through Run with
+// HeldLease. The window decisions TASK-640 owns are the hooks in
+// drain_hooks.go.
+
+// Drain stop states («drain 한 번» 4–5). DrainReady is --dry-run only: at
+// least one candidate would be tried.
+const (
+	DrainLoadHigh          = "load_high"
+	DrainIdle              = "idle"
+	DrainDeferred          = "deferred"
+	DrainContended         = "contended"
+	DrainAlreadyRunning    = "already_running"
+	DrainSelfQuarantined   = "self_quarantined"
+	DrainReady             = "ready"
+	DrainQuarantineBlocked = "quarantine_blocked"
+	DrainJoinCheckError    = "join_check_error"
+	DrainWorktreeRetained  = "worktree_retained"
+	DrainSignaled          = "signaled"
+	DrainConfigError       = ReasonConfigError
+	DrainStoreError        = ReasonStoreError
+)
+
+var drainExitCodes = map[string]int{
+	DrainLoadHigh: 0, DrainIdle: 0, DrainDeferred: 0, DrainContended: 0,
+	DrainAlreadyRunning: 0, DrainSelfQuarantined: 0, DrainReady: 0,
+	DrainQuarantineBlocked: 3, DrainJoinCheckError: 3, DrainWorktreeRetained: 3,
+	DrainSignaled: 4, DrainConfigError: 2, DrainStoreError: 5,
+}
+
+// DrainStateExit is the exit code of a stop state. A request's own result is
+// never an exit code.
+func DrainStateExit(state string) int {
+	if code, ok := drainExitCodes[state]; ok {
+		return code
+	}
+	return 1
+}
+
+// drainDisqualifyingEnv refuse a drain («drain 한 번» 1): the drain sets its
+// own bounds, never reads a config outside its work tree, and never runs
+// inside a supervisor, a resource-supervised run or a dva ci step.
+var drainDisqualifyingEnv = []string{deadline.Env, deadline.BudgetEnv, config.EnvFileKey, "DVA_CI_SUPERVISOR", "DVA_RESOURCE_SUPERVISED", config.CIParentRunEnv}
+
+// Test seams: the admission and the run.
+var (
+	drainAcquire = resourceadmission.AcquireShare
+	drainRun     = Run
+)
+
+// drainCleanupTimeout bounds the cleanup a drain does after its context ended.
+const drainCleanupTimeout = 30 * time.Second
+
+// DrainOptions is one `dva ci queue drain`.
+type DrainOptions struct {
+	// PolicyPath is the resolved host policy path; PolicyError is why the CLI
+	// could not resolve one.
+	PolicyPath  string
+	PolicyError error
+	// SchedulePath is --schedule; empty means $DVA_CI_SCHEDULE.
+	SchedulePath string
+	DryRun       bool
+	// Output receives the runs' step output and the drain's warnings, so the
+	// stop document stays the only thing on standard output.
+	Output io.Writer
+}
+
+// DrainCounts are the requests one drain handled.
+type DrainCounts struct {
+	Ran     int `json:"ran"`
+	Joined  int `json:"joined"`
+	Skipped int `json:"skipped"`
+	Held    int `json:"held"`
+}
+
+// DrainCandidate is one pending request in a --dry-run document with the
+// decision from the record's values: start, limit_unknown, exceeds_window,
+// worktree_retained or the window's hold reason.
+type DrainCandidate struct {
+	RequestID   string    `json:"request_id"`
+	Profile     string    `json:"profile"`
+	Class       string    `json:"class,omitempty"`
+	RequestedAt time.Time `json:"requested_at"`
+	Decision    string    `json:"decision"`
+}
+
+// DrainDocument is the drain's one stop document.
+type DrainDocument struct {
+	State      string           `json:"state"`
+	StopReason string           `json:"stop_reason,omitempty"`
+	Detail     string           `json:"detail,omitempty"`
+	DryRun     bool             `json:"dry_run,omitempty"`
+	Processed  DrainCounts      `json:"processed"`
+	Retained   []DrainRetained  `json:"retained,omitempty"`
+	Candidates []DrainCandidate `json:"candidates,omitempty"`
+	// The queue shares and the CPU count they come from (MON-007).
+	QueueCoreShare  int `json:"queue_core_share"`
+	QueuePointShare int `json:"queue_point_share"`
+	CPUs            int `json:"cpus"`
+	ExitCode        int `json:"exit_code"`
+}
+
+// drainPaths is where one drain keeps its state. State empty means the host
+// CI state directory, which Run and the synchronous queue use.
+type drainPaths struct {
+	Drain  string
+	Store  RequestStore
+	Claims string
+	State  string
+}
+
+func (p drainPaths) dirs() drainDirs {
+	return drainDirs{Worktrees: filepath.Join(p.Drain, "worktrees"), Claims: p.Claims}
+}
+
+func hostDrainPaths() (drainPaths, error) {
+	root, err := statedir.HostRoot()
+	if err != nil {
+		return drainPaths{}, fmt.Errorf("resolve host state directory: %w", err)
+	}
+	claims, err := resourceadmission.DefaultDirectory()
+	if err != nil {
+		return drainPaths{}, err
+	}
+	return drainPaths{Drain: filepath.Join(root, "drain"), Store: RequestStore{Dir: filepath.Join(root, "requests")}, Claims: claims}, nil
+}
+
+// DrainQueue runs one drain and returns its stop document. Every outcome,
+// including a refusal before anything changed, is a document; its ExitCode
+// is the command's exit code.
+func DrainQueue(ctx context.Context, opts DrainOptions) DrainDocument {
+	return runDrain(ctx, opts, hostDrainPaths)
+}
+
+type drainSetup struct {
+	policy resourceadmission.Policy
+	digest string
+	sched  *Schedule
+}
+
+// readDrainSetup is «drain 한 번» 1 before anything is created.
+func readDrainSetup(ctx context.Context, opts DrainOptions) (drainSetup, error) {
+	var s drainSetup
+	for _, name := range drainDisqualifyingEnv {
+		if _, set := os.LookupEnv(name); set {
+			return s, fmt.Errorf("%s is set; the drain sets its own bounds and reads its config only from its work trees", name)
+		}
+	}
+	if opts.PolicyError != nil {
+		return s, opts.PolicyError
+	}
+	var err error
+	if s.policy, s.digest, err = resourceadmission.ReadPolicy(opts.PolicyPath); err != nil {
+		return s, fmt.Errorf("read resource policy: %w", err)
+	}
+	schedulePath := opts.SchedulePath
+	if schedulePath == "" {
+		schedulePath = os.Getenv(ScheduleEnv)
+	}
+	if schedulePath == "" {
+		return s, fmt.Errorf("no ci schedule: pass --schedule or set %s", ScheduleEnv)
+	}
+	if s.sched, err = ReadSchedule(schedulePath); err != nil {
+		return s, err
+	}
+	if s.policy.MaxHeavy < 1 {
+		return s, fmt.Errorf("resource policy max_heavy %d is below 1; the drain needs a heavy slot", s.policy.MaxHeavy)
+	}
+	aging, err := time.ParseDuration(s.policy.AgingInterval)
+	if err != nil {
+		return s, fmt.Errorf("resource policy aging_interval: %w", err)
+	}
+	if err := s.sched.CheckPolicy(aging); err != nil {
+		return s, err
+	}
+	if err := checkCatFileNUL(ctx); err != nil {
+		return s, err
+	}
+	return s, nil
+}
+
+// makeDrainDirs creates HostRoot()/drain and drain/worktrees with mode 0700
+// and accepts them only as current-user-owned 0700 directories, not links.
+func makeDrainDirs(p drainPaths) error {
+	if err := requestStoreSupported(); err != nil {
+		return err
+	}
+	for _, dir := range []string{p.Drain, p.dirs().Worktrees} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return err
+		}
+		if err := checkPrivateDir(info); err != nil {
+			return fmt.Errorf("%s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths, error)) DrainDocument {
+	d := &drainer{opts: opts, excluded: map[string]bool{}, retainedAt: map[string]int{}}
+	d.doc = DrainDocument{DryRun: opts.DryRun, QueueCoreShare: resourceadmission.QueueCoreShare(), CPUs: runtime.NumCPU()}
+	setup, err := readDrainSetup(ctx, opts)
+	if err != nil {
+		return d.stop(DrainConfigError, err)
+	}
+	d.policy, d.digest, d.sched = setup.policy, setup.digest, setup.sched
+	d.doc.QueuePointShare = resourceadmission.QueuePointShare(setup.policy)
+	if d.paths, err = resolve(); err != nil {
+		return d.stop(DrainConfigError, err)
+	}
+	d.dirs = d.paths.dirs()
+	if err := makeDrainDirs(d.paths); err != nil {
+		return d.stop(DrainConfigError, err)
+	}
+	lock, err := openOrCreatePrivate(filepath.Join(d.paths.Drain, "drain.lock"))
+	if err != nil {
+		return d.stop(DrainConfigError, fmt.Errorf("open drain lock: %w", err))
+	}
+	defer func() { _ = lock.Close() }()
+	if err := tryLock(lock); err != nil {
+		if lockContended(err) {
+			return d.stop(DrainAlreadyRunning, errors.New("another drain holds drain.lock"))
+		}
+		return d.stop(DrainConfigError, fmt.Errorf("take drain lock: %w", err))
+	}
+	defer func() { _ = unlock(lock) }()
+	if d.state, err = stateDirectory(d.paths.State); err != nil {
+		return d.stop(DrainConfigError, err)
+	}
+	if err := os.MkdirAll(d.state, 0o700); err != nil {
+		return d.stop(DrainConfigError, err)
+	}
+	if d.receipts, err = canonicalPath(d.state); err != nil {
+		return d.stop(DrainConfigError, err)
+	}
+	d.env = drainEnvNote()
+	return d.run(ctx)
+}
+
+// drainer is one drain's state after the lock is held.
+type drainer struct {
+	opts     DrainOptions
+	paths    drainPaths
+	dirs     drainDirs
+	policy   resourceadmission.Policy
+	digest   string
+	sched    *Schedule
+	state    string // flight locks
+	receipts string // canonical receipt directory
+	env      map[string]string
+	host     HostSample
+	doc      DrainDocument
+	// retained lists the paths left for the operator once each; retainedAt
+	// indexes it by path.
+	retained   []DrainRetained
+	retainedAt map[string]int
+	// excluded are requests this drain returned to pending as unknown; the
+	// next drain tries them again.
+	excluded map[string]bool
+}
+
+func (d *drainer) retain(r DrainRetained) {
+	if _, ok := d.retainedAt[r.Path]; ok {
+		return
+	}
+	d.retainedAt[r.Path] = len(d.retained)
+	d.retained = append(d.retained, r)
+}
+
+// stop ends the drain with state. A retained path turns a 0 stop into
+// worktree_retained and keeps the state as stop_reason.
+func (d *drainer) stop(state string, err error) DrainDocument {
+	doc := d.doc
+	doc.Retained = d.retained
+	if len(d.retained) > 0 && DrainStateExit(state) == 0 && state != DrainAlreadyRunning {
+		doc.StopReason, state = state, DrainWorktreeRetained
+	}
+	doc.State, doc.ExitCode = state, DrainStateExit(state)
+	if err != nil {
+		doc.Detail = err.Error()
+	}
+	return doc
+}
+
+func (d *drainer) warnf(format string, args ...any) {
+	w := d.opts.Output
+	if w == nil {
+		w = os.Stderr
+	}
+	_, _ = fmt.Fprintf(w, "dva ci queue drain: "+format+"\n", args...)
+}
+
+// hostOverloaded is the loop's stop condition: no candidate can start while
+// swap is at its limit, the sample failed, or a load window is over its load.
+// A focus window holds only heavy work, so it does not stop the drain.
+func hostOverloaded(s *Schedule, now time.Time, host HostSample) bool {
+	if host.Err != nil || host.SwapUsed >= s.Load.MaxSwapUsedBytes {
+		return true
+	}
+	return s.ModeAt(now) == modeLoad && (host.CPUs < 1 || host.Load5/float64(host.CPUs) >= s.Load.MaxLoad5PerCPU)
+}
+
+// run is «drain 한 번» 3 and 4.
+func (d *drainer) run(ctx context.Context) DrainDocument {
+	apply := !d.opts.DryRun
+	now := queueNow()
+	lost, err := d.paths.Store.recoverLost(d.sched.MaxAttempts, now, apply)
+	if err != nil {
+		return d.stop(DrainStoreError, err)
+	}
+	items, err := d.dirs.planCleanup()
+	if err != nil {
+		return d.stop(DrainStoreError, fmt.Errorf("read drain work trees: %w", err))
+	}
+	var left []DrainRetained
+	if apply {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainCleanupTimeout)
+		left = d.dirs.applyCleanup(cctx, items)
+		cancel()
+	} else {
+		left = d.dirs.plannedRetained(items)
+	}
+	for _, r := range left {
+		d.retain(r)
+	}
+	if _, err := d.paths.Store.purgeFinished(d.sched.RetentionPeriod(), now, apply); err != nil {
+		return d.stop(DrainStoreError, err)
+	}
+	if !apply {
+		return d.dryRun(lost)
+	}
+	for {
+		if ctx.Err() != nil {
+			return d.stop(DrainSignaled, context.Cause(ctx))
+		}
+		d.host = sampleHost()
+		if hostOverloaded(d.sched, queueNow(), d.host) {
+			return d.stop(DrainLoadHigh, errors.New("host swap or load is at the schedule limit"))
+		}
+		records, err := d.paths.Store.List(false)
+		if err != nil {
+			return d.stop(DrainStoreError, err)
+		}
+		ran, waiting := false, 0
+		for _, rec := range records {
+			if rec.State != RequestPending {
+				continue
+			}
+			if d.excluded[rec.ID] {
+				waiting++
+				continue
+			}
+			out := d.candidate(ctx, rec)
+			switch out.kind {
+			case outcomeHeld:
+				waiting++
+			case outcomeStop:
+				return d.stop(out.state, out.err)
+			}
+			if out.kind == outcomeRan {
+				ran = true
+				break
+			}
+		}
+		if ran {
+			continue
+		}
+		if waiting > 0 {
+			return d.stop(DrainDeferred, nil)
+		}
+		return d.stop(DrainIdle, nil)
+	}
+}
+
+// dryRun shows what a drain would decide from the records alone: nothing is
+// written, no work tree is made and no lease or flight lock is taken.
+func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
+	records, err := d.paths.Store.List(false)
+	if err != nil {
+		return d.stop(DrainStoreError, err)
+	}
+	recovered := map[string]QueueRequestRecord{}
+	for _, r := range lost {
+		recovered[r.ID] = r
+	}
+	now, host := queueNow(), sampleHost()
+	ready := false
+	for _, rec := range records {
+		if r, ok := recovered[rec.ID]; ok {
+			rec = r
+		}
+		if rec.State != RequestPending {
+			continue
+		}
+		est := rec.Estimate
+		if rec.DrainEstimate != nil {
+			est = *rec.DrainEstimate
+		}
+		c := DrainCandidate{RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt}
+		c.Decision = d.recordDecision(rec, est, now, host)
+		d.doc.Candidates = append(d.doc.Candidates, c)
+		if c.Decision == "start" || c.Decision == "limit_unknown" || c.Decision == ReasonExceedsWindow {
+			ready = true
+		}
+	}
+	switch {
+	case hostOverloaded(d.sched, now, host):
+		return d.stop(DrainLoadHigh, errors.New("host swap or load is at the schedule limit"))
+	case len(d.doc.Candidates) == 0:
+		return d.stop(DrainIdle, nil)
+	case ready:
+		return d.stop(DrainReady, nil)
+	default:
+		return d.stop(DrainDeferred, nil)
+	}
+}
+
+// recordDecision is the dry-run decision of one candidate. A tree the real
+// drain would retain holds the request first («drain 한 번» 4.0).
+func (d *drainer) recordDecision(rec QueueRequestRecord, est RequestEstimate, now time.Time, host HostSample) string {
+	if _, ok := d.retainedAt[d.dirs.treePath(drainTreeHash(rec.CommonDir))]; ok {
+		return ReasonWorktreeRetained
+	}
+	limits, err := estimateLimits(est)
+	if err != nil || est.Class == "" || est.Timeout == "" || est.WaitTimeout == "" {
+		return "limit_unknown"
+	}
+	heavy := est.Class == "heavy"
+	if drainExceedsWindow(d.sched, now, heavy, limits) {
+		return ReasonExceedsWindow
+	}
+	ok, reason, err := drainPick(d.sched, now, heavy, limits, host)
+	switch {
+	case err != nil:
+		return "limit_unknown"
+	case ok:
+		return "start"
+	default:
+		return reason
+	}
+}

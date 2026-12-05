@@ -425,7 +425,18 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 // missing lists the required declarations that are absent; an unresolved path
 // or a present file that cannot be read is an error.
 func inspectRequestEnvFiles(c *config.Config, top string) (files []RequestEnvFile, missing []string, err error) {
-	report := config.InspectEnvFiles(c.EnvFile, c.FileDir(), c.EnvFileScope())
+	return inspectEnvFilesAt(c, c.FileDir(), top)
+}
+
+// inspectEnvFilesAt is inspectRequestEnvFiles with the directory relative
+// env_file paths resolve against given: the requester's config directory. The
+// drain reads the head config inside its own work tree but measures env files
+// where the request measured them (dva TASK-639 «작업 트리»). The scope's
+// variables do not depend on the config directory, so the drain's scope
+// resolves ${VAR} paths as the request's did when the process environment
+// agrees.
+func inspectEnvFilesAt(c *config.Config, basePath, top string) (files []RequestEnvFile, missing []string, err error) {
+	report := config.InspectEnvFiles(c.EnvFile, basePath, c.EnvFileScope())
 	files = []RequestEnvFile{}
 	for _, e := range report.Entries {
 		if e.Resolved == "" {
