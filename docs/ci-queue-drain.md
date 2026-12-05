@@ -36,15 +36,16 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
    `config_error`(설정 파일을 찾지 못함), `config_drift`(찾은 설정 파일이 요청 때와 다름, 작업
    트리 밖 조상의 `dva.yml` 포함. 파일을 읽기 전에 본다), `config_error`(읽기 오류),
    `admission_required`(`admission` 블록 없음), `unsupported_admission`(OCI 또는
-   `child_ci` 단계), `host_slot_policy`(heavy와 `max_heavy` 1이 아닌 `host_slot`),
-   `config_outside_head`, `submodules`,
+   `child_ci` 단계), `config_outside_head`, `submodules`,
    `env_file_drift`(요청자 작업 트리의 env 파일이 요청 때와 다름), `exceeds_queue_share`.
 5. 같은 열쇠의 flight 잠금을 기다리지 않고 잡는다. 동기 `--queue --wait` leader가 잡고 있으면
    `flight_busy`로 두고 다음 요청으로 간다. 그 leader가 끝낸 `done` 기록을 받을 수 있으면 실행하지
    않고 그 결과(`joined`)를 기록한다. 받는 판정이 오류면 `join_check_error`(3)로 멈춘다. flight
    잠금 파일을 열거나 쓰지 못하거나 실행 root(drain의 작업 트리)를 풀지 못하면 `store_error`(5)다.
 6. 대기열 몫(`queue` pool) lease를 drain이 직접 잡고, claim ID를 짝 파일과 레코드에 남긴 뒤
-   그 lease로 실행한다(`HeldLease`). 실행 안에서 프로필 입장과 `host_slot` 입장은 다시 하지 않는다.
+   그 lease로 실행한다(`HeldLease`). 실행 안에서 프로필 입장은 다시 하지 않는다. `admission`과
+   `host_slot`은 함께 쓸 수 없어 설정을 읽을 때 `config_error`가 되므로(ISSUE-626) drain이 실행하는
+   프로필에는 `host_slot` 단계가 없다. held lease 실행에 `host_slot` 단계가 오면 실행 전에 거절한다.
    영수증에는 `request`와 `held` 입장이 남고, 같은 열쇠의 flight 기록에 `done`과 영수증 절대
    경로를 써 동기 요청이 그 결과를 받는다.
 7. 실행이 끝나면 lease를 완료하고 작업 트리를 지운 뒤 다시 2로 간다. 실행의 프로세스 정리가

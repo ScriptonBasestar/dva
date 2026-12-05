@@ -65,14 +65,13 @@ func (f heldFixture) lease(t *testing.T) *resourceadmission.Lease {
 	return lease
 }
 
-// options is an admission profile with a host_slot step that records the
-// worker limit it was given. Without a held lease Run refuses this profile
-// (admission and host_slot cannot be combined).
+// options is an admission profile with one step that records the worker
+// limit it was given.
 func (f heldFixture) options(lease *resourceadmission.Lease) Options {
 	opts := Options{Root: f.root, ProfileName: "full", StateDir: f.state, lockDirectory: f.state, resourceDirectory: f.resource,
 		Env: append(hostEnvironment(), "DVA_RESOURCE_POLICY="+f.policyPath),
 		Profile: config.CIProfile{Timeout: "10s", MaxParallel: 2, Admission: &config.CIAdmission{Class: "heavy", Priority: "normal", WaitTimeout: "1s"},
-			Steps: []config.CIStep{{Name: "slot", HostSlot: true, Run: `printf '%s' "$DVA_RESOURCE_WORKER_LIMIT" > '` + f.workers + `'`}}}}
+			Steps: []config.CIStep{{Name: "work", Run: `printf '%s' "$DVA_RESOURCE_WORKER_LIMIT" > '` + f.workers + `'`}}}}
 	if lease != nil {
 		opts.HeldLease = &HeldLease{Lease: lease, Class: "heavy", Cores: 1, Policy: f.policy}
 		opts.Request = &RequestObservation{ID: "20261205T010203Z-0123abcd", Root: f.root, Head: strings.Repeat("a", 40), Attempt: 1}
@@ -104,14 +103,11 @@ func (f heldFixture) receipt(t *testing.T, id string) Report {
 	return Report{}
 }
 
-// Run under a held lease takes neither the profile admission nor the
-// host_slot (bridge or TASK-621 file slot), bounds workers by the lease's
-// cores, and records request and the held admission (criteria 420, 421).
-func TestRunWithHeldLeaseSkipsAdmissionAndHostSlot(t *testing.T) {
+// Run under a held lease takes no profile admission, bounds workers by the
+// lease's cores, and records request and the held admission (criteria 420,
+// 421).
+func TestRunWithHeldLeaseSkipsAdmission(t *testing.T) {
 	f := newHeldFixture(t)
-	if _, err := Run(context.Background(), f.options(nil)); err == nil || !strings.Contains(err.Error(), "profile admission and host_slot cannot be combined") {
-		t.Fatalf("without a held lease: %v", err)
-	}
 	lease := f.lease(t)
 	opts := f.options(lease)
 	r, err := Run(context.Background(), opts)
@@ -121,11 +117,8 @@ func TestRunWithHeldLeaseSkipsAdmissionAndHostSlot(t *testing.T) {
 	if claims := f.claims(t); len(claims) != 1 || claims[0].ID != lease.ID() || claims[0].State != "running" || claims[0].Pool != resourceadmission.QueuePool {
 		t.Fatalf("claims = %+v, want only the held lease, still running", claims)
 	}
-	if _, err := os.Stat(hostSlotPath(f.state)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the TASK-621 file slot was taken: %v", err)
-	}
-	if len(r.Steps) != 1 || r.Steps[0].Admission != nil || r.Steps[0].HostSlotWait != 0 {
-		t.Fatalf("step took a host_slot admission: %+v", r.Steps)
+	if len(r.Steps) != 1 || r.Steps[0].Admission != nil {
+		t.Fatalf("step took its own admission: %+v", r.Steps)
 	}
 	workers, err := os.ReadFile(f.workers)
 	if err != nil {
@@ -143,6 +136,25 @@ func TestRunWithHeldLeaseSkipsAdmissionAndHostSlot(t *testing.T) {
 	}
 	if receipt.CleanupUncertain {
 		t.Fatal("confirmed cleanup reported uncertain")
+	}
+}
+
+// A held run refuses a host_slot step before it resolves any host_slot
+// admission: the held lease is not a slot, and the drain never runs such a
+// profile because admission and host_slot do not load together (ISSUE-626).
+func TestRunWithHeldLeaseRefusesHostSlot(t *testing.T) {
+	f := newHeldFixture(t)
+	opts := f.options(f.lease(t))
+	opts.Profile.Admission = nil
+	opts.Profile.Steps[0].HostSlot = true
+	if _, err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), `held resource lease cannot run host_slot step "work"`) {
+		t.Fatalf("held host_slot run: %v", err)
+	}
+	if _, err := os.Stat(hostSlotPath(f.state)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the TASK-621 file slot was taken: %v", err)
+	}
+	if _, err := os.Stat(f.workers); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the step ran: %v", err)
 	}
 }
 

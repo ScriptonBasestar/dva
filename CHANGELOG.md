@@ -17,7 +17,7 @@ All notable changes to DVA are documented here.
   한 번 처리합니다. 요청마다 `HostRoot()/drain/worktrees`에 head의 작업 트리를 새로 만들어 그 설정을
   읽고, 같은 열쇠의 동기 `--queue --wait` 결과가 있으면 받고(`joined`), 아니면 대기열 몫의 `queue`
   lease를 직접 잡아 실행합니다. `admission` 없는 head(`admission_required`), OCI·`child_ci` 단계
-  (`unsupported_admission`), 조건이 맞지 않는 `host_slot`(`host_slot_policy`), submodule, 바뀐 설정
+  (`unsupported_admission`), submodule, 바뀐 설정
   위치나 env 파일은 `skipped`입니다. 멈춤 문서 하나를 내고 0·2·3·4·5로 끝나며, 요청의 결과는 종료
   코드가 아닙니다. `--dry-run`은 레코드·lease·작업 트리·flight 기록을 바꾸지 않고 후보마다 판정을
   보입니다(`drain/`, `drain/worktrees/`, `drain.lock`은 만듭니다). 지우지 못한 작업

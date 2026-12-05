@@ -47,15 +47,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		return report, resolveErr
 	}
 	opts.Profile = resolved
-	// A held queue lease is the run's admission and, for a heavy lease, its
-	// host_slot (dva TASK-639): neither the bridge nor the TASK-621 file slot
-	// is taken.
-	var bridge *hostSlotBridge
-	if opts.HeldLease == nil {
-		bridge, err = resolveHostSlotBridge(opts)
-		if err != nil {
-			return report, err
-		}
+	if err := refuseHeldHostSlot(opts); err != nil {
+		return report, err
+	}
+	bridge, err := resolveHostSlotBridge(opts)
+	if err != nil {
+		return report, err
 	}
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_WORKER_LIMIT", "")
 	var admissionAttempt *Report
@@ -216,9 +213,6 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	}
 	if cleanupTracker != nil {
 		ctx = context.WithValue(ctx, resourceCleanupKey{}, cleanupTracker)
-	}
-	if opts.HeldLease != nil {
-		ctx = context.WithValue(ctx, heldLeaseKey{}, true)
 	}
 	if opts.Profile.Timeout != "" {
 		d, err := time.ParseDuration(opts.Profile.Timeout)

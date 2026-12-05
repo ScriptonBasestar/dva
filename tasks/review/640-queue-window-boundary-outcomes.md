@@ -103,7 +103,7 @@ B 만 쓴다. 이 절에서 L 은 `Schedule.EffectiveLimit`(636 `schedule.go:383
 | `QuarantineBlockedError` | `pending` 으로 되돌리고 drain 멈춤(`quarantine_blocked`) | 넣지 않음 |
 | lease 를 받은 뒤 짝 파일·레코드 쓰기 실패 | `pending` 으로 되돌리고 drain 멈춤(`store_error`) | 넣지 않음 |
 | TASK-639 «입장» 의 그 밖의 입장 오류(policy 읽기 등) | `pending` 으로 되돌리고 drain 멈춤(`config_error`) | 넣지 않음 |
-| 공통 디렉터리·head 에 닿을 수 없음, head 의 프로필 없음·잘못됨, 설정·환경 불완전, `admission_required`, `config_outside_head`, `config_drift`, `submodules`, `env_file_drift`, `exceeds_window`, `unsupported_admission`, `host_slot_policy`, `exceeds_queue_share` | `skipped`(이유) | 넣지 않음 |
+| 공통 디렉터리·head 에 닿을 수 없음, head 의 프로필 없음·잘못됨, 설정·환경 불완전, `admission_required`, `config_outside_head`, `config_drift`, `submodules`, `env_file_drift`, `exceeds_window`, `unsupported_admission`, `exceeds_queue_share` | `skipped`(이유) | 넣지 않음 |
 | 이 drain 의 `Quarantine()` | 그 요청은 결과대로, drain 멈춤(`self_quarantined`) | — |
 
 `launch_failed` 를 가리려면 단계 보고(`StepReport`, `internal/cirun/cirun_report.go`)에 프로세스를 띄우기 전

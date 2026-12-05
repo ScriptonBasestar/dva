@@ -57,7 +57,7 @@ func skipWith(reason string, err error) *drainSkip { return &drainSkip{Reason: r
 // the working directory. The checks run in one order, so a request that two
 // rules refuse always carries the first: config_error finding the file,
 // config_drift, config_error loading it, admission_required,
-// unsupported_admission, host_slot_policy, config_outside_head, submodules,
+// unsupported_admission, config_outside_head, submodules,
 // env_file_drift, exceeds_queue_share. The returned
 // estimate is set once the profile declares admission, skipped or not, so the
 // record keeps the head's values for the next filter.
@@ -102,11 +102,6 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 	for _, step := range profile.Steps {
 		if step.OCI != nil || step.ChildCI != "" {
 			return dc, estimate, skipWith(ReasonUnsupported, fmt.Errorf("step %q runs outside the lease's process evidence (oci or child_ci)", step.Name))
-		}
-	}
-	for _, step := range profile.Steps {
-		if step.HostSlot && (admission.Class != "heavy" || policy.MaxHeavy != 1) {
-			return dc, estimate, skipWith(ReasonHostSlotPolicy, fmt.Errorf("host_slot step %q needs class heavy and max_heavy 1, have class %s and max_heavy %d", step.Name, admission.Class, policy.MaxHeavy))
 		}
 	}
 	if err := configInsideTop(top, file, c.Modules); err != nil {

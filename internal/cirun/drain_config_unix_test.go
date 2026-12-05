@@ -51,7 +51,9 @@ func wantDrainSkip(t *testing.T, skip *drainSkip, reason string) {
 }
 
 // The head config classes a drain refuses, and the order between two rules
-// one profile breaks (dva TASK-639 «drain 한 번» 4.2).
+// one profile breaks (dva TASK-639 «drain 한 번» 4.2). A host_slot step under
+// admission does not load (ISSUE-626), so it is config_error before
+// unsupported_admission.
 func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 	admission := "      admission:\n        class: heavy\n        priority: normal\n        wait_timeout: 10s\n"
 	step := "          run: \"true\"\n"
@@ -66,13 +68,10 @@ func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 			return strings.Replace(strings.Replace(c, admission, "", 1), step, childCI, 1)
 		}},
 		{"child_ci", ReasonUnsupported, func(c string) string { return strings.Replace(c, step, childCI, 1) }},
-		{"child_ci and light host_slot", ReasonUnsupported, func(c string) string {
-			c = strings.Replace(c, "class: heavy", "class: light", 1)
+		{"child_ci and host_slot", ReasonConfigError, func(c string) string {
 			return strings.Replace(c, step, childCI+"          host_slot: true\n", 1)
 		}},
-		{"light host_slot", ReasonHostSlotPolicy, func(c string) string {
-			return strings.Replace(strings.Replace(c, "class: heavy", "class: light", 1), step, hostSlot, 1)
-		}},
+		{"host_slot", ReasonConfigError, func(c string) string { return strings.Replace(c, step, hostSlot, 1) }},
 		{"cores above the queue share", resourceadmission.ReasonExceedsQueueShare, func(c string) string {
 			return strings.Replace(c, "wait_timeout: 10s\n", "wait_timeout: 10s\n        cores: 4096\n", 1)
 		}},
@@ -108,21 +107,6 @@ func TestReadDrainConfigAcceptsTheRecordedProfile(t *testing.T) {
 	}
 }
 
-// A host_slot step is accepted only by a heavy profile under max_heavy 1.
-func TestReadDrainConfigHostSlotNeedsOneHeavySlot(t *testing.T) {
-	f := newIntakeFixture(t, nil)
-	rec := f.recorded(t, IntakeRequest{})
-	tree := drainTree(t, rec)
-	writeIntakeFile(t, filepath.Join(tree, config.FileName), strings.Replace(intakeConfig, "          run: \"true\"\n", "          run: \"true\"\n          host_slot: true\n", 1))
-	if _, _, skip := readDrainConfig(context.Background(), rec, tree, drainTestPolicy()); skip != nil {
-		t.Fatalf("heavy host_slot under max_heavy 1: skip = %v", skip)
-	}
-	two := drainTestPolicy()
-	two.MaxHeavy = 2
-	_, _, skip := readDrainConfig(context.Background(), rec, tree, two)
-	wantDrainSkip(t, skip, ReasonHostSlotPolicy)
-}
-
 // An ancestor dva.yml found in place of the recorded one is config_drift.
 func TestReadDrainConfigAncestorConfigIsDrift(t *testing.T) {
 	sub := filepath.Join("sub", config.FileName)
@@ -138,8 +122,8 @@ func TestReadDrainConfigAncestorConfigIsDrift(t *testing.T) {
 
 // An ancestor dva.yml outside the work tree is config_drift before anything
 // reads it: neither a file that does not load (config_error) nor a profile
-// without admission and with a light host_slot step (admission_required,
-// host_slot_policy) nor a file outside the head (config_outside_head) wins.
+// without admission and with a host_slot step (admission_required) nor a file
+// outside the head (config_outside_head) wins.
 func TestReadDrainConfigAncestorOutsideTheTreeIsDriftFirst(t *testing.T) {
 	admission := "      admission:\n        class: heavy\n        priority: normal\n        wait_timeout: 10s\n"
 	for name, content := range map[string]string{

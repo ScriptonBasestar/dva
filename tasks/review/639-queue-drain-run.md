@@ -246,9 +246,10 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
     필요하다.
   - 이 제외가 닫지 못하는 틈이 있다. 보통 단계가 admission·`host_slot` 없는 `dva ci` 를 부르면 그 자식의
     단계도 새 프로세스 그룹이라 lease 에 남지 않는다. 지금의 프로필 입장도 같은 한계다.
-- class 는 프로필 `admission.class` 다(`internal/config/ci.go:154`, `heavy`·`light`). `host_slot` 단계가 있으면
-  class 는 `heavy` 여야 하고 policy 의 `max_heavy` 가 1 이어야 한다(`internal/cirun/host_slot_bridge.go` 와 같은
-  조건). 아니면 `skipped`(이유 `host_slot_policy`)다.
+- class 는 프로필 `admission.class` 다(`internal/config/ci.go:154`, `heavy`·`light`). `host_slot` 단계는
+  `admission` 과 함께 쓸 수 없어 설정을 읽는 단계에서 `config_error` 로 `skipped` 다(ISSUE-626,
+  `internal/config/ci.go` 의 `profile admission and host_slot cannot be combined`). `admission` 이 없으면
+  `admission_required` 가 먼저다. 그래서 drain 이 실행하는 프로필에는 `host_slot` 단계가 없다.
 - 우선순위는 프로필 선언과 상관없이 `background` 다. 입장 대기 한계는 TASK-640 «창 경계» 의 W 다.
 - aging(ADR-0013 5절):
   - 열린 창: 입장 시도는 W 기한의 `Acquire` 한 번이다. W 는 `aging_interval` 을 넘을 수 있고, 그동안 대기
@@ -294,9 +295,9 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
     `Report` 의 새 필드 `CleanupUncertain` 으로 돌려준다. drain 은 그 값이 참이면 `Quarantine()`, 거짓이면
     `Complete()` 를 부르고, quarantine 이면 작업 트리를 지우지 않는다.
   - 영수증의 `admission` 에는 결과 `held` 와 claim ID 를 남긴다(정리 미확인이면 `quarantined`).
-- `host_slot` 단계: `HeldLease` 의 heavy lease 가 그 슬롯이다. `resolveHostSlotBridge` 와 TASK-621 파일 슬롯
-  (`acquireHostSlot`, `internal/cirun/cirun_steps.go`)을 둘 다 건너뛴다. 꺼낼 때 class·`max_heavy` 를 이미
-  확인했다(«입장»).
+- `host_slot` 단계: held lease 는 그 슬롯을 대신하지 않는다. 위 «입장» 대로 drain 의 프로필에는 `host_slot`
+  단계가 없고, `HeldLease` 실행에 `host_slot` 단계가 오면 `Run` 이 `host_slot` 해석 전에 «held resource lease
+  cannot run host_slot step» 으로 거절한다.
 - 단계 안에서 부른 `dva ci`·`dva resource run` 이 admission 이나 `host_slot` 을 쓰면 지금의 바깥 lease 아래와
   같이 거절되어 `fail` 이 된다. 거절 문구는 «nested resource admission is unsupported»
   (`internal/cirun/cirun.go:98`, `dva resource run` 은 `internal/cli/resource.go:61`)와 «nested
@@ -418,9 +419,9 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
 - [ ] drain 은 같은 K 를 동기 leader 가 잡고 있으면 `flight_busy` 로 넘기고, 636 의 받는 판정에 자기 작업 트리와 요청 시각(`arrived`), 그리고 레코드 값과 다시 잰 `env_file` 목록으로 만든 열쇠를 넘겨(패키지 안에서 재검사의 열쇠 함수를 부른 쪽이 주게 나눔) 받을 수 있는 `done` 기록이면 실행하지 않고 `joined` 로 받고(`joinFlight` 의 `source` 를 열쇠 함수로 바꾸고, 레코드의 열쇠 설정 경로로 열쇠를 만들며, 636 `TestJoinFlightKeysTheRequestAgain` 의 단정을 지키고, 요청자 트리 안 `env_file` 과 다른 drain root 로 합류·비합류·설정 링크 시험을 더함) 판정이 오류면 작업 트리를 지우고 잠금을 놓고 `join_check_error`(종료 3)로 drain 을 멈추며, 자기 실행 뒤 `done` 과 영수증 절대 경로를 써 같은 K 의 동기 요청이 그 결과를 받는다, drain 본체는 패키지 `cirun` 의 `internal/cirun/drain.go` 에서 636 의 내보내지 않은 flight 함수와 `tryLock` 을 쓰며(636 에 flight·잠금 함수 내보내기를 요구하지 않음), 잠금은 flight → 창 판정 → root 의 queue 잠금 → `Run` 의 입장 순서로만 잡는다 | verify: human — 코드 검토와 비동기·동기 합침 시험의 결과를 확인한다
 - [ ] drain 은 환경 변수(`DVA_FILE`·`DVA_CI_SUPERVISOR`·`DVA_RESOURCE_SUPERVISED`·`DVA_CI_PARENT_RUN` 포함)·policy·schedule 오류나 `max_heavy` < 1 이면 아무것도 바꾸지 않고, 두 번째 drain 은 `already_running` 이며, 멈춤 상태(`self_quarantined` 포함)와 종료 코드가 위와 같고, 멈춤 문서의 `exit_code` 가 종료 코드와 같고, 요청 입구도 1·2·5, `list`·`show` 도 2·5 를 타입 종료로 내며, `--dry-run` 은 상태·lease·작업 트리·flight 기록을 바꾸지 않는다 | verify: human — 단위 시험의 실행 기록을 확인한다
 - [ ] 대기열 lease(drain, `QueueShare` 동기 leader, `dva resource run --queue-share`)는 `running` 인 대기열 lease 의 코어 수 합 + 자기 코어 수 ≤ ⌊논리 CPU / 2⌋(최소 1)이고 class 무게 합 + 자기 class 무게 ≤ ⌊`capacity` / 2⌋ 일 때만 입장하고, 기존 `capacity`·`max_running`·`max_heavy` 판정도 그대로 받으며, 몫에 막혀 기다리는 항목은 뒤의 항목을 막지 않고, 사람의 light 입장은 점수 몫 때문에 막히지 않으며(heavy 자리는 `max_heavy` 1 이라 보장하지 않음), 코어 수는 `admission.cores`·`--cpu` 이거나 없으면 light 1·heavy 코어 몫 전체이며, `--cpu` 는 `--queue-share` 없이 거절되고, 어느 몫보다 큰 작업은 `exceeds_queue_share` 이며, 대기열 lease 의 worker 총량은 코어 수를 넘지 않고, 옛 dva 가 새 대기 항목을 읽는다 | verify: human — 입장 시험의 결과를 확인한다
-- [ ] `HeldLease` 실행은 프로필 입장·host_slot 입장을 하지 않고, 영수증에 `request` 와 `held` 입장을 남긴다 | verify: human — drain 실행 영수증 1건과 시험 결과를 확인한다
+- [ ] `HeldLease` 실행은 프로필 입장을 하지 않고 `host_slot` 단계를 거절하며, 영수증에 `request` 와 `held` 입장을 남긴다 | verify: human — drain 실행 영수증 1건과 시험 결과를 확인한다
 - [ ] `HeldLease` 실행의 단계 프로세스 그룹이 lease 에 증거로 남고 worker 총량이 적용되며, 정리 미확인이면 drain 이 lease 를 quarantine 하고 작업 트리를 남긴다(신호로 멈출 때도) | verify: human — 정리 미확인 시험과 lease 상태를 확인한다
-- [ ] head 설정에 `admission` 블록이 없으면 `admission_required`, OCI·`child_ci` 프로필은 `unsupported_admission`, 조건이 안 맞는 `host_slot` 프로필은 `host_slot_policy` 로 `skipped` 다 | verify: human — 프로필 분류 시험의 결과를 확인한다
+- [ ] head 설정에 `admission` 블록이 없으면 `admission_required`, OCI·`child_ci` 프로필은 `unsupported_admission`, `admission` 과 `host_slot` 을 함께 쓴 프로필은 `config_error` 로 `skipped` 다 | verify: human — 프로필 분류 시험의 결과를 확인한다
 - [ ] claim ID 가 실행 전에 레코드와 짝 파일에 남고, 이전 drain 의 흔적 정리가 짝 파일의 claim 상태에 따라 작업 트리를 지우거나 남기며, 남긴 경로의 요청은 `pending` 그대로다(레코드가 지워진 뒤에도) | verify: human — 충돌 복구 시험의 결과를 확인한다
 - [ ] 죽은 drain 이 남긴 작업 트리 등록과 반쯤 만든 트리(짝 파일 쓰기 뒤, `worktree add` 중·뒤), git 이 지우지 못하는 트리(claim 이 비었거나 `Ended` 이거나 놓여 없는 것, 읽기 전용 디렉터리 포함)가 다음 요청을 `skipped` 로 만들거나 `pending` 에 묶지 않고, 남긴 경로의 요청은 `worktree_retained` 를 기록하고 drain 은 `worktree_retained`(3)로 멈추며, `workload_state` `unknown` 으로 복구된 claim 의 트리와 영수증을 읽지 못한 트리는 지우지 않되 스윕이 놓은 claim(기계 증거 영수증)·운영자 `recover`(`RecoveryEvidence`) 영수증이나 영수증 없는 claim 의 트리는 지우고, 영수증의 `schema` 가 다르거나 64 KiB 를 넘으면 남기고, `--dry-run` 은 실제 실행이 남길 경로만 `retained` 에, 그에 따른 `stop_reason` 을 읽기만 해서 보이고, 남은 `<h>.claim.tmp` 가 다음 짝 파일 쓰기를 막지 않고, 3 에서 남기거나 이 drain 이 지우지 못하고 남기거나 4.0 에서 건너뛴 뒤 0 으로 멈출 상태는 `worktree_retained` 와 `stop_reason`·`retained` 가 되되 이 drain 의 quarantine 으로 일부러 남긴 트리만 있으면 `self_quarantined` 그대로이며, 꼴이 틀린 claim ID 와 이름이 다른 항목은 지우지 않고 남은 `<h>.claim.tmp` 는 지우며, 실패한 `add`·`skipped` 의 트리는 다음 후보 전에 지워지고, `list` 는 요청마다 마지막 시도 이유를 보이고, `docs/ci-resource-recovery.md` 가 남긴 트리를 지우는 운영자 절차를 적으며, `worktree add` 의 일시 실패는 시도 횟수 안의 `unknown` 이다 | verify: human — 충돌 복구 시험의 결과를 확인한다
 - [ ] drain 작업 트리 경로는 공통 디렉터리로 정해지고, sparse-checkout 이 켜진 작업 트리는 `sparse_checkout` 으로 `skipped` 이며, LFS 내용을 받지 못한 `add` 는 `worktree_add_failed` 다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다

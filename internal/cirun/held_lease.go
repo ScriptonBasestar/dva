@@ -7,11 +7,6 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
-// heldLeaseKey marks a run whose admission is a lease the queue drain holds
-// (Options.HeldLease). host_slot steps then take neither the resource bridge
-// nor the TASK-621 file slot: the held heavy lease is the slot.
-type heldLeaseKey struct{}
-
 // applyHeldLease does to opts what the profile admission path does after it
 // is admitted, for a lease the caller already holds: steps are supervised and
 // the queue worker total (dva TASK-638 «CPU 몫») bounds them. It returns the
@@ -26,6 +21,23 @@ func applyHeldLease(opts *Options, held *HeldLease) (*AdmissionObservation, erro
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_SUPERVISED", "1")
 	applyWorkerTotal(opts, resourceadmission.QueueWorkerLimit(held.Policy, held.Class, held.Cores))
 	return &AdmissionObservation{Class: held.Class, Priority: "background", Outcome: "held", ClaimID: held.Lease.ID()}, nil
+}
+
+// refuseHeldHostSlot rejects a host_slot step in a run under a held lease
+// before any host_slot resolution. The drain runs only profiles with
+// admission, which config validation refuses to combine with host_slot
+// (ISSUE-626), so such a step is a caller error, not a slot the held lease
+// could stand in for.
+func refuseHeldHostSlot(opts Options) error {
+	if opts.HeldLease == nil {
+		return nil
+	}
+	for _, step := range opts.Profile.Steps {
+		if step.HostSlot {
+			return fmt.Errorf("held resource lease cannot run host_slot step %q", step.Name)
+		}
+	}
+	return nil
 }
 
 // applyWorkerTotal bounds the profile's parallelism by an admitted worker

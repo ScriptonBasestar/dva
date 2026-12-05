@@ -21,7 +21,6 @@ const (
 	ReasonWorktreeAddFailed  = "worktree_add_failed"
 	ReasonSparseCheckout     = "sparse_checkout"
 	ReasonUnsupported        = "unsupported_admission"
-	ReasonHostSlotPolicy     = "host_slot_policy"
 	ReasonSubmodules         = "submodules"
 	ReasonEnvFileDrift       = "env_file_drift"
 	ReasonConfigDrift        = "config_drift"
