@@ -265,17 +265,10 @@ func validateCIProfile(name string, profile CIProfile) error {
 			if err != nil {
 				return err
 			}
+			// condition.timeout bounds only the condition command and the step timeout only the
+			// step command (ISSUE-628), so the two are not compared; both stay within the profile.
 			if conditionTimeout > profileTimeout {
 				return fmt.Errorf("ci profile %q step %q: condition.timeout must not exceed profile timeout", name, step.Name)
-			}
-			if step.Timeout != "" {
-				stepTimeout, err := parsePositiveCIDuration(name+" step "+fmt.Sprintf("%q", step.Name), "timeout", step.Timeout)
-				if err != nil {
-					return err
-				}
-				if conditionTimeout > stepTimeout {
-					return fmt.Errorf("ci profile %q step %q: condition.timeout must not exceed step timeout", name, step.Name)
-				}
 			}
 		}
 		if err := validateCIReuse(step); err != nil {

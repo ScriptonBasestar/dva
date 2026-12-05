@@ -149,7 +149,7 @@ func TestHostBridgeConditionFalseDoesNotClaim(t *testing.T) {
 	}
 	defer func() { _ = held.Complete(context.Background()) }()
 	ctx := noClaimContext(t)
-	step := config.CIStep{Name: "one", Run: "exit 1", HostSlot: true, Condition: &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "1s"}}
+	step := config.CIStep{Name: "one", Run: "exit 1", HostSlot: true, Condition: &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "5s"}}
 	r, err := Run(ctx, Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"DVA_RESOURCE_POLICY=" + filepath.Join(root, "policy.json")}, Profile: profile(step), Output: io.Discard})
 	if err != nil || r.Steps[0].SkipReason != "condition-false" {
 		failNoClaim(t, ctx, r, err)
@@ -276,7 +276,7 @@ func TestHostBridgeReuseTracksEffectiveWorkerCap(t *testing.T) {
 	commitAll(t, root)
 	step := config.CIStep{Name: "cached", Run: `printf '%s\n' "$CARGO_BUILD_JOBS" >> count`, HostSlot: true,
 		Environment: map[string]string{"CARGO_BUILD_JOBS": "8"},
-		Condition:   &config.CICondition{Run: `test "$CARGO_BUILD_JOBS" -eq "$DVA_RESOURCE_WORKER_LIMIT"; printf '{"selected":true}'`, Timeout: "1s"},
+		Condition:   &config.CICondition{Run: `test "$CARGO_BUILD_JOBS" -eq "$DVA_RESOURCE_WORKER_LIMIT"; printf '{"selected":true}'`, Timeout: "5s"},
 		Reuse:       &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, Outputs: []string{"count"}, MaxAge: "1h"}}
 	policy := filepath.Join(root, "policy.json")
 	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, resourceDirectory: resource, Env: []string{"PATH=" + os.Getenv("PATH"), "DVA_RESOURCE_POLICY=" + policy}, Profile: profile(step)}

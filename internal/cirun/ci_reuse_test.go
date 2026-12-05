@@ -128,7 +128,6 @@ func TestReuseToolHashesMiseSelectedExecutable(t *testing.T) {
 func TestReuseProbeBoundedByProfileDeadline(t *testing.T) {
 	root, step := reuseFixture(t)
 	state := t.TempDir()
-	step.Timeout = "30s"
 	step.Reuse.Probes = []string{"sleep 30"}
 	dependent := config.CIStep{Name: "dependent", Run: "touch should-not-run", DependsOn: []string{step.Name}}
 	p := profile(step, dependent)

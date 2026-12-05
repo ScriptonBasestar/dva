@@ -12,19 +12,22 @@ import (
 
 func TestCIConditionValidationAndRoundTrip(t *testing.T) {
 	for name, mutate := range map[string]func(*CIStep){
-		"valid":            func(*CIStep) {},
-		"empty command":    func(s *CIStep) { s.Condition.Run = " " },
-		"missing timeout":  func(s *CIStep) { s.Condition.Timeout = "" },
-		"zero timeout":     func(s *CIStep) { s.Condition.Timeout = "0s" },
-		"longer than step": func(s *CIStep) { s.Condition.Timeout = "31s" },
-		"child":            func(s *CIStep) { s.ChildCI = CIChildIndependentRoot },
-		"oci":              func(s *CIStep) { s.OCI = &CIOCI{} },
+		"valid":                  func(*CIStep) {},
+		"valid longer than step": func(s *CIStep) { s.Condition.Timeout = "31s" },
+		"empty command":          func(s *CIStep) { s.Condition.Run = " " },
+		"missing timeout":        func(s *CIStep) { s.Condition.Timeout = "" },
+		"zero timeout":           func(s *CIStep) { s.Condition.Timeout = "0s" },
+		"longer than profile":    func(s *CIStep) { s.Condition.Timeout = "61s" },
+		"child":                  func(s *CIStep) { s.ChildCI = CIChildIndependentRoot },
+		"oci":                    func(s *CIStep) { s.OCI = &CIOCI{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			step := CIStep{Name: "unit", Run: "true", Timeout: "30s", Condition: &CICondition{Run: "printf '{}'", Timeout: "5s"}}
 			mutate(&step)
 			err := validateCIProfile("full", CIProfile{Timeout: "1m", MaxParallel: 1, Steps: []CIStep{step}})
-			if (err == nil) != (name == "valid") {
+			// The condition and step timeouts bound different commands (ISSUE-628), so a
+			// condition timeout longer than the step's is valid; only the profile caps it.
+			if (err == nil) != strings.HasPrefix(name, "valid") {
 				t.Fatalf("validation: %v", err)
 			}
 		})
