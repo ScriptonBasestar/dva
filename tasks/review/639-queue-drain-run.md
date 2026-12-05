@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: L
 exec-tier: strong
-status: todo
+status: review
 created: 2026-12-05
 depends-on: ["637-queue-request-intake.md", "638-queue-window-and-share.md"]
 ---

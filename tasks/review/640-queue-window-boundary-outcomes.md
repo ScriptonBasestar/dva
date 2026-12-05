@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 created: 2026-12-05
 depends-on: ["639-queue-drain-run.md"]
 ---
