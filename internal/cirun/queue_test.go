@@ -67,6 +67,14 @@ func gateReached(at func() time.Time) <-chan struct{} {
 	return reached
 }
 
+// syncRekey is the key function the synchronous path hands joinFlight: the
+// request keyed again from the waiting root.
+func syncRekey(root string, opts Options, source KeySource) func(Attestation) (RequestKey, error) {
+	return func(a Attestation) (RequestKey, error) {
+		return requestKey(context.Background(), root, opts, source, a)
+	}
+}
+
 // key is the flight key of a request from root with opts.
 func (f queueFixture) key(t *testing.T, root string, opts Options) string {
 	t.Helper()
@@ -355,7 +363,7 @@ func TestJoinFlightRefusesAReceiptForOtherInputs(t *testing.T) {
 	if err := writeFlight(held, flightRecord{State: "done", Receipt: filepath.Join(f.state, id+".json"), Profile: profile}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, time.Now().Add(-time.Minute), f.request(f.root, 0).Key, f.key(t, f.root, opts)); err != nil || ok {
+	if _, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, time.Now().Add(-time.Minute), syncRekey(f.root, opts, f.request(f.root, 0).Key), f.key(t, f.root, opts)); err != nil || ok {
 		t.Fatalf("joined a receipt for other inputs: ok=%v err=%v", ok, err)
 	}
 }
@@ -619,7 +627,7 @@ func TestJoinFlightKeysTheRequestAgain(t *testing.T) {
 	}
 	join := func() bool {
 		t.Helper()
-		_, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, leader.StartedAt, req.Key, leader.Queue.Key)
+		_, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, leader.StartedAt, syncRekey(f.root, opts, req.Key), leader.Queue.Key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -693,7 +701,7 @@ func TestJoinFlightRefusesAReceiptOfAnotherCommit(t *testing.T) {
 	}
 	join := func() bool {
 		t.Helper()
-		_, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, leader.StartedAt, req.Key, leader.Queue.Key)
+		_, ok, err := joinFlight(context.Background(), held, f.root, opts, profile, leader.StartedAt, syncRekey(f.root, opts, req.Key), leader.Queue.Key)
 		if err != nil {
 			t.Fatal(err)
 		}

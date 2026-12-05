@@ -146,6 +146,13 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	if err != nil {
 		return report, err
 	}
+	// The leader's own admission is a queue-pool lease (dva TASK-638 «CPU
+	// 몫»), so a job that can never fit the share is refused before it waits.
+	admission := opts.Profile.Admission
+	if err := resourceadmission.CheckQueueShare(policy, admission.Class, resourceadmission.QueueCores(admission.Class, admission.DeclaredCores())); err != nil {
+		return report, err
+	}
+	opts.QueueShare = true
 	limit, err := req.Schedule.EffectiveLimit(limits)
 	if err != nil {
 		return report, err
@@ -235,7 +242,8 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	}
 	defer releaseLock(flight)
 	if contended {
-		joined, ok, err := joinFlight(ctx, flight, root, opts, profileDigest, started, req.Key, digest)
+		rekey := func(a Attestation) (RequestKey, error) { return requestKey(ctx, root, opts, req.Key, a) }
+		joined, ok, err := joinFlight(ctx, flight, root, opts, profileDigest, started, rekey, digest)
 		if err != nil {
 			return report, err
 		}
@@ -433,7 +441,7 @@ func readFlight(f *os.File) (flightRecord, error) {
 // verdict on the inputs, and a run that finished before this request arrived
 // was not in flight for it. The request is keyed again at join time, so an
 // env_file or HEAD that changed while it waited makes it run itself.
-func joinFlight(ctx context.Context, flight *os.File, root string, opts Options, profileDigest string, arrived time.Time, source KeySource, wantKey string) (Report, bool, error) {
+func joinFlight(ctx context.Context, flight *os.File, root string, opts Options, profileDigest string, arrived time.Time, rekey func(Attestation) (RequestKey, error), wantKey string) (Report, bool, error) {
 	record, err := readFlight(flight)
 	if err != nil {
 		return Report{}, false, err
@@ -472,7 +480,7 @@ func joinFlight(ctx context.Context, flight *os.File, root string, opts Options,
 	if !now.Available || now.Before != r.Attestation.Before {
 		return Report{}, false, nil
 	}
-	key, err := requestKey(ctx, root, opts, source, now)
+	key, err := rekey(now)
 	if err != nil {
 		return Report{}, false, fmt.Errorf("key the request again before joining: %w", err)
 	}

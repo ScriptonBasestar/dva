@@ -85,7 +85,7 @@ func resolveHostSlotBridge(opts Options) (*hostSlotBridge, error) {
 func (b *hostSlotBridge) acquire(ctx context.Context, label string, out io.Writer) (*resourceadmission.Lease, *AdmissionObservation, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, hostSlotBridgeWait)
 	defer cancel()
-	return admissionWait(waitCtx, b.dir, b.policy, b.digest, "heavy", "normal", label, out)
+	return admissionWait(waitCtx, b.dir, b.policy, b.digest, "heavy", "normal", resourceadmission.Share{}, label, out)
 }
 
 func finishHostSlotBridge(lease *resourceadmission.Lease, tracker *resourceCleanupTracker) error {

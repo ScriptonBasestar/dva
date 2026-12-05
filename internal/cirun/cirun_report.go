@@ -10,6 +10,7 @@ import (
 
 	"github.com/ScriptonBasestar/dva/internal/cirun/ociexec"
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 	"github.com/ScriptonBasestar/dva/internal/statedir"
 )
 
@@ -50,8 +51,38 @@ type Options struct {
 	// explicit even when numerically equal to an inherited runtime default.
 	WorkerEnvironment map[string]bool
 	Output            io.Writer
+	// HeldLease is the lease the queue drain took itself (dva TASK-639). Run
+	// then takes no profile or host_slot admission, records the steps' process
+	// groups on this lease and applies the queue worker total, but neither
+	// completes nor quarantines it: Report.CleanupUncertain tells the drain
+	// which to do.
+	HeldLease *HeldLease
+	// Request names the queued request a drain run serves; the receipt
+	// carries it as "request".
+	Request *RequestObservation
+	// QueueShare makes the profile's own admission a queue-pool lease (dva
+	// TASK-638 «CPU 몫»): the synchronous `dva ci --queue --wait` leader sets
+	// it.
+	QueueShare        bool
 	lockDirectory     string // test seam; production callers cannot set it.
 	resourceDirectory string // test seam; production callers share host state.
+}
+
+// HeldLease is a queue lease taken outside Run, with the class, core count
+// and policy it was admitted under (the policy holds worker_limits).
+type HeldLease struct {
+	Lease  *resourceadmission.Lease
+	Class  string
+	Cores  int
+	Policy resourceadmission.Policy
+}
+
+// RequestObservation ties a drain receipt to its queued request record.
+type RequestObservation struct {
+	ID      string `json:"id"`
+	Root    string `json:"root"`
+	Head    string `json:"head"`
+	Attempt int    `json:"attempt"`
 }
 
 type StepReport struct {
@@ -181,6 +212,12 @@ type Report struct {
 	// Queue is set only on the report `dva ci --queue` returns; Run never sets it,
 	// so receipts on disk never carry it.
 	Queue *QueueObservation
+	// Request is the queued request a drain run served (Options.Request).
+	Request *RequestObservation
+	// CleanupUncertain reports, for a HeldLease run, that a step's process
+	// group cleanup was not confirmed, so the caller must quarantine the
+	// lease. It is never written to a receipt.
+	CleanupUncertain bool
 }
 
 func (r Report) MarshalJSON() ([]byte, error) {
@@ -207,13 +244,14 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		Fresh            bool                    `json:"fresh,omitempty"`
 		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
 		Queue            *QueueObservation       `json:"queue,omitempty"`
+		Request          *RequestObservation     `json:"request,omitempty"`
 	}
 	var duration *string
 	if r.Status != "waiting" {
 		value := r.Duration.String()
 		duration = &value
 	}
-	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline, r.Queue})
+	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline, r.Queue, r.Request})
 }
 
 func (r *Report) UnmarshalJSON(data []byte) error {
@@ -240,6 +278,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		Fresh            bool                    `json:"fresh,omitempty"`
 		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
 		Queue            *QueueObservation       `json:"queue,omitempty"`
+		Request          *RequestObservation     `json:"request,omitempty"`
 	}
 	var in wire
 	if err := json.Unmarshal(data, &in); err != nil {
@@ -257,7 +296,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline, Queue: in.Queue}
+	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline, Queue: in.Queue, Request: in.Request}
 	return nil
 }
 

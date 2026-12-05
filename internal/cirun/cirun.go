@@ -47,9 +47,15 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		return report, resolveErr
 	}
 	opts.Profile = resolved
-	bridge, err := resolveHostSlotBridge(opts)
-	if err != nil {
-		return report, err
+	// A held queue lease is the run's admission and, for a heavy lease, its
+	// host_slot (dva TASK-639): neither the bridge nor the TASK-621 file slot
+	// is taken.
+	var bridge *hostSlotBridge
+	if opts.HeldLease == nil {
+		bridge, err = resolveHostSlotBridge(opts)
+		if err != nil {
+			return report, err
+		}
 	}
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_WORKER_LIMIT", "")
 	var admissionAttempt *Report
@@ -89,7 +95,14 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	var cleanupTracker *resourceCleanupTracker
 	var finishAdmission func() error
 	var unconfiguredAdmission *AdmissionObservation
-	if admission := opts.Profile.Admission; admission != nil {
+	var heldObservation *AdmissionObservation
+	if held := opts.HeldLease; held != nil {
+		heldObservation, err = applyHeldLease(&opts, held)
+		if err != nil {
+			return report, err
+		}
+		cleanupTracker = &resourceCleanupTracker{lease: held.Lease}
+	} else if admission := opts.Profile.Admission; admission != nil {
 		policyPath, present := lookupCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY")
 		if !present && admission.Mode == "when-policy-configured" {
 			unconfiguredAdmission = &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "not_configured"}
@@ -150,8 +163,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			if err != nil {
 				return report, err
 			}
+			share := resourceadmission.Share{}
+			if opts.QueueShare {
+				share = resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: resourceadmission.QueueCores(admission.Class, admission.DeclaredCores())}
+			}
 			waitCtx, cancelWait := context.WithTimeout(parent, wait)
-			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, "profile", outputOrDiscard(opts.Output))
+			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
 			cancelWait()
 			admissionAttempt.Admission = observation
 			report = *admissionAttempt
@@ -186,11 +203,11 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				return report, fmt.Errorf("record acquired admission: %w", err)
 			}
 			opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_SUPERVISED", "1")
-			if total := p.WorkerLimits[admission.Class]; total > 0 {
-				opts.Profile.MaxParallel = min(opts.Profile.MaxParallel, total)
-				perStep := max(1, total/min(opts.Profile.MaxParallel, len(opts.Profile.Steps)))
-				opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_WORKER_LIMIT", fmt.Sprint(perStep))
+			total := p.WorkerLimits[admission.Class]
+			if share.Pool == resourceadmission.QueuePool {
+				total = resourceadmission.QueueWorkerLimit(p, admission.Class, share.Cores)
 			}
+			applyWorkerTotal(&opts, total)
 		}
 	}
 	ctx := parent
@@ -199,6 +216,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	}
 	if cleanupTracker != nil {
 		ctx = context.WithValue(ctx, resourceCleanupKey{}, cleanupTracker)
+	}
+	if opts.HeldLease != nil {
+		ctx = context.WithValue(ctx, heldLeaseKey{}, true)
 	}
 	if opts.Profile.Timeout != "" {
 		d, err := time.ParseDuration(opts.Profile.Timeout)
@@ -250,10 +270,13 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	fresh := opts.Fresh || opts.Profile.Fresh
 	startedAt := time.Now()
 	observation := unconfiguredAdmission
+	if heldObservation != nil {
+		observation = heldObservation
+	}
 	if admissionAttempt != nil {
 		startedAt, observation = admissionAttempt.StartedAt, admissionAttempt.Admission
 	}
-	report = Report{ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, Admission: observation}
+	report = Report{ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, Admission: observation, Request: opts.Request}
 	report.ExternalDeadline = externalDeadlineReport(ctx, nil)
 	if err := os.MkdirAll(filepath.Dir(report.LogPath), 0o700); err != nil {
 		return report, err
@@ -411,6 +434,11 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if finishAdmission != nil {
 		retErr = errors.Join(retErr, finishAdmission())
 		finishAdmission = nil
+	}
+	if heldObservation != nil && cleanupTracker.isUncertain() {
+		// The drain quarantines the lease; the receipt says so.
+		report.CleanupUncertain = true
+		heldObservation.Outcome = "quarantined"
 	}
 	after, _, attestErr := fingerprintInputs(ctx, root)
 	retErr = errors.Join(retErr, attestErr)

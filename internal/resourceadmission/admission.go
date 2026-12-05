@@ -15,6 +15,11 @@ import (
 	"time"
 )
 
+// ErrPolicyMismatch reports that the host's resource state was written under
+// a different policy. Admission and status refuse it; the queue drain treats
+// it as contention (dva TASK-639) rather than as a configuration error.
+var ErrPolicyMismatch = errors.New("resource policy differs from existing state")
+
 type entry struct {
 	ID, Policy, Class, Priority, State string
 	QueuedAt                           time.Time
@@ -289,7 +294,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 			}
 			for _, e := range entries {
 				if e.Policy != digest {
-					return errors.New("resource policy differs from existing state")
+					return ErrPolicyMismatch
 				}
 			}
 			if !created {

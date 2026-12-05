@@ -317,7 +317,7 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 		return r, errors.New("step workdir escapes root")
 	}
 	workdir = canonicalWorkdir
-	if step.HostSlot {
+	if held, _ := ctx.Value(heldLeaseKey{}).(bool); step.HostSlot && !held {
 		// Take the host-wide slot before the step budget is armed and measure
 		// the wait against the pre-budget context, so queueing for the slot
 		// never consumes the declared step timeout. The profile deadline and

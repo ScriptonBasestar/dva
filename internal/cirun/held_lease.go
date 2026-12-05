@@ -1,0 +1,42 @@
+package cirun
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
+)
+
+// heldLeaseKey marks a run whose admission is a lease the queue drain holds
+// (Options.HeldLease). host_slot steps then take neither the resource bridge
+// nor the TASK-621 file slot: the held heavy lease is the slot.
+type heldLeaseKey struct{}
+
+// applyHeldLease does to opts what the profile admission path does after it
+// is admitted, for a lease the caller already holds: steps are supervised and
+// the queue worker total (dva TASK-638 «CPU 몫») bounds them. It returns the
+// receipt's admission observation, outcome "held".
+func applyHeldLease(opts *Options, held *HeldLease) (*AdmissionObservation, error) {
+	if held.Lease == nil {
+		return nil, errors.New("held resource lease is missing")
+	}
+	if held.Cores < 1 {
+		return nil, errors.New("held resource lease cores must be a positive integer")
+	}
+	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_SUPERVISED", "1")
+	applyWorkerTotal(opts, resourceadmission.QueueWorkerLimit(held.Policy, held.Class, held.Cores))
+	return &AdmissionObservation{Class: held.Class, Priority: "background", Outcome: "held", ClaimID: held.Lease.ID()}, nil
+}
+
+// applyWorkerTotal bounds the profile's parallelism by an admitted worker
+// total and gives each step its share in DVA_RESOURCE_WORKER_LIMIT. A total
+// below one leaves the profile unbounded, as an absent worker_limits entry
+// always has.
+func applyWorkerTotal(opts *Options, total int) {
+	if total < 1 || len(opts.Profile.Steps) == 0 {
+		return
+	}
+	opts.Profile.MaxParallel = min(opts.Profile.MaxParallel, total)
+	perStep := max(1, total/min(opts.Profile.MaxParallel, len(opts.Profile.Steps)))
+	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_WORKER_LIMIT", fmt.Sprint(perStep))
+}
