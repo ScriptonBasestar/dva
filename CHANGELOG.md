@@ -25,7 +25,8 @@ All notable changes to DVA are documented here.
 - CI 영수증은 drain이 실행한 요청(`request`: ID·root·head·시도)과 drain이 잡은 lease(`held` 입장)를
   남깁니다. 실행의 프로세스 정리가 확인되지 않으면 영수증에 그렇게 적고 drain은 lease를 quarantine합니다.
 - `dva ci queue list [--all]`과 `dva ci queue show <요청 ID>`는 요청 레코드만 읽어 보입니다. 없는 ID는
-  `unknown_request`(2), 저장소 오류는 5로 끝납니다.
+  `unknown_request`(2), 저장소 오류는 5로 끝납니다. `list`는 요청마다 drain의 마지막 시도 이유를,
+  `show`는 시도 기록(`drain_attempts[]`, 512바이트 이하의 `detail` 포함)을 보입니다.
 - `dva ci queue window --class <class> --wait-timeout <기간> --execution-timeout <기간>`은 호스트
   예약 실행기에게 지금 시작해도 되는지 실행 창으로 답합니다. 읽기 전용이며 시작 가능 0, 보류 6,
   설정·인자 오류 2로 끝납니다([실행 창과 창 질의](docs/ci-queue-schedule.md), TASK-638).
