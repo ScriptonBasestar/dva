@@ -3,3 +3,7 @@ card-dialect:
 task-bindings:
   schema-version: 1
   binding-timeout: 10m
+# Confirmed findings go to this repository's tasks/ board through the ce task writer.
+issue-reporting:
+  schema-version: 1
+  route: board
