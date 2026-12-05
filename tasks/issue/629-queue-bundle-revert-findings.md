@@ -1,0 +1,83 @@
+---
+id: ISSUE-629
+title: "Findings from the TASK-637–640 integration and revert"
+type: bug
+priority: P2
+effort: M
+exec-tier: standard
+status: todo
+severity: medium
+ownership: local
+discovered-in: "Findings from the TASK-637–640 integration and revert"
+discovered-at: 2026-12-06
+created: 2026-12-06
+---
+
+## Summary
+
+TASK-637–640 묶음을 통합했다가 되돌리면서 범위 밖이라 남긴 결함 세 가지(F1–F3)와 제안 하나(F4)를 모았다.
+
+## 소유권 — 이 저장소
+
+F1–F3 은 이 저장소의 코드와 문서다. F4 는 확인된 결함이 아니라 제안이다. 판정 검사를 소유하는 `ce` 에
+올릴지는 따로 정하고, 아직 어디에도 올리지 않았다.
+
+## 배경
+
+TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 27 커밋을 선언해 한 커밋으로
+되돌리는 과정에서 확인했지만, 그 실행의 범위 밖이라 고치지 않은 결함과 제안을 한 곳에 모은다. 항목마다
+따로 카드로 올릴지는 처리하는 사람이 정한다.
+
+## 발견 사항
+
+### F1. cimetrics 의 100ms WaitDelay 가 성공한 검사를 실패로 바꿀 수 있다 (결함)
+
+- `tools/internal/cimetrics/run.go:113` 이 `cmd.WaitDelay = 100 * time.Millisecond` 를 둔다.
+  Go `os/exec` 의 WaitDelay 타이머는 컨텍스트가 끝날 때뿐 아니라 `Wait` 가 자식의 종료를 본 때에도
+  시작한다. 자식이 끝난 뒤 파이프 복사가 100ms 안에 끝나지 않으면 `exec.ErrWaitDelay` 가 난다.
+- 관측: 브랜치 CI run 47545048425(되돌림 커밋의 선언을 보태기 전 head 85a707f1, 트리는 run 47486580437 에서 초록이던 98079092 와
+  같음)에서 `TestMetricsCompletedCheckWinsLaterCancellation` 이
+  `run_unix_test.go:67: exec: WaitDelay expired before I/O complete` 로 실패했다. 명령은
+  `/bin/sh -c "exit 0"` 이다. 같은 트리가 한 번은 통과했으니 부하에 따른 타이밍 실패로 본다(추론,
+  재현하지 않음).
+- `preserveCancellation`(`run.go:213-216`)은 취소가 있을 때만 `ErrWaitDelay` 에 취소를 묶고
+  (`errors.Join`), 기록은 `run.go:183-186` 에서 `timed_out` 이나 `canceled` 가 된다. 취소가 없는 완료된
+  실행의 `ErrWaitDelay` 는 그대로 `failed` 로 남는다(`run.go:180-182`, `run_test.go:31` «completed
+  pipe failure unchanged»). 그래서 실제 CI 래퍼에서도 성공한 단계가 실패로 기록될 수 있다.
+
+### F2. CHANGELOG.md 가 문서화된 보관 트리거를 넘었다 (결함)
+
+- `CHANGELOG.md:2` 의 표식은 `ceiling: 87296 bytes, 1000 lines` 이고, 릴리스에서 바이트가 87296
+  이상이거나 줄이 1000 이상이면 v0.2.x 이하를 보관 문서로 옮기라고 정한다
+  (`decisions/DECISION-001-changelog-append-only-vs-size-rules.md`).
+- 릴리스 커밋에서 잰 크기: v0.4.5(accebda5) 85527 바이트·1005 줄로 줄 기준을 처음 넘었고,
+  v0.5.2(a9b1da5b) 100693 바이트·1178 줄, v0.5.3(6a1d335c) 101993 바이트·1194 줄이다. 세 릴리스 모두
+  트리거를 넘었는데 보관하지 않았다. bb40b661 에서는 109146 바이트였다.
+
+### F3. TASK-640 리뷰에서 고치지 않은 NIT 3건 (재착지 때 함께 본다)
+
+- `CHANGELOG.md:31` 한 줄이 길다(bb40b661 기준).
+- `docs/ci-queue-drain-outcomes.md:66` 이 checkpoint 실패를 빠뜨린다(bb40b661 기준).
+- 반환 뒤 경합에서 `timed_out` 영수증이 `window_boundary` 로 분류될 수 있다(bb40b661 기준).
+
+### F4. 통합 판정이 작업 head 의 CI 결과를 보지 않는다 (제안)
+
+- dva CI 는 `dev/**` push 마다 돈다(`.github/workflows/ci.yml`). 하지만 통합 판정
+  (`.ce/task-runtime.yaml` 의 `integration-judgment-runner` → `.gz-git/readiness/check` →
+  `ce validate readiness`)은 head 의 CI 결론을 요구하지 않는다. `ce validate readiness --help` 가 밝히는
+  단계는 바인딩, `commit-trailers`, `landed-reverts`, 플러그인 판 네 가지뿐이다(2026-12-06 설치본에서
+  확인). 그래서 브랜치 CI 가 모든 push 에서 실패한 묶음이 develop 에 통합됐다(develop CI run
+  47538829828 실패).
+- 제안: `ce validate readiness` 가 source head 의 CI 성공을 필수 검사로 갖게 한다. 소유는 `ce`
+  (ce-agent-kit) 쪽이며, 지원 여부는 확인하지 않았다.
+
+## Reproduction
+
+1. F1: 부하가 있는 러너에서 `tools/internal/cimetrics` 시험을 돌린다. CI run 47545048425 에서 한 번
+   관측했고, 로컬에서는 재현하지 않았다.
+
+## Expected vs Actual
+
+- Expected: 0 으로 끝난 검사는 파이프 복사가 늦어도 성공으로 기록된다.
+- Actual: 자식이 종료하고 100ms 안에 파이프 복사가 끝나지 않으면 `exec: WaitDelay expired before I/O
+  complete` 가 나서 실패로 기록된다.
