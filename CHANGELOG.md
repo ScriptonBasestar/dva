@@ -5,6 +5,75 @@ All notable changes to DVA are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `dva ci [profile] --queue`(`--wait` 없음)는 CI 요청을 호스트 요청 저장소에 맡기고 요청 ID를 받아
+  바로 끝납니다. 단계를 시작하지 않고 `DVA_CI_SUPERVISOR`로 넘기지 않습니다. 같은 저장소·commit·
+  프로필·입력의 요청은 다른 worktree에서 왔어도 한 요청이 되고, 끝난 요청은 그 결과를 돌려줍니다.
+  `--head <commit>`은 HEAD 대신 그 commit을, `--rerun`은 통과하지 못한 결과를 한 번 더 요청합니다.
+  `admission` 블록이 없는 프로필, 더러운 작업 트리, commit에 없거나 꼭대기 밖인 설정 입력은
+  거절합니다([비동기 CI 요청](docs/ci-queue-requests.md), TASK-637).
+- `dva ci queue drain [--schedule <경로>] [--policy <경로>]`은 맡긴 `pending` 요청을 요청 순서대로
+  한 번 처리합니다. 요청마다 `HostRoot()/drain/worktrees`에 head의 작업 트리를 새로 만들어 그 설정을
+  읽고, 같은 열쇠의 동기 `--queue --wait` 결과가 있으면 받고(`joined`), 아니면 대기열 몫의 `queue`
+  lease를 직접 잡아 실행합니다. `admission` 없는 head(`admission_required`), OCI·`child_ci` 단계
+  (`unsupported_admission`), 조건이 맞지 않는 `host_slot`(`host_slot_policy`), submodule, 바뀐 설정
+  위치나 env 파일은 `skipped`입니다. 멈춤 문서 하나를 내고 0·2·3·4·5로 끝나며, 요청의 결과는 종료
+  코드가 아닙니다. `--dry-run`은 레코드·lease·작업 트리·flight 기록을 바꾸지 않고 후보마다 판정을
+  보입니다(`drain/`, `drain/worktrees/`, `drain.lock`은 만듭니다). 지우지 못한 작업
+  트리는 `worktree_retained`(3)로 남깁니다([비동기 CI 요청 drain](docs/ci-queue-drain.md),
+  [남긴 작업 트리](docs/ci-resource-recovery.md#drain이-남긴-작업-트리), TASK-639).
+- CI 영수증은 drain이 실행한 요청(`request`: ID·root·head·시도)과 drain이 잡은 lease(`held` 입장)를
+  남깁니다. 실행의 프로세스 정리가 확인되지 않으면 영수증에 그렇게 적고 drain은 lease를 quarantine합니다.
+- drain은 heavy 요청을 다음 `focus` 창 시작(B) 전에 끝나도록만 꺼냅니다.
+  L(`EffectiveLimit` = `wait_timeout` + 실행 제한 + `grace`)로 본 창 판정(`dva ci queue window`)이
+  거절하면 그 이유로, 그것은 통과했지만 지금 + 입장 대기 한계 + 실행 제한 + `grace`가 B를 넘으면
+  `window_boundary`로 보류하고, 7일 안 어느 시각에도 맞지 않으면 `exceeds_window`로 `skipped`입니다. 열린 창의 heavy는 B 직전까지 한 번 기다리고, lease를 잡은
+  직후 창·부하를 다시 봐 `contended`·`load_high`로 되돌립니다. `watchdog_interval`마다 벽시계를 읽어
+  B에 닿은 heavy 실행을 끊고 `unknown`(`window_boundary`)으로 셉니다(첫 단계 전이면 `contended`).
+  영수증 `failed`는 실패 단계가 있을 때만 `fail`이고, 모든 실패 단계가 프로세스를 띄우기 전에
+  실패했으면 `unknown`(`launch_failed`)입니다. `skipped` 영수증은 시도에 세지 않습니다. 시도 기록에
+  `mode`(감시가 끊은 때의 창)가 남고, 단계 환경에는 drain의 정책 경로가 `DVA_RESOURCE_POLICY`로
+  들어갑니다([drain의 창 경계와 결과 대응](docs/ci-queue-drain-outcomes.md), TASK-640).
+- `dva ci` 영수증의 단계에 선택 필드 `launch_failed`가 생깁니다. lease의 실행 기록이나 시작 자체가
+  실패해 프로세스를 띄우지 못한 단계에만 `true`로 남고, 단계의 오류 문구는 그대로입니다
+  ([CI 프로필](docs/53-ci-profiles.md), TASK-640).
+- `dva ci queue list [--all]`과 `dva ci queue show <요청 ID>`는 요청 레코드만 읽어 보입니다. 없는 ID는
+  `unknown_request`(2), 저장소 오류는 5로 끝납니다. `list`는 요청마다 drain의 마지막 시도 이유를,
+  `show`는 시도 기록(`drain_attempts[]`, 512바이트 이하의 `detail` 포함)을 보입니다.
+- `dva ci queue window --class <class> --wait-timeout <기간> --execution-timeout <기간>`은 호스트
+  예약 실행기에게 지금 시작해도 되는지 실행 창으로 답합니다. 읽기 전용이며 시작 가능 0, 보류 6,
+  설정·인자 오류 2로 끝납니다([실행 창과 창 질의](docs/ci-queue-schedule.md), TASK-638).
+- `dva resource run --queue-share [--cpu <코어>]`는 대기열의 CPU 몫(`QueueCoreShare` 코어,
+  `QueuePointShare` 점수) 안에서 lease를 잡고 자식 worker를 코어 수로 제한합니다. 몫보다 큰 작업은
+  `exceeds_queue_share`로 2를 내고 시작하지 않습니다. 한 호스트의 dva는 같은 버전이어야 합니다. 예전 dva는 몫에 막힌 `queue` 요청을
+  건너뛰지 않아 그 요청을 자기 요청보다 먼저 골라 뒤를 막고, 오래 기다린 `queue` heavy의 용량 확보도 합니다.
+- CI 프로필 `admission.cores`(양의 정수, 선택)로 코어 수를 선언합니다
+  ([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
+
+### Changed
+
+- **Breaking.** 프로필 이름 `queue`는 `status`·`logs`처럼 `dva ci` 하위 명령 이름으로 예약되어
+  검증 오류가 됩니다. 이 이름의 프로필은 다른 이름으로 바꾸십시오.
+- **Breaking.** `--queue --wait`가 기다림 한계에 닿으면 요청을 비동기 대기열에 넘기고
+  `queue_wait_ended`와 넘김 결과(`handoff`: 요청 ID 또는 거절 까닭)를 보입니다. 종료 코드는 그대로
+  1이지만, `--json` 출력은 0.5.3의 실행 보고서와 실패 envelope 대신 넘김 문서 하나입니다. 그 출력을
+  읽는 자동화는 `reason`·`handoff`를 읽도록 바꾸십시오.
+- **Breaking.** `--queue`는 `--project`와 함께 쓸 수 없습니다. 0.5.3에서 동작하던
+  `--queue --wait --project`는 이제 플래그 오류(1)입니다. subproject 자신의 디렉터리에서
+  실행하십시오. `--schedule`은 `--queue --wait`에만 씁니다.
+- **Breaking.** `--queue --wait`의 leader는 프로필 lease를 대기열 몫의 `queue` pool로 잡습니다.
+  실행 중인 다른 `queue` lease와 합쳐 max(1, ⌊CPU 수/2⌋) 코어, ⌊`capacity`/2⌋ 점수 안에서만 입장하므로 0.5.3보다
+  늦게 시작할 수 있고, 자식 worker도 그 코어 수로 제한됩니다. 몫보다 큰 프로필은 기다리기 전에
+  `exceeds_queue_share` 오류(1)로 끝납니다. 그런 프로필은 `admission.cores`를 줄이거나 `--queue` 없이
+  실행하십시오([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
+- 읽지 못하는 요청 레코드로 생긴 저장소 오류(5)는 그 파일 경로와 복구 방법을 적습니다
+  ([레코드 복구](docs/ci-queue-requests.md#레코드-복구)).
+- `dva manifest`의 `schema_version`은 1.14입니다. 프로필 `admission`에 선언한 `cores`가 manifest와
+  `--dry-run` 출력에 보이고, 비동기 요청 레코드의 추정치에도 `cores`가 남습니다.
+- `dva resource status`는 `--queue-share` claim에 `pool`·`cores`를 보입니다. 다른 claim의 출력은
+  그대로입니다.
+
 ## [0.5.3] - 2026-12-05
 
 ### Added

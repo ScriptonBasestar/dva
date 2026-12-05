@@ -19,6 +19,9 @@ func bootID() string            { return "" }
 func openPolicy(string) (*os.File, error) {
 	return nil, errors.New("resource admission unsupported on this platform")
 }
+func openReadOnlyReceipt(string) (*os.File, error) {
+	return nil, errors.New("resource admission unsupported on this platform")
+}
 func openPrivateRegular(string, int) (*os.File, error) {
 	return nil, errors.New("resource admission unsupported on this platform")
 }

@@ -42,3 +42,42 @@ func TestConfigurationShapeAdmission(t *testing.T) {
 		}
 	}
 }
+
+// admission.cores (dva TASK-638) changes the shape only of profiles that
+// declare it: without cores the admission serializes as before.
+func TestConfigurationShapeAdmissionCores(t *testing.T) {
+	type stepShape struct {
+		Name             string
+		DependsOn        []string
+		Timeout, Workdir string
+	}
+	type admissionBefore struct {
+		Mode        string `json:"mode,omitempty"`
+		Class       string `json:"class"`
+		Priority    string `json:"priority"`
+		WaitTimeout string `json:"wait_timeout"`
+	}
+	before := struct {
+		Profile     string
+		Timeout     string
+		MaxParallel int
+		ToolJobs    *int
+		Steps       []stepShape
+		Admission   *admissionBefore `json:",omitempty"`
+	}{Profile: "full", Timeout: "1m", MaxParallel: 1, Admission: &admissionBefore{Class: "heavy", Priority: "normal", WaitTimeout: "5m"}}
+	data, err := json.Marshal(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	p := config.CIProfile{Timeout: "1m", MaxParallel: 1, Admission: &config.CIAdmission{Class: "heavy", Priority: "normal", WaitTimeout: "5m"}}
+	base := configurationShapeFingerprint("full", p)
+	if base != hex.EncodeToString(sum[:]) {
+		t.Fatalf("admission without cores changed its shape: %s", base)
+	}
+	cores := 2
+	p.Admission.Cores = &cores
+	if configurationShapeFingerprint("full", p) == base {
+		t.Fatal("cores omitted from fingerprint")
+	}
+}

@@ -12,17 +12,30 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// queueFlags parses args into a command carrying only the queue flags, bound to
-// the same globals as ciCmd, so Changed reflects these args alone.
+// queueFlags parses args into a command carrying the flags checkQueueFlags
+// reads, bound to the same globals as ciCmd, so Changed reflects these args
+// alone.
 func queueFlags(t *testing.T, args ...string) *cobra.Command {
 	t.Helper()
-	oldQueue, oldWait, oldSchedule := ciQueue, ciWait, ciSchedule
-	t.Cleanup(func() { ciQueue, ciWait, ciSchedule = oldQueue, oldWait, oldSchedule })
-	ciQueue, ciWait, ciSchedule = false, 0, ""
+	oldQueue, oldWait, oldSchedule, oldHead, oldRerun := ciQueue, ciWait, ciSchedule, ciHead, ciRerun
+	oldLookup, oldDry, oldPlan, oldStatic, oldProject := ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject
+	t.Cleanup(func() {
+		ciQueue, ciWait, ciSchedule, ciHead, ciRerun = oldQueue, oldWait, oldSchedule, oldHead, oldRerun
+		ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject = oldLookup, oldDry, oldPlan, oldStatic, oldProject
+	})
+	ciQueue, ciWait, ciSchedule, ciHead, ciRerun = false, 0, "", "", false
+	ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject = false, false, false, false, ""
 	cmd := &cobra.Command{Use: "ci"}
 	cmd.Flags().BoolVar(&ciQueue, "queue", false, "")
 	cmd.Flags().DurationVar(&ciWait, "wait", 0, "")
 	cmd.Flags().StringVar(&ciSchedule, "schedule", "", "")
+	cmd.Flags().StringVar(&ciHead, "head", "", "")
+	cmd.Flags().BoolVar(&ciRerun, "rerun", false, "")
+	cmd.Flags().BoolVar(&ciLookup, "lookup", false, "")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "")
+	cmd.Flags().BoolVar(&ciPlan, "plan", false, "")
+	cmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "")
+	cmd.Flags().StringVar(&ciProject, "project", "", "")
 	if err := cmd.ParseFlags(args); err != nil {
 		t.Fatal(err)
 	}
@@ -37,10 +50,26 @@ func TestCheckQueueFlags(t *testing.T) {
 		{nil, ""},
 		{[]string{"--queue", "--wait", "30m"}, ""},
 		{[]string{"--queue", "--wait", "30m", "--schedule", "/etc/s.json"}, ""},
-		{[]string{"--queue"}, "TASK-635"},
+		// The asynchronous intake (dva TASK-637).
+		{[]string{"--queue"}, ""},
+		{[]string{"--queue", "--rerun"}, ""},
+		{[]string{"--queue", "--head", strings.Repeat("a", 40)}, ""},
+		{[]string{"--queue", "--head", strings.Repeat("a", 40), "--rerun"}, ""},
+		{[]string{"--queue", "--head", ""}, "--head requires a commit"},
+		{[]string{"--queue", "--schedule", "/etc/s.json"}, "--schedule applies only with --queue --wait"},
+		{[]string{"--queue", "--wait", "30m", "--head", strings.Repeat("a", 40)}, "--wait cannot be combined with --head"},
+		{[]string{"--queue", "--wait", "30m", "--rerun"}, "--wait cannot be combined with --rerun"},
+		{[]string{"--queue", "--lookup"}, "--queue cannot be combined with --lookup"},
+		{[]string{"--queue", "--dry-run"}, "--queue cannot be combined with --dry-run"},
+		{[]string{"--queue", "--plan"}, "--queue cannot be combined with --plan"},
+		{[]string{"--queue", "--static-only"}, "--queue cannot be combined with --static-only"},
+		{[]string{"--queue", "--project", "sub"}, "--queue cannot be combined with --project"},
+		{[]string{"--queue", "--wait", "30m", "--project", "sub"}, "--queue cannot be combined with --project"},
 		{[]string{"--queue=false"}, "--queue=false"},
 		{[]string{"--wait", "30m"}, "--wait applies only with --queue"},
 		{[]string{"--schedule", "/etc/s.json"}, "--schedule applies only with --queue"},
+		{[]string{"--head", strings.Repeat("a", 40)}, "--head applies only with --queue"},
+		{[]string{"--rerun"}, "--rerun applies only with --queue"},
 		{[]string{"--queue", "--wait", "0s"}, "positive duration"},
 		{[]string{"--queue", "--wait", "-1m"}, "positive duration"},
 		{[]string{"--queue", "--wait", "1m", "--schedule", ""}, "requires a path"},

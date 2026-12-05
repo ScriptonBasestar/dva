@@ -76,6 +76,33 @@ workload 소유자가 작업과 자손의 종료를 확인한 경우다. 에이�
 종료 상태 미확인을 종료 확인으로 바꾸지 않으며, 결과의 `workload_state`도 `unknown`이다.
 `accounting_released`는 자원 회계 반영 여부이며 작업 종료나 검사 성공을 뜻하지 않는다.
 
+## drain이 남긴 작업 트리
+
+[`dva ci queue drain`](ci-queue-drain.md)은 지워도 되는지 증명하지 못한 작업 트리를 지우지 않고
+멈춤 문서의 `retained`에 (경로, 이유)로 남긴 뒤 `worktree_retained`(3)로 멈춘다. 그 경로의 요청은
+`pending` 그대로이며 `dva ci queue list`가 마지막 이유 `worktree_retained`를 보이고, `dva ci queue
+show`가 그 시도의 `detail`에 남긴 까닭을 보인다. 남기는 경우는
+짝 파일(`HostRoot()/drain/worktrees/<h>.claim`)의 claim이 아직 끝나지 않았거나(quarantine 포함),
+claim이 `workload_state` `unknown`으로 복구됐거나, 복구 영수증을 읽지 못했거나(근거 객체가 없는
+영수증 포함), git이 트리를 지우지 못한 경우다.
+
+1. `dva ci queue drain --dry-run --json`으로 `retained`의 경로와 이유를 확인한다. 다른 drain이
+   돌고 있으면 `already_running`이므로 끝나기를 기다린다.
+2. 이유가 claim이면 위 절차로 그 claim을 먼저 복구한다. 그 트리에 쓸 수 있는 프로세스가 남아
+   있지 않음을 workload 소유자가 확인해야 한다. 에이전트는 이를 추정하지 않는다.
+3. 남은 프로세스가 없음을 확인한 뒤 운영자가 터미널에서 그 경로를 지운다. 트리가 저장소의
+   작업 트리로 등록돼 있으면 `git -C <공통 디렉터리> worktree remove --force <경로>`, 등록이 없으면
+   그 경로만 지운 뒤 `git -C <공통 디렉터리> worktree prune`을 실행한다. 같은 이름의 `<h>.claim`
+   짝 파일도 지운다. 다른 이름의 항목은 건드리지 않는다.
+4. 다음 drain이 그 요청을 다시 후보로 본다.
+
+`join_check_error`(3)는 동기 결과를 받는 판정이 오류를 낸 경우다. 요청은 `pending`, 시도 횟수는
+그대로이며, 후보가 요청 순서라 같은 오류가 대기열 전체를 막는다. 입력을 다시 재다 난 일시
+오류면 다음 drain에서 풀린다. `detail`이 flight 기록이나 영수증을 읽지 못했다고 하면 운영자가 그
+영수증(`<상태 디렉터리>/<ID>.json`, 기본 상태 디렉터리는 `HostRoot()/ci`)을 확인하고, 깨진
+영수증을 가리키는 flight 잠금 파일(`<상태 디렉터리>/locks/flight-<요청 열쇠의 sha256>.lock`)을
+고친다. 동기 `--queue --wait`나 drain이 돌지 않을 때만 고친다.
+
 ## 보존·실패·후속 검사
 
 두 경로 모두 전역 상태 락과 대상 lease 락 안에서 원본·정책·근거를 다시 검증한다.

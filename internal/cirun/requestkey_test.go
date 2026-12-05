@@ -16,7 +16,7 @@ func sha(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// The layout is shared with the asynchronous drain (TASK-635); this pins it.
+// The layout is shared with the asynchronous request intake (TASK-637); this pins it.
 func TestRequestKeyDigestLayout(t *testing.T) {
 	k := RequestKey{CommonDir: "/r/.git", RelPath: ".", Profile: "a<b", Head: "ABC", ConfigPath: "dva.yml", EnvFiles: []EnvFileState{{".env", true, "e1"}, {"/etc/x.env", false, ""}}}
 	got, err := k.Digest()

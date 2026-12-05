@@ -5,14 +5,14 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 created: 2026-12-05
 depends-on: []
 ---
 
 ## Summary
 
-[TASK-635](635-queued-run-requests.md) 의 2단계다. 예약 실행기가 묻는 창 질의 `dva ci queue window`
+[TASK-635](../todo/635-queued-run-requests.md) 의 2단계다. 예약 실행기가 묻는 창 질의 `dva ci queue window`
 («창 질의»), drain 이 쓰는 schedule 파일의 뜻(«schedule 파일»), 대기열의 코어 몫·점수 몫과 코어 수 선언
 (`admission.cores`, `dva resource run --queue-share --cpu`, «CPU 몫»)을 더한다. 636 의 schedule 읽기·창
 판정을 부르고 따로 계산하지 않는다. 이 단계의 구현은 다른 단계 카드에 기대지 않는다. drain(TASK-639)과 636 의

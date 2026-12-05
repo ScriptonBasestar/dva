@@ -5,14 +5,14 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 created: 2026-12-05
 depends-on: ["639-queue-drain-run.md"]
 ---
 
 ## Summary
 
-[TASK-635](635-queued-run-requests.md) 의 4단계다. heavy 요청의 꺼냄 조건·재확인·벽시계 감시와
+[TASK-635](../todo/635-queued-run-requests.md) 의 4단계다. heavy 요청의 꺼냄 조건·재확인·벽시계 감시와
 `exceeds_window`(«창 경계»), 실행 결과마다 요청 상태·시도 횟수·drain 의 다음 동작을 정한 표(«결과 대응»),
 그리고 문서·CHANGELOG 의 자리와 남은 규칙(«그 밖»)을 맡는다. 시도 횟수 안의 `unknown` 을 `pending` 으로
 돌리는 `max_attempts` 처리는 TASK-639 «drain 한 번» 끝의 «`unknown` 과 시도 횟수» 에 있다(그 기준이

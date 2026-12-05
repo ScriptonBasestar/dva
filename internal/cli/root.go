@@ -272,6 +272,11 @@ func Execute() {
 		if childExit, ok := errors.AsType[*resourceChildExit](err); ok {
 			os.Exit(childExit.code)
 		}
+		// A queue command printed its document already; it ends with the
+		// document's exit code and no failure envelope.
+		if reqExit, ok := errors.AsType[*requestExit](err); ok {
+			os.Exit(reqExit.code)
+		}
 		// A command DVA supervised instead of exec-replacing itself (DVA_DEADLINE
 		// set) exits with the child's status and no extra message, as exec would.
 		if childExit, ok := errors.AsType[*dvaexec.ChildExitError](err); ok {
@@ -487,13 +492,18 @@ func emitFailureJSON(message string) { emitFailureJSONFor(errors.New(message)) }
 // consumer that never looks for `.error.code` sees no change at all; one that
 // does can branch on a frozen identifier instead of matching prose that is
 // allowed to be reworded.
-func emitFailureJSONFor(err error) {
+func emitFailureJSONFor(err error) { emitFailureJSONWithExit(err, 1) }
+
+// emitFailureJSONWithExit is emitFailureJSONFor for a failure that exits with
+// a code other than 1 (a `dva resource run --queue-share` job larger than the
+// queue share exits 2), so `.error.exit_code` stays the process's exit code.
+func emitFailureJSONWithExit(err error, exitCode int) {
 	if !jsonOutput || output.StdoutHasDocument() {
 		return
 	}
 	envelope := map[string]any{
 		"message":   err.Error(),
-		"exit_code": 1,
+		"exit_code": exitCode,
 	}
 	if code := errorCode(err); code != "" {
 		envelope["code"] = code

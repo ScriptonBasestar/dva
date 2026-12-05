@@ -25,6 +25,9 @@ type StatusEntry struct {
 	State    string `json:"state"`
 	Liveness string `json:"liveness"`
 	Reason   string `json:"reason,omitempty"`
+	// Pool and Cores are the claim's queue share (Share), absent otherwise.
+	Pool  string `json:"pool,omitempty"`
+	Cores int    `json:"cores,omitempty"`
 }
 
 // CreateReport exclusively creates a private report in a verified parent.
@@ -75,9 +78,9 @@ func Status(ctx context.Context, dir, digest string) ([]StatusEntry, error) {
 		}
 		for _, e := range entries {
 			if e.Policy != digest {
-				return fmt.Errorf("resource policy differs from existing state")
+				return ErrPolicyMismatch
 			}
-			item := StatusEntry{ID: e.ID, Class: e.Class, Priority: e.Priority, State: e.State}
+			item := StatusEntry{ID: e.ID, Class: e.Class, Priority: e.Priority, State: e.State, Pool: e.Pool, Cores: e.Cores}
 			f, err := openPrivateRegular(filepath.Join(dir, e.ID+".lock"), os.O_RDWR)
 			if err != nil {
 				item.Liveness = "unknown"

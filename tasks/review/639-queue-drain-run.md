@@ -5,14 +5,14 @@ type: feature
 priority: P1
 effort: L
 exec-tier: strong
-status: todo
+status: review
 created: 2026-12-05
 depends-on: ["637-queue-request-intake.md", "638-queue-window-and-share.md"]
 ---
 
 ## Summary
 
-[TASK-635](635-queued-run-requests.md) 의 3단계다. `dva ci queue drain` 한 번(«drain 한 번»)이 요청을 요청
+[TASK-635](../todo/635-queued-run-requests.md) 의 3단계다. `dva ci queue drain` 한 번(«drain 한 번»)이 요청을 요청
 시각 순으로 꺼내, 요청마다 새 작업 트리(«작업 트리»)에서 host admission 으로 입장하고(«입장») `HeldLease`
 로 실행한다(«cirun 변경»). 636 의 flight 잠금과 합류 판정을 같이 쓰는 자리와 잠금 순서(«동기 경로와 같이
 쓰는 것» 의 drain 몫)도 이 카드의 것이다. 요청 레코드([TASK-637](637-queue-request-intake.md))와 창 질의·CPU

@@ -1,0 +1,115 @@
+# CI 실행 창 (schedule)과 창 질의
+
+[`dva ci --queue --wait`](ci-queue.md), 비동기 대기열과 `dva ci queue window`가 같이 쓰는 시간대별
+실행 규칙(devenv ADR-0013)이다. 파일 경로는 `--schedule <절대 경로>`, 없으면 `DVA_CI_SCHEDULE`이다.
+
+## schedule 파일
+
+자원 정책 파일과 같은 검사를 거친다(절대 경로, symlink 아님, 현재 사용자 소유 일반 파일, 64KiB
+이하). 모르는 필드나 값이 둘 이상이면 거부한다. 자원 정책과는 다른 파일이며 정책 스키마를 넓히지
+않는다. 아래 값은 형식을 보이는 예시이며 어느 호스트의 실제 파일도 나타내지 않는다.
+
+```json
+{
+  "version": 1,
+  "timezone": "Asia/Seoul",
+  "windows": [
+    {"start": "02:00", "end": "08:00", "mode": "open"},
+    {"start": "08:00", "end": "09:00", "mode": "load"},
+    {"start": "09:00", "end": "16:00", "mode": "focus"},
+    {"start": "16:00", "end": "02:00", "mode": "load"}
+  ],
+  "load": {"max_load5_per_cpu": 0.25, "max_swap_used_bytes": 8589934592},
+  "grace": "5s",
+  "min_wait": "1m",
+  "try_wait": "30s",
+  "retry_interval": "1m",
+  "watchdog_interval": "10s",
+  "retention": "168h",
+  "max_attempts": 3
+}
+```
+
+- 창은 하루의 모든 분을 정확히 한 번 덮어야 하고 `focus` 창이 하나 이상 있어야 한다. 시작은
+  포함, 끝은 제외이며 끝이 시작보다 이르면 다음 날로 이어진다. 시간대 데이터는 바이너리에
+  들어 있다. 일광 절약 시간에 두 번 오는 시각은 앞의 것, 건너뛰는 시각은 건너뛴 구간의 끝이다.
+- `mode`: `open`은 창 조건 없이 시작, `load`는 부하 조건을 만족할 때 시작, `focus`는 heavy를
+  시작하지 않고 light는 시작한다.
+- `load`: `max_load5_per_cpu`는 `load` 창에서만, `max_swap_used_bytes`는 모든 창에서 본다. 둘 다
+  미만이어야 시작한다.
+- 기간 값은 모두 양수 Go duration이다.
+  - `grace`: 중단 유예. 2.75s 이상이며 유효 한도에만 들어간다.
+  - `try_wait`: 열린 창 밖 입장 시도 한 번의 대기. 자원 정책 `aging_interval`보다 2s 이상 짧아야 한다.
+  - `watchdog_interval`: 벽시계 감시 간격. 30s 이하다.
+  - `min_wait`·`retry_interval`·`retention`과 정수 `max_attempts`(1 이상)는 비동기 대기열의 drain이
+    쓴다(dva TASK-639·640). 동기 경로도 같이 검사해 모든 경로가 같은 파일만 받는다.
+
+## 시작 판정
+
+시작 시점에만 본다.
+
+| 조건 | 결과 |
+|------|------|
+| heavy 요청이 `focus` 창 안 | 보류 |
+| heavy 요청의 지금 + 유효 한도가 다음 `focus` 시작을 넘음 | 보류 |
+| 호스트 부하를 읽을 수 없음 | 보류 |
+| swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류 |
+| `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` (모든 class) | 보류 |
+| 그 밖 | 시작 |
+
+유효 한도는 admission `wait_timeout` + 프로필 `timeout` + `grace`다. `--queue --wait`의 heavy
+요청은 지금부터 max(`--wait`, 7일) 안의 어느 시작 시각에서도 다음 `focus` 창 전까지 유효 한도를
+채울 수 없으면 기다리지 않고 바로 거부한다. 이미 시작된 비-`focus` 구간은 지금부터 센다. 시간은
+실제 시간이라 일광 절약 시간이 끝나는 밤은 한 시간 길다. 오류는 "cannot start before its wait
+ends"다. 보류된 `--wait` 요청은 30초마다 다시 판정하며, root 차례를 받은 직후에도 한 번 더
+판정한다.
+
+## 창 질의 (`dva ci queue window`)
+
+```sh
+dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-timeout <기간> \
+  [--schedule <경로>] [--policy <경로>] [--json]
+```
+
+호스트의 예약 실행기가 지금 이 class와 한도의 작업을 시작해도 되는지 묻는다. 기간 플래그의 이름과
+뜻은 `dva resource run`과 같아서, 실행기는 그 단계를 감쌀 `dva resource run`에 줄 값을 그대로 넘긴다.
+`--wait-timeout` 기본값도 같은 5m이고 `--execution-timeout`은 꼭 줘야 한다. 정책 경로는 `--policy`,
+없으면 `DVA_RESOURCE_POLICY`다.
+
+판정은 위 표와 같은 함수만 쓴다. schedule을 읽고, 정책의 `aging_interval`로 `try_wait`를 검사하고,
+유효 한도 L = `--wait-timeout` + `--execution-timeout` + `grace`를 구한 뒤 지금 시각과 호스트 표본으로
+판정한다. 그래서 `--wait`나 drain이 거절할 schedule에 «시작 가능»이라고 답하지 않는다.
+
+읽기 전용이다. schedule 파일, 정책 파일(`aging_interval`만 쓴다)과 호스트 표본만 읽는다. 프로젝트
+설정, 요청 기록, lease 상태는 읽지 않고 아무것도 바꾸지 않으며 기다리지 않는다. 대답은 그 순간의
+것이고 자리를 잡아 두지 않는다. 실제 입장은 그 뒤의 `dva resource run --queue-share`가 한다
+([로컬 자원 입장](ci-resource-admission.md#대기열-몫)). 7일 안 heavy 거부는 `--wait`에만 있고 창
+질의는 지금 시작 가능한지만 답한다.
+
+문서(`--json`이면 한 줄 JSON):
+
+| 필드 | 뜻 |
+|------|----|
+| `start` | 지금 시작할 수 있는지 |
+| `mode` | 지금의 창 `open`·`load`·`focus` |
+| `reason` | 보류 까닭(시작 가능이면 없음) 또는 거절 이유 이름 |
+| `effective_limit` | 유효 한도 L |
+| `next_focus_start` | 다음 `focus` 창 시작 시각(RFC 3339), 거절이면 null |
+| `host` | `load5`·`cpus`·`swap_used`, 읽지 못했으면 `error` |
+| `state`·`detail` | 거절일 때만: `rejected`와 오류 글 |
+| `exit_code` | 아래 종료 코드 |
+
+텍스트는 `window <mode>: start (effective limit <L>, next focus <시각>)`, 보류는
+`window <mode>: held: <까닭> (...)`, 거절은 `window rejected reason <이름>: <오류>`다.
+
+종료 코드(0이 아니면 실행기는 시작하지 않는다):
+
+- 0: 지금 시작할 수 있다.
+- 6: 보류. 판정은 됐고 까닭은 `reason`이다. 6은 dva의 다른 종료에 쓰이지 않으므로 `window`가 없는
+  옛 dva의 실패(1)를 보류로 잘못 읽지 않는다.
+- 2(`state: rejected`): `config_error`는 schedule·정책이 없거나 읽을 수 없거나 잘못됨, `try_wait`
+  검사나 유효 한도 계산이 거절함. `invalid_request`는 `--class`나 기간 값이 없거나 잘못됨.
+
+0·2·6 밖의 코드는 판정이 아니라 실패이므로 실행기는 실패로 기록한다. 이미 시작한 작업이 `focus`
+창에 닿을 때의 처리는 이 명령의 범위가 아니다. drain의 처리는
+[drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md)을 본다.

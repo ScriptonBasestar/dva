@@ -350,7 +350,18 @@ func findConfig(workDir string) (string, error) {
 		}
 		return env, nil
 	}
+	path, err := DiscoverFile(workDir)
+	if errors.Is(err, ErrConfigNotFound) {
+		return "", fmt.Errorf("%w.\n  Hint: run 'dva config init' or set DVA_FILE=/path/to/dva.yml", err)
+	}
+	return path, err
+}
 
+// DiscoverFile walks up from dir to the nearest dva.yml (or dva.yaml) without
+// consulting DVA_FILE, and fails with ErrConfigNotFound when there is none. A
+// queued CI request (dva ci --queue) and its drain find their config this way:
+// the drain never sees the requester's DVA_FILE, so the request must not either.
+func DiscoverFile(workDir string) (string, error) {
 	dir, err := filepath.Abs(workDir)
 	if err != nil {
 		return "", err
@@ -368,7 +379,7 @@ func findConfig(workDir string) (string, error) {
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			absWork, _ := filepath.Abs(workDir)
-			return "", fmt.Errorf("%w (searched from %s to /).\n  Hint: run 'dva config init' or set DVA_FILE=/path/to/dva.yml", ErrConfigNotFound, absWork)
+			return "", fmt.Errorf("%w (searched from %s to /)", ErrConfigNotFound, absWork)
 		}
 		dir = parent
 	}

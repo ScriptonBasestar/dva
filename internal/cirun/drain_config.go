@@ -1,0 +1,228 @@
+package cirun
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
+)
+
+// drainConfig is what «drain 한 번» 4.2 read from the head config in a drain
+// work tree: the Options cirun.Run receives, the class and queue cores of the
+// lease, the profile limits the window decides with, and the env files measured
+// again at the requester's location for the join key.
+type drainConfig struct {
+	opts     Options
+	class    string
+	cores    int
+	limits   ProfileLimits
+	envFiles []EnvFileState
+}
+
+// drainEnvKeys are the variables user-level config and ci-budgets.yml come
+// from; the drain records them on the request because it reads them from its
+// own environment, never the requester's («cirun 변경» 설정 읽기).
+var drainEnvKeys = []string{"HOME", "PATH", "XDG_CONFIG_HOME"}
+
+func drainEnvNote() map[string]string {
+	env := map[string]string{}
+	for _, key := range drainEnvKeys {
+		if v, ok := os.LookupEnv(key); ok {
+			env[key] = v
+		}
+	}
+	return env
+}
+
+// drainSkip is a 4.2 refusal: the request ends skipped with Reason, and Err
+// says why.
+type drainSkip struct {
+	Reason string
+	Err    error
+}
+
+func (s *drainSkip) Error() string { return s.Reason + ": " + s.Err.Error() }
+
+func skipWith(reason string, err error) *drainSkip { return &drainSkip{Reason: reason, Err: err} }
+
+// readDrainConfig reads the head config of rec in the work tree wt the way
+// `dva ci` does, without the package-global config, DVA_FILE or a change of
+// the working directory. The checks run in one order, so a request that two
+// rules refuse always carries the first: config_error finding the file,
+// config_drift, config_error loading it, admission_required,
+// unsupported_admission, host_slot_policy, config_outside_head, submodules,
+// env_file_drift, exceeds_queue_share. The returned
+// estimate is set once the profile declares admission, skipped or not, so the
+// record keeps the head's values for the next filter.
+func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, policy resourceadmission.Policy) (drainConfig, *RequestEstimate, *drainSkip) {
+	var dc drainConfig
+	top, err := filepath.EvalSymlinks(wt)
+	if err != nil {
+		return dc, nil, skipWith(ReasonConfigError, err)
+	}
+	start := filepath.Join(top, filepath.FromSlash(rec.RelPath))
+	file, err := config.DiscoverFile(start)
+	if err != nil {
+		return dc, nil, skipWith(ReasonConfigError, err)
+	}
+	// The found file is compared before it is loaded: an ancestor dva.yml
+	// outside the tree is config_drift, whatever loading it would say.
+	if want := filepath.Join(top, filepath.FromSlash(rec.ConfigPath)); file != want {
+		return dc, nil, skipWith(ReasonConfigDrift, fmt.Errorf("the head config is %s, the request's was %s", file, want))
+	}
+	c, err := config.Load(start, config.ForCI(), config.FromFile(file))
+	if err != nil {
+		return dc, nil, skipWith(ReasonConfigError, err)
+	}
+	if rec.Subproject != "" {
+		if _, ok := c.Subprojects[rec.Subproject]; !ok {
+			return dc, nil, skipWith(ReasonConfigError, fmt.Errorf("unknown CI subproject %q", rec.Subproject))
+		}
+	}
+	profile, err := c.ResolveCIProfile(rec.Profile)
+	if err != nil {
+		return dc, nil, skipWith(ReasonConfigError, err)
+	}
+	if profile.Admission == nil {
+		return dc, nil, skipWith(ReasonAdmissionRequired, fmt.Errorf("ci profile %q in %s has no admission block", rec.Profile, rec.Head))
+	}
+	admission := profile.Admission
+	estimate := &RequestEstimate{Class: admission.Class, WaitTimeout: admission.WaitTimeout, Timeout: profile.Timeout, Cores: admission.DeclaredCores()}
+	limits, err := estimateLimits(*estimate)
+	if err != nil {
+		return dc, estimate, skipWith(ReasonConfigError, err)
+	}
+	for _, step := range profile.Steps {
+		if step.OCI != nil || step.ChildCI != "" {
+			return dc, estimate, skipWith(ReasonUnsupported, fmt.Errorf("step %q runs outside the lease's process evidence (oci or child_ci)", step.Name))
+		}
+	}
+	for _, step := range profile.Steps {
+		if step.HostSlot && (admission.Class != "heavy" || policy.MaxHeavy != 1) {
+			return dc, estimate, skipWith(ReasonHostSlotPolicy, fmt.Errorf("host_slot step %q needs class heavy and max_heavy 1, have class %s and max_heavy %d", step.Name, admission.Class, policy.MaxHeavy))
+		}
+	}
+	if err := configInsideTop(top, file, c.Modules); err != nil {
+		return dc, estimate, skipWith(ReasonConfigOutsideHead, err)
+	}
+	kind, err := headObjectKind(ctx, top, rec.Head, ".gitmodules")
+	if err != nil {
+		return dc, estimate, skipWith(ReasonConfigError, err)
+	}
+	if kind != "missing" {
+		return dc, estimate, skipWith(ReasonSubmodules, fmt.Errorf("%s has .gitmodules; submodule content is not in a drain work tree", rec.Head))
+	}
+	reqDir := requesterConfigDir(rec)
+	files, _, err := inspectEnvFilesAt(c, reqDir, rec.Top)
+	if err != nil {
+		return dc, estimate, skipWith(ReasonConfigError, err)
+	}
+	if err := sameEnvFiles(rec.EnvFiles, files); err != nil {
+		return dc, estimate, skipWith(ReasonEnvFileDrift, err)
+	}
+	cores := resourceadmission.QueueCores(admission.Class, admission.DeclaredCores())
+	if err := resourceadmission.CheckQueueShare(policy, admission.Class, cores); err != nil {
+		if _, ok := errors.AsType[*resourceadmission.QueueShareError](err); ok {
+			return dc, estimate, skipWith(resourceadmission.ReasonExceedsQueueShare, err)
+		}
+		return dc, estimate, skipWith(ReasonConfigError, err)
+	}
+	// The run reads env files where the request measured them, after the
+	// drift check, so a required file that went away is env_file_drift.
+	env := c.EnvFileScope()
+	if err := config.ApplyEnvFiles(c.EnvFile, reqDir, env).Err(); err != nil {
+		return dc, estimate, skipWith(ReasonConfigError, err)
+	}
+	dc.opts = Options{Root: c.FileDir(), ProfileName: rec.Profile, Subproject: rec.Subproject, Profile: profile, Env: env.EnvSlice(), Fresh: rec.Fresh || profile.Fresh}
+	dc.opts.WorkerEnvironment = map[string]bool{}
+	for _, key := range []string{"CARGO_BUILD_JOBS", "RUST_TEST_THREADS"} {
+		_, dc.opts.WorkerEnvironment[key] = env.Vars[key]
+	}
+	dc.class, dc.cores, dc.limits = admission.Class, cores, limits
+	for _, f := range files {
+		dc.envFiles = append(dc.envFiles, EnvFileState{Location: f.Location, Present: f.Present, Digest: f.Digest})
+	}
+	return dc, estimate, nil
+}
+
+// estimateLimits parses an estimate's durations. An empty one stays zero,
+// which EffectiveLimit refuses.
+func estimateLimits(e RequestEstimate) (ProfileLimits, error) {
+	var limits ProfileLimits
+	var err error
+	if e.Timeout != "" {
+		if limits.Timeout, err = time.ParseDuration(e.Timeout); err != nil {
+			return ProfileLimits{}, fmt.Errorf("ci profile timeout: %w", err)
+		}
+	}
+	if e.WaitTimeout != "" {
+		if limits.WaitTimeout, err = time.ParseDuration(e.WaitTimeout); err != nil {
+			return ProfileLimits{}, fmt.Errorf("ci profile admission wait_timeout: %w", err)
+		}
+	}
+	return limits, nil
+}
+
+// requesterConfigDir is the directory of the request's config file in the
+// requester's worktree: where relative env_file paths resolved at intake.
+func requesterConfigDir(rec QueueRequestRecord) string {
+	return filepath.Join(rec.Top, filepath.Dir(filepath.FromSlash(rec.ConfigPath)))
+}
+
+// configInsideTop checks that the config file, its override and its modules,
+// each when present, resolve inside top: a committed link to a file outside
+// the head must not decide the run.
+func configInsideTop(top, file string, modules []string) error {
+	inputs := []string{file, strings.TrimSuffix(file, ".yml") + config.OverrideExt}
+	for _, mod := range modules {
+		inputs = append(inputs, filepath.Join(filepath.Dir(file), config.DotDirName, mod+".yml"))
+	}
+	for _, input := range inputs {
+		if _, err := os.Lstat(input); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(input)
+		if err != nil {
+			return fmt.Errorf("config input %s: %w", input, err)
+		}
+		if _, err := insideTop(top, resolved); err != nil {
+			return fmt.Errorf("config input %s resolves to %s outside the work tree %s", input, resolved, top)
+		}
+	}
+	return nil
+}
+
+// sameEnvFiles compares the env files measured again with the record: the
+// literal path, location, presence and content digest of every declaration.
+func sameEnvFiles(recorded, now []RequestEnvFile) error {
+	if len(recorded) != len(now) {
+		return fmt.Errorf("the head config declares %d env files, the request had %d", len(now), len(recorded))
+	}
+	for i := range now {
+		if now[i] != recorded[i] {
+			return fmt.Errorf("env_file %s changed since the request (present %t, was %t)", now[i].Path, now[i].Present, recorded[i].Present)
+		}
+	}
+	return nil
+}
+
+// drainRekey is the key function the drain gives joinFlight: the record's
+// values with the env files measured again just before the run. An
+// asynchronous request runs a commit, so DirtyDigest stays empty and the key
+// matches the record's key exactly when the env files did not change.
+func drainRekey(rec QueueRequestRecord, envFiles []EnvFileState) func(Attestation) (RequestKey, error) {
+	return func(Attestation) (RequestKey, error) {
+		return RequestKey{
+			CommonDir: rec.CommonDir, RelPath: rec.RelPath, Subproject: rec.Subproject,
+			Profile: rec.Profile, Head: rec.Head, ConfigPath: rec.KeyConfigPath,
+			EnvFiles: envFiles, Fresh: rec.Fresh,
+		}, nil
+	}
+}
