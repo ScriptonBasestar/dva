@@ -228,7 +228,7 @@ schedule 은 resource policy 와 다른 파일이다. resource policy 는 `Disal
   `1348b94c8aafcb014e1ddc013c2ea4aa49b12fac712e35262cf5252f8b1d6868` 로
   기록했고 `run-finish` 가 그 증거로 develop 에 통합했다. MINOR 4건은
   [ISSUE-629](../issue/629-queue-bundle-revert-findings.md) F5 끝 항목과 F6–F8 에 남겼다.
-  앞선 리뷰 1–5차의 지적은 재착지 브랜치의 커밋에 반영했다.
+  앞선 리뷰들의 지적은 재착지 브랜치의 커밋에 반영했다.
 - 시험 기록: 브랜치 CI run 47566901539, develop CI run 47568884764(둘 다 `5776db52`,
   success). 개발 장비에서는 시험을 돌리지 않았다.
 - 2026-12-06 종결 확인(develop `de4acf81`): 명령 기준 4개를 다시 실행해 모두
