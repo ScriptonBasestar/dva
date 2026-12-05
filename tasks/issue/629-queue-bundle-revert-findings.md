@@ -98,15 +98,17 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 ### F6. 요청 레코드의 `Reason` 이 `pending` 으로 돌아온 경로마다 다르다 (주석 결함)
 
 - `markRunning` 은 `Reason` 을 비우고(`internal/cirun/request_store_drain.go:145`), `revertPending` 은
-  `Reason` 을 두고 이유를 drain 시도 줄에만 쓴다(`:155`, `drainNote.apply`). `recoverLost` 와
+  `Reason` 을 두고 이유를 drain 시도 줄에만 쓴다(`:156`, `drainNote.apply`). `recoverLost` 와
   `applyResult` 는 새 이유를 쓴다(`:186`).
 - 그래서 `pending` 으로 돌아온 레코드의 `Reason` 은 경로마다 다르다. claim 뒤 되돌림
   (`internal/cirun/drain_candidate.go:275`, `:362-367`)은 빈 값, claim 전 되돌림(`:260`, 그리고
-  `markRunning` 전에 실패한 `:267`)은 앞 결과의 이유, `recoverLost` 와 시도 횟수 안의 `unknown` 은 새 이유다.
+  claim 이 실패한 `:267`)은 앞 결과의 이유, `recoverLost` 와 시도 횟수 안의 `unknown` 은 새 이유다.
 - 필드 주석 «reason of the current state»(`internal/cirun/request_store.go:81`)가 이보다 좁다. 동작은
   카드 637 의 «결과 이유» 와 `list` 의 마지막 시도 이유 표시와 맞으므로 계약 위반이 아니라 주석 문제다.
-- 시험: `recoverLost` 의 `Reason` 은 `request_store_drain_test.go:134` 가 고정한다. `revertPending`(같은 파일
-  70-75 줄)과 시도 횟수 안의 `unknown`(78-80 줄)은 `Reason` 을 보지 않고, 재착지 실행의 3c415db3 이
+- 시험: `recoverLost` 의 `Reason` 은 `request_store_drain_test.go:134` 가, 시도 횟수 안의 `unknown` 의
+  `Reason` 은 `drain_outcomes_unix_test.go:175`(`TestDrainLFSFailureIsWorktreeAddFailed`)가 고정한다.
+  고정되지 않은 것은 두 되돌림 경로(claim 전과 claim 뒤)다. `revertPending` 시험
+  (`request_store_drain_test.go` 70-75 줄)은 `Reason` 을 보지 않고, 재착지 실행의 3c415db3 이
   `TestDrainQuarantineBlockedStops` 의 `rec.Reason` 단정을 뺐다.
 
 ### F7. `timed_out` 규칙의 전제가 일부만 시험된다 (결함)
@@ -146,5 +148,5 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - [x] F3: TASK-640 리뷰 NIT 3건을 고쳤다 | verify: human — 재착지 실행의 diff 를 확인한다
 - [ ] F4: 통합 판정에 head CI 결과를 넣을지 `ce` 소유자가 정했다 | verify: human — 결정 기록을 확인한다
 - [ ] F5: 같은 커밋의 입력 지문이 git 이 기록하지 않는 파일 모드(umask·다시 쓴 권한)와 무관하거나, 그 의존이 문서에 있다 | verify: human — 지문 계산과 다른 umask·0600 파일의 합류 시험을 확인한다
-- [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 경로마다 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
+- [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
 - [ ] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
