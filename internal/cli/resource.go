@@ -55,6 +55,8 @@ var resourceReportClose = func(f *os.File) error { return f.Close() }
 
 func newResourceCommand() *cobra.Command {
 	var policyPath, class, priority, waitLimit, executionLimit, reportPath string
+	var queueShare bool
+	var cpu int
 	resource := &cobra.Command{Use: "resource", Short: "Coordinate cooperative host resources", Long: "Coordinate classified local workloads using the host resource policy.", SilenceUsage: true, SilenceErrors: true}
 	run := &cobra.Command{Use: "run -- COMMAND [ARG...]", Short: "Run a classified command", Long: "Wait for a cooperative host resource lease and run the command. An interrupted active lease remains quarantined for operator review.", Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) (resultErr error) {
 		if os.Getenv("DVA_RESOURCE_SUPERVISED") != "" || os.Getenv("DVA_CI_PARENT_RUN") != "" {
@@ -82,6 +84,10 @@ func newResourceCommand() *cobra.Command {
 		execution, err := time.ParseDuration(executionLimit)
 		if err != nil || execution <= 0 {
 			return errors.New("execution timeout must be positive")
+		}
+		share, err := resourceRunShare(cmd, p, class, queueShare, cpu)
+		if err != nil {
+			return err
 		}
 		// DVA_DEADLINE refuses before admission when invalid or expired, and
 		// otherwise shortens both the admission wait and the execution timeout.
@@ -140,7 +146,7 @@ func newResourceCommand() *cobra.Command {
 				}
 			}
 		}()
-		lease, err := resourceadmission.Acquire(waitCtx, dir, p, digest, class, priority)
+		lease, err := resourceadmission.AcquireShare(waitCtx, dir, p, digest, class, priority, share)
 		cancel()
 		<-waitDone
 		waitDuration := time.Since(started).String()
@@ -163,7 +169,11 @@ func newResourceCommand() *cobra.Command {
 				child.Env = append(child.Env, value)
 			}
 		}
-		child.Env = resourceadmission.CapWorkerEnvironment(append(child.Env, "DVA_RESOURCE_SUPERVISED=1"), p.WorkerLimits[class])
+		workerLimit := p.WorkerLimits[class]
+		if share.Pool == resourceadmission.QueuePool {
+			workerLimit = resourceadmission.QueueWorkerLimit(p, class, share.Cores)
+		}
+		child.Env = resourceadmission.CapWorkerEnvironment(append(child.Env, "DVA_RESOURCE_SUPERVISED=1"), workerLimit)
 		resourceConfigureProcess(child)
 		child.Stdin = cmd.InOrStdin()
 		child.Stdout = cmd.OutOrStdout()
@@ -289,6 +299,8 @@ func newResourceCommand() *cobra.Command {
 	run.Flags().StringVar(&waitLimit, "wait-timeout", "5m", "Maximum admission wait")
 	run.Flags().StringVar(&executionLimit, "execution-timeout", "", "Maximum child execution time")
 	run.Flags().StringVar(&reportPath, "report-file", "", "New private report path")
+	run.Flags().BoolVar(&queueShare, "queue-share", false, "Take the lease in the queue's CPU share, as the host's scheduled runner does; a job larger than the share exits 2 (exceeds_queue_share) before admission")
+	run.Flags().IntVar(&cpu, "cpu", 0, "With --queue-share, the cores the command declares (default: light 1, heavy the whole queue core share)")
 	var statusPolicy string
 	status := &cobra.Command{Use: "status", Short: "Inspect cooperative resource claims", Long: "Read current waiting and running claims. Interrupted active claims remain quarantined for operator review.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		statusPolicy, err := resolveResourcePolicyPath(statusPolicy)
@@ -316,5 +328,42 @@ func newResourceCommand() *cobra.Command {
 	resource.GroupID = "core"
 	return resource
 }
+
+// resourceRunShare validates --queue-share and --cpu after the class is known
+// and returns the lease's share. --cpu means nothing without --queue-share,
+// because a person's run is held to no share. A queue job larger than a share
+// would never be admitted, so it is refused here, before DVA_DEADLINE, the
+// report file or the wait: exit 2 with exceeds_queue_share and which limit.
+func resourceRunShare(cmd *cobra.Command, p resourceadmission.Policy, class string, queueShare bool, cpu int) (resourceadmission.Share, error) {
+	if cmd.Flags().Changed("cpu") {
+		if !queueShare {
+			return resourceadmission.Share{}, errors.New("--cpu applies only with --queue-share")
+		}
+		if cpu < 1 {
+			return resourceadmission.Share{}, errors.New("--cpu must be a positive integer")
+		}
+	}
+	if !queueShare {
+		return resourceadmission.Share{}, nil
+	}
+	cores := resourceadmission.QueueCores(class, cpu)
+	if err := resourceadmission.CheckQueueShare(p, class, cores); err != nil {
+		if _, ok := errors.AsType[*resourceadmission.QueueShareError](err); ok {
+			// resourceChildExit exits silently with its code, so the reason
+			// is printed here in Execute's failure shape: the --json
+			// envelope (with this exit code; the message names the reason
+			// and the limit) and the stderr ERROR line.
+			emitFailureJSONWithExit(err, resourceShareExitCode)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "\nERROR: %v\n", err)
+			return resourceadmission.Share{}, &resourceChildExit{code: resourceShareExitCode, cause: err}
+		}
+		return resourceadmission.Share{}, err
+	}
+	return resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: cores}, nil
+}
+
+// resourceShareExitCode is the exit of a queue job larger than the queue share
+// (dva TASK-638 «몫보다 큰 작업»).
+const resourceShareExitCode = 2
 
 func init() { rootCmd.AddCommand(newResourceCommand()) }

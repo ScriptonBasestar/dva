@@ -415,7 +415,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		Root: loc.root, Top: loc.top, RelPath: loc.rel, CommonDir: loc.commonDir,
 		Head: loc.head, ObjectFormat: loc.objectFormat, UID: os.Getuid(),
 		ConfigPath: configRel, KeyConfigPath: keyConfigRel, EnvFiles: envFiles,
-		Estimate: RequestEstimate{Class: profile.Admission.Class, WaitTimeout: profile.Admission.WaitTimeout, Timeout: profile.Timeout},
+		Estimate: RequestEstimate{Class: profile.Admission.Class, WaitTimeout: profile.Admission.WaitTimeout, Timeout: profile.Timeout, Cores: profile.Admission.DeclaredCores()},
 	}
 	return rec, nil, nil
 }

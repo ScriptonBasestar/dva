@@ -1846,7 +1846,7 @@
               "properties": {
                 "description": { "type": "string" },
                 "kind": { "type": "string" },
-				"admission": { "type": "object", "additionalProperties": false, "required": ["class", "priority", "wait_timeout"], "properties": {"mode": {"enum": ["required", "when-policy-configured"]}, "class": {"enum": ["heavy", "light"]}, "priority": {"enum": ["interactive", "normal", "background"]}, "wait_timeout": {"type": "string", "minLength": 1}} },
+				"admission": { "type": "object", "additionalProperties": false, "required": ["class", "priority", "wait_timeout"], "properties": {"mode": {"enum": ["required", "when-policy-configured"]}, "class": {"enum": ["heavy", "light"]}, "priority": {"enum": ["interactive", "normal", "background"]}, "wait_timeout": {"type": "string", "minLength": 1}, "cores": {"type": "integer", "minimum": 1, "description": "Cores the profile declares for the queue CPU share (default: light 1, heavy the whole share)"}} },
                 "fresh": { "type": "boolean", "description": "Disable step result reuse and export DVA_CI_FRESH=1" },
                 "timeout": { "type": "string", "description": "Positive Go duration for the whole profile" },
                 "warn_after": { "type": "string", "description": "Positive Go duration after which the profile warns" },

@@ -492,13 +492,18 @@ func emitFailureJSON(message string) { emitFailureJSONFor(errors.New(message)) }
 // consumer that never looks for `.error.code` sees no change at all; one that
 // does can branch on a frozen identifier instead of matching prose that is
 // allowed to be reworded.
-func emitFailureJSONFor(err error) {
+func emitFailureJSONFor(err error) { emitFailureJSONWithExit(err, 1) }
+
+// emitFailureJSONWithExit is emitFailureJSONFor for a failure that exits with
+// a code other than 1 (a `dva resource run --queue-share` job larger than the
+// queue share exits 2), so `.error.exit_code` stays the process's exit code.
+func emitFailureJSONWithExit(err error, exitCode int) {
 	if !jsonOutput || output.StdoutHasDocument() {
 		return
 	}
 	envelope := map[string]any{
 		"message":   err.Error(),
-		"exit_code": 1,
+		"exit_code": exitCode,
 	}
 	if code := errorCode(err); code != "" {
 		envelope["code"] = code

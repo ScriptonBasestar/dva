@@ -24,6 +24,10 @@ type entry struct {
 	Boot          string `json:",omitempty"`
 	PGIDs         []int  `json:",omitempty"`
 	Launching     int    `json:",omitempty"`
+	// Pool and Cores place the claim in the queue's CPU share (Share);
+	// absent on ordinary claims and on claims written by older dva versions.
+	Pool  string `json:",omitempty"`
+	Cores int    `json:",omitempty"`
 }
 type Lease struct {
 	dir, id string
@@ -170,11 +174,24 @@ func readEntries(dir string) ([]entry, error) {
 
 // Acquire registers a cooperative request. Interrupted active requests remain
 // recorded and consume capacity until independently resolved by an operator.
-func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority string) (lease *Lease, retErr error) {
+func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority string) (*Lease, error) {
+	return AcquireShare(ctx, dir, p, digest, class, priority, Share{})
+}
+
+// AcquireShare is Acquire for a lease placed in a pool. A queue-pool lease is
+// admitted only while the running queue-pool claims plus itself stay within
+// QueueCoreShare cores and QueuePointShare points, on top of the policy's
+// capacity, max_running and max_heavy. A queue job that can never fit is
+// refused with *QueueShareError before anything is written.
+func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, priority string, share Share) (lease *Lease, retErr error) {
 	weight := p.Weights[class]
 	if weight < 1 {
 		return nil, errors.New("unknown resource class")
 	}
+	if err := share.check(p, class); err != nil {
+		return nil, err
+	}
+	coreShare, pointShare := QueueCoreShare(), QueuePointShare(p)
 	rank := map[string]int{"background": 0, "normal": 1, "interactive": 2}
 	if _, ok := rank[priority]; !ok {
 		return nil, errors.New("unknown resource priority")
@@ -221,7 +238,7 @@ func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority 
 			}
 		}
 	}()
-	request := entry{ID: id, Policy: digest, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC()}
+	request := entry{ID: id, Policy: digest, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
 	for {
 		admitted := false
 		err = locked(ctx, filepath.Join(dir, "state.lock"), func() error {
@@ -285,9 +302,14 @@ func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority 
 			pick := func(excluded map[string]bool) (string, error) {
 				var waiting []entry
 				used, running, heavy := 0, 0, 0
+				// The queue pool's running cores and points (Share).
+				queueCores, queuePoints := 0, 0
 				for _, e := range entries {
 					if excluded[e.ID] {
 						continue
+					}
+					if e.Pool == QueuePool && e.Cores < 1 {
+						return "", errors.New("invalid queue resource cores")
 					}
 					switch e.State {
 					case "running":
@@ -299,6 +321,10 @@ func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority 
 						running++
 						if e.Class == "heavy" {
 							heavy++
+						}
+						if e.Pool == QueuePool {
+							queueCores += e.Cores
+							queuePoints += w
 						}
 					case "waiting":
 						if _, ok := rank[e.Priority]; !ok || e.QueuedAt.IsZero() {
@@ -337,6 +363,12 @@ func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority 
 					w := p.Weights[candidate.Class]
 					if w < 1 {
 						return "", errors.New("invalid waiting resource class")
+					}
+					// A queue claim the share cannot take now waits without
+					// blocking others, and reserves nothing: the aged-heavy
+					// reservation below is for global capacity only.
+					if candidate.Pool == QueuePool && (queueCores+candidate.Cores > coreShare || queuePoints+w > pointShare) {
+						continue
 					}
 					// Reserve free capacity for an aged heavy request when only
 					// other work's capacity prevents it from starting. A heavy

@@ -108,12 +108,17 @@ type RequestEnvFile struct {
 }
 
 // RequestEstimate is the request-time estimate of the profile's admission
-// class, admission wait and execution limit, read from the working-copy config.
-// The drain uses it only to filter candidates; it re-reads the head config.
+// class, admission wait, execution limit and declared cores, read from the
+// working-copy config. The drain uses it only to filter candidates; it re-reads
+// the head config.
 type RequestEstimate struct {
 	Class       string `json:"class,omitempty"`
 	WaitTimeout string `json:"wait_timeout,omitempty"`
 	Timeout     string `json:"timeout,omitempty"`
+	// Cores is admission.cores as declared, absent when the profile keeps
+	// the class default (resourceadmission.QueueCores resolves it on the
+	// drain's host).
+	Cores int `json:"cores,omitempty"`
 }
 
 // DrainAttempt is one drain decision about the request.

@@ -355,8 +355,9 @@ func fillCommandDescriptions(command *cobra.Command, entry ManifestCmd) Manifest
 func buildManifest(c *config.Config) *Manifest {
 	m := &Manifest{
 		DvaVersion: config.Version,
-		// Schema 1.13 adds the optional profile admission mode.
-		SchemaVersion:     "1.13",
+		// Schema 1.13 adds the optional profile admission mode; 1.14 adds the
+		// optional admission cores (dva TASK-638).
+		SchemaVersion:     "1.14",
 		GeneratedAt:       time.Now().Format(time.RFC3339),
 		ConfigFile:        c.FilePath(),
 		ProjectDir:        c.FileDir(),

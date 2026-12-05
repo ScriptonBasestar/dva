@@ -96,7 +96,8 @@ drain은 commit의 설정으로 실행하므로, 요청자가 읽은 설정 파�
 
 레코드는 요청 키, 프로필, subproject, fresh, root, 작업 트리 꼭대기와 그 안 상대 경로, Git common
 dir, commit, 설정 경로, `env_file` 목록, 추정치(admission class, `wait_timeout`, 프로필
-`timeout`), 상태, 시도 횟수, drain 기록을 담는다. 추정치의 코어 수는 아직 없다(dva TASK-638).
+`timeout`, 선언한 `admission.cores`), 상태, 시도 횟수, drain 기록을 담는다. 코어 수를 선언하지
+않은 프로필은 추정치에 `cores`가 없고 class 기본값을 쓴다([대기열 몫](ci-resource-admission.md#대기열-몫)).
 
 ### 레코드 복구
 

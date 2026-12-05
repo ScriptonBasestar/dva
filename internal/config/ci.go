@@ -61,6 +61,19 @@ type CIAdmission struct {
 	Class       string `yaml:"class" json:"class"`
 	Priority    string `yaml:"priority" json:"priority"`
 	WaitTimeout string `yaml:"wait_timeout" json:"wait_timeout"`
+	// Cores is the optional core count the profile declares for the queue's
+	// CPU share (dva TASK-638): a cooperative classification, not a CPU
+	// limit. nil keeps the class default (light 1, heavy the whole share)
+	// and the profile's earlier serialized shape.
+	Cores *int `yaml:"cores,omitempty" json:"cores,omitempty"`
+}
+
+// DeclaredCores is the declared admission.cores, or 0 when absent.
+func (a *CIAdmission) DeclaredCores() int {
+	if a == nil || a.Cores == nil {
+		return 0
+	}
+	return *a.Cores
 }
 
 // FailFastEnabled preserves the established cancellation behavior unless a
@@ -153,6 +166,9 @@ func validateCIProfile(name string, profile CIProfile) error {
 		}
 		if a.Class != "heavy" && a.Class != "light" {
 			return fmt.Errorf("ci profile %q: admission class must be heavy or light", name)
+		}
+		if a.Cores != nil && *a.Cores < 1 {
+			return fmt.Errorf("ci profile %q: admission.cores must be a positive integer", name)
 		}
 		if a.Priority != "interactive" && a.Priority != "normal" && a.Priority != "background" {
 			return fmt.Errorf("ci profile %q: invalid admission priority", name)

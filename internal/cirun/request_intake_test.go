@@ -120,6 +120,19 @@ func wantRefusal(t *testing.T, res IntakeResult, reason string) {
 	}
 }
 
+// The estimate carries admission.cores as declared, and nothing when the
+// profile keeps the class default (dva TASK-638).
+func TestSubmitQueueRequestEstimateCores(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	if res := f.submit(t, IntakeRequest{CheckDirty: true}); res.Record == nil || res.Record.Estimate.Cores != 0 {
+		t.Fatalf("estimate without cores = %+v", res)
+	}
+	declared := newIntakeFixture(t, map[string]string{config.FileName: strings.Replace(intakeConfig, "wait_timeout: 10s", "wait_timeout: 10s\n        cores: 3", 1)})
+	if res := declared.submit(t, IntakeRequest{CheckDirty: true}); res.Record == nil || res.Record.Estimate.Cores != 3 {
+		t.Fatalf("estimate with cores 3 = %+v", res)
+	}
+}
+
 func TestSubmitQueueRequestRecordsDedupsAndReruns(t *testing.T) {
 	f := newIntakeFixture(t, nil)
 	first := f.submit(t, IntakeRequest{CheckDirty: true})

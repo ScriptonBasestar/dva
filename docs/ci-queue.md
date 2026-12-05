@@ -23,54 +23,14 @@
 
 ## 실행 창 (schedule)
 
-devenv ADR-0013의 시간대별 실행 규칙을 담은 JSON 파일이다. 자원 정책 파일과 같은 검사를
-거친다(절대 경로, symlink 아님, 현재 사용자 소유 일반 파일, 64KiB 이하). 모르는 필드나
-값이 둘 이상이면 거부한다.
+devenv ADR-0013의 시간대별 실행 규칙을 담은 JSON 파일이다. 형식, 시작 판정 표, 유효 한도
+(admission `wait_timeout` + 프로필 `timeout` + `grace`)와 7일 안 heavy 거부는
+[실행 창](ci-queue-schedule.md)을 본다. light 요청은 `focus` 창에서도 시작하고, 보류된 요청은
+30초마다, root 차례를 받은 직후에도 한 번 더 판정한다.
 
-```json
-{
-  "version": 1,
-  "timezone": "Asia/Seoul",
-  "windows": [
-    {"start": "02:00", "end": "08:00", "mode": "open"},
-    {"start": "08:00", "end": "09:00", "mode": "load"},
-    {"start": "09:00", "end": "16:00", "mode": "focus"},
-    {"start": "16:00", "end": "02:00", "mode": "load"}
-  ],
-  "load": {"max_load5_per_cpu": 0.25, "max_swap_used_bytes": 8589934592},
-  "grace": "5s",
-  "min_wait": "1m",
-  "try_wait": "30s",
-  "retry_interval": "1m",
-  "watchdog_interval": "10s",
-  "retention": "168h",
-  "max_attempts": 3
-}
-```
-
-- 창은 하루의 모든 분을 정확히 한 번 덮어야 하고 `focus` 창이 하나 이상 있어야 한다. 시작은
-  포함, 끝은 제외이며 끝이 시작보다 이르면 다음 날로 이어진다. 시간대 데이터는 바이너리에
-  들어 있다. 일광 절약 시간에 두 번 오는 시각은 앞의 것, 건너뛰는 시각은 건너뛴 구간의 끝이다.
-- `grace`는 2.75s 이상, `watchdog_interval`은 30s 이하, `try_wait`는 자원 정책
-  `aging_interval`보다 2s 이상 짧아야 한다. `min_wait`·`retry_interval`·`retention`·
-  `max_attempts`는 비동기 대기열이 쓰지만 여기서도 같이 검사해 두 경로가 같은 파일만 받는다.
-
-시작 판정(시작 시점에만 본다):
-
-| 조건 | 결과 |
-|------|------|
-| heavy 요청이 `focus` 창 안 | 보류 |
-| heavy 요청의 지금 + 유효 한도가 다음 `focus` 시작을 넘음 | 보류 |
-| 호스트 부하를 읽을 수 없음 | 보류 |
-| swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류 |
-| `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` (모든 class) | 보류 |
-| 그 밖 | 시작 |
-
-유효 한도는 admission `wait_timeout` + 프로필 `timeout` + `grace`다. heavy 요청은 지금부터
-max(`--wait`, 7일) 안의 어느 시작 시각에서도 다음 `focus` 창 전까지 유효 한도를 채울 수 없으면
-기다리지 않고 바로 거부한다. 이미 시작된 비-`focus` 구간은 지금부터 센다. 시간은 실제 시간이라
-일광 절약 시간이 끝나는 밤은 한 시간 길다. 오류는 "cannot start before its wait ends"다. light 요청은 `focus` 창에서도 시작한다. 보류된 요청은 30초마다 다시 판정하며, root 차례를 받은 직후에도 한 번 더
-판정한다.
+호스트의 예약 실행기는 같은 판정을 `dva ci queue window --class <class> --wait-timeout <기간>
+--execution-timeout <기간>`으로 묻는다. 읽기 전용이며 시작 가능 0, 보류 6, 설정·인자 오류 2로
+끝난다([창 질의](ci-queue-schedule.md#창-질의-dva-ci-queue-window)).
 
 ## 같은 요청의 공유 (single-flight)
 

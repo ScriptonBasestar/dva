@@ -16,6 +16,14 @@ All notable changes to DVA are documented here.
   TASK-637).
 - `dva ci queue list [--all]`과 `dva ci queue show <요청 ID>`는 요청 레코드만 읽어 보입니다. 없는 ID는
   `unknown_request`(2), 저장소 오류는 5로 끝납니다.
+- `dva ci queue window --class <class> --wait-timeout <기간> --execution-timeout <기간>`은 호스트
+  예약 실행기에게 지금 시작해도 되는지 실행 창으로 답합니다. 읽기 전용이며 시작 가능 0, 보류 6,
+  설정·인자 오류 2로 끝납니다([실행 창과 창 질의](docs/ci-queue-schedule.md), TASK-638).
+- `dva resource run --queue-share [--cpu <코어>]`는 대기열의 CPU 몫(`QueueCoreShare` 코어,
+  `QueuePointShare` 점수) 안에서 lease를 잡고 자식 worker를 코어 수로 제한합니다. 몫보다 큰 작업은
+  `exceeds_queue_share`로 2를 내고 시작하지 않습니다. 몫 참가는 같은 버전의 dva끼리만 지켜집니다.
+- CI 프로필 `admission.cores`(양의 정수, 선택)로 코어 수를 선언합니다
+  ([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
 
 ### Changed
 
@@ -30,6 +38,10 @@ All notable changes to DVA are documented here.
   실행하십시오. `--schedule`은 `--queue --wait`에만 씁니다.
 - 읽지 못하는 요청 레코드로 생긴 저장소 오류(5)는 그 파일 경로와 복구 방법을 적습니다
   ([레코드 복구](docs/ci-queue-requests.md#레코드-복구)).
+- `dva manifest`의 `schema_version`은 1.14입니다. 프로필 `admission`에 선언한 `cores`가 manifest와
+  `--dry-run` 출력에 보이고, 비동기 요청 레코드의 추정치에도 `cores`가 남습니다.
+- `dva resource status`는 `--queue-share` claim에 `pool`·`cores`를 보입니다. 다른 claim의 출력은
+  그대로입니다.
 
 ## [0.5.3] - 2026-12-05
 
