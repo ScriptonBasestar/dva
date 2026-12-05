@@ -5,6 +5,8 @@ All notable changes to DVA are documented here.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-05
+
 ### Added
 
 - `dva ci <profile> --queue --wait <max>`는 실행 창이 열리고 root가 빌 때까지 최대 `<max>` 동안
