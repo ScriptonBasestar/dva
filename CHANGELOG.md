@@ -13,6 +13,8 @@ All notable changes to DVA are documented here.
   단계 `timeout`을 먼저 써서, 명령이 제때 끝나도 부하가 큰 호스트에서는 `timed_out`이 될 수
   있었습니다. 준비 작업에 따로 상한을 두지 않으므로 그 시간은 프로필 제한 안에서만 늘어납니다
   (ISSUE-628).
+- `condition.timeout`이 단계 `timeout`보다 길어도 이제 설정 검증을 통과합니다. 두 값은 서로 다른
+  명령을 제한하므로 비교하지 않고, 각각 프로필 `timeout`만 넘지 않으면 됩니다 (ISSUE-628).
 
 ### Fixed
 

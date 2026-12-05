@@ -33,7 +33,7 @@ func TestConditionSelectionStrict(t *testing.T) {
 
 func TestConditionSkipBlocksDependentsAndReportsNoApplicableSteps(t *testing.T) {
 	root, step := reuseFixture(t)
-	step.Condition = &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "1s"}
+	step.Condition = &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "5s"}
 	step.Reuse.Probes = []string{"exit 44"}
 	dependent := config.CIStep{Name: "dependent", Run: "exit 77", DependsOn: []string{"unit"}}
 	state := t.TempDir()
@@ -59,7 +59,7 @@ func TestConditionSkipBlocksDependentsAndReportsNoApplicableSteps(t *testing.T) 
 
 func TestConditionTrueUsesReuseAndFreshStillEvaluates(t *testing.T) {
 	root, step := reuseFixture(t)
-	step.Condition = &config.CICondition{Run: `printf '{"selected":true}'`, Timeout: "1s"}
+	step.Condition = &config.CICondition{Run: `printf '{"selected":true}'`, Timeout: "5s"}
 	state := t.TempDir()
 	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(step)}
 	for _, disposition := range []string{"executed", "reused", "bypassed"} {
@@ -76,7 +76,7 @@ func TestConditionFalseOverridesLiveReuse(t *testing.T) {
 	probeFile := filepath.Join(t.TempDir(), "probe")
 	step.Run = "printf x >> artifact"
 	step.Reuse.Probes = []string{"printf x >> " + shellQuote(probeFile)}
-	step.Condition = &config.CICondition{Run: `printf '{"selected":true}'`, Timeout: "1s"}
+	step.Condition = &config.CICondition{Run: `printf '{"selected":true}'`, Timeout: "5s"}
 	state := t.TempDir()
 	opts := Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(step)}
 	first, err := Run(context.Background(), opts)
@@ -90,7 +90,7 @@ func TestConditionFalseOverridesLiveReuse(t *testing.T) {
 	if err := os.Remove(probeFile); err != nil {
 		t.Fatal(err)
 	}
-	step.Condition = &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "1s"}
+	step.Condition = &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "5s"}
 	opts.Profile = profile(step)
 	second, err := Run(context.Background(), opts)
 	if err != nil || second.Status != "skipped" || second.Steps[0].Reuse != nil {
@@ -107,7 +107,7 @@ func TestConditionFalseOverridesLiveReuse(t *testing.T) {
 
 func TestConditionDoesNotRunAfterFailedPrerequisite(t *testing.T) {
 	root, step := reuseFixture(t)
-	step.Condition = &config.CICondition{Run: `touch condition-ran; printf '{"selected":true}'`, Timeout: "1s"}
+	step.Condition = &config.CICondition{Run: `touch condition-ran; printf '{"selected":true}'`, Timeout: "5s"}
 	step.DependsOn = []string{"prerequisite"}
 	no := false
 	p := profile(config.CIStep{Name: "prerequisite", Run: "exit 7"}, step)
@@ -126,7 +126,7 @@ func TestConditionOutputNeverAppearsInPersistentLogOrReceipt(t *testing.T) {
 	root, _ := reuseFixture(t)
 	state := t.TempDir()
 	step := config.CIStep{Name: "unit", Run: "exit 77", Condition: &config.CICondition{
-		Run: `printf '{"selected":false,"extra":"stdout-canary"}'; printf stderr-canary >&2`, Timeout: "1s"}}
+		Run: `printf '{"selected":false,"extra":"stdout-canary"}'; printf stderr-canary >&2`, Timeout: "5s"}}
 	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(step)})
 	if err == nil {
 		t.Fatalf("malformed condition accepted: %+v", r)
@@ -163,7 +163,7 @@ func TestConditionUsesStepEnvironmentAndWorkdir(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "sub"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	step := config.CIStep{Name: "unit", Workdir: "sub", Environment: map[string]string{"SELECT_VALUE": "yes"}, Condition: &config.CICondition{Run: `test "$SELECT_VALUE" = yes && test "${PWD##*/}" = sub && printf '{"selected":true}'`, Timeout: "1s"}}
+	step := config.CIStep{Name: "unit", Workdir: "sub", Environment: map[string]string{"SELECT_VALUE": "yes"}, Condition: &config.CICondition{Run: `test "$SELECT_VALUE" = yes && test "${PWD##*/}" = sub && printf '{"selected":true}'`, Timeout: "5s"}}
 	selected, err := runCondition(context.Background(), root, step, os.Environ(), 1)
 	if err != nil || !selected {
 		t.Fatalf("selected=%v err=%v", selected, err)
@@ -176,7 +176,7 @@ func TestConditionCanonicalizesRootAndRejectsEscapingWorkdir(t *testing.T) {
 	if err := os.Symlink(root, alias); err != nil {
 		t.Fatal(err)
 	}
-	step := config.CIStep{Name: "unit", Run: "true", Condition: &config.CICondition{Run: `printf '{"selected":true}'`, Timeout: "1s"}}
+	step := config.CIStep{Name: "unit", Run: "true", Condition: &config.CICondition{Run: `printf '{"selected":true}'`, Timeout: "5s"}}
 	selected, err := runCondition(context.Background(), alias, step, os.Environ(), 1)
 	if err != nil || !selected {
 		t.Fatalf("canonical root: selected=%v err=%v", selected, err)

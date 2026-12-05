@@ -93,7 +93,7 @@ func TestOutputObservationAbsentForSkippedReusedAndOCI(t *testing.T) {
 	if err != nil || second.Steps[0].Reuse == nil || second.Steps[0].Reuse.Disposition != "reused" || second.Steps[0].OutputObservation != nil {
 		t.Fatalf("reused=%+v err=%v", second, err)
 	}
-	step.Condition = &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "1s"}
+	step.Condition = &config.CICondition{Run: `printf '{"selected":false}'`, Timeout: "5s"}
 	opts.Profile = profile(step)
 	skipped, err := Run(context.Background(), opts)
 	if err != nil || skipped.Steps[0].OutputObservation != nil {
