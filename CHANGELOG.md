@@ -82,6 +82,12 @@ All notable changes to DVA are documented here.
   있었습니다. 준비 작업에 따로 상한을 두지 않으므로 그 시간은 프로필 제한 안에서만 늘어납니다
   (ISSUE-628).
 
+### Fixed
+
+- 재사용 단계의 실행 후 입력 검증이 프로필·호출자 기한이나 취소로 중단되면 이제 `timed_out` 또는
+  `canceled`로 보고합니다. 전에는 입력이 바뀐 것처럼 재사용 무결성 실패(`failed`)로
+  보고했습니다 (ISSUE-628).
+
 ## [0.5.3] - 2026-12-05
 
 ### Added

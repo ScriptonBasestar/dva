@@ -87,6 +87,11 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		return reusePreparationFailure(ctx, r, err)
 	}
 	after, err := reuseFor(ctx, root, step, actualEnv)
+	if err != nil && ctx.Err() != nil {
+		// The profile or caller deadline, or cancellation, stopped the verification: that is
+		// a timeout or cancellation, not evidence that the inputs changed.
+		return reusePreparationFailure(ctx, r, fmt.Errorf("ci step %q verify reuse inputs: %w", step.Name, err))
+	}
 	if err != nil {
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q verify reuse inputs: %w", step.Name, err)})
 	}

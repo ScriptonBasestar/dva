@@ -194,7 +194,7 @@ func TestConditionCanonicalizesRootAndRejectsEscapingWorkdir(t *testing.T) {
 	}
 }
 
-func TestConditionConsumesStepDeadline(t *testing.T) {
+func TestConditionedStepCommandStillTimesOut(t *testing.T) {
 	root := t.TempDir()
 	step := config.CIStep{Name: "unit", Run: "sleep 2", Timeout: "150ms", Condition: &config.CICondition{Run: `sleep 0.08; printf '{"selected":true}'`, Timeout: "120ms"}}
 	started := time.Now()
