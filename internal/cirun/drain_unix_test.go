@@ -204,7 +204,8 @@ func TestDrainDryRunChangesNothing(t *testing.T) {
 
 // A drain runs the request under its own queue lease with HeldLease, records
 // the result and the request observation, removes the tree and offers its
-// receipt on the flight record.
+// receipt on the flight record. The record's lease claim is the current
+// attempt's, so a finished request holds none.
 func TestDrainRunsTheRequestWithAHeldLease(t *testing.T) {
 	d := newDrainFixture(t)
 	d.stubRun(t, "succeeded", false)
@@ -226,7 +227,7 @@ func TestDrainRunsTheRequestWithAHeldLease(t *testing.T) {
 		t.Fatalf("step DVA_RESOURCE_POLICY = %q (set %v), want the drain's policy %s", got, ok, d.opts.PolicyPath)
 	}
 	rec := d.record(t)
-	if rec.State != RequestPass || rec.Attempts != 1 || rec.Receipt == "" || rec.LeaseClaim == "" {
+	if rec.State != RequestPass || rec.Attempts != 1 || rec.Receipt == "" || rec.LeaseClaim != "" {
 		t.Fatalf("record = %+v", rec)
 	}
 	for _, e := range d.treeEntries(t) {
@@ -318,8 +319,9 @@ func TestDrainHoldsAKeyASynchronousLeaderHolds(t *testing.T) {
 	}
 }
 
-// A quarantine that blocks admission returns the request to pending and
-// stops the drain with exit 3.
+// A quarantine that blocks admission returns the request to pending, with
+// the reason on its drain attempt like every revert, and stops the drain
+// with exit 3.
 func TestDrainQuarantineBlockedStops(t *testing.T) {
 	d := newDrainFixture(t)
 	d.stubRun(t, "succeeded", false)
@@ -330,7 +332,7 @@ func TestDrainQuarantineBlockedStops(t *testing.T) {
 	if doc.State != DrainQuarantineBlocked || doc.ExitCode != 3 || d.runCalls != 0 {
 		t.Fatalf("document = %+v", doc)
 	}
-	if rec := d.record(t); rec.State != RequestPending || rec.Reason != ReasonQuarantineBlocked {
+	if rec, last := d.lastAttempt(t); rec.State != RequestPending || rec.Attempts != 0 || rec.LeaseClaim != "" || last.Reason != ReasonQuarantineBlocked {
 		t.Fatalf("record = %+v", rec)
 	}
 }

@@ -237,16 +237,17 @@ drain 이 lease 를 직접 잡는다(`resourceadmission.Acquire` 의 TASK-638 «
 receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료가 MON-007 이 세는 `timed_out` 입장 기록과
 섞이지 않는다.
 
-- 꺼내지 않는 프로필: OCI 단계나 `child_ci` 단계가 있는 프로필은 `skipped`(이유 `unsupported_admission`)다.
-  지금 DVA 는 이 프로필에 admission 선언을 거절하므로(`validateCIProfile`) 보통 요청 때 `admission_required`
-  로 먼저 걸린다. 이 줄은 head 설정이 다를 때를 닫는다.
+- 꺼내지 않는 프로필: OCI 단계나 `child_ci` 단계가 있는 프로필에 `admission` 을 함께 쓰면 설정을 읽는
+  단계(`validateCIProfile`, `internal/config/ci.go`)가 거절하므로 `config_error` 로 `skipped` 다. drain 도
+  head 설정을 같은 검사로 읽으니 따로 이유를 두지 않는다. `admission` 이 없으면 `admission_required` 가
+  먼저다.
   - 컨테이너는 docker 데몬 안에 살고(`internal/cirun/ociexec/docker.go`), `child_ci` 자식의 단계는 새 프로세스
     그룹에서 돌아(`procgroup.Start`) lease 에 프로세스 증거가 남지 않는다. 그래서 drain 이 죽으면 claim 이
     자동으로 풀리는데 실행은 남는다. 이 프로필을 대기열에 넣으려면 먼저 lease 에 그 증거를 남기는 일이 따로
     필요하다.
   - 이 제외가 닫지 못하는 틈이 있다. 보통 단계가 admission·`host_slot` 없는 `dva ci` 를 부르면 그 자식의
     단계도 새 프로세스 그룹이라 lease 에 남지 않는다. 지금의 프로필 입장도 같은 한계다.
-- class 는 프로필 `admission.class` 다(`internal/config/ci.go:154`, `heavy`·`light`). `host_slot` 단계는
+- class 는 프로필 `admission.class` 다(`internal/config/ci.go:61`, `heavy`·`light`). `host_slot` 단계는
   `admission` 과 함께 쓸 수 없어 설정을 읽는 단계에서 `config_error` 로 `skipped` 다(ISSUE-626,
   `internal/config/ci.go` 의 `profile admission and host_slot cannot be combined`). `admission` 이 없으면
   `admission_required` 가 먼저다. 그래서 drain 이 실행하는 프로필에는 `host_slot` 단계가 없다.
@@ -300,7 +301,7 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
   cannot run host_slot step» 으로 거절한다.
 - 단계 안에서 부른 `dva ci`·`dva resource run` 이 admission 이나 `host_slot` 을 쓰면 지금의 바깥 lease 아래와
   같이 거절되어 `fail` 이 된다. 거절 문구는 «nested resource admission is unsupported»
-  (`internal/cirun/cirun.go:98`, `dva resource run` 은 `internal/cli/resource.go:61`)와 «nested
+  (`internal/cirun/cirun.go:108`, `dva resource run` 은 `internal/cli/resource.go:63`)와 «nested
   host_slot resource admission is unsupported»(`internal/cirun/host_slot_bridge.go:51`·`:61`)다.
   단계 안의 `dva ci --queue` 는 TASK-637 «입구» 의 2 가 거절한다. 단계 단위 입장과
   양보(`dev/claude/mbp/fix/step-granular-admission`)가
@@ -421,7 +422,7 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
 - [ ] 대기열 lease(drain, `QueueShare` 동기 leader, `dva resource run --queue-share`)는 `running` 인 대기열 lease 의 코어 수 합 + 자기 코어 수 ≤ ⌊논리 CPU / 2⌋(최소 1)이고 class 무게 합 + 자기 class 무게 ≤ ⌊`capacity` / 2⌋ 일 때만 입장하고, 기존 `capacity`·`max_running`·`max_heavy` 판정도 그대로 받으며, 몫에 막혀 기다리는 항목은 뒤의 항목을 막지 않고, 사람의 light 입장은 점수 몫 때문에 막히지 않으며(heavy 자리는 `max_heavy` 1 이라 보장하지 않음), 코어 수는 `admission.cores`·`--cpu` 이거나 없으면 light 1·heavy 코어 몫 전체이며, `--cpu` 는 `--queue-share` 없이 거절되고, 어느 몫보다 큰 작업은 `exceeds_queue_share` 이며, 대기열 lease 의 worker 총량은 코어 수를 넘지 않고, 옛 dva 가 새 대기 항목을 읽는다 | verify: human — 입장 시험의 결과를 확인한다
 - [ ] `HeldLease` 실행은 프로필 입장을 하지 않고 `host_slot` 단계를 거절하며, 영수증에 `request` 와 `held` 입장을 남긴다 | verify: human — drain 실행 영수증 1건과 시험 결과를 확인한다
 - [ ] `HeldLease` 실행의 단계 프로세스 그룹이 lease 에 증거로 남고 worker 총량이 적용되며, 정리 미확인이면 drain 이 lease 를 quarantine 하고 작업 트리를 남긴다(신호로 멈출 때도) | verify: human — 정리 미확인 시험과 lease 상태를 확인한다
-- [ ] head 설정에 `admission` 블록이 없으면 `admission_required`, OCI·`child_ci` 프로필은 `unsupported_admission`, `admission` 과 `host_slot` 을 함께 쓴 프로필은 `config_error` 로 `skipped` 다 | verify: human — 프로필 분류 시험의 결과를 확인한다
+- [ ] head 설정에 `admission` 블록이 없으면 `admission_required`, `admission` 과 OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필은 `config_error` 로 `skipped` 다 | verify: human — 프로필 분류 시험의 결과를 확인한다
 - [ ] claim ID 가 실행 전에 레코드와 짝 파일에 남고, 이전 drain 의 흔적 정리가 짝 파일의 claim 상태에 따라 작업 트리를 지우거나 남기며, 남긴 경로의 요청은 `pending` 그대로다(레코드가 지워진 뒤에도) | verify: human — 충돌 복구 시험의 결과를 확인한다
 - [ ] 죽은 drain 이 남긴 작업 트리 등록과 반쯤 만든 트리(짝 파일 쓰기 뒤, `worktree add` 중·뒤), git 이 지우지 못하는 트리(claim 이 비었거나 `Ended` 이거나 놓여 없는 것, 읽기 전용 디렉터리 포함)가 다음 요청을 `skipped` 로 만들거나 `pending` 에 묶지 않고, 남긴 경로의 요청은 `worktree_retained` 를 기록하고 drain 은 `worktree_retained`(3)로 멈추며, `workload_state` `unknown` 으로 복구된 claim 의 트리와 영수증을 읽지 못한 트리는 지우지 않되 스윕이 놓은 claim(기계 증거 영수증)·운영자 `recover`(`RecoveryEvidence`) 영수증이나 영수증 없는 claim 의 트리는 지우고, 영수증의 `schema` 가 다르거나 64 KiB 를 넘으면 남기고, `--dry-run` 은 실제 실행이 남길 경로만 `retained` 에, 그에 따른 `stop_reason` 을 읽기만 해서 보이고, 남은 `<h>.claim.tmp` 가 다음 짝 파일 쓰기를 막지 않고, 3 에서 남기거나 이 drain 이 지우지 못하고 남기거나 4.0 에서 건너뛴 뒤 0 으로 멈출 상태는 `worktree_retained` 와 `stop_reason`·`retained` 가 되되 이 drain 의 quarantine 으로 일부러 남긴 트리만 있으면 `self_quarantined` 그대로이며, 꼴이 틀린 claim ID 와 이름이 다른 항목은 지우지 않고 남은 `<h>.claim.tmp` 는 지우며, 실패한 `add`·`skipped` 의 트리는 다음 후보 전에 지워지고, `list` 는 요청마다 마지막 시도 이유를 보이고, `docs/ci-resource-recovery.md` 가 남긴 트리를 지우는 운영자 절차를 적으며, `worktree add` 의 일시 실패는 시도 횟수 안의 `unknown` 이다 | verify: human — 충돌 복구 시험의 결과를 확인한다
 - [ ] drain 작업 트리 경로는 공통 디렉터리로 정해지고, sparse-checkout 이 켜진 작업 트리는 `sparse_checkout` 으로 `skipped` 이며, LFS 내용을 받지 못한 `add` 는 `worktree_add_failed` 다 | verify: human — 단위 시험의 사례와 실행 기록을 확인한다

@@ -56,11 +56,12 @@ func skipWith(reason string, err error) *drainSkip { return &drainSkip{Reason: r
 // `dva ci` does, without the package-global config, DVA_FILE or a change of
 // the working directory. The checks run in one order, so a request that two
 // rules refuse always carries the first: config_error finding the file,
-// config_drift, config_error loading it, admission_required,
-// unsupported_admission, config_outside_head, submodules,
-// env_file_drift, exceeds_queue_share. The returned
-// estimate is set once the profile declares admission, skipped or not, so the
-// record keeps the head's values for the next filter.
+// config_drift, config_error loading it (which covers a profile that pairs
+// admission with an OCI, child_ci or host_slot step), admission_required,
+// config_outside_head, submodules, env_file_drift, exceeds_queue_share. The
+// returned estimate is nil until the admission block is read and set on
+// every return after it, skipped or not, so the record keeps the head's
+// values for the next filter.
 func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, policy resourceadmission.Policy) (drainConfig, *RequestEstimate, *drainSkip) {
 	var dc drainConfig
 	top, err := filepath.EvalSymlinks(wt)
@@ -98,11 +99,6 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 	limits, err := estimateLimits(*estimate)
 	if err != nil {
 		return dc, estimate, skipWith(ReasonConfigError, err)
-	}
-	for _, step := range profile.Steps {
-		if step.OCI != nil || step.ChildCI != "" {
-			return dc, estimate, skipWith(ReasonUnsupported, fmt.Errorf("step %q runs outside the lease's process evidence (oci or child_ci)", step.Name))
-		}
 	}
 	if err := configInsideTop(top, file, c.Modules); err != nil {
 		return dc, estimate, skipWith(ReasonConfigOutsideHead, err)

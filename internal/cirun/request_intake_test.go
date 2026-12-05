@@ -63,7 +63,7 @@ func newIntakeFixture(t *testing.T, files map[string]string) intakeFixture {
 		files["src/input"] = "one\n"
 	}
 	for name, data := range files {
-		writeIntakeFile(t, filepath.Join(root, name), data)
+		writeTreeFile(t, filepath.Join(root, name), data)
 	}
 	commitIntakeFixture(t, root, "init")
 	return intakeFixture{root: root, store: RequestStore{Dir: filepath.Join(t.TempDir(), "requests")}}
@@ -75,6 +75,19 @@ func writeIntakeFile(t *testing.T, path, data string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeTreeFile writes a committed fixture file with the mode git checkout
+// gives it (0666 under the umask): the input fingerprint hashes the mode, so
+// a requester tree and a drain work tree of the same commit must agree.
+func writeTreeFile(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o666); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -392,7 +405,10 @@ func TestSubmitQueueRequestModuleInputs(t *testing.T) {
 	if err := runGit(untracked.root, "rm", "-q", "--cached", filepath.ToSlash(modulePath)); err != nil {
 		t.Fatalf("git rm --cached: %v", err)
 	}
-	commitIntakeFixture(t, untracked.root, "untrack the module")
+	// commitIntakeFixture adds everything first, which would track it again.
+	if err := runGit(untracked.root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "untrack the module"); err != nil {
+		t.Fatalf("git commit: %v", err)
+	}
 	got := untracked.submit(t, IntakeRequest{CheckDirty: true})
 	if got.Reason != ReasonIgnoredInput || got.State != RequestSkipped || got.ExitCode != 1 || !slices.Equal(got.Paths, []string{filepath.ToSlash(modulePath)}) {
 		t.Fatalf("submit with an untracked module = %+v", got)

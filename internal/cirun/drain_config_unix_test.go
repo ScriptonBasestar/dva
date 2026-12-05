@@ -51,9 +51,9 @@ func wantDrainSkip(t *testing.T, skip *drainSkip, reason string) {
 }
 
 // The head config classes a drain refuses, and the order between two rules
-// one profile breaks (dva TASK-639 «drain 한 번» 4.2). A host_slot step under
-// admission does not load (ISSUE-626), so it is config_error before
-// unsupported_admission.
+// one profile breaks (dva TASK-639 «drain 한 번» 4.2). Admission with an OCI,
+// child_ci or host_slot step does not load (internal/config/ci.go,
+// ISSUE-626), so each is config_error.
 func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 	admission := "      admission:\n        class: heavy\n        priority: normal\n        wait_timeout: 10s\n"
 	step := "          run: \"true\"\n"
@@ -67,7 +67,7 @@ func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 		{"no admission and child_ci", ReasonAdmissionRequired, func(c string) string {
 			return strings.Replace(strings.Replace(c, admission, "", 1), step, childCI, 1)
 		}},
-		{"child_ci", ReasonUnsupported, func(c string) string { return strings.Replace(c, step, childCI, 1) }},
+		{"child_ci", ReasonConfigError, func(c string) string { return strings.Replace(c, step, childCI, 1) }},
 		{"child_ci and host_slot", ReasonConfigError, func(c string) string {
 			return strings.Replace(c, step, childCI+"          host_slot: true\n", 1)
 		}},

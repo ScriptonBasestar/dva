@@ -20,7 +20,6 @@ const (
 	ReasonWorktreeRetained   = "worktree_retained"
 	ReasonWorktreeAddFailed  = "worktree_add_failed"
 	ReasonSparseCheckout     = "sparse_checkout"
-	ReasonUnsupported        = "unsupported_admission"
 	ReasonSubmodules         = "submodules"
 	ReasonEnvFileDrift       = "env_file_drift"
 	ReasonConfigDrift        = "config_drift"

@@ -225,6 +225,10 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 	d.doc = DrainDocument{DryRun: opts.DryRun, QueueCoreShare: resourceadmission.QueueCoreShare(), CPUs: runtime.NumCPU()}
 	setup, err := readDrainSetup(ctx, opts)
 	if err != nil {
+		// The Git probe runs under ctx: a signal that cut it is the stop.
+		if ctx.Err() != nil {
+			return d.stop(DrainSignaled, context.Cause(ctx))
+		}
 		return d.stop(DrainConfigError, err)
 	}
 	d.policy, d.digest, d.sched = setup.policy, setup.digest, setup.sched

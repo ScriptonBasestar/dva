@@ -159,8 +159,10 @@ func TestRunWithHeldLeaseRefusesHostSlot(t *testing.T) {
 }
 
 // A step whose process group the tracker cannot prove gone makes the held
-// run's cleanup uncertain: the receipt says quarantined, and Run leaves the
-// lease to the drain, which quarantines it (criterion 422).
+// run's cleanup uncertain: the report says so to the drain, the receipt's
+// admission says quarantined (CleanupUncertain is never written to a
+// receipt), and Run leaves the lease to the drain, which quarantines it
+// (criterion 422).
 func TestRunWithHeldLeaseReportsUncertainCleanupFromTheTracker(t *testing.T) {
 	f := newHeldFixture(t)
 	lease := f.lease(t)
@@ -170,8 +172,8 @@ func TestRunWithHeldLeaseReportsUncertainCleanupFromTheTracker(t *testing.T) {
 		t.Fatalf("report = cleanup_uncertain %v admission %+v", r.CleanupUncertain, r.Admission)
 	}
 	receipt := f.receipt(t, r.ID)
-	if !receipt.CleanupUncertain || receipt.Admission == nil || receipt.Admission.Outcome != "quarantined" {
-		t.Fatalf("receipt = cleanup_uncertain %v admission %+v", receipt.CleanupUncertain, receipt.Admission)
+	if receipt.Admission == nil || receipt.Admission.Outcome != "quarantined" || receipt.Admission.ClaimID == "" {
+		t.Fatalf("receipt admission = %+v", receipt.Admission)
 	}
 	if claims := f.claims(t); len(claims) != 1 || claims[0].State != "running" {
 		t.Fatalf("claims = %+v, want the held lease left to the drain", claims)
