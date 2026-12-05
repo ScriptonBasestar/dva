@@ -148,7 +148,7 @@ func TestHostSlotStepWaitsForRealHolderProcess(t *testing.T) {
 	holder := startHostSlotHolder(t, state, hostSlotHolderID, "heavy-suite")
 	holder.ready(t)
 	marker := filepath.Join(root, "executed")
-	output := &bytes.Buffer{}
+	output := &syncBuffer{}
 	done := make(chan struct{})
 	var report Report
 	var runErr error
@@ -159,18 +159,18 @@ func TestHostSlotStepWaitsForRealHolderProcess(t *testing.T) {
 			Env: os.Environ(), Profile: profile(config.CIStep{Name: "heavy", Run: "touch " + marker, HostSlot: true}),
 		})
 	}()
-	// While the holder keeps the slot, the step must not execute.
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(marker); err == nil {
-			t.Fatal("slot step executed while another process held the host slot")
-		}
-		time.Sleep(25 * time.Millisecond)
+	// The holder keeps the slot until the step has logged that it is queued, however long
+	// setup takes on a loaded host; until then the step must not execute.
+	waitUntil(t, "the slot step queueing behind the holder", func() bool {
+		return strings.Contains(output.String(), "host_slot=waiting holder run=")
+	})
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("slot step executed while another process held the host slot")
 	}
 	holder.stop(t)
 	select {
 	case <-done:
-	case <-time.After(15 * time.Second):
+	case <-time.After(slotHangGuard):
 		t.Fatal("slot step did not finish after the holder released")
 	}
 	if runErr != nil || report.Status != "succeeded" {

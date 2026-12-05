@@ -151,3 +151,29 @@ func TestReuseStepCommandStillTimesOut(t *testing.T) {
 		t.Fatalf("timed out step was reused: %q", output.String())
 	}
 }
+
+// Post-execution reuse verification is bookkeeping too: a verification probe slower than the
+// step timeout must not time out a step whose command finished in time. The probe is fast while
+// planning and sleeps only when it runs again to verify; its output is the same both times, so
+// the inputs verify unchanged. A verification charged to the step timeout would end at
+// started+5s, before the 6s probe finishes.
+func TestReuseVerificationNotChargedToStepTimeout(t *testing.T) {
+	root, state := reuseScopeRoot(t), t.TempDir()
+	seen := filepath.Join(t.TempDir(), "planned")
+	output := &syncBuffer{}
+	report, err := Run(context.Background(), Options{
+		Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
+		Env: os.Environ(),
+		Profile: config.CIProfile{Timeout: "2m", MaxParallel: 1, Steps: []config.CIStep{
+			{Name: "cached", Run: "true", Timeout: "5s",
+				Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, MaxAge: "1h",
+					Probes: []string{"if [ -e " + seen + " ]; then sleep 6; else touch " + seen + "; fi; echo v1"}}},
+		}},
+	})
+	if err != nil || report.Status != "succeeded" {
+		t.Fatalf("verification consumed the step timeout: status=%s err=%v log=%q", report.Status, err, output.String())
+	}
+	if step := report.Steps[0]; step.Status != "succeeded" || step.Reuse == nil || step.Reuse.Disposition != "executed" {
+		t.Fatalf("step=%+v reuse=%+v", step, step.Reuse)
+	}
+}

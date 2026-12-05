@@ -86,6 +86,10 @@ budget with a hang guard.
   probe and `mise which` cap is the named constant `reuseCommandTimeout`, and the profile
   deadline probe test asserts it ended before that cap; the queue half of the bridge deadline
   test uses a long step timeout and a hang-guard acquire.
+- From review attempt 4 (2026-12-06): `TestHostSlotStepWaitsForRealHolderProcess` keeps
+  the holder until the step logs that it is queued instead of for 500ms;
+  `TestReuseVerificationNotChargedToStepTimeout` fails if post-execution verification is
+  charged to the step timeout.
 
 ## 소유권 — 이 저장소다 (2026-12-05 명시)
 
@@ -103,6 +107,7 @@ budget with a hang guard.
 - [ ] Verification stopped by a probe's own cap is classified as a timeout | verify: `/usr/bin/grep -q TestReuseVerifyFailureClassification internal/cirun/ci_reuse_test.go`
 - [ ] The condition test reads the armed step deadline | verify: `/usr/bin/grep -q TestConditionTimeNotChargedToStepTimeout internal/cirun/ci_condition_test.go`
 - [ ] A `mise which` killed by its deadline reports the deadline, not the kill | verify: `/usr/bin/grep -q TestMiseWhichErrorReportsDeadline internal/cirun/ci_reuse_test.go`
+- [ ] Post-execution verification is not charged to the step timeout | verify: `/usr/bin/grep -q TestReuseVerificationNotChargedToStepTimeout internal/cirun/step_timeout_scope_test.go`
 - [ ] cirun tests pass repeatedly under concurrent load and fail when the timer is armed before the slot wait | verify: human — 부하 중 반복 실행 결과와 변이 확인을 독립 리뷰가 확인
 
 ## Review Attempts
@@ -130,3 +135,9 @@ budget with a hang guard.
   분류)과 nit 2건(큐 절반의 짧은 단계 timeout, 합성 kill 에러를 설명하는 주석)은 위 Plan의
   «review attempt 3» 항목대로 반영했다. 같은 head의 운영자 실행(01:40–01:50, load 13.7): core 통과,
   5회 반복 통과, mutation slot·reuse·verify-parent·verify-cap·condition 모두 대상 시험 실패로 KILLED.
+
+### 4. 2026-12-06 — reviewer: Grok 4.7 별도 세션(`grok:01a24729-695d-7563-b980-925e81ed9f07`), executor: 실행 `host-slot-budget`(16aa5bc0)
+
+- head `16aa5bc0`에 대해 VERDICT: PASS. 3차 잔여 4건이 해소됐다고 확인했다. 남은 minor 1건(홀더를
+  500ms만 잡는 실제 홀더 시험)과 nit 1건(실행 후 검증을 단계 timeout에 넣는 회귀를 잡는 시험이
+  없음)은 위 Plan의 «review attempt 4» 항목대로 반영했다.
