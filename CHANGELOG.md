@@ -19,7 +19,8 @@ All notable changes to DVA are documented here.
   lease를 직접 잡아 실행합니다. `admission` 없는 head(`admission_required`), OCI·`child_ci` 단계
   (`unsupported_admission`), 조건이 맞지 않는 `host_slot`(`host_slot_policy`), submodule, 바뀐 설정
   위치나 env 파일은 `skipped`입니다. 멈춤 문서 하나를 내고 0·2·3·4·5로 끝나며, 요청의 결과는 종료
-  코드가 아닙니다. `--dry-run`은 아무것도 바꾸지 않고 후보마다 판정을 보입니다. 지우지 못한 작업
+  코드가 아닙니다. `--dry-run`은 레코드·lease·작업 트리·flight 기록을 바꾸지 않고 후보마다 판정을
+  보입니다(`drain/`, `drain/worktrees/`, `drain.lock`은 만듭니다). 지우지 못한 작업
   트리는 `worktree_retained`(3)로 남깁니다([비동기 CI 요청 drain](docs/ci-queue-drain.md),
   [남긴 작업 트리](docs/ci-resource-recovery.md#drain이-남긴-작업-트리), TASK-639).
 - CI 영수증은 drain이 실행한 요청(`request`: ID·root·head·시도)과 drain이 잡은 lease(`held` 입장)를

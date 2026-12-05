@@ -40,11 +40,13 @@ func newDrainFixtureWith(t *testing.T, files map[string]string) *drainFixture {
 		os.Unsetenv(name)
 	}
 	rec := f.recorded(t, IntakeRequest{})
-	oldNow, oldSample, oldAcquire, oldRun := queueNow, sampleHost, drainAcquire, drainRun
+	oldNow, oldSample, oldAcquire, oldRun, oldWrite := queueNow, sampleHost, drainAcquire, drainRun, drainWriteFlight
 	open := kst(t, "03:00")
 	queueNow = func() time.Time { return open }
 	sampleHost = func() HostSample { return idleHost }
-	t.Cleanup(func() { queueNow, sampleHost, drainAcquire, drainRun = oldNow, oldSample, oldAcquire, oldRun })
+	t.Cleanup(func() {
+		queueNow, sampleHost, drainAcquire, drainRun, drainWriteFlight = oldNow, oldSample, oldAcquire, oldRun, oldWrite
+	})
 	outside := t.TempDir()
 	policy := filepath.Join(outside, "policy.json")
 	writeIntakeFile(t, policy, drainTestPolicyJSON)

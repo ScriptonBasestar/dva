@@ -201,6 +201,51 @@ func TestDrainSparseCheckoutIsSkipped(t *testing.T) {
 	}
 }
 
+// requireStoreErrorUntouched checks a store_error stop that ran nothing and
+// left the request pending with no attempt, no claim and no tree.
+func (d *drainFixture) requireStoreErrorUntouched(t *testing.T, doc DrainDocument, detail string) {
+	t.Helper()
+	if doc.State != DrainStoreError || doc.ExitCode != 5 || !strings.Contains(doc.Detail, detail) || d.runCalls != 0 {
+		t.Fatalf("document = %+v, runs %d", doc, d.runCalls)
+	}
+	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 || rec.LeaseClaim != "" {
+		t.Fatalf("record = %+v", rec)
+	}
+	for _, e := range d.treeEntries(t) {
+		if e.IsDir() {
+			t.Fatalf("tree %s left after the store error", e.Name())
+		}
+	}
+}
+
+// A run root the drain cannot resolve is its own work tree gone: drain state
+// on disk, store_error (5), not config_error. The host sample 4.3 takes after
+// the head config was read removes the tree under the drain.
+func TestDrainUnresolvableRunRootIsStoreError(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	tree := d.paths.dirs().treePath(drainTreeHash(d.rec.CommonDir))
+	sampleHost = func() HostSample {
+		if _, err := os.Lstat(tree); err == nil {
+			if err := os.RemoveAll(tree); err != nil {
+				t.Error(err)
+			}
+		}
+		return idleHost
+	}
+	doc := d.drain(t, context.Background())
+	d.requireStoreErrorUntouched(t, doc, "canonicalize ci root")
+}
+
+// A pending flight record the drain cannot write is store_error (5).
+func TestDrainFlightRecordWriteFailureIsStoreError(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	drainWriteFlight = func(*os.File, flightRecord) error { return errors.New("record ci flight: disk full") }
+	doc := d.drain(t, context.Background())
+	d.requireStoreErrorUntouched(t, doc, "record ci flight")
+}
+
 // A flight lock that cannot be opened is CI state the drain cannot write:
 // store_error (5), not join_check_error, with the request untouched.
 func TestDrainFlightLockOpenFailureIsStoreError(t *testing.T) {

@@ -224,10 +224,12 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		return stopWith(DrainStoreError, fmt.Errorf("take flight lock: %w", err))
 	}
 	defer releaseLock(flight)
+	// The run root is this drain's own work tree: a path it cannot resolve
+	// is drain state on disk, not the request's config.
 	root, err := canonicalPath(dc.opts.Root)
 	if err != nil {
 		d.removeTree(ctx, h)
-		return stopWith(DrainConfigError, fmt.Errorf("canonicalize ci root: %w", err))
+		return stopWith(DrainStoreError, fmt.Errorf("canonicalize ci root: %w", err))
 	}
 	joined, ok, err := joinFlight(ctx, flight, root, dc.opts, profileDigest, rec.RequestedAt, drainRekey(rec, dc.envFiles), rec.Key)
 	if err != nil {
@@ -241,7 +243,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		return d.finish(rec, drainResult{State: resultState(joined.Status), Reason: ReasonJoined, Receipt: filepath.Join(d.receipts, joined.ID+".json"), Note: note}, outcomeDone)
 	}
-	if err := writeFlight(flight, flightRecord{State: "pending"}); err != nil {
+	if err := drainWriteFlight(flight, flightRecord{State: "pending"}); err != nil {
 		d.removeTree(ctx, h)
 		return stopWith(DrainStoreError, err)
 	}
@@ -354,7 +356,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	// Only a finished verdict on the keyed commit is offered to waiters.
 	if report.ID != "" && joinableStatus(report.Status) && strings.EqualFold(report.Attestation.Commit, rec.Head) {
 		record := flightRecord{State: "done", Receipt: filepath.Join(d.receipts, report.ID+".json"), Profile: profileDigest}
-		if err := writeFlight(flight, record); err != nil {
+		if err := drainWriteFlight(flight, record); err != nil {
 			d.warnf("%v; waiting requests will run the profile themselves", err)
 		}
 	}

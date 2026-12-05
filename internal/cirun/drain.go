@@ -61,10 +61,11 @@ func DrainStateExit(state string) int {
 // inside a supervisor, a resource-supervised run or a dva ci step.
 var drainDisqualifyingEnv = []string{deadline.Env, deadline.BudgetEnv, config.EnvFileKey, "DVA_CI_SUPERVISOR", "DVA_RESOURCE_SUPERVISED", config.CIParentRunEnv}
 
-// Test seams: the admission and the run.
+// Test seams: the admission, the run and the flight record write.
 var (
-	drainAcquire = resourceadmission.AcquireShare
-	drainRun     = Run
+	drainAcquire     = resourceadmission.AcquireShare
+	drainRun         = Run
+	drainWriteFlight = writeFlight
 )
 
 // drainCleanupTimeout bounds the cleanup a drain does after its context ended.

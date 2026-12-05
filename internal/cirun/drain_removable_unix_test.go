@@ -62,7 +62,14 @@ func TestDrainRemovableCrashChild(t *testing.T) {
 func (f removableFixture) crashedClaim(t *testing.T) string {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestDrainRemovableCrashChild$")
-	cmd.Env = append(os.Environ(), "DVA_DRAIN_CRASH_CHILD=1", "DVA_DRAIN_CRASH_DIR="+f.dirs.Claims, "DVA_DRAIN_CRASH_POLICY="+f.policyPath)
+	// The child sees no ambient DVA_* variable: only the three it reads.
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "DVA_") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env, "DVA_DRAIN_CRASH_CHILD=1", "DVA_DRAIN_CRASH_DIR="+f.dirs.Claims, "DVA_DRAIN_CRASH_POLICY="+f.policyPath)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("crash child: %s %v", out, err)

@@ -42,7 +42,7 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
 5. 같은 열쇠의 flight 잠금을 기다리지 않고 잡는다. 동기 `--queue --wait` leader가 잡고 있으면
    `flight_busy`로 두고 다음 요청으로 간다. 그 leader가 끝낸 `done` 기록을 받을 수 있으면 실행하지
    않고 그 결과(`joined`)를 기록한다. 받는 판정이 오류면 `join_check_error`(3)로 멈춘다. flight
-   잠금 파일을 열거나 쓰지 못하면 `store_error`(5), 실행 root를 풀지 못하면 `config_error`(2)다.
+   잠금 파일을 열거나 쓰지 못하거나 실행 root(drain의 작업 트리)를 풀지 못하면 `store_error`(5)다.
 6. 대기열 몫(`queue` pool) lease를 drain이 직접 잡고, claim ID를 짝 파일과 레코드에 남긴 뒤
    그 lease로 실행한다(`HeldLease`). 실행 안에서 프로필 입장과 `host_slot` 입장은 다시 하지 않는다.
    영수증에는 `request`와 `held` 입장이 남고, 같은 열쇠의 flight 기록에 `done`과 영수증 절대
