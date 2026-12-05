@@ -50,17 +50,16 @@ first-class 설정이어야 하고, wrapper는 단계 타임아웃 회계를 조
   로그로 밝히고 획득·해제 시각에 `host_slot=acquired waited=…`,
   `host_slot=released held=…`를 남긴다. 슬롯 잠금 파일에는 점유 metadata JSON을
   기록한다.
-- **타임아웃 회계**: `runConditionedStep`이 단계 예산 산정 전 문맥을
-  `hostSlotOriginKey`로 보관하고, `runStep`이 예산 산정(`context.WithTimeout`) 이전에
-  그 문맥으로 슬롯을 획득한다. 대기는 단계 `timeout` 예산에서 제외되고, profile
-  `timeout`과 외부 취소만 대기를 계속 제한한다. 어떤 timeout 값도 올리지 않는다.
-  context deadline은 불변이므로 profile deadline을 재무장하는 대안은 timeout 인상과
-  같아 금지된다. 예산 창 규칙(2026-11-17 독립 리뷰 반영): `timeout` 창은 (1) 대기
-  전 탐사 — 조건 평가, 재사용 wrapper가 `ci_reuse_step.go`에서 산정한 첫 창 —
-  (2) 대기 후 실행 — `runStep`이 pre-budget 문맥에서 다시 산정 — (3) 재사용 경로의
-  대기 후 검증 — 같은 값으로 재산정 — 에 각각 적용된다. 재사용 wrapper의 첫 창이
-  대기 중 만료되어도 실행 후 검사는 재산정된 창을 읽으므로 정상 직렬 실행이
-  timed_out으로 오분류되지 않고, 실행 자체가 예산을 넘으면 여전히 실패한다.
+- **타임아웃 회계** (2026-12-05 ISSUE-628 개정): 선언된 각 timeout은 자기 명령만
+  제한한다. `condition.timeout`은 조건 명령을, 단계 `timeout`은 단계 명령을 제한하며
+  `runStep`이 슬롯을 얻은 뒤에 단계 `timeout`을 건다. 슬롯 대기와 재사용 키
+  계산·조회·실행 후 검증·저장 같은 DVA의 준비 작업은 profile `timeout`·호출자
+  기한·취소가 제한한다. 그래서 대기는 단계 `timeout` 예산 밖이라는 결정은 그대로이고,
+  어떤 timeout 값도 올리지 않으며 profile deadline을 재무장하지도 않는다. 처음
+  구현(2026-11-17)은 단계 `timeout`을 조건·재사용 준비 작업까지 감싸고, 대기만
+  `hostSlotOriginKey` 문맥과 실행·검증 창 재산정으로 빼냈다. 그 구조에서는 부하가 큰
+  호스트에서 준비 작업이 단계 `timeout`을 써 버려 정상 실행이 timed_out이 될 수
+  있었으므로 ISSUE-628이 이 회계로 바꿨다.
 - 슬롯 파일의 점유 metadata는 기록 길이가 고정이 아니므로 대기자가 파일 크기(상한
   8 KiB)만큼 읽는다. 조상 점유 검사와 대기자 신고가 긴 root 경로·단계 이름에서도
   정확하다.
@@ -79,8 +78,9 @@ first-class 설정이어야 하고, wrapper는 단계 타임아웃 회계를 조
 
 ## Consequences
 
-- `host_slot` 단계의 총 벽시계 시간은 탐사 창 + 대기 + 실행·검증 창까지 각 창 예산의
-  합을 넘을 수 있다(비-슬롯 단계는 단일 창). 대기를 예산에서 빼는 정확한 대가다.
+- 단계의 총 벽시계 시간은 단계 `timeout`보다 길 수 있다. 대기와 준비 작업이 그
+  바깥에서 profile `timeout` 안에 들어가기 때문이다(ISSUE-628). 대기를 예산에서
+  빼는 정확한 대가다.
 - 슬롯 대기가 길어지면 profile `timeout`이 대기째로 실패시킬 수 있다. 이는 예산을
   올리지 않는 대가로 남는 정직한 상한이다.
 - 협력적 제어다. `dva` 밖의 프로세스나 슬롯을 선언하지 않은 프로필은 통제하지
@@ -90,7 +90,7 @@ first-class 설정이어야 하고, wrapper는 단계 타임아웃 회계를 조
 
 ## Resolution Criteria
 
-- [x] `host_slot` 마커가 단계 예산 산정 이전의 슬롯 획득으로 연결되어 대기가 단계 `timeout`에서 제외된다. | verify: `/usr/bin/grep -q hostSlotOriginKey internal/cirun/cirun_steps.go` (observed: 2026-11-17)
+- [x] `host_slot` 마커가 단계 예산 산정 이전의 슬롯 획득으로 연결되어 대기가 단계 `timeout`에서 제외된다. | verify: `/usr/bin/grep -q acquireStepSlot internal/cirun/cirun_steps.go` (observed: 2026-12-05; ISSUE-628 이전 바인딩 `hostSlotOriginKey`는 2026-11-17 관측)
 
 ## References
 

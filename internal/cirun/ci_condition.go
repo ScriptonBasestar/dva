@@ -113,13 +113,12 @@ func runCondition(ctx context.Context, root string, step config.CIStep, inherite
 	return conditionSelection(output.Bytes())
 }
 
+// runConditionedStep evaluates a step's condition and then runs the step. Each
+// declared timeout bounds only its own command: condition.timeout the condition
+// command, steps[].timeout the step command (armed in runStep). DVA's own work
+// around them (condition setup, reuse bookkeeping, the host slot wait) is
+// bounded by ctx: the profile deadline, the caller deadline and cancellation.
 func runConditionedStep(ctx context.Context, root string, step config.CIStep, inherited []string, workers int, source string, out io.Writer, startedAt time.Time) (StepReport, error) {
-	if step.HostSlot {
-		// Stash the pre-budget context before any step timeout arming. The
-		// executor reads it back so a host-slot wait is never charged to the
-		// declared step timeout. Values set above this point survive the arm.
-		ctx = context.WithValue(ctx, hostSlotOriginKey{}, ctx)
-	}
 	if step.Condition == nil {
 		return runReusableStep(ctx, root, step, inherited, workers, source, out, startedAt)
 	}
@@ -127,26 +126,16 @@ func runConditionedStep(ctx context.Context, root string, step config.CIStep, in
 	sum := sha256.Sum256([]byte(step.Condition.Run + "\x00" + step.Condition.Timeout))
 	condition := &ConditionReport{DefinitionSHA256: hex.EncodeToString(sum[:]), Timeout: step.Condition.Timeout, Outcome: "failed"}
 	report.Condition = condition
-	stepCtx := ctx
-	var cancel context.CancelFunc
-	if step.Timeout != "" {
-		d, err := time.ParseDuration(step.Timeout)
-		if err != nil || d <= 0 {
-			return reusePreparationFailure(ctx, report, errors.New("invalid step timeout"))
-		}
-		stepCtx, cancel = context.WithDeadline(ctx, startedAt.Add(d))
-		defer cancel()
-	}
 	root, err := filepath.Abs(root)
 	if err == nil {
 		root, err = filepath.EvalSymlinks(root)
 	}
 	if err != nil {
-		return reusePreparationFailure(stepCtx, report, errors.New("condition root unavailable"))
+		return reusePreparationFailure(ctx, report, errors.New("condition root unavailable"))
 	}
-	selected, err := runCondition(stepCtx, root, step, inherited, workers)
+	selected, err := runCondition(ctx, root, step, inherited, workers)
 	if err != nil {
-		return reusePreparationFailure(stepCtx, report, err)
+		return reusePreparationFailure(ctx, report, err)
 	}
 	condition.Selected = &selected
 	if !selected {
@@ -157,7 +146,7 @@ func runConditionedStep(ctx context.Context, root string, step config.CIStep, in
 		return report, nil
 	}
 	condition.Outcome = "selected"
-	report, err = runReusableStep(stepCtx, root, step, inherited, workers, source, out, startedAt)
+	report, err = runReusableStep(ctx, root, step, inherited, workers, source, out, startedAt)
 	report.Condition = condition
 	return report, err
 }

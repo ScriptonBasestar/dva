@@ -191,141 +191,106 @@ func TestHostSlotStepWaitsForRealHolderProcess(t *testing.T) {
 	}
 }
 
-// The slot wait must not consume the declared step timeout. A conditioned
-// step arms a wrapper deadline over the whole pipeline (condition + step), so
-// this shape is where a wait charged to the armed context would time out: the
-// holder keeps the slot longer than the step budget, then the step runs for a
-// duration that fits the budget only if the wait was excluded.
-func TestHostSlotWaitExcludedFromStepTimeout(t *testing.T) {
-	t.Setenv(config.CIParentRunEnv, "")
-	state, root := t.TempDir(), t.TempDir()
+// runQueuedSlotStep runs a profile with one host_slot step while a real holder
+// process keeps the slot. It releases the holder only after the step has logged
+// that it is queued, so the step's whole wait happens before release, and it
+// returns the release time. The step's armed deadline is read through the probe.
+type queuedSlotRun struct {
+	report   Report
+	err      error
+	released time.Time
+	probe    *stepDeadlineProbe
+	output   *syncBuffer
+}
+
+func runQueuedSlotStep(t *testing.T, root string, step config.CIStep) queuedSlotRun {
+	t.Helper()
+	state := t.TempDir()
 	holder := startHostSlotHolder(t, state, hostSlotHolderID, "heavy-suite")
 	holder.ready(t)
-	output := &bytes.Buffer{}
+	ctx, probe := withStepDeadlineProbe(context.Background())
+	output := &syncBuffer{}
 	done := make(chan struct{})
 	var report Report
 	var runErr error
 	go func() {
 		defer close(done)
-		report, runErr = Run(context.Background(), Options{
+		report, runErr = Run(ctx, Options{
 			Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
-			Env: os.Environ(),
-			Profile: config.CIProfile{Timeout: "10s", MaxParallel: 1, Steps: []config.CIStep{
-				{Name: "heavy", Run: "sleep 0.5", Timeout: "1s", HostSlot: true,
-					Condition: &config.CICondition{Run: "printf '{\"selected\": true}'", Timeout: "1s"}},
-			}},
+			Env:     os.Environ(),
+			Profile: config.CIProfile{Timeout: "2m", MaxParallel: 1, Steps: []config.CIStep{step}},
 		})
 	}()
-	time.Sleep(2 * time.Second)
+	waitUntil(t, "the slot step queueing behind the holder", func() bool {
+		return strings.Contains(output.String(), "ci step "+step.Name+" host_slot=waiting holder run="+hostSlotHolderID)
+	})
+	released := time.Now()
 	holder.stop(t)
 	select {
 	case <-done:
-	case <-time.After(15 * time.Second):
+	case <-time.After(slotHangGuard):
 		t.Fatal("slot step did not finish after the holder released")
 	}
-	if runErr != nil || report.Status != "succeeded" {
-		t.Fatalf("serialized step timed out: status=%s err=%v log=%q", report.Status, runErr, output.String())
-	}
-	step := report.Steps[0]
-	if step.Status != "succeeded" || step.HostSlotWait < 1500*time.Millisecond {
-		t.Fatalf("step=%+v, want a recorded wait of at least 1.5s", step)
-	}
+	return queuedSlotRun{report: report, err: runErr, released: released, probe: probe, output: output}
 }
 
-// Reviewer reproduction: on the reuse path the wrapper deadline is armed
-// before the slot wait. A wait longer than the step timeout must not leave
-// the post-execution checks reading an expired wrapper, misreporting a
-// successful serialized step as timed_out.
-func TestHostSlotReuseWaitExcludedFromStepTimeout(t *testing.T) {
+// The slot wait must not consume the declared step timeout: the timer starts
+// once the slot is granted. A conditioned step evaluates its condition before
+// the slot, so this shape also covers a condition run ahead of the wait.
+func TestHostSlotWaitExcludedFromStepTimeout(t *testing.T) {
 	t.Setenv(config.CIParentRunEnv, "")
-	state, root := t.TempDir(), t.TempDir()
-	if err := runGit(root, "init"); err != nil {
-		t.Skipf("git unavailable: %v", err)
+	run := runQueuedSlotStep(t, t.TempDir(), config.CIStep{
+		Name: "heavy", Run: "true", Timeout: scopeStepTimeout.String(), HostSlot: true,
+		Condition: &config.CICondition{Run: "printf '{\"selected\": true}'", Timeout: "30s"},
+	})
+	if run.err != nil || run.report.Status != "succeeded" {
+		t.Fatalf("serialized step failed: status=%s err=%v log=%q", run.report.Status, run.err, run.output.String())
 	}
-	if err := os.WriteFile(filepath.Join(root, "input"), []byte("one"), 0o600); err != nil {
-		t.Fatal(err)
+	if step := run.report.Steps[0]; step.Status != "succeeded" || step.HostSlotWait <= 0 {
+		t.Fatalf("step=%+v, want success after a recorded wait", step)
 	}
+	run.probe.armedAfter(t, "heavy", run.released, scopeStepTimeout)
+}
+
+// On the reuse path the step timer must also start only after the slot is
+// granted, and the reuse bookkeeping around it must not read an expired step
+// timer and misreport a successful serialized step as timed_out.
+func TestHostSlotReuseWaitExcludedFromStepTimeout(t *testing.T) {
+	root := reuseScopeRoot(t)
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("count\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	commitAll(t, root)
-	holder := startHostSlotHolder(t, state, hostSlotHolderID, "heavy-suite")
-	holder.ready(t)
-	output := &bytes.Buffer{}
-	done := make(chan struct{})
-	var report Report
-	var runErr error
-	go func() {
-		defer close(done)
-		report, runErr = Run(context.Background(), Options{
-			Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
-			Env: os.Environ(),
-			Profile: config.CIProfile{Timeout: "10s", MaxParallel: 1, Steps: []config.CIStep{
-				{Name: "heavy", Run: "printf x >> count", Timeout: "1s", HostSlot: true,
-					Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, Outputs: []string{"count"}, MaxAge: "1h"}},
-			}},
-		})
-	}()
-	time.Sleep(2 * time.Second)
-	holder.stop(t)
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("slot step did not finish after the holder released")
+	run := runQueuedSlotStep(t, root, config.CIStep{
+		Name: "heavy", Run: "printf x >> count", Timeout: scopeStepTimeout.String(), HostSlot: true,
+		Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, Outputs: []string{"count"}, MaxAge: "1h"},
+	})
+	if run.err != nil || run.report.Status != "succeeded" {
+		t.Fatalf("serialized reuse step misreported: status=%s err=%v log=%q", run.report.Status, run.err, run.output.String())
 	}
-	if runErr != nil || report.Status != "succeeded" {
-		t.Fatalf("serialized reuse step misreported: status=%s err=%v log=%q", report.Status, runErr, output.String())
-	}
-	step := report.Steps[0]
-	if step.Status != "succeeded" || step.HostSlotWait < 1300*time.Millisecond {
-		t.Fatalf("step=%+v, want a recorded wait of at least 1.3s", step)
+	step := run.report.Steps[0]
+	if step.Status != "succeeded" || step.HostSlotWait <= 0 {
+		t.Fatalf("step=%+v, want success after a recorded wait", step)
 	}
 	if step.Reuse == nil || step.Reuse.Disposition != "executed" {
 		t.Fatalf("reuse disposition not reported: %+v", step.Reuse)
 	}
+	run.probe.armedAfter(t, "heavy", run.released, scopeStepTimeout)
 }
 
 // The exclusion must not disable enforcement: after a wait excluded from the
-// budget, a command exceeding the re-armed step timeout still times out
-// through the reuse path.
+// budget, a command exceeding the step timeout still times out through the
+// reuse path.
 func TestHostSlotReuseExecutionDeadlineStillBites(t *testing.T) {
-	t.Setenv(config.CIParentRunEnv, "")
-	state, root := t.TempDir(), t.TempDir()
-	if err := runGit(root, "init"); err != nil {
-		t.Skipf("git unavailable: %v", err)
+	root := reuseScopeRoot(t)
+	run := runQueuedSlotStep(t, root, config.CIStep{
+		Name: "heavy", Run: "sleep 30", Timeout: "1s", HostSlot: true,
+		Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, MaxAge: "1h"},
+	})
+	if run.err == nil || run.report.Status == "succeeded" {
+		t.Fatalf("overrunning reuse step was not stopped: status=%s err=%v log=%q", run.report.Status, run.err, run.output.String())
 	}
-	if err := os.WriteFile(filepath.Join(root, "input"), []byte("one"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	commitAll(t, root)
-	holder := startHostSlotHolder(t, state, hostSlotHolderID, "heavy-suite")
-	holder.ready(t)
-	output := &bytes.Buffer{}
-	done := make(chan struct{})
-	var report Report
-	var runErr error
-	go func() {
-		defer close(done)
-		report, runErr = Run(context.Background(), Options{
-			Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Output: output,
-			Env: os.Environ(),
-			Profile: config.CIProfile{Timeout: "10s", MaxParallel: 1, Steps: []config.CIStep{
-				{Name: "heavy", Run: "sleep 2", Timeout: "1s", HostSlot: true,
-					Reuse: &config.CIReuse{Inputs: []string{"input"}, Tools: []string{"sh"}, MaxAge: "1h"}},
-			}},
-		})
-	}()
-	time.Sleep(600 * time.Millisecond)
-	holder.stop(t)
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("slot step did not finish after the holder released")
-	}
-	if runErr == nil || report.Status == "succeeded" {
-		t.Fatalf("overrunning reuse step was not stopped: status=%s err=%v", report.Status, runErr)
-	}
-	step := report.Steps[0]
+	step := run.report.Steps[0]
 	if step.Status != "timed_out" || step.HostSlotWait <= 0 {
 		t.Fatalf("step=%+v, want timed_out after a recorded wait", step)
 	}
