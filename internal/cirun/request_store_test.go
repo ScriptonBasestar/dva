@@ -301,31 +301,62 @@ func TestRequestStoreRefusesUnsafeFiles(t *testing.T) {
 
 // TestRequestStoreBadRecordNamesItsFile pins the fail-closed recovery: one bad
 // record fails every read and intake as a store error (exit 5) that names the
-// record's path, and removing that file restores the store.
+// record's path and the recovery that fits the cause, and that recovery
+// restores the store: chmod 600 for a mode-only fault, removal otherwise. A
+// record from a newer dva says not to remove it; the test removes it only to
+// stand in for reading it with that newer dva.
 func TestRequestStoreBadRecordNamesItsFile(t *testing.T) {
-	for name, damage := range map[string]func(t *testing.T, path string){
-		"mode": func(t *testing.T, path string) {
-			if err := os.Chmod(path, 0o644); err != nil {
-				t.Fatal(err)
-			}
+	removeRecord := func(t *testing.T, path string) {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		damage  func(t *testing.T, path string)
+		hint    func(path string) string
+		recover func(t *testing.T, path string)
+		// survives is whether the bad record is still listed after recovery.
+		survives bool
+	}{
+		"mode": {
+			damage: func(t *testing.T, path string) {
+				if err := os.Chmod(path, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			hint: func(path string) string { return "chmod 600 " + path },
+			recover: func(t *testing.T, path string) {
+				if err := os.Chmod(path, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			survives: true,
 		},
-		"malformed": func(t *testing.T, path string) {
-			if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+		"malformed": {
+			damage: func(t *testing.T, path string) {
+				if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			hint:    func(string) string { return "remove that file" },
+			recover: removeRecord,
 		},
-		"future version": func(t *testing.T, path string) {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			newer := strings.Replace(string(data), `"version": 1,`, `"version": 2,`, 1)
-			if newer == string(data) {
-				t.Fatal("record has no version 1 field to replace")
-			}
-			if err := os.WriteFile(path, []byte(newer), 0o600); err != nil {
-				t.Fatal(err)
-			}
+		"future version": {
+			damage: func(t *testing.T, path string) {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				newer := strings.Replace(string(data), `"version": 1,`, `"version": 2,`, 1)
+				if newer == string(data) {
+					t.Fatal("record has no version 1 field to replace")
+				}
+				if err := os.WriteFile(path, []byte(newer), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			hint:    func(string) string { return "do not remove that file" },
+			recover: removeRecord,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -339,13 +370,17 @@ func TestRequestStoreBadRecordNamesItsFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := filepath.Join(s.Dir, bad.Record.ID+".json")
-			damage(t, path)
+			tc.damage(t, path)
 
+			hint := tc.hint(path)
 			wantRecordError := func(op string, err error) {
 				t.Helper()
 				rec, ok := errors.AsType[*RequestRecordError](err)
-				if !isStoreError(err) || !ok || rec.Path != path || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "remove that file") {
-					t.Errorf("%s: err = %v, want a store error naming %s and the recovery", op, err, path)
+				if !isStoreError(err) || !ok || rec.Path != path || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), hint) {
+					t.Errorf("%s: err = %v, want a store error naming %s and the recovery %q", op, err, path, hint)
+				}
+				if name != "malformed" && strings.Contains(err.Error(), "inspect it and remove") {
+					t.Errorf("%s: err = %v offers removal for a %s fault", op, err, name)
 				}
 			}
 			_, err = s.List(true)
@@ -360,13 +395,22 @@ func TestRequestStoreBadRecordNamesItsFile(t *testing.T) {
 				t.Errorf("future version error %q does not say the record is newer", err)
 			}
 
-			// The documented recovery: remove the named file.
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
+			// The documented recovery for this cause.
+			tc.recover(t, path)
 			all, err := s.List(true)
-			if err != nil || len(all) != 1 || all[0].ID != good.Record.ID {
-				t.Fatalf("List after removing the bad record = %+v, %v", all, err)
+			want := 1
+			if tc.survives {
+				want = 2
+			}
+			if err != nil || len(all) != want {
+				t.Fatalf("List after recovering the bad record = %+v, %v; want %d records", all, err, want)
+			}
+			ids := map[string]bool{}
+			for _, r := range all {
+				ids[r.ID] = true
+			}
+			if !ids[good.Record.ID] || ids[bad.Record.ID] != tc.survives {
+				t.Fatalf("List after recovering the bad record = %+v", all)
 			}
 		})
 	}

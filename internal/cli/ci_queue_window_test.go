@@ -15,8 +15,9 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/output"
 )
 
-// windowSchedule is the devenv ADR-0013 schedule: open 02–08, load 08–09 and
-// 16–02, focus 09–16 (KST), grace 5s, try_wait 30s.
+// windowSchedule is an example schedule in the ADR-0013 shape, not a copy of
+// any host's file: open 02–08, load 08–09 and 16–02, focus 09–16 (KST), grace
+// 5s, try_wait 30s.
 const windowSchedule = `{
   "version": 1,
   "timezone": "Asia/Seoul",

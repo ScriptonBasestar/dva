@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"runtime"
 	"slices"
 	"time"
@@ -380,6 +381,9 @@ func (s *Schedule) LongestHeavyRoom(from, until time.Time) time.Duration {
 
 // EffectiveLimit is admission wait_timeout + profile timeout + schedule grace.
 // A profile without a declared timeout or admission has no limit and is refused.
+// A sum beyond the largest time.Duration is refused with ErrLimitOverflow
+// rather than wrapping to a negative limit that every window would admit;
+// callers report it as a configuration or argument error (exit 2).
 func (s *Schedule) EffectiveLimit(profile ProfileLimits) (time.Duration, error) {
 	if profile.Timeout <= 0 {
 		return 0, errors.New("the queue needs a declared profile timeout to compute the effective limit")
@@ -387,7 +391,28 @@ func (s *Schedule) EffectiveLimit(profile ProfileLimits) (time.Duration, error) 
 	if profile.WaitTimeout <= 0 {
 		return 0, errors.New("the queue needs a declared admission wait_timeout to compute the effective limit")
 	}
-	return profile.WaitTimeout + profile.Timeout + s.grace, nil
+	limit, ok := addDurations(profile.WaitTimeout, profile.Timeout, s.grace)
+	if !ok {
+		return 0, fmt.Errorf("%w: wait_timeout %s + timeout %s + grace %s", ErrLimitOverflow, profile.WaitTimeout, profile.Timeout, s.grace)
+	}
+	return limit, nil
+}
+
+// ErrLimitOverflow is an effective limit whose terms add up past the largest
+// time.Duration.
+var ErrLimitOverflow = errors.New("the effective limit overflows the largest duration")
+
+// addDurations sums non-negative durations, reporting false when the sum
+// exceeds math.MaxInt64 nanoseconds.
+func addDurations(terms ...time.Duration) (time.Duration, bool) {
+	var sum time.Duration
+	for _, d := range terms {
+		if d < 0 || sum > time.Duration(math.MaxInt64)-d {
+			return 0, false
+		}
+		sum += d
+	}
+	return sum, true
 }
 
 // ProfileLimits are the declared durations of a queued profile.

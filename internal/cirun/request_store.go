@@ -172,16 +172,35 @@ var ErrUnknownRequest = errors.New("unknown request")
 // RequestRecordError is one record file the store cannot accept: unreadable,
 // not a current-user-owned 0600 regular file, malformed, or written by another
 // record layout version. It is a store error (exit 5) that names the file, so
-// the operator can recover by inspecting and removing that one file
-// (docs/ci-queue-requests.md «레코드 복구»). The store keeps failing closed:
-// it never skips or rewrites a record it cannot read.
+// the operator can recover that one file (docs/ci-queue-requests.md «레코드
+// 복구»). The recovery hint depends on the cause: a record from a newer dva is
+// kept and read by that dva, a mode-only fault is restored with chmod 600, and
+// anything else is inspected and removed. The store keeps failing closed: it
+// never skips or rewrites a record it cannot read.
 type RequestRecordError struct {
 	Path string
 	Err  error
 }
 
+// errRecordNewer marks a record whose layout version is newer than this dva
+// reads; the file is valid and must not be removed.
+var errRecordNewer = errors.New("record version is newer than this dva reads")
+
+// errRecordMode marks a current-user-owned regular file whose only fault is
+// its mode bits.
+var errRecordMode = errors.New("record mode is not 0600")
+
 func (e *RequestRecordError) Error() string {
-	return fmt.Sprintf("record %s: %v; inspect it and remove that file to recover (docs/ci-queue-requests.md)", e.Path, e.Err)
+	var hint string
+	switch {
+	case errors.Is(e.Err, errRecordNewer):
+		hint = "upgrade to the dva that wrote it; do not remove that file"
+	case errors.Is(e.Err, errRecordMode):
+		hint = fmt.Sprintf("restore its mode with chmod 600 %s", e.Path)
+	default:
+		hint = "inspect it and remove that file to recover"
+	}
+	return fmt.Sprintf("record %s: %v; %s (docs/ci-queue-requests.md)", e.Path, e.Err, hint)
 }
 func (e *RequestRecordError) Unwrap() error { return e.Err }
 
@@ -526,7 +545,7 @@ func (s RequestStore) readRecord(id string) (QueueRequestRecord, error) {
 	}
 	switch {
 	case r.Version > requestRecordVersion:
-		return QueueRequestRecord{}, recordError(path, fmt.Errorf("record version %d is newer than this dva reads (%d); use the dva that wrote it", r.Version, requestRecordVersion))
+		return QueueRequestRecord{}, recordError(path, fmt.Errorf("%w: version %d, this dva reads %d", errRecordNewer, r.Version, requestRecordVersion))
 	case r.Version != requestRecordVersion:
 		return QueueRequestRecord{}, recordError(path, fmt.Errorf("record version %d is not %d", r.Version, requestRecordVersion))
 	case r.ID != id:

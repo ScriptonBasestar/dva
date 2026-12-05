@@ -4,6 +4,7 @@ package cirun
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"syscall"
 )
@@ -37,9 +38,13 @@ func openPrivateFile(path string, flags int) (*os.File, error) {
 		_ = f.Close()
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || !fileOwned(info) {
+	if !info.Mode().IsRegular() || !fileOwned(info) {
 		_ = f.Close()
 		return nil, errors.New("not a current-user-owned regular file with mode 0600")
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		_ = f.Close()
+		return nil, fmt.Errorf("%w: mode %#o", errRecordMode, perm)
 	}
 	return f, nil
 }

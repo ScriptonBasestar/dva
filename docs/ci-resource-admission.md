@@ -95,11 +95,13 @@ priority는 대기 순서다. host 정책을 지정한 경우에만 참가하므
 본다). 표준 오류는 `ERROR: exceeds_queue_share: ...`, `--json` 오류 envelope의 `exit_code`는 2다.
 자식의 worker 한도는 min(`worker_limits`[class], 코어)다. 지금 몫에 들지 않는 `queue` 요청은
 다른 요청을 막지 않고 오래 기다린 heavy의 용량 확보도 하지 않는다. `dva resource status`는
-`queue` claim에 `pool`·`cores`를 보인다. 예전 dva는 이 필드를 무시하므로 한 호스트의 dva는 같은
-버전이어야 한다.
+`queue` claim에 `pool`·`cores`를 보인다. 한 호스트의 dva는 같은 버전이어야 한다. 예전 dva의
+선택은 몫에 막힌 `queue` 요청을 건너뛰지 않아 그 요청을 자기 요청보다 먼저 골라 뒤를 막고, 오래
+기다린 `queue` heavy의 용량 확보도 그대로 한다.
 
 CI 프로필은 `admission.cores`(양의 정수, 선택)로 코어 수를 선언한다. 비동기 요청의 추정치에
 그대로 남고 manifest와 `--dry-run` 프로필에 보인다. 선언한 프로필만 configuration shape
-fingerprint가 바뀐다. `dva resource run` lease 안의 admission 프로필 실행은 `--queue-share`
-여부와 상관없이 중첩 입장으로 거부한다. 창 판정은 [창 질의](ci-queue-schedule.md#창-질의-dva-ci-queue-window)를
+fingerprint가 바뀐다. `dva resource run` lease 안에서 admission 프로필이 lease를 잡으려 하면
+(정책이 있거나 `mode`가 `required`) `--queue-share` 여부와 상관없이 중첩 입장으로 거부한다.
+조건부 모드에서 정책이 없으면 위 규칙대로 lease 없이 실행한다. 창 판정은 [창 질의](ci-queue-schedule.md#창-질의-dva-ci-queue-window)를
 본다. drain의 몫 참가는 dva TASK-639가 한다.

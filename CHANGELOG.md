@@ -21,7 +21,8 @@ All notable changes to DVA are documented here.
   설정·인자 오류 2로 끝납니다([실행 창과 창 질의](docs/ci-queue-schedule.md), TASK-638).
 - `dva resource run --queue-share [--cpu <코어>]`는 대기열의 CPU 몫(`QueueCoreShare` 코어,
   `QueuePointShare` 점수) 안에서 lease를 잡고 자식 worker를 코어 수로 제한합니다. 몫보다 큰 작업은
-  `exceeds_queue_share`로 2를 내고 시작하지 않습니다. 몫 참가는 같은 버전의 dva끼리만 지켜집니다.
+  `exceeds_queue_share`로 2를 내고 시작하지 않습니다. 한 호스트의 dva는 같은 버전이어야 합니다. 예전 dva는 몫에 막힌 `queue` 요청을
+  건너뛰지 않아 그 요청을 자기 요청보다 먼저 골라 뒤를 막고, 오래 기다린 `queue` heavy의 용량 확보도 합니다.
 - CI 프로필 `admission.cores`(양의 정수, 선택)로 코어 수를 선언합니다
   ([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
 
