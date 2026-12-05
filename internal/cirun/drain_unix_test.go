@@ -235,6 +235,32 @@ func TestDrainUncertainCleanupQuarantinesAndKeepsTheTree(t *testing.T) {
 	}
 }
 
+// A signal during a run whose cleanup was not confirmed still keeps the
+// tree: the drain stops signaled (4), and the tree it kept on purpose is not
+// reported as retained.
+func TestDrainSignalDuringUncertainCleanupKeepsTheTree(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "failed", true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	run := drainRun
+	drainRun = func(runCtx context.Context, opts Options) (Report, error) {
+		cancel()
+		return run(runCtx, opts)
+	}
+	doc := d.drain(t, ctx)
+	if doc.State != DrainSignaled || doc.ExitCode != 4 || len(doc.Retained) != 0 || d.runCalls != 1 {
+		t.Fatalf("document = %+v, runs %d", doc, d.runCalls)
+	}
+	tree := d.paths.dirs().treePath(drainTreeHash(d.rec.CommonDir))
+	if _, err := os.Lstat(tree); err != nil {
+		t.Fatalf("quarantined tree: %v", err)
+	}
+	if rec := d.record(t); rec.State != RequestFail {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
 // A synchronous leader holding the key's flight lock holds the request as
 // flight_busy without running it.
 func TestDrainHoldsAKeyASynchronousLeaderHolds(t *testing.T) {

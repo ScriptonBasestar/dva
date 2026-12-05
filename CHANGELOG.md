@@ -48,7 +48,7 @@ All notable changes to DVA are documented here.
   `--queue --wait --project`는 이제 플래그 오류(1)입니다. subproject 자신의 디렉터리에서
   실행하십시오. `--schedule`은 `--queue --wait`에만 씁니다.
 - **Breaking.** `--queue --wait`의 leader는 프로필 lease를 대기열 몫의 `queue` pool로 잡습니다.
-  실행 중인 다른 `queue` lease와 합쳐 ⌊CPU 수/2⌋ 코어, ⌊`capacity`/2⌋ 점수 안에서만 입장하므로 0.5.3보다
+  실행 중인 다른 `queue` lease와 합쳐 max(1, ⌊CPU 수/2⌋) 코어, ⌊`capacity`/2⌋ 점수 안에서만 입장하므로 0.5.3보다
   늦게 시작할 수 있고, 자식 worker도 그 코어 수로 제한됩니다. 몫보다 큰 프로필은 기다리기 전에
   `exceeds_queue_share` 오류(1)로 끝납니다. 그런 프로필은 `admission.cores`를 줄이거나 `--queue` 없이
   실행하십시오([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
