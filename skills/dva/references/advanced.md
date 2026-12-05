@@ -280,8 +280,8 @@ interaction:
       - step: "Custom build"
         run: "make build-all"
     after:
-      - step: "Verify build"
-        run: "make check"
+      - step: "Run Go static analysis"
+        run: "go vet ./..."
 ```
 
 | Hook | Timing | Behavior |
