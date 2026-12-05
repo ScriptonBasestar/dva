@@ -60,6 +60,12 @@ budget with a hang guard.
   deadline, caller deadline, cancellation. No dedicated cap is added for that work. Remove
   `hostSlotOriginKey` and the re-arm block that compensated for the slot wait.
 - Document the contract in the reuse docs, the CI configuration reference and CHANGELOG.
+- Found while running the change (2026-12-05): post-execution reuse verification stopped by
+  the profile deadline or cancellation was reported as a reuse integrity `failed`; classify it
+  from the context as the other preparation failures are. Config validation required
+  `condition.timeout <= step timeout`, which only made sense when the condition spent the
+  step's budget; drop that comparison and keep the profile cap. Tests with a trivial condition
+  used a 1s condition timeout as a speed budget; use the 5s profile limit.
 
 ## 소유권 — 이 저장소다 (2026-12-05 명시)
 
@@ -72,4 +78,6 @@ budget with a hang guard.
 - [ ] runReusableStep no longer arms the step timeout around reuse bookkeeping | verify: `! /usr/bin/grep -q context.WithTimeout internal/cirun/ci_reuse_step.go`
 - [ ] runConditionedStep no longer arms the step timeout around the condition and reuse bookkeeping | verify: `! /usr/bin/grep -q context.WithDeadline internal/cirun/ci_condition.go`
 - [ ] Docs and CHANGELOG state that the step timeout bounds only the step command | verify: `/usr/bin/grep -q "step command" CHANGELOG.md`
+- [ ] Interrupted post-execution reuse verification is not reported as an integrity failure | verify: `/usr/bin/grep -q TestReuseVerificationInterruptedIsNotIntegrityFailure internal/cirun/ci_reuse_test.go`
+- [ ] Config validation no longer compares condition.timeout with the step timeout | verify: `! /usr/bin/grep -q "condition.timeout must not exceed step timeout" internal/config/ci.go`
 - [ ] cirun tests pass repeatedly under concurrent load and fail when the timer is armed before the slot wait | verify: human — 부하 중 반복 실행 결과와 변이 확인을 독립 리뷰가 확인
