@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,6 +57,23 @@ func TestRecoveryReceiptAllowsRemoval(t *testing.T) {
 		}, wantErr: true},
 		{name: "wrong schema is refused", write: func(t *testing.T, dir string) {
 			writeTestReceipt(t, dir, map[string]any{"schema": "other/1"}, 0400)
+		}, wantErr: true},
+		{name: "missing evidence is refused", write: func(t *testing.T, dir string) {
+			writeTestReceipt(t, dir, map[string]any{"schema": "dva-resource-recovery/1", "claim_base64": []byte("{}")}, 0400)
+		}, wantErr: true},
+		{name: "empty evidence is refused", write: func(t *testing.T, dir string) {
+			writeTestReceipt(t, dir, map[string]any{"schema": "dva-resource-recovery/1", "evidence_base64": ""}, 0400)
+		}, wantErr: true},
+		{name: "null evidence field is refused", write: func(t *testing.T, dir string) {
+			writeTestReceipt(t, dir, map[string]any{"schema": "dva-resource-recovery/1", "evidence_base64": nil}, 0400)
+		}, wantErr: true},
+		{name: "evidence of JSON null is refused", write: func(t *testing.T, dir string) {
+			writeTestReceipt(t, dir, map[string]any{"schema": "dva-resource-recovery/1", "evidence_base64": []byte("null")}, 0400)
+		}, wantErr: true},
+		{name: "receipt over 64 KiB is refused", write: func(t *testing.T, dir string) {
+			payload := receiptPayload(map[string]any{"workload_state": "ended"})
+			payload["padding"] = strings.Repeat("x", recoveryReceiptLimit)
+			writeTestReceipt(t, dir, payload, 0400)
 		}, wantErr: true},
 		{name: "symlink is refused", write: func(t *testing.T, dir string) {
 			target := filepath.Join(dir, "target")

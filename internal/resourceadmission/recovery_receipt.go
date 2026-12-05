@@ -20,8 +20,9 @@ const recoveryReceiptLimit = 64 << 10
 //   - no receipt: true (nothing says the workload may still run)
 //   - evidence with workload_state "unknown": false (an operator released
 //     accounting without knowing the workload ended)
-//   - any other evidence: true
-//   - an unreadable or malformed receipt: false and the error
+//   - any other evidence object: true
+//   - an unreadable or malformed receipt, or one without an evidence object:
+//     false and the error
 //
 // The receipt must be a current-user-owned regular file with mode 0400,
 // opened without following a symlink.
@@ -55,13 +56,24 @@ func RecoveryReceiptAllowsRemoval(dir, id string) (bool, error) {
 	if receipt.Schema != "dva-resource-recovery/1" {
 		return false, fmt.Errorf("recovery receipt %s: unknown schema %q", path, receipt.Schema)
 	}
+	// Every recovery writes its evidence, so a receipt without an evidence
+	// object (missing, empty or null evidence_base64, or JSON null inside)
+	// proves nothing about the workload: keep the tree.
+	if len(receipt.Evidence) == 0 {
+		return false, fmt.Errorf("recovery receipt %s has no evidence", path)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(receipt.Evidence, &fields); err != nil {
+		return false, fmt.Errorf("recovery receipt %s evidence: %w", path, err)
+	}
+	if fields == nil {
+		return false, fmt.Errorf("recovery receipt %s evidence is not an object", path)
+	}
 	var evidence struct {
 		WorkloadState string `json:"workload_state"`
 	}
-	if len(receipt.Evidence) > 0 {
-		if err := json.Unmarshal(receipt.Evidence, &evidence); err != nil {
-			return false, fmt.Errorf("recovery receipt %s evidence: %w", path, err)
-		}
+	if err := json.Unmarshal(receipt.Evidence, &evidence); err != nil {
+		return false, fmt.Errorf("recovery receipt %s evidence: %w", path, err)
 	}
 	return evidence.WorkloadState != "unknown", nil
 }
