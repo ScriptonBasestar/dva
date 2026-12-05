@@ -14,7 +14,9 @@
 
 - 프로필이 `admission`과 그 `wait_timeout`을 선언하고 `DVA_RESOURCE_POLICY`가 설정되어
   있어야 한다. 대기열로 실행하는 모든 run은 [로컬 자원 입장](ci-resource-admission.md)의
-  host lease도 기다린다. `when-policy-configured` 프로필이라도 정책이 없으면 거부한다.
+  host lease도 기다린다. 그 lease는 [대기열 몫](ci-resource-admission.md#대기열-몫)의 `queue`
+  pool lease이며, 몫보다 큰 프로필은 기다리기 전에 `exceeds_queue_share` 오류로 끝난다.
+  `when-policy-configured` 프로필이라도 정책이 없으면 거부한다.
 - 실행 창 파일이 있어야 한다: `--schedule <절대 경로>`, 없으면 `DVA_CI_SCHEDULE`.
 - 다른 `dva ci` 실행 안(nested)과 composition child에서는 거부한다. 부모가 자식을 기다리는
   동안 자식이 부모를 기다리는 교착을 막기 위해서다.

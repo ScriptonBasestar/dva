@@ -3,8 +3,8 @@
 `dva ci [profile] --queue [--subproject <이름>] [--fresh] [--head <commit>] [--rerun]`은 CI
 요청을 호스트의 요청 저장소에 맡기고 바로 끝난다. 프로필 단계를 하나도 시작하지 않으므로
 `DVA_CI_SUPERVISOR`로 넘기지 않고 `DVA_DEADLINE` 예산도 쓰지 않는다. 결과가 그 자리에서
-필요하면 [`--queue --wait`](ci-queue.md)를 쓴다. 맡긴 요청을 꺼내 실행하는 drain은 따로
-들어온다(dva TASK-639). 그 전까지 요청은 `pending`으로 남는다.
+필요하면 [`--queue --wait`](ci-queue.md)를 쓴다. 맡긴 요청은
+[`dva ci queue drain`](ci-queue-drain.md)이 꺼내 실행한다. drain이 돌기 전까지 요청은 `pending`으로 남는다.
 
 ## root와 commit
 

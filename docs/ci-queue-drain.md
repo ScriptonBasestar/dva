@@ -1,0 +1,89 @@
+# 비동기 CI 요청 drain (`dva ci queue drain`)
+
+`dva ci queue drain`은 [비동기 CI 요청](ci-queue-requests.md)으로 맡긴 `pending` 요청을 한 번
+처리하고 멈춘다. 호스트의 예약 실행기(cron, systemd timer 등)가 주기적으로 부르는 명령이다.
+요청 ID로 기다리는 명령은 따로 없다. 결과는 `dva ci queue show <요청 ID>`로 본다.
+
+```text
+dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dry-run] [--json]
+```
+
+- `--schedule`이 없으면 `$DVA_CI_SCHEDULE`의 [실행 창 파일](ci-queue-schedule.md)을 읽는다.
+- `--policy`가 없으면 `$DVA_RESOURCE_POLICY`의 [자원 정책](ci-resource-admission.md)을 읽는다.
+  `max_heavy`가 1보다 작으면 거절한다.
+- `DVA_FILE`, `DVA_DEADLINE`, `DVA_TIME_BUDGET_SECONDS`, `DVA_CI_SUPERVISOR`,
+  `DVA_RESOURCE_SUPERVISED`, `DVA_CI_PARENT_RUN` 중 하나라도 있으면 거절한다. drain은 요청마다
+  스스로 한도를 정하고 설정은 작업 트리에서만 읽는다.
+- `git cat-file -h`로 `-Z`를 지원하는지 먼저 본다. 지원하지 않으면 거절한다.
+
+위 거절은 모두 `config_error`(2)이며 아무것도 바꾸지 않는다. 그 다음 drain은
+`HostRoot()/drain/drain.lock`을 기다리지 않고 잡는다. 이미 다른 drain이 잡았으면
+`already_running`(0)으로 끝난다.
+
+## 처리 순서
+
+1. 죽은 drain이 `running`으로 남긴 요청을 되돌리고, 이전 drain의 작업 트리를 짝 파일
+   (`<h>.claim`)과 lease claim 상태에 따라 지우거나 남긴다. 보존 기간이 지난 끝난 레코드를 지운다.
+2. 요청 순서대로 `pending` 요청을 하나씩 본다. 시작 전마다 호스트 swap·부하를 다시 재고, 한도에
+   걸리면 `load_high`로 멈춘다.
+3. 요청마다 공통 디렉터리로 정한 `HostRoot()/drain/worktrees/<h>`에 head의 작업 트리를 새로
+   만든다. 같은 경로에 지우지 못한 트리가 있으면 요청은 `pending`으로 두고 `worktree_retained`를
+   기록한다. head를 찾지 못하면 `unreachable`, sparse-checkout이면 `sparse_checkout`으로
+   `skipped`, `worktree add`가 실패하면(LFS 내용을 받지 못한 경우 포함) 시도 횟수 안의 `unknown`
+   (`worktree_add_failed`)이다.
+4. 작업 트리의 head 설정을 읽는다. 아래 순서로 처음 걸린 규칙 하나로 `skipped`가 된다.
+   `config_error`, `admission_required`(`admission` 블록 없음), `unsupported_admission`(OCI 또는
+   `child_ci` 단계), `host_slot_policy`(heavy와 `max_heavy` 1이 아닌 `host_slot`),
+   `config_outside_head`, `config_drift`(찾은 설정 파일이 요청 때와 다름), `submodules`,
+   `env_file_drift`(요청자 작업 트리의 env 파일이 요청 때와 다름), `exceeds_queue_share`.
+5. 같은 열쇠의 flight 잠금을 기다리지 않고 잡는다. 동기 `--queue --wait` leader가 잡고 있으면
+   `flight_busy`로 두고 다음 요청으로 간다. 그 leader가 끝낸 `done` 기록을 받을 수 있으면 실행하지
+   않고 그 결과(`joined`)를 기록한다. 받는 판정이 오류면 `join_check_error`(3)로 멈춘다.
+6. 대기열 몫(`queue` pool) lease를 drain이 직접 잡고, claim ID를 짝 파일과 레코드에 남긴 뒤
+   그 lease로 실행한다(`HeldLease`). 실행 안에서 프로필 입장과 `host_slot` 입장은 다시 하지 않는다.
+   영수증에는 `request`와 `held` 입장이 남고, 같은 열쇠의 flight 기록에 `done`과 영수증 절대
+   경로를 써 동기 요청이 그 결과를 받는다.
+7. 실행이 끝나면 lease를 완료하고 작업 트리를 지운 뒤 다시 2로 간다. 실행의 프로세스 정리가
+   확인되지 않으면 lease를 quarantine하고 작업 트리를 남긴 채 `self_quarantined`로 멈춘다.
+
+실행 창의 꺼냄 조건, 창을 넘는 heavy의 `exceeds_window`, 입장 뒤 재확인, 입장 대기 한도, 첫
+단계 전 watchdog은 dva TASK-640이 정한다. 그 전까지 drain은 창 질의와 같은 `Gate` 판정과
+프로필의 `wait_timeout`을 쓴다.
+
+## 멈춤 상태와 종료 코드
+
+drain은 멈출 때 문서 하나를 표준 출력에 낸다(`--json`이면 JSON). 단계 출력과 경고는 표준
+오류로 간다. 요청의 실행 결과는 종료 코드에 넣지 않는다.
+
+| 상태 | 종료 | 뜻 |
+| --- | --- | --- |
+| `idle` | 0 | 처리할 `pending` 요청이 없다 |
+| `deferred` | 0 | 남은 요청이 모두 보류됐다(창, `flight_busy`, 시도 횟수 안의 `unknown`) |
+| `load_high` | 0 | swap·부하가 한도다 |
+| `contended` | 0 | 입장 대기 한도 안에 lease를 잡지 못했다 |
+| `already_running` | 0 | 다른 drain이 실행 중이다 |
+| `self_quarantined` | 0 | 이 drain이 lease를 quarantine하고 트리를 남겼다 |
+| `ready` | 0 | `--dry-run`에서 시도할 후보가 있다 |
+| `quarantine_blocked` | 3 | 격리된 claim이 입장을 막는다 |
+| `join_check_error` | 3 | 동기 결과를 받는 판정이 실패했다 |
+| `worktree_retained` | 3 | 지우지 못한 작업 트리가 남았다 |
+| `signaled` | 4 | SIGINT·SIGTERM·SIGHUP을 받았다 |
+| `config_error` | 2 | 환경·정책·schedule·git 오류 |
+| `store_error` | 5 | 요청 레코드·짝 파일 저장 오류 |
+
+0으로 멈출 상태에서 남긴 트리가 있으면 상태는 `worktree_retained`(3)가 되고 원래 상태는
+`stop_reason`에 남는다. 이 drain이 quarantine으로 일부러 남긴 트리만 있으면 `self_quarantined`
+그대로다. 1은 루트가 명령 전에 끝내는 오류와 타입 없는 내부 오류뿐이며 이때는 문서를 내지 않는다.
+
+문서 필드는 `state`, `stop_reason`, `detail`, `dry_run`, `processed`(`ran`·`joined`·`skipped`·
+`held`), `retained`(경로와 이유), `candidates`(`--dry-run`), `queue_core_share`,
+`queue_point_share`, `cpus`, `exit_code`이다. `exit_code`는 종료 코드와 같다.
+
+남은 트리와 `join_check_error`의 운영자 절차는 [운영자 자원 claim 복구](ci-resource-recovery.md#drain이-남긴-작업-트리)를 본다.
+
+## `--dry-run`
+
+전역 `--dry-run`은 drain.lock만 잡는다. 레코드, lease, 작업 트리, flight 기록을 바꾸지 않는다.
+실제 실행이 남길 경로만 `retained`에 보이고 그에 따른 `stop_reason`을 낸다. `candidates`에는
+`pending` 요청마다 레코드에 남은 class·입장 대기·실행 제한으로 낸 판정(`start`, `limit_unknown`,
+`exceeds_window`, `worktree_retained`, 창의 보류 이유)이 실린다.

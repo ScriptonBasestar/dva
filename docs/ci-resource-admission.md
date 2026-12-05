@@ -104,4 +104,6 @@ CI 프로필은 `admission.cores`(양의 정수, 선택)로 코어 수를 선언
 fingerprint가 바뀐다. `dva resource run` lease 안에서 admission 프로필이 lease를 잡으려 하면
 (정책이 있거나 `mode`가 `required`) `--queue-share` 여부와 상관없이 중첩 입장으로 거부한다.
 조건부 모드에서 정책이 없으면 위 규칙대로 lease 없이 실행한다. 창 판정은 [창 질의](ci-queue-schedule.md#창-질의-dva-ci-queue-window)를
-본다. drain의 몫 참가는 dva TASK-639가 한다.
+본다. `dva ci queue drain`은 요청마다 이 몫으로 `queue` lease를 직접 잡고 그 lease로 실행하며
+(`HeldLease`), 몫보다 큰 요청은 `exceeds_queue_share`로 `skipped`다. CLI와 종료 코드(0·2·3·4·5)는
+[비동기 CI 요청 drain](ci-queue-drain.md)을 본다.

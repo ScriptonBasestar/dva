@@ -12,8 +12,18 @@ All notable changes to DVA are documented here.
   프로필·입력의 요청은 다른 worktree에서 왔어도 한 요청이 되고, 끝난 요청은 그 결과를 돌려줍니다.
   `--head <commit>`은 HEAD 대신 그 commit을, `--rerun`은 통과하지 못한 결과를 한 번 더 요청합니다.
   `admission` 블록이 없는 프로필, 더러운 작업 트리, commit에 없거나 꼭대기 밖인 설정 입력은
-  거절합니다. 요청을 실행하는 drain은 아직 없습니다([비동기 CI 요청](docs/ci-queue-requests.md),
-  TASK-637).
+  거절합니다([비동기 CI 요청](docs/ci-queue-requests.md), TASK-637).
+- `dva ci queue drain [--schedule <경로>] [--policy <경로>]`은 맡긴 `pending` 요청을 요청 순서대로
+  한 번 처리합니다. 요청마다 `HostRoot()/drain/worktrees`에 head의 작업 트리를 새로 만들어 그 설정을
+  읽고, 같은 열쇠의 동기 `--queue --wait` 결과가 있으면 받고(`joined`), 아니면 대기열 몫의 `queue`
+  lease를 직접 잡아 실행합니다. `admission` 없는 head(`admission_required`), OCI·`child_ci` 단계
+  (`unsupported_admission`), 조건이 맞지 않는 `host_slot`(`host_slot_policy`), submodule, 바뀐 설정
+  위치나 env 파일은 `skipped`입니다. 멈춤 문서 하나를 내고 0·2·3·4·5로 끝나며, 요청의 결과는 종료
+  코드가 아닙니다. `--dry-run`은 아무것도 바꾸지 않고 후보마다 판정을 보입니다. 지우지 못한 작업
+  트리는 `worktree_retained`(3)로 남깁니다([비동기 CI 요청 drain](docs/ci-queue-drain.md),
+  [남긴 작업 트리](docs/ci-resource-recovery.md#drain이-남긴-작업-트리), TASK-639).
+- CI 영수증은 drain이 실행한 요청(`request`: ID·root·head·시도)과 drain이 잡은 lease(`held` 입장)를
+  남깁니다. 실행의 프로세스 정리가 확인되지 않으면 영수증에 그렇게 적고 drain은 lease를 quarantine합니다.
 - `dva ci queue list [--all]`과 `dva ci queue show <요청 ID>`는 요청 레코드만 읽어 보입니다. 없는 ID는
   `unknown_request`(2), 저장소 오류는 5로 끝납니다.
 - `dva ci queue window --class <class> --wait-timeout <기간> --execution-timeout <기간>`은 호스트
@@ -37,6 +47,11 @@ All notable changes to DVA are documented here.
 - **Breaking.** `--queue`는 `--project`와 함께 쓸 수 없습니다. 0.5.3에서 동작하던
   `--queue --wait --project`는 이제 플래그 오류(1)입니다. subproject 자신의 디렉터리에서
   실행하십시오. `--schedule`은 `--queue --wait`에만 씁니다.
+- **Breaking.** `--queue --wait`의 leader는 프로필 lease를 대기열 몫의 `queue` pool로 잡습니다.
+  실행 중인 다른 `queue` lease와 합쳐 ⌊CPU 수/2⌋ 코어, ⌊`capacity`/2⌋ 점수 안에서만 입장하므로 0.5.3보다
+  늦게 시작할 수 있고, 자식 worker도 그 코어 수로 제한됩니다. 몫보다 큰 프로필은 기다리기 전에
+  `exceeds_queue_share` 오류(1)로 끝납니다. 그런 프로필은 `admission.cores`를 줄이거나 `--queue` 없이
+  실행하십시오([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
 - 읽지 못하는 요청 레코드로 생긴 저장소 오류(5)는 그 파일 경로와 복구 방법을 적습니다
   ([레코드 복구](docs/ci-queue-requests.md#레코드-복구)).
 - `dva manifest`의 `schema_version`은 1.14입니다. 프로필 `admission`에 선언한 `cores`가 manifest와
