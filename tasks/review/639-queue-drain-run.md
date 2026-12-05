@@ -273,7 +273,7 @@ receipt(`admission_observe.go`)를 쓰지 않으므로 drain 의 대기 만료�
   되돌리고 drain 을 멈춘다.
 - 대기열 상한(`dev/codex/mst/feat/bounded-resource-queue` 가 들어가면 그 `ErrQueueFull`)과 «policy 가 기존
   상태와 다름» 오류(다른 실행이 옛 policy 로 lease 를 잡고 있음)는 경합으로 보고 다음 시도까지 기다린다. 이
-  오류는 지금 문자열뿐이므로(`internal/resourceadmission/admission.go:275`) 이름 붙은 오류 `ErrPolicyMismatch`
+  오류는 문자열뿐이었으므로 이름 붙은 오류 `ErrPolicyMismatch`(`internal/resourceadmission/admission.go:21`)
   를 더해 `errors.Is` 로 가린다. 그 밖의 입장 오류(policy 읽기 등)는 요청을 되돌리고 종료 코드 2 로 끝난다.
 
 ### cirun 변경

@@ -172,7 +172,7 @@ func TestRunWithHeldLeaseReportsUncertainCleanupFromTheTracker(t *testing.T) {
 		t.Fatalf("report = cleanup_uncertain %v admission %+v", r.CleanupUncertain, r.Admission)
 	}
 	receipt := f.receipt(t, r.ID)
-	if receipt.Admission == nil || receipt.Admission.Outcome != "quarantined" || receipt.Admission.ClaimID == "" {
+	if receipt.Admission == nil || receipt.Admission.Outcome != "quarantined" || receipt.Admission.ClaimID != lease.ID() {
 		t.Fatalf("receipt admission = %+v", receipt.Admission)
 	}
 	if claims := f.claims(t); len(claims) != 1 || claims[0].State != "running" {

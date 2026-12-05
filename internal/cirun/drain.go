@@ -158,8 +158,10 @@ type drainSetup struct {
 	sched  *Schedule
 }
 
-// readDrainSetup is «drain 한 번» 1 before anything is created.
-func readDrainSetup(ctx context.Context, opts DrainOptions) (drainSetup, error) {
+// readDrainSetup is «drain 한 번» 1 before anything is created, except the
+// Git probe, which runDrain makes next so a signal that cuts it is told
+// apart from a setup error.
+func readDrainSetup(opts DrainOptions) (drainSetup, error) {
 	var s drainSetup
 	for _, name := range drainDisqualifyingEnv {
 		if _, set := os.LookupEnv(name); set {
@@ -193,9 +195,6 @@ func readDrainSetup(ctx context.Context, opts DrainOptions) (drainSetup, error) 
 	if err := s.sched.CheckPolicy(aging); err != nil {
 		return s, err
 	}
-	if err := checkCatFileNUL(ctx); err != nil {
-		return s, err
-	}
 	return s, nil
 }
 
@@ -223,9 +222,11 @@ func makeDrainDirs(p drainPaths) error {
 func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths, error)) DrainDocument {
 	d := &drainer{opts: opts, excluded: map[string]bool{}, retainedAt: map[string]int{}}
 	d.doc = DrainDocument{DryRun: opts.DryRun, QueueCoreShare: resourceadmission.QueueCoreShare(), CPUs: runtime.NumCPU()}
-	setup, err := readDrainSetup(ctx, opts)
+	setup, err := readDrainSetup(opts)
 	if err != nil {
-		// The Git probe runs under ctx: a signal that cut it is the stop.
+		return d.stop(DrainConfigError, err)
+	}
+	if err := checkCatFileNUL(ctx); err != nil {
 		if ctx.Err() != nil {
 			return d.stop(DrainSignaled, context.Cause(ctx))
 		}

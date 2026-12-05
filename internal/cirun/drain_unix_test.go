@@ -209,6 +209,12 @@ func TestDrainDryRunChangesNothing(t *testing.T) {
 func TestDrainRunsTheRequestWithAHeldLease(t *testing.T) {
 	d := newDrainFixture(t)
 	d.stubRun(t, "succeeded", false)
+	stub := drainRun
+	var during QueueRequestRecord
+	drainRun = func(ctx context.Context, opts Options) (Report, error) {
+		during = d.record(t)
+		return stub(ctx, opts)
+	}
 	doc := d.drain(t, context.Background())
 	if doc.State != DrainIdle || doc.ExitCode != 0 || doc.Processed.Ran != 1 || len(doc.Retained) != 0 {
 		t.Fatalf("document = %+v", doc)
@@ -219,6 +225,9 @@ func TestDrainRunsTheRequestWithAHeldLease(t *testing.T) {
 	opts := d.runs[0]
 	if opts.HeldLease == nil || opts.HeldLease.Lease == nil || opts.HeldLease.Class != "heavy" || opts.Request == nil || opts.Request.ID != d.rec.ID || opts.Request.Attempt != 1 || opts.Request.Head != d.rec.Head {
 		t.Fatalf("run options held=%+v request=%+v", opts.HeldLease, opts.Request)
+	}
+	if during.State != RequestRunning || during.LeaseClaim == "" || during.LeaseClaim != opts.HeldLease.Lease.ID() {
+		t.Fatalf("record during the run = %+v, want running with the held lease's claim %s", during, opts.HeldLease.Lease.ID())
 	}
 	if !filepath.IsAbs(opts.Root) || opts.Root == d.rec.Root {
 		t.Fatalf("run root %s is not a drain work tree", opts.Root)

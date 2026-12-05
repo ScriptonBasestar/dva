@@ -59,20 +59,21 @@ func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 	step := "          run: \"true\"\n"
 	childCI := step + "          child_ci: independent-root\n"
 	hostSlot := step + "          host_slot: true\n"
+	const nestedChild, slotCombined = "admission does not support nested child CI", "profile admission and host_slot cannot be combined"
 	for _, tc := range []struct {
-		name, reason string
-		edit         func(string) string
+		name, reason, detail string
+		edit                 func(string) string
 	}{
-		{"no admission", ReasonAdmissionRequired, func(c string) string { return strings.Replace(c, admission, "", 1) }},
-		{"no admission and child_ci", ReasonAdmissionRequired, func(c string) string {
+		{"no admission", ReasonAdmissionRequired, "", func(c string) string { return strings.Replace(c, admission, "", 1) }},
+		{"no admission and child_ci", ReasonAdmissionRequired, "", func(c string) string {
 			return strings.Replace(strings.Replace(c, admission, "", 1), step, childCI, 1)
 		}},
-		{"child_ci", ReasonConfigError, func(c string) string { return strings.Replace(c, step, childCI, 1) }},
-		{"child_ci and host_slot", ReasonConfigError, func(c string) string {
+		{"child_ci", ReasonConfigError, nestedChild, func(c string) string { return strings.Replace(c, step, childCI, 1) }},
+		{"child_ci and host_slot", ReasonConfigError, nestedChild, func(c string) string {
 			return strings.Replace(c, step, childCI+"          host_slot: true\n", 1)
 		}},
-		{"host_slot", ReasonConfigError, func(c string) string { return strings.Replace(c, step, hostSlot, 1) }},
-		{"cores above the queue share", resourceadmission.ReasonExceedsQueueShare, func(c string) string {
+		{"host_slot", ReasonConfigError, slotCombined, func(c string) string { return strings.Replace(c, step, hostSlot, 1) }},
+		{"cores above the queue share", resourceadmission.ReasonExceedsQueueShare, "", func(c string) string {
 			return strings.Replace(c, "wait_timeout: 10s\n", "wait_timeout: 10s\n        cores: 4096\n", 1)
 		}},
 	} {
@@ -83,6 +84,9 @@ func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 			writeIntakeFile(t, filepath.Join(tree, config.FileName), tc.edit(intakeConfig))
 			_, _, skip := readDrainConfig(context.Background(), rec, tree, drainTestPolicy())
 			wantDrainSkip(t, skip, tc.reason)
+			if !strings.Contains(skip.Err.Error(), tc.detail) {
+				t.Fatalf("skip = %v, want the refusal %q", skip, tc.detail)
+			}
 		})
 	}
 }

@@ -34,7 +34,7 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
    (`worktree_add_failed`)이다.
 4. 작업 트리의 head 설정을 읽는다. 아래 순서로 처음 걸린 규칙 하나로 `skipped`가 된다.
    `config_error`(설정 파일을 찾지 못함), `config_drift`(찾은 설정 파일이 요청 때와 다름, 작업
-   트리 밖 조상의 `dva.yml` 포함. 파일을 읽기 전에 본다), `config_error`(읽기 오류. `admission` 과
+   트리 밖 조상의 `dva.yml` 포함. 파일을 읽기 전에 본다), `config_error`(읽기 오류. `admission`과
    OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필도 설정이 읽히지 않아 여기다),
    `admission_required`(`admission` 블록 없음), `config_outside_head`, `submodules`,
    `env_file_drift`(요청자 작업 트리의 env 파일이 요청 때와 다름), `exceeds_queue_share`.

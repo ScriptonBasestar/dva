@@ -119,9 +119,9 @@ B 만 쓴다. 이 절에서 L 은 `Schedule.EffectiveLimit`(636 `schedule.go:383
   창에서 대기 한계를 늘리고 열린 창 밖에서는 aging 에 닿지 않는 짧은 시도를 되풀이하는 이유다.
 - 요청 뒤 원래 브랜치가 움직여도 drain 은 기록된 head 만 검사한다. 그 결과가 통합 근거가 되는지는 대상의
   `integration-ci-verifier` 가 head 일치로 판정한다(ADR-0013 7절).
-- 중첩 입장 거절(`internal/cirun/cirun.go:97`)은 프로필에 admission 이 있으면 걸린다.
+- 중첩 입장 거절(`internal/cirun/cirun.go:108`)은 프로필에 admission 이 있으면 걸린다.
   - 모드가 `required` 면 정책이 없어도 거절한다. 빈 값도 `required` 로 동작한다. `when-policy-configured` 를
-    글자 그대로 쓴 경우만 정책 없는 경로로 빠지기 때문이다(`internal/cirun/cirun.go:94`,
+    글자 그대로 쓴 경우만 정책 없는 경로로 빠지기 때문이다(`internal/cirun/cirun.go:104`,
     `docs/ci-resource-admission.md:59`).
   - `when-policy-configured` 이고 자식 환경에 정책이 없을 때만 그 앞의 `not_configured` 경로를 탄다.
   - drain 은 `HeldLease` 로 이 경로를 쓰지 않는다. 단계가 부르는 admission `dva ci` 가 이 경로로 빠지지 않도록
