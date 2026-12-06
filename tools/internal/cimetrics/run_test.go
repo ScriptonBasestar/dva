@@ -58,7 +58,7 @@ func TestCompletedPipeCut(t *testing.T) {
 		{"clean success", nil, nil, true, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, cut := completedPipeCut(tc.runErr, tc.cancellation, tc.exitedOK)
+			cut, got := completedPipeCut(tc.runErr, tc.cancellation, tc.exitedOK)
 			if got != tc.wantErr || cut != tc.wantCut {
 				t.Fatalf("completedPipeCut(%v, %v, %v) = %v, %v", tc.runErr, tc.cancellation, tc.exitedOK, got, cut)
 			}

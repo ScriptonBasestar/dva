@@ -38,7 +38,8 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 
 ### F1. cimetrics 의 100ms WaitDelay 가 성공한 검사를 실패로 바꿀 수 있다 (결함)
 
-- `tools/internal/cimetrics/run.go:113` 이 `cmd.WaitDelay = 100 * time.Millisecond` 를 둔다.
+- `tools/internal/cimetrics/run.go:113` 이 `cmd.WaitDelay = 100 * time.Millisecond` 를 둔다(이 항목의 줄 번호는
+  고치기 전 `469bc0fa` 기준이다).
   Go `os/exec` 의 WaitDelay 타이머는 컨텍스트가 끝날 때뿐 아니라 `Wait` 가 자식의 종료를 본 때에도
   시작한다. 자식이 끝난 뒤 파이프 복사가 100ms 안에 끝나지 않으면 `exec.ErrWaitDelay` 가 난다.
 - 관측: 브랜치 CI run 47545048425 에서 `TestMetricsCompletedCheckWinsLaterCancellation` 이
@@ -56,7 +57,8 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   pipe failure unchanged»). 그래서 실제 CI 래퍼에서도 성공한 단계가 실패로 기록될 수 있다.
 - 고침: `completedPipeCut`(`tools/internal/cimetrics/run.go`)이 취소가 없고 자식이 성공으로 끝난 실행의
   `ErrWaitDelay` 만 성공으로 되돌린다. 기록은 `partial`·`output_degraded` 로 남아 출력이 잘린 사실을 숨기지
-  않는다. 100ms 한도는 그대로이고, 조건은 `TestCompletedPipeCut` 과 `docs/ci-metrics-proposal.md` 에 있다.
+  않는다. 100ms 한도는 그대로이고, 조건은 `TestCompletedPipeCut`·`TestMetricsSuccessfulExitWithOpenPipeStaysSuccess`
+  와 `docs/ci-metrics-proposal.md` 에 있다.
 
 ### F2. CHANGELOG.md 가 문서화된 보관 트리거를 넘었다 (결함)
 
@@ -164,7 +166,8 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   부하가 있는 러너에서 이 구간이 300ms 가까이 걸린 것으로 본다. `Run` 의 승인 작업이 큰 몫으로 보이나 그것만은
   아니다(추론, 재현하지 않음).
 - 고침: 예산 컨텍스트를 `queueBudget`(`internal/cirun/queue.go`)으로 만들고, 시험은 그것을 바꿔 세 번째 시계
-  읽기에서 예산을 끝낸다. 시험은 경과 시간이 아니라 그 사건으로 바쁨 뒤의 gate 대기에 닿고, `calls == 3` 을 단정한다.
+  읽기에서 예산을 끝낸다. 시험은 경과 시간이 아니라 그 사건으로 바쁨 뒤의 gate 대기에 닿고, 세 번째 읽기에 닿았는지
+  단정한다(`calls >= 3`).
 
 ### F10. claim 전의 되돌림이 요청을 상태와 무관하게 `pending` 으로 덮어쓴다 (추론, 도달 미확인)
 

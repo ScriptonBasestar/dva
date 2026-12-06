@@ -157,7 +157,7 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 	}
 	runErr = preserveCancellation(runErr, cancellation)
 	exitedOK := processDone && cmd.ProcessState != nil && cmd.ProcessState.Success()
-	runErr, pipeCut := completedPipeCut(runErr, cancellation, exitedOK)
+	pipeCut, runErr := completedPipeCut(runErr, cancellation, exitedOK)
 	if pipeCut {
 		_, _ = fmt.Fprintln(stderr, "ci-metrics: output pipes still open after the check exited successfully; output may be truncated")
 	}
@@ -228,17 +228,18 @@ func preserveCancellation(runErr, cancellation error) error {
 }
 
 // completedPipeCut undoes exec.ErrWaitDelay for a check that finished on its
-// own. Go reports that error only when the child exited successfully and its
-// output pipes stayed open past WaitDelay, for example while the copy is still
+// own. The command is built without a context (exec.Command above), so Wait
+// reports that error only when the child exited successfully and its output
+// pipes stayed open past WaitDelay, for example while the copy is still
 // draining on a loaded runner or a descendant holds the pipe. The child's exit
-// is the verdict, so the run stays a success; the second result says output
-// was cut and the record must say so. A cancellation, a failed or unobserved
-// exit, and any other error are returned unchanged.
-func completedPipeCut(runErr, cancellation error, exitedOK bool) (error, bool) {
+// is the verdict, so the run stays a success; cut reports that output was lost
+// and the record must say so. A cancellation, a failed or unobserved exit, and
+// any other error are returned unchanged.
+func completedPipeCut(runErr, cancellation error, exitedOK bool) (cut bool, err error) {
 	if cancellation == nil && exitedOK && errors.Is(runErr, exec.ErrWaitDelay) {
-		return nil, true
+		return true, nil
 	}
-	return runErr, false
+	return false, runErr
 }
 
 func hasJSONFlag(argv []string) bool {

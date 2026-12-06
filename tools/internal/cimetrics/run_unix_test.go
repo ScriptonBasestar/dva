@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,5 +71,30 @@ func TestMetricsCompletedCheckWinsLaterCancellation(t *testing.T) {
 	rec, _ := awaitRecord(t, state)
 	if rec.Outcome != "succeeded" || rec.ExitCode == nil || *rec.ExitCode != 0 {
 		t.Fatalf("completed check lost result: %+v", rec)
+	}
+}
+
+// A descendant that keeps stdout open makes Wait give up on the pipe after
+// WaitDelay. The child exited 0, so the check stays a success and the record
+// says its output was cut.
+func TestMetricsSuccessfulExitWithOpenPipeStaysSuccess(t *testing.T) {
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DVA_PROJECT_CI_METRICS_DIR", state)
+	var out, stderr bytes.Buffer
+	if err := observedRun(t, context.Background(), []string{"/bin/sh", "-c", "sleep 5 & exit 0"}, &out, &stderr); err != nil {
+		t.Fatalf("successful exit became failure: %v", err)
+	}
+	rec, _ := awaitRecord(t, state)
+	if rec.Outcome != "succeeded" || rec.ExitCode == nil || *rec.ExitCode != 0 {
+		t.Fatalf("successful exit lost: %+v", rec)
+	}
+	if rec.Status != "partial" || !rec.OutputDegraded || rec.Reason != "output pipes not drained after a successful exit" {
+		t.Fatalf("cut output not recorded: %+v", rec)
+	}
+	if !strings.Contains(stderr.String(), "output may be truncated") {
+		t.Fatalf("cut output not reported: %q", stderr.String())
 	}
 }
