@@ -8,7 +8,7 @@ exec-tier: human
 status: done
 delivered-by: 1b76c83b
 quality-review: pass
-quality-review-evidence: "card ## 완료 기록 (닫는 실행 close-641-ruleset 의 Claude Opus 5.5 subagent 리뷰들이 head c722df43·3fb333a8 에서 ruleset 조회와 기준 2·3 verify 를 따로 돌려 확인; 선행 실행 1b76c83b 의 리뷰 VERDICT: PASS, review-evidence 48c243f5)"
+quality-review-evidence: "card ## 완료 기록 (닫는 실행 close-641-ruleset head ea364f3f 의 Claude Opus 5.5 subagent 리뷰 VERDICT: PASS — ruleset 조회, 기준 2·3 verify, 기준 3 의 합성 입력 확인; 선행 실행 1b76c83b 의 리뷰 VERDICT: PASS, review-evidence 48c243f5)"
 created: 2026-12-06
 ---
 
@@ -90,8 +90,9 @@ forge 가 CI 를, `ce` 가 리뷰나 사용자 승인을 요구하므로 합쳐�
   사용자가 같은 PUT 본문으로 바꿨다. 적용 뒤 조회: 대상 `["~DEFAULT_BRANCH","refs/heads/develop"]`,
   `bypass_actors` 는 빈 목록, 필수 검사와 strict false 는 그대로, `updated_at` 2026-12-06T16:07:35+09:00.
   bypass 를 `pull_request` 모드로 남기지 않고 없앴으므로 PR 병합으로도 건너뛸 수 없다. 기준 2·3 의
-  verify 는 둘 다 0 으로 끝났다. 닫는 실행의 독립 리뷰들(head c722df43, 3fb333a8)이 같은 조회와
-  verify 를 따로 돌려 확인했다.
+  verify 는 둘 다 0 으로 끝났다. 닫는 실행의 독립 리뷰들도 같은 조회를 따로 돌렸다. head
+  c722df43·3fb333a8 의 리뷰는 기준 3 의 앞선 `// []` 형태를 돌렸고, head ea364f3f 의 리뷰(VERDICT: PASS)는
+  지금의 형태를 돌리고 합성 입력(필드 없음, 빈 배열, `always` 행위자)으로 닫힌 실패를 확인했다.
 - 기준 3 의 verify 는 `bypass_actors` 가 배열로 돌아올 것을 요구한다. GitHub 는 ruleset 에 쓰기 권한이 없는
   호출자에게 이 필드를 돌려주지 않으므로, 필드가 없으면 bypass 가 없다는 뜻이 아니라 볼 수 없다는 뜻이고
   verify 는 실패한다. 빈 배열이면 통과한다.

@@ -67,7 +67,7 @@ API 관찰 원문을 보존한다.
   받아들여진다. CE 통합은 fast-forward라 push한 SHA가 작업 브랜치 head와 같고,
   `dev/**` push CI가 그 근거다. PR 병합은 PR head SHA에 붙은 검사를 본다.
   master 대상 PR은 merge ref에서 돈 결과가 head SHA에 붙고, develop 대상 PR은
-  pull_request CI가 없어 push로 검사된 head만 통과한다.
+  pull_request CI가 없어 push나 수동 실행으로 검사된 head만 통과한다.
 - strict가 false라 PR 병합에서는 최신 target과의 결합 검증을 보장하지 않는다.
   fast-forward push는 target을 이미 포함한다. 긴급 우회는 ruleset을 바꾸는
   기록된 조작으로만 한다.
