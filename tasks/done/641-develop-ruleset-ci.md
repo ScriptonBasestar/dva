@@ -5,7 +5,10 @@ type: feature
 priority: P2
 effort: S
 exec-tier: human
-status: todo
+status: done
+delivered-by: 1b76c83b
+quality-review: pass
+quality-review-evidence: "card ## 완료 기록 (선행 실행 1b76c83b 의 Claude Opus 5.5 subagent 리뷰 VERDICT: PASS, review-evidence 48c243f5; ruleset 은 기준 2·3 의 verify 실행으로 확인)"
 created: 2026-12-06
 ---
 
@@ -61,15 +64,32 @@ forge 가 CI 를, `ce` 가 리뷰나 사용자 승인을 요구하므로 합쳐�
   만들면 그 SHA 에는 검사가 없어 push 가 거절된다. 이것은 의도한 닫힌 실패다.
 - 검사가 아직 돌거나 실패한 head 의 `run-finish` 는 push 에서 거절된다(GH013). CI 를 기다리거나 고친다.
   간헐 실패로 보고 우회하지 않는다.
-- `ce` 의 사용자 승인(`--approve-message`)이나 승인 기록(`--authorization-record`)의 `accept-failed`·`accept-unrun` 처분으로는 더 이상
-  빨간 head 를 develop 에 올릴 수 없다. 실패한 검사를 받아들여 통합하려면 그 검사를 고치거나 ruleset 을
+- `ce` 의 사용자 승인(`--approve-message`, 처분은 `skipped` 만 기록한다)이나 승인 기록
+  (`--authorization-record`)의 `accept-failed`·`accept-unrun` 처분으로는 더 이상 빨간 head 를 develop 에
+  올릴 수 없다. 실패한 검사를 받아들여 통합하려면 그 검사를 고치거나 ruleset 을
   기록된 조작으로 바꿔야 한다.
 - ruleset 변경은 이 저장소의 모든 사람과 에이전트(Codex 실행 포함)의 쓰기 경로를 바꾼다. 적용 전에
   사용자의 확인을 받는다.
 
 ## Completion Criteria
 
-- [ ] 선행: ISSUE-629 F1(cimetrics WaitDelay)과 F9(busy-retry 시험의 예산 시간)이 고쳐져 그 항목이 체크됐다 | verify: human — ISSUE-629 의 F1·F9 기준과 그 수정 커밋을 확인한다
-- [ ] `require-ci` 가 develop 에 lint·test·commit-subjects 를 요구한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rules/branches/develop --jq '[.[]|select(.type=="required_status_checks" and .ruleset_id==25476604)|.parameters.required_status_checks[].context]|sort==["commit-subjects","lint","test"]' | /usr/bin/grep -qx true`
-- [ ] admin 역할이 직접 push 에서 `require-ci` 를 건너뛰지 못한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rulesets/25476604 --jq '[.bypass_actors[]|select(.bypass_mode!="pull_request")]|length==0' | /usr/bin/grep -qx true`
-- [ ] `docs/ci-event-routing.md` 에 바뀐 설정의 새 관찰이 날짜와 함께 있고 2026-11-16 관찰은 그대로다 | verify: human — 문서 diff 를 확인한다
+- [x] 선행: ISSUE-629 F1(cimetrics WaitDelay)과 F9(busy-retry 시험의 예산 시간)이 고쳐져 그 항목이 체크됐다 | verify: human — ISSUE-629 의 F1·F9 기준과 그 수정 커밋을 확인한다
+- [x] `require-ci` 가 develop 에 lint·test·commit-subjects 를 요구한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rules/branches/develop --jq '[.[]|select(.type=="required_status_checks" and .ruleset_id==25476604)|.parameters.required_status_checks[].context]|sort==["commit-subjects","lint","test"]' | /usr/bin/grep -qx true` (observed 2026-12-06)
+- [x] admin 역할이 직접 push 에서 `require-ci` 를 건너뛰지 못한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rulesets/25476604 --jq '[(.bypass_actors // [])[]|select(.bypass_mode!="pull_request")]|length==0' | /usr/bin/grep -qx true` (observed 2026-12-06)
+- [x] `docs/ci-event-routing.md` 에 바뀐 설정의 새 관찰이 날짜와 함께 있고 2026-11-16 관찰은 그대로다 | verify: human — 문서 diff 를 확인한다
+
+## 완료 기록
+
+- 선행(범위 1): ISSUE-629 F1·F9 를 실행 `dev/claude/mst/fix/fix-ci-timing-flakes` 에서 고쳐 `1b76c83b` 로
+  develop 에 fast-forward 했다. 브랜치 CI run 47618078216, develop CI run 47618783268(둘 다 `1b76c83b`,
+  success). 네 번째 독립 리뷰(Claude Opus 5.5 subagent, effort high, 읽기 전용)가 VERDICT: PASS 였고
+  `ce task review-evidence` 증거 `48c243f5054b7d13f4e39ff1dbbfd2f4be6d63e43f1ddf0136e9abd3fdae0940` 로
+  `run-finish` 가 통합했다. 개발 장비에서는 시험을 돌리지 않았다.
+- ruleset(범위 2·3): 2026-12-06 사용자가 확인한 뒤 적용했다. 에이전트의 `gh-s` 인증은 ruleset 쓰기에서
+  `Resource not accessible by personal access token`(HTTP 403)으로 거부되어, 저장소 관리 권한이 있는
+  사용자가 같은 PUT 본문으로 바꿨다. 적용 뒤 조회: 대상 `["~DEFAULT_BRANCH","refs/heads/develop"]`,
+  `bypass_actors` 는 빈 목록, 필수 검사와 strict false 는 그대로, `updated_at` 2026-12-06T16:07:35+09:00.
+  bypass 를 `pull_request` 모드로 남기지 않고 없앴으므로 PR 병합으로도 건너뛸 수 없다. 기준 2·3 의
+  verify 는 둘 다 0 으로 끝났다.
+- 기준 3 의 verify 는 bypass 가 빈 목록이거나 없는 경우에도 돌도록 `(.bypass_actors // [])[]` 로 고쳤다.
+- 문서(범위 4): `docs/ci-event-routing.md` 에 2026-12-06 관찰을 더했고 2026-11-16 관찰은 그대로 두었다.

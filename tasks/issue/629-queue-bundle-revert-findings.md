@@ -17,15 +17,16 @@ created: 2026-12-06
 
 TASK-637–640 묶음을 통합했다가 되돌리고 다시 착지하면서 범위 밖이라 남긴 결함 네 가지(F1, F2,
 F5, F7), 주석 결함 하나(F6), 시험 결함 하나(F9), 리뷰 NIT 3건(F3), 쓰기 규칙 결함 하나(F4), 커밋 메시지의 부정확한
-서술(F8), 도달을 확인하지 않은 후보 하나(F10)를 모았다. F1·F2 는 되돌리는 동안, F5 는 재착지 실행(`dev/claude/mst/fix/queue-reland`) 중에,
-F6–F8 과 F10 은 그 실행의 마지막 리뷰(`5776db52`)에서, F9 는 카드를 닫는 브랜치의 CI 에서, F4 는 묶음 통합 뒤의 develop CI 실패에서 찾았다. F3 은 재착지
-실행에서, F1·F9 는 TASK-641 의 선행 조건으로 실행 `dev/claude/mst/fix/fix-ci-timing-flakes` 에서 고쳤다. 카드 유형 `bug` 는 F1·F2·F4·F5·F7·F9 를 따른 것이고, F6 은 주석, F8 은 기록, F10 은 추론이다.
+서술(F8), 도달을 확인하지 않은 후보 둘(F10, F11)을 모았다. F1·F2 는 되돌리는 동안, F5 는 재착지 실행(`dev/claude/mst/fix/queue-reland`) 중에,
+F6–F8 과 F10 은 그 실행의 마지막 리뷰(`5776db52`)에서, F11 은 F1 수정의 리뷰에서, F9 는 카드를 닫는 브랜치의 CI 에서, F4 는 묶음 통합 뒤의 develop CI 실패에서 찾았다. F3 은 재착지
+실행에서, F1·F9 는 TASK-641 의 선행 조건으로 실행 `dev/claude/mst/fix/fix-ci-timing-flakes` 에서 고쳤고,
+F4 는 TASK-641 의 ruleset 변경으로 고쳤다. 카드 유형 `bug` 는 F1·F2·F4·F5·F7·F9 를 따른 것이고, F6 은 주석, F8 은 기록, F10·F11 은 추론이다.
 F4 는 처음에 제안으로 적었다가 원인을 확인해 결함으로 고쳤다.
 
 ## 소유권 — 이 저장소
 
-F1–F10 은 이 저장소의 코드·문서·이력·저장소 설정이다. F4 의 고칠 곳은 이 저장소의 ruleset 이며
-TASK-641 이 맡는다. `ce` 에는 올리지 않는다.
+F1–F11 은 이 저장소의 코드·문서·이력·저장소 설정이다. F4 의 고칠 곳은 이 저장소의 ruleset 이며
+[TASK-641](../done/641-develop-ruleset-ci.md) 이 고쳤다. `ce` 에는 올리지 않는다.
 
 ## 배경
 
@@ -58,7 +59,9 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - 고침: `completedPipeCut`(`tools/internal/cimetrics/run.go`)이 취소가 없고 자식이 성공으로 끝난 실행의
   `ErrWaitDelay` 만 성공으로 되돌린다. 기록은 `partial`·`output_degraded` 로 남아 출력이 잘린 사실을 숨기지
   않는다. 100ms 한도는 그대로이고, 조건은 `TestCompletedPipeCut`·`TestMetricsSuccessfulExitWithOpenPipeStaysSuccess`
-  와 `docs/ci-metrics-proposal.md` 에 있다.
+  와 `docs/ci-metrics-proposal.md` 에 있다. `docs/ci-metrics.md` 는 doc-check 의 문서 크기 한도(10240 바이트)에
+  거의 닿아(10226 바이트) 이 규칙을 담으면 한도를 넘으므로 그 문서에는 적지 않았다. 그 문서에 규칙을 옮기려면
+  먼저 나누어야 한다.
 
 ### F2. CHANGELOG.md 가 문서화된 보관 트리거를 넘었다 (결함)
 
@@ -92,6 +95,8 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   forge CI run 을 그 v3 증거로 바꾸는 계약이 없어, dva 가 선언만으로 쓸 수는 없다.
 - 고칠 곳: forge 의 required status checks 는 직접 push 에도 적용되고 이 저장소의 통합은
   fast-forward 라, ruleset 을 develop 까지 넓히고 bypass 를 닫는 것으로 고친다. TASK-641 이 맡는다.
+- 고침(2026-12-06): `require-ci` 의 대상에 `refs/heads/develop` 을 더하고 bypass 목록을 비웠다. 적용 뒤
+  조회와 확인은 [TASK-641](../done/641-develop-ruleset-ci.md) 의 완료 기록에 있다.
 
 ### F5. 입력 지문이 파일 권한 전체를 담아 모드가 다르면 합류하지 못한다 (결함)
 
@@ -150,6 +155,8 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 
 ### F9. `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 이 예산 안에 `Run` 이 끝난다고 가정한다 (시험 결함)
 
+이 항목의 줄 번호는 고치기 전 `e81e171f` 기준이다.
+
 - 관측: 카드를 닫는 브랜치의 CI run 47584820155 (head b2df03dd)에서 이 시험이
   `queue_test.go:284: the request never retried after the busy run (2 gate reads)` 로 실패했다. 그 head 의
   Go 소스는 develop CI 47568884764 와 브랜치 CI 47583673811 이 초록이던 5776db52·0d796b48 과 같다.
@@ -179,6 +186,17 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - 도달 여부는 확인하지 않았다. drain 은 잠금 아래에서 돌고, 요청을 취소하는 명령이 아직 없다. 재착지
   실행의 마지막 리뷰에서 범위 밖 후보로 나왔다.
 
+### F11. 구조화 이벤트가 없는 출력의 시험이 잘린 파이프 기록을 받아들이지 않는다 (추론, 관찰 안 됨)
+
+- `TestMetricsRunWithoutJSONMarksTestCoveragePartial`(`tools/internal/cimetrics/run_test.go:229-249`, `1b76c83b`
+  기준)은 `/bin/sh -c "printf plain-output"` 을 돌리고 stdout 이 정확히 `plain-output` 이며 기록의 `Reason` 이
+  `structured test events unavailable` 이고 `OutputDegraded` 가 거짓이라고 단정한다(`:239`, `:243`).
+- F1 의 한도(`run.go:115`, 100ms)는 그대로다. 부하가 있는 러너에서 자식이 끝난 뒤 파이프 복사가 그 안에 끝나지
+  않으면 `completedPipeCut` 이 실행을 성공으로 두지만, 기록은 `output_degraded` 이고 `Reason` 은 파이프 차단
+  사유이며 출력이 잘릴 수 있다. 그러면 이 시험이 실패한다. F1 의 수정 전에는 같은 경우 실행이 실패로 끝나
+  `observedRun` 에서 실패했으므로, 노출 자체는 새로 생긴 것이 아니다.
+- 관찰한 실패는 없다. F1 수정의 리뷰에서 범위 밖 후보로 나왔다.
+
 ## Reproduction
 
 1. F1: 부하가 있는 러너에서 `tools/internal/cimetrics` 시험을 돌린다. CI run 47545048425 와 47582818198 에서
@@ -203,9 +221,10 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - [x] F1: 완료된 검사의 `exec.ErrWaitDelay` 가 성공을 실패로 바꾸지 않거나, 바꾸는 조건이 문서에 있다 | verify: human — cimetrics 의 WaitDelay 처리와 시험을 확인한다
 - [ ] F2: `CHANGELOG.md` 가 DECISION-001 의 보관 트리거 아래로 내려가거나, 트리거를 바꾼 결정이 있다 | verify: human — `CHANGELOG.md` 크기와 보관 문서를 확인한다
 - [x] F3: TASK-640 리뷰 NIT 3건을 고쳤다 | verify: human — 재착지 실행의 diff 를 확인한다
-- [ ] F4: develop 갱신이 CI 성공을 요구하고 admin 이 직접 push 에서 건너뛰지 못한다(TASK-641 완료) | verify: human — TASK-641 의 완료 기록을 확인한다
+- [x] F4: develop 갱신이 CI 성공을 요구하고 admin 이 직접 push 에서 건너뛰지 못한다(TASK-641 완료) | verify: human — TASK-641 의 완료 기록을 확인한다
 - [ ] F5: 같은 커밋의 입력 지문이 git 이 기록하지 않는 파일 모드(umask·다시 쓴 권한)와 무관하거나, 그 의존이 문서에 있다 | verify: human — 지문 계산과 다른 umask·0600 파일의 합류 시험을 확인한다
 - [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
 - [ ] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
 - [x] F9: `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 의 다시 기다림 판정이 예산 시작부터 첫 `Run` 이 돌아오기까지의 소요 시간에 기대지 않는다 | verify: human — 시험의 시계·예산 구성을 확인한다
-- [ ] F10: claim 전의 되돌림(`revertPending`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다 | verify: human — `revertPending` 과 그것을 부르는 승인 거절·claim 실패 경로를 확인한다
+- [ ] F10: claim 전의 두 되돌림(승인 거절 `drain_candidate.go:260`, claim 실패 `:263-267`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다. `revertPending` 자체를 상태 확인으로 바꾸면 claim 뒤의 되돌림(`:275`)이 `running` 요청을 되돌리지 못하므로 고칠 곳은 두 호출 경로다 | verify: human — 두 호출 경로와 그 시험을 확인한다
+- [ ] F11: `TestMetricsRunWithoutJSONMarksTestCoveragePartial` 이 파이프 복사의 지연과 무관하게 판정하거나, 그 노출이 문서에 있다 | verify: human — 시험의 단정과 cimetrics 의 파이프 처리를 확인한다

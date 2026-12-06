@@ -53,6 +53,21 @@ API 관찰 원문을 보존한다.
 이는 측정 시점의 관찰이며 향후 설정을 보장하지 않는다. 권한·보호 규칙·queue를
 변경하지 않았다. job 이름을 유지하고 skip을 성공 증거로 대신하지 않는다.
 
+2026-12-06 `require-ci`의 대상에 develop을 더하고 bypass를 없앴다(TASK-641).
+에이전트 인증은 ruleset 쓰기에서 HTTP 403이라 저장소 관리 권한이 있는 사용자가
+적용했고, 적용 뒤 기존 인증으로 읽기 전용 조회했다.
+
+- `GET /repos/ScriptonBasestar/dva/rulesets/25476604`에서 대상은
+  `~DEFAULT_BRANCH`와 `refs/heads/develop`, bypass 목록은 비어 있다. required
+  contexts `lint`, `test`, `commit-subjects`와 strict false는 그대로다.
+  `updated_at`은 2026-12-06T16:07:35+09:00이다.
+- `GET /repos/ScriptonBasestar/dva/rules/branches/develop`에 같은 ruleset의 세
+  검사가 적용된다.
+- 그래서 develop·master 갱신은 직접 push와 PR 병합 모두 head SHA에 세 검사가
+  성공해야 받아들여진다. CE 통합은 fast-forward라 작업 브랜치 CI가 그 근거다.
+  strict가 false라 최신 target과의 결합 검증은 여전히 보장하지 않으며, 긴급
+  우회는 ruleset을 바꾸는 기록된 조작으로만 한다.
+
 ## 일간·주간·릴리스
 
 이번 적용은 정기 workflow를 자동 등록하지 않는다. 현재 push·PR은 이미 전체 테스트,
