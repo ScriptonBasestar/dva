@@ -18,7 +18,7 @@ created: 2026-12-06
 TASK-637–640 묶음을 통합했다가 되돌리고 다시 착지하면서 범위 밖이라 남긴 결함 네 가지(F1, F2,
 F5, F7), 주석 결함 하나(F6), 시험 결함 하나(F9), 리뷰 NIT 3건(F3), 쓰기 규칙 결함 하나(F4), 커밋 메시지의 부정확한
 서술(F8), 도달을 확인하지 않은 후보 하나(F10)를 모았다. F1·F2 는 되돌리는 동안, F5 는 재착지 실행(`dev/claude/mst/fix/queue-reland`) 중에,
-F6–F8 은 그 실행의 마지막 리뷰(`5776db52`)에서, F9 는 카드를 닫는 브랜치의 CI 에서 찾았다. F3 은 재착지
+F6–F8 과 F10 은 그 실행의 마지막 리뷰(`5776db52`)에서, F9 는 카드를 닫는 브랜치의 CI 에서, F4 는 묶음 통합 뒤의 develop CI 실패에서 찾았다. F3 은 재착지
 실행에서 고쳤다. 카드 유형 `bug` 는 F1·F2·F4·F5·F7·F9 를 따른 것이고, F6 은 주석, F8 은 기록, F10 은 추론이다.
 F4 는 처음에 제안으로 적었다가 원인을 확인해 결함으로 고쳤다.
 
@@ -74,8 +74,8 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 
 ### F4. develop 의 쓰기 규칙이 CI 성공을 요구하지 않는다 (결함)
 
-- dva CI 는 `dev/**` push 마다 돈다(`.github/workflows/ci.yml`). 하지만 브랜치 CI 가 모든 push 에서 실패한
-  묶음이 develop 에 통합됐다(develop CI run 47538829828 실패).
+- dva CI 는 `dev/**` push 마다 돈다(`.github/workflows/ci.yml`). 하지만 브랜치 CI 가 어느 push 에서도 성공하지
+  않은 묶음이 develop 에 통합됐다(develop CI run 47538829828 실패).
 - 원인(2026-12-06 읽기 전용 조회로 확인): 저장소 ruleset `require-ci`(id 25476604)가 `lint`, `test`,
   `commit-subjects` 를 요구하지만 대상이 `~DEFAULT_BRANCH`(master)뿐이라 develop 은 보호받지 않는다. 또
   저장소 admin 역할의 bypass 가 `always` 이고 조회한 `gh-s` 계정이 그 역할이라, master 에서도 검사를

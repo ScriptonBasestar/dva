@@ -11,9 +11,9 @@ created: 2026-12-06
 
 ## Summary
 
-develop 에 CI 가 실패한 커밋이 들어갈 수 있다(ISSUE-629 F4). 2026-12-05 의 TASK-637–640 묶음
-`bb40b661` 은 브랜치 CI 가 모든 push 에서 실패했는데도 develop 에 통합됐고, develop CI run
-47538829828 이 실패했다.
+develop 에 CI 가 실패한 커밋이 들어갈 수 있다(ISSUE-629 F4). TASK-637–640 묶음
+`bb40b661`(2026-12-06 00:48 +0900)은 브랜치 CI 가 어느 push 에서도 성공하지 않았는데 develop 에
+통합됐고, develop CI run 47538829828 이 실패했다.
 
 원인은 저장소 ruleset `require-ci`(id 25476604)의 범위다. 2026-12-06 에 읽기 전용으로 조회했다.
 - 대상이 `~DEFAULT_BRANCH`(master)뿐이라 통합 브랜치 develop 은 보호받지 않는다.
@@ -32,21 +32,22 @@ CI 결과가 그대로 develop 갱신의 근거가 된다.
 ci-and-review` 를 이미 지원한다. 하지만 forge CI run 을 v3 증거로 바꾸는 계약은 없고, 선례 두 곳
 (ce-agent-kit, ce-devenv)은 모두 로컬 프로필 실행을 증거로 쓴다. 새 계약을 만드는 대신 forge 의 기존
 장치로 고친다. dva 의 `.ce/task-runtime.yaml` 은 그대로 `ci-or-review`(기본값)이고, dva 에 검증기가
-없으므로 `ce` 는 리뷰 증거로만 승인한다. forge 가 CI 를, `ce` 가 리뷰를 요구하므로 합쳐서 "CI 와 리뷰가
-모두 있어야 통합" 이 된다. 2026-12-06 에 사용자가 정한 목표(ci-and-review)를 이 조합으로 이룬다.
+없으므로 `ce` 는 리뷰 증거나 사용자 승인(`--approve-message`, `--authorization-record`)으로 승인한다.
+forge 가 CI 를, `ce` 가 리뷰나 사용자 승인을 요구하므로 합쳐서 "CI 와, 리뷰 또는 사용자 승인이 모두
+있어야 통합" 이 된다. `ce` 의 `ci-and-review` 도 같은 사용자 승인 경로를 둔다. 2026-12-06 에 사용자가 정한 목표(ci-and-review)를 이 조합으로 이룬다.
 
 ## 범위
 
 1. 선행: ISSUE-629 F1(cimetrics WaitDelay)과 F9(busy-retry 시험의 예산 시간)를 먼저 고친다. 규칙을 켠
    뒤에는 이 간헐 실패가 재시도 비용이 아니라 통합 차단이 된다. 현재 `gh-s` 인증의 `run rerun` 은
    `Resource not accessible by personal access token` 으로 거부되어(run 47545048425, 47582818198),
-   새 커밋 말고는 다시 돌릴 방법이 없다.
+   에이전트가 실패한 run 을 다시 돌리려면 새 커밋이나 새 `dev/**` push 가 필요하다.
 2. `require-ci` 의 대상에 `refs/heads/develop` 을 더한다. 필수 검사는 지금처럼 `lint`, `test`,
    `commit-subjects`(GitHub Actions, integration 15368)로 둔다.
 3. admin 역할의 bypass 를 직접 push 에서 닫는다(`bypass_mode` 를 `pull_request` 로 바꾸거나 bypass
    를 없앤다). 같은 ruleset 이라 master 에도 적용된다. master 는 2026-11-27 의 `44ae60fd` 이후 움직이지
-   않았고 develop 의 조상이다. [수동 릴리스 런북](../../docs/52-manual-release-runbook.md) 은 tag 만
-   push 하므로 브랜치 규칙에 걸리지 않는다. 긴급 우회는 ruleset 을 바꾸는 기록된 조작으로만 한다.
+   않았고 develop 의 조상이다. [수동 릴리스 런북](../../docs/52-manual-release-runbook.md) 은 master 에는
+   tag 만 push 한다. 릴리스 커밋을 source branch(develop)에 올리는 단계는 새 규칙을 따른다. 긴급 우회는 ruleset 을 바꾸는 기록된 조작으로만 한다.
 4. [CI 이벤트 경로](../../docs/ci-event-routing.md) 의 관찰 단락에 바뀐 설정과 날짜를 새 관찰로 더한다.
    2026-11-16 관찰은 그대로 둔다.
 
@@ -62,6 +63,6 @@ ci-and-review` 를 이미 지원한다. 하지만 forge CI run 을 v3 증거로 
 ## Completion Criteria
 
 - [ ] 선행: ISSUE-629 F1(cimetrics WaitDelay)과 F9(busy-retry 시험의 예산 시간)이 고쳐져 그 항목이 체크됐다 | verify: human — ISSUE-629 의 F1·F9 기준과 그 수정 커밋을 확인한다
-- [ ] `require-ci` 가 develop 에 lint·test·commit-subjects 를 요구한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rules/branches/develop --jq '[.[]|select(.type=="required_status_checks")|.parameters.required_status_checks[].context]|sort==["commit-subjects","lint","test"]' | grep -qx true`
-- [ ] admin 역할이 직접 push 에서 `require-ci` 를 건너뛰지 못한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rulesets/25476604 --jq '[.bypass_actors[]|select(.bypass_mode=="always")]|length==0' | grep -qx true`
+- [ ] `require-ci` 가 develop 에 lint·test·commit-subjects 를 요구한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rules/branches/develop --jq '[.[]|select(.type=="required_status_checks" and .ruleset_id==25476604)|.parameters.required_status_checks[].context]|sort==["commit-subjects","lint","test"]' | /usr/bin/grep -qx true`
+- [ ] admin 역할이 직접 push 에서 `require-ci` 를 건너뛰지 못한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rulesets/25476604 --jq '[.bypass_actors[]|select(.bypass_mode!="pull_request")]|length==0' | /usr/bin/grep -qx true`
 - [ ] `docs/ci-event-routing.md` 에 바뀐 설정의 새 관찰이 날짜와 함께 있고 2026-11-16 관찰은 그대로다 | verify: human — 문서 diff 를 확인한다
