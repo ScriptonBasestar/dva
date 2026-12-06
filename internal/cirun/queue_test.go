@@ -271,10 +271,11 @@ func TestRunQueuedBudgetAfterBusyReturnsNoOtherRun(t *testing.T) {
 	open, focus := kst(t, "03:00"), kst(t, "10:00")
 	// The budget ends on the third gate read, not after elapsed time, so the
 	// request always reaches the wait that follows the busy run however long
-	// Run took on this machine.
+	// Run took on this machine. The real timeout stays as a backstop: a
+	// regression that never reaches that read fails after it instead of hanging.
 	var endBudget context.CancelFunc
-	queueBudget = func(parent context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
-		ctx, cancel := context.WithCancel(parent)
+	queueBudget = func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithTimeout(parent, d)
 		endBudget = cancel
 		return ctx, cancel
 	}

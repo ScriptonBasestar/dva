@@ -159,7 +159,7 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 	exitedOK := processDone && cmd.ProcessState != nil && cmd.ProcessState.Success()
 	pipeCut, runErr := completedPipeCut(runErr, cancellation, exitedOK)
 	if pipeCut {
-		_, _ = fmt.Fprintln(stderr, "ci-metrics: output pipes still open after the check exited successfully; output may be truncated")
+		_, _ = fmt.Fprintln(stderr, "ci-metrics: output pipes not drained after the check exited successfully; output may be truncated")
 	}
 	finished := time.Now()
 	outputDegraded := false
