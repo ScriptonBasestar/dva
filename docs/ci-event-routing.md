@@ -63,8 +63,9 @@ API 관찰 원문을 보존한다.
   `updated_at`은 2026-12-06T16:07:35+09:00이다.
 - `GET /repos/ScriptonBasestar/dva/rules/branches/develop`에 같은 ruleset의 세
   검사가 적용된다.
-- 그래서 develop·master 갱신은 직접 push와 PR 병합 모두 head SHA에 세 검사가
-  성공해야 받아들여진다. CE 통합은 fast-forward라 작업 브랜치 CI가 그 근거다.
+- 그래서 develop·master 직접 push는 push한 SHA에서, PR 병합은 PR head SHA에서
+  세 검사가 성공해야 받아들여진다. CE 통합은 fast-forward라 push한 SHA가 작업
+  브랜치 head와 같고, 작업 브랜치 CI가 그 근거다.
   strict가 false라 최신 target과의 결합 검증은 여전히 보장하지 않으며, 긴급
   우회는 ruleset을 바꾸는 기록된 조작으로만 한다.
 

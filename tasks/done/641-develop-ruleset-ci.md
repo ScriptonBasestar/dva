@@ -8,7 +8,7 @@ exec-tier: human
 status: done
 delivered-by: 1b76c83b
 quality-review: pass
-quality-review-evidence: "card ## 완료 기록 (선행 실행 1b76c83b 의 Claude Opus 5.5 subagent 리뷰 VERDICT: PASS, review-evidence 48c243f5; ruleset 은 기준 2·3 의 verify 실행으로 확인)"
+quality-review-evidence: "card ## 완료 기록 (닫는 실행 close-641-ruleset 의 Claude Opus 5.5 subagent 리뷰가 ruleset 조회·verify·문서를 따로 확인해 VERDICT: PASS; 선행 실행 1b76c83b 의 리뷰 VERDICT: PASS, review-evidence 48c243f5)"
 created: 2026-12-06
 ---
 
@@ -64,8 +64,8 @@ forge 가 CI 를, `ce` 가 리뷰나 사용자 승인을 요구하므로 합쳐�
   만들면 그 SHA 에는 검사가 없어 push 가 거절된다. 이것은 의도한 닫힌 실패다.
 - 검사가 아직 돌거나 실패한 head 의 `run-finish` 는 push 에서 거절된다(GH013). CI 를 기다리거나 고친다.
   간헐 실패로 보고 우회하지 않는다.
-- `ce` 의 사용자 승인(`--approve-message`, 처분은 `skipped` 만 기록한다)이나 승인 기록
-  (`--authorization-record`)의 `accept-failed`·`accept-unrun` 처분으로는 더 이상 빨간 head 를 develop 에
+- `ce` 의 사용자 승인(`--approve-message`)은 처분 `skipped` 만 기록한다. 그것으로도, 승인 기록
+  (`--authorization-record`)의 `accept-failed`·`accept-unrun` 처분으로도 더 이상 빨간 head 를 develop 에
   올릴 수 없다. 실패한 검사를 받아들여 통합하려면 그 검사를 고치거나 ruleset 을
   기록된 조작으로 바꿔야 한다.
 - ruleset 변경은 이 저장소의 모든 사람과 에이전트(Codex 실행 포함)의 쓰기 경로를 바꾼다. 적용 전에
@@ -90,6 +90,6 @@ forge 가 CI 를, `ce` 가 리뷰나 사용자 승인을 요구하므로 합쳐�
   사용자가 같은 PUT 본문으로 바꿨다. 적용 뒤 조회: 대상 `["~DEFAULT_BRANCH","refs/heads/develop"]`,
   `bypass_actors` 는 빈 목록, 필수 검사와 strict false 는 그대로, `updated_at` 2026-12-06T16:07:35+09:00.
   bypass 를 `pull_request` 모드로 남기지 않고 없앴으므로 PR 병합으로도 건너뛸 수 없다. 기준 2·3 의
-  verify 는 둘 다 0 으로 끝났다.
+  verify 는 둘 다 0 으로 끝났다. 닫는 실행의 독립 리뷰가 같은 조회와 verify 를 따로 돌려 확인했다.
 - 기준 3 의 verify 는 bypass 가 빈 목록이거나 없는 경우에도 돌도록 `(.bypass_actors // [])[]` 로 고쳤다.
 - 문서(범위 4): `docs/ci-event-routing.md` 에 2026-12-06 관찰을 더했고 2026-11-16 관찰은 그대로 두었다.

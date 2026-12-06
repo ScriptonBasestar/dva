@@ -178,11 +178,13 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 
 ### F10. claim 전의 되돌림이 요청을 상태와 무관하게 `pending` 으로 덮어쓴다 (추론, 도달 미확인)
 
+이 항목의 줄 번호는 `e81e171f` 기준이다.
+
 - `revertPending`(`internal/cirun/request_store_drain.go:153-160`)은 현재 상태를 보지 않고 `pending` 으로
   쓴다. `markRunning` 은 `pending` 이 아닌 요청을 거절한다. 요청을 고른 뒤 claim 이 끝나기 전에 부르는
   되돌림은 두 곳이다. 승인 거절(`internal/cirun/drain_candidate.go:260`)과 claim 실패(`:263-267`)다. 그
-  사이 다른 상태로 바뀐 요청이 `pending` 으로 되돌아갈 수 있다. 재확인 거절(`:275`)은 이미 이 drain 이
-  `running` 으로 바꾼 뒤라 해당하지 않는다.
+  사이 다른 상태로 바뀐 요청이 `pending` 으로 되돌아갈 수 있다. 재확인 거절(`:275`)과 실행 단계의 되돌림
+  (`:362-367`, 바쁨·신호·감시)은 이미 이 drain 이 `running` 으로 바꾼 뒤라 해당하지 않는다.
 - 도달 여부는 확인하지 않았다. drain 은 잠금 아래에서 돌고, 요청을 취소하는 명령이 아직 없다. 재착지
   실행의 마지막 리뷰에서 범위 밖 후보로 나왔다.
 
@@ -226,5 +228,5 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
 - [ ] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
 - [x] F9: `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 의 다시 기다림 판정이 예산 시작부터 첫 `Run` 이 돌아오기까지의 소요 시간에 기대지 않는다 | verify: human — 시험의 시계·예산 구성을 확인한다
-- [ ] F10: claim 전의 두 되돌림(승인 거절 `drain_candidate.go:260`, claim 실패 `:263-267`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다. `revertPending` 자체를 상태 확인으로 바꾸면 claim 뒤의 되돌림(`:275`)이 `running` 요청을 되돌리지 못하므로 고칠 곳은 두 호출 경로다 | verify: human — 두 호출 경로와 그 시험을 확인한다
+- [ ] F10: claim 전의 두 되돌림(승인 거절 `drain_candidate.go:260`, claim 실패 `:263-267`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다. `revertPending` 자체를 상태 확인으로 바꾸면 claim 뒤의 되돌림(`:275`, `:362-367`)이 `running` 요청을 되돌리지 못하므로 고칠 곳은 두 호출 경로다 | verify: human — 두 호출 경로와 그 시험을 확인한다
 - [ ] F11: `TestMetricsRunWithoutJSONMarksTestCoveragePartial` 이 파이프 복사의 지연과 무관하게 판정하거나, 그 노출이 문서에 있다 | verify: human — 시험의 단정과 cimetrics 의 파이프 처리를 확인한다
