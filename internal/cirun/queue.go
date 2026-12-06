@@ -32,6 +32,10 @@ var (
 	sampleHost = SampleHost
 )
 
+// queueBudget bounds a keyed request's waits by --wait. Tests replace it to end
+// the budget on an event instead of elapsed time.
+var queueBudget = context.WithTimeout
+
 // QueueObservation describes how `dva ci --queue --wait` obtained a report. It
 // is part of the command output only: receipts on disk stay exactly what Run
 // wrote.
@@ -220,7 +224,7 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	// The wait budget starts once the request is keyed: measuring the inputs
 	// is not queueing.
 	started := time.Now()
-	waitCtx, cancel := context.WithTimeout(ctx, req.Wait)
+	waitCtx, cancel := queueBudget(ctx, req.Wait)
 	defer cancel()
 	waitErr := func(cause error, gate string) error {
 		if ctx.Err() != nil {

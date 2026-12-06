@@ -39,6 +39,33 @@ func TestPreserveCancellation(t *testing.T) {
 	}
 }
 
+func TestCompletedPipeCut(t *testing.T) {
+	childFailure := errors.New("child failed")
+	canceledWait := errors.Join(exec.ErrWaitDelay, context.Canceled)
+	for _, tc := range []struct {
+		name         string
+		runErr       error
+		cancellation error
+		exitedOK     bool
+		wantErr      error
+		wantCut      bool
+	}{
+		{"successful exit with pipe wait", exec.ErrWaitDelay, nil, true, nil, true},
+		{"canceled pipe wait unchanged", canceledWait, context.Canceled, true, canceledWait, false},
+		{"unobserved exit unchanged", exec.ErrWaitDelay, nil, false, exec.ErrWaitDelay, false},
+		{"child failure unchanged", childFailure, nil, false, childFailure, false},
+		{"other error after success unchanged", childFailure, nil, true, childFailure, false},
+		{"clean success", nil, nil, true, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, cut := completedPipeCut(tc.runErr, tc.cancellation, tc.exitedOK)
+			if got != tc.wantErr || cut != tc.wantCut {
+				t.Fatalf("completedPipeCut(%v, %v, %v) = %v, %v", tc.runErr, tc.cancellation, tc.exitedOK, got, cut)
+			}
+		})
+	}
+}
+
 func awaitRecord(t *testing.T, state string) (Record, []byte) {
 	t.Helper()
 	root, ok := findProjectRoot()

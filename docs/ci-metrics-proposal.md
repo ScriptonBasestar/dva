@@ -54,7 +54,7 @@ hosted 실행은 run ID·attempt·job도 붙인다. 독립 Make 실행은 DVA ru
 | 기기·race·coverage·범위가 다른 수치를 비교 | 같은 명령/옵션·선택 범위·도구·플랫폼·worker·cache 조건으로 묶는다. 표본 수·실패·부분 기록을 함께 표시한다 |
 | 계측이 출력·실행 시간을 바꿈 | JSON 변환·I/O도 비용이다. 적용 전후 같은 fixture와 실제 사례로 계측 오버헤드를 별도 측정한다 |
 | TERM/KILL·disk full로 최종 파일 없음 | 진행 기록은 streaming append, 끝 요약은 atomic finalize. 종료 이벤트 없는 기록은 partial로 둔다. 강제 종료·runner 상실의 보존은 보장하지 않는다 |
-| pipe/tee/parser가 테스트 실패를 숨김 | 원래 자식의 종료·신호·취소를 보존한다. parser 오류를 테스트 성공으로 바꾸거나 cleanup 종료를 기다리다 deadline을 넘기지 않는다 |
+| pipe/tee/parser가 테스트 실패를 숨김 | 원래 자식의 종료·신호·취소를 보존한다. parser 오류를 테스트 성공으로 바꾸거나 cleanup 종료를 기다리다 deadline을 넘기지 않는다. 반대로 자식이 성공으로 끝났는데 출력 pipe가 대기 한도 안에 닫히지 않으면 판정은 성공으로 두고 기록을 partial(출력 불완전)로 남긴다 |
 
 Go JSON 이벤트만으로 CPU 부족·deadlock·누수의 원인을 확정할 수는 없다.
 CPU·메모리·trace·프로세스 상세는 실패/반복 지연 뒤의 명시적 진단으로 제한한다.

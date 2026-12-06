@@ -109,7 +109,9 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 		cmd.Stdout = stdout
 	}
 	// Limit Go's pipe wait once the child exits; outer DVA cancellation remains
-	// authoritative and no collector goroutine is joined without a bound.
+	// authoritative and no collector goroutine is joined without a bound. The
+	// bound cuts output, not the verdict: completedPipeCut keeps a child that
+	// exited successfully a success and records the output as incomplete.
 	cmd.WaitDelay = 100 * time.Millisecond
 	configureGroup(cmd)
 	var runErr error
@@ -154,6 +156,11 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 		}
 	}
 	runErr = preserveCancellation(runErr, cancellation)
+	exitedOK := processDone && cmd.ProcessState != nil && cmd.ProcessState.Success()
+	runErr, pipeCut := completedPipeCut(runErr, cancellation, exitedOK)
+	if pipeCut {
+		_, _ = fmt.Fprintln(stderr, "ci-metrics: output pipes still open after the check exited successfully; output may be truncated")
+	}
 	finished := time.Now()
 	outputDegraded := false
 	if renderer != nil {
@@ -192,6 +199,9 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 		if outputDegraded {
 			r.Status, r.Reason, r.OutputDegraded = "partial", "local test output incomplete", true
 		}
+		if pipeCut {
+			r.Status, r.Reason, r.OutputDegraded = "partial", "output pipes not drained after a successful exit", true
+		}
 		if !allowOK {
 			r.Status, r.Reason = "partial", "test allowlist unavailable"
 		}
@@ -215,6 +225,20 @@ func preserveCancellation(runErr, cancellation error) error {
 		return errors.Join(runErr, cancellation)
 	}
 	return runErr
+}
+
+// completedPipeCut undoes exec.ErrWaitDelay for a check that finished on its
+// own. Go reports that error only when the child exited successfully and its
+// output pipes stayed open past WaitDelay, for example while the copy is still
+// draining on a loaded runner or a descendant holds the pipe. The child's exit
+// is the verdict, so the run stays a success; the second result says output
+// was cut and the record must say so. A cancellation, a failed or unobserved
+// exit, and any other error are returned unchanged.
+func completedPipeCut(runErr, cancellation error, exitedOK bool) (error, bool) {
+	if cancellation == nil && exitedOK && errors.Is(runErr, exec.ErrWaitDelay) {
+		return nil, true
+	}
+	return runErr, false
 }
 
 func hasJSONFlag(argv []string) bool {

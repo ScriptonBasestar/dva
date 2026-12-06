@@ -104,12 +104,14 @@ func newQueueFixture(t *testing.T) queueFixture {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
-	oldPoll, oldGate, oldNow, oldSample := queuePoll, gatePoll, queueNow, sampleHost
+	oldPoll, oldGate, oldNow, oldSample, oldBudget := queuePoll, gatePoll, queueNow, sampleHost, queueBudget
 	queuePoll, gatePoll = 20*time.Millisecond, 20*time.Millisecond
 	open := kst(t, "03:00")
 	queueNow = func() time.Time { return open }
 	sampleHost = func() HostSample { return idleHost }
-	t.Cleanup(func() { queuePoll, gatePoll, queueNow, sampleHost = oldPoll, oldGate, oldNow, oldSample })
+	t.Cleanup(func() {
+		queuePoll, gatePoll, queueNow, sampleHost, queueBudget = oldPoll, oldGate, oldNow, oldSample, oldBudget
+	})
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -267,21 +269,32 @@ func TestRunQueuedBudgetAfterBusyReturnsNoOtherRun(t *testing.T) {
 	}
 	defer releaseLock(held)
 	open, focus := kst(t, "03:00"), kst(t, "10:00")
+	// The budget ends on the third gate read, not after elapsed time, so the
+	// request always reaches the wait that follows the busy run however long
+	// Run took on this machine.
+	var endBudget context.CancelFunc
+	queueBudget = func(parent context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(parent)
+		endBudget = cancel
+		return ctx, cancel
+	}
 	var calls atomic.Int32
 	// The first gate wait and the start check pass; Run then finds the root
-	// busy, and from the next wait on the focus window holds the request.
+	// busy. The next wait reads the focus window, which holds the request, and
+	// the budget ends there.
 	queueNow = func() time.Time {
 		if calls.Add(1) <= 2 {
 			return open
 		}
+		endBudget()
 		return focus
 	}
-	r, err := RunQueued(context.Background(), f.options("true"), f.request(f.root, 300*time.Millisecond))
+	r, err := RunQueued(context.Background(), f.options("true"), f.request(f.root, time.Minute))
 	if !errors.Is(err, ErrQueueWait) {
 		t.Fatalf("err = %v, want ErrQueueWait", err)
 	}
-	if calls.Load() < 3 {
-		t.Fatalf("the request never retried after the busy run (%d gate reads)", calls.Load())
+	if calls.Load() != 3 {
+		t.Fatalf("the budget did not end at the wait after the busy run (%d gate reads)", calls.Load())
 	}
 	if r.ID != "" || r.Status != "" {
 		t.Fatalf("report %+v names a run this request did not start", r)
