@@ -71,6 +71,12 @@ API 관찰 원문을 보존한다.
 - strict가 false라 PR 병합에서는 최신 target과의 결합 검증을 보장하지 않는다.
   fast-forward push는 target을 이미 포함한다. 긴급 우회는 ruleset을 바꾸는
   기록된 조작으로만 한다.
+- 같은 날 사용자가 같은 ruleset에 `non_fast_forward`와 `deletion` 규칙을 더했다.
+  `updated_at` 2026-12-06T17:05:38+09:00 뒤 `rules/branches/develop`과
+  `rules/branches/master` 모두 이 ruleset의 `required_status_checks`,
+  `non_fast_forward`, `deletion`을 돌려준다. 그래서 검사가 초록인 SHA라도
+  force-push로 이력을 바꾸거나 브랜치를 지울 수 없다. CE 통합은 fast-forward라
+  이 두 규칙에 걸리지 않는다.
 
 ## 일간·주간·릴리스
 
