@@ -35,14 +35,15 @@ Thumbs.db
 # 신원 선언이라 추적한다 — 추적하지 않으면 새 clone 과 새 태스크 워크트리에
 # 추적 파일만 펼쳐져 그 안의 run-doctor 가 매번 BLOCKED 다 (TASK-349).
 #
-# CE가 선언하고 실행하는 runner(`.ce/readiness/`, ce-agent-kit ADR-0247)와 은퇴
-# tombstone(`.ce/task-runtime.retired.yaml`, ADR-0235)도 같은 이유로 추적한다.
+# CE가 선언하고 실행하는 runner(`.ce/readiness/`, ce-agent-kit ADR-0247)도 추적한다 —
+# `ce task run-finish`는 통합 대상 커밋에 커밋된 runner를 실행한다. 은퇴
+# tombstone(`.ce/task-runtime.retired.yaml`, ADR-0235)도 저장소 기록이라 추적한다.
 #
 # 여섯 줄이고 순서가 곧 의미다. 앞의 두 줄을 하나로 합칠 수 없다:
 #   .ce/                     어느 깊이의 .ce/ 든 무시 (전역 gitignore 에도 있다).
 #   !/.ce/                   루트의 것 **하나만** 되살린다. 무시된 디렉토리 안은
 #                            git 이 들여다보지도 않으므로, 먼저 되살리지 않으면
-#                            아래 두 줄이 무력하다. 선행 `/` 가 핵심 — 없으면
+#                            아래 줄들이 무력하다. 선행 `/` 가 핵심 — 없으면
 #                            sub/.ce/ 와 deep/er/.ce/ 까지 함께 열려 캐시가 샌다.
 #   /.ce/*                   되살린 디렉토리의 내용물을 다시 무시한다. 디렉토리가
 #                            아니라 내용물을 지목해야 negation 이 닿는다.
