@@ -5,7 +5,10 @@ type: bug
 priority: P2
 effort: M
 exec-tier: strong
-status: todo
+status: done
+delivered-by: 6bd08c21
+quality-review: pass
+quality-review-evidence: "card ## Review Attempts 7 (Grok 4.7 separate session, VERDICT: PASS, no findings, independent-ai-review on 6bd08c21)"
 severity: medium
 ownership: local
 discovered-in: "host slot tests and reuse bookkeeping consume the declared step timeout under load"
@@ -111,17 +114,17 @@ budget with a hang guard.
 
 ## Completion Criteria
 
-- [ ] Host slot wait tests assert the step command deadline through a probe instead of a short wall-clock budget | verify: `/usr/bin/grep -q withStepDeadlineProbe internal/cirun/host_slot_test.go && /usr/bin/grep -q withStepDeadlineProbe internal/cirun/host_slot_bridge_test.go`
-- [ ] runReusableStep no longer arms the step timeout around reuse bookkeeping | verify: `! /usr/bin/grep -q context.WithTimeout internal/cirun/ci_reuse_step.go`
-- [ ] runConditionedStep no longer arms the step timeout around the condition and reuse bookkeeping | verify: `! /usr/bin/grep -q context.WithDeadline internal/cirun/ci_condition.go`
-- [ ] Docs and CHANGELOG state that the step timeout bounds only the step command | verify: `/usr/bin/grep -q "step command" CHANGELOG.md`
-- [ ] Interrupted post-execution reuse verification is not reported as an integrity failure | verify: `/usr/bin/grep -q TestReuseVerificationInterruptedIsNotIntegrityFailure internal/cirun/ci_reuse_test.go`
-- [ ] Config validation no longer compares condition.timeout with the step timeout | verify: `! /usr/bin/grep -q "condition.timeout must not exceed step timeout" internal/config/ci.go`
-- [ ] Verification stopped by a probe's own cap is classified as a timeout | verify: `/usr/bin/grep -q TestReuseVerifyFailureClassification internal/cirun/ci_reuse_test.go`
-- [ ] The condition test reads the armed step deadline | verify: `/usr/bin/grep -q TestConditionTimeNotChargedToStepTimeout internal/cirun/ci_condition_test.go`
-- [ ] A `mise which` killed by its deadline reports the deadline, not the kill | verify: `/usr/bin/grep -q TestMiseWhichErrorReportsDeadline internal/cirun/ci_reuse_test.go`
-- [ ] Post-execution verification is not charged to the step timeout | verify: `/usr/bin/grep -q TestReuseVerificationNotChargedToStepTimeout internal/cirun/step_timeout_scope_test.go`
-- [ ] cirun tests pass repeatedly under concurrent load and fail when the timer is armed before the slot wait | verify: human — 부하 중 반복 실행 결과와 변이 확인을 독립 리뷰가 확인
+- [x] Host slot wait tests assert the step command deadline through a probe instead of a short wall-clock budget | verify: `/usr/bin/grep -q withStepDeadlineProbe internal/cirun/host_slot_test.go && /usr/bin/grep -q withStepDeadlineProbe internal/cirun/host_slot_bridge_test.go` (observed 2026-12-06)
+- [x] runReusableStep no longer arms the step timeout around reuse bookkeeping | verify: `! /usr/bin/grep -q context.WithTimeout internal/cirun/ci_reuse_step.go` (observed 2026-12-06)
+- [x] runConditionedStep no longer arms the step timeout around the condition and reuse bookkeeping | verify: `! /usr/bin/grep -q context.WithDeadline internal/cirun/ci_condition.go` (observed 2026-12-06)
+- [x] Docs and CHANGELOG state that the step timeout bounds only the step command | verify: `/usr/bin/grep -q "step command" CHANGELOG.md` (observed 2026-12-06)
+- [x] Interrupted post-execution reuse verification is not reported as an integrity failure | verify: `/usr/bin/grep -q TestReuseVerificationInterruptedIsNotIntegrityFailure internal/cirun/ci_reuse_test.go` (observed 2026-12-06)
+- [x] Config validation no longer compares condition.timeout with the step timeout | verify: `! /usr/bin/grep -q "condition.timeout must not exceed step timeout" internal/config/ci.go` (observed 2026-12-06)
+- [x] Verification stopped by a probe's own cap is classified as a timeout | verify: `/usr/bin/grep -q TestReuseVerifyFailureClassification internal/cirun/ci_reuse_test.go` (observed 2026-12-06)
+- [x] The condition test reads the armed step deadline | verify: `/usr/bin/grep -q TestConditionTimeNotChargedToStepTimeout internal/cirun/ci_condition_test.go` (observed 2026-12-06)
+- [x] A `mise which` killed by its deadline reports the deadline, not the kill | verify: `/usr/bin/grep -q TestMiseWhichErrorReportsDeadline internal/cirun/ci_reuse_test.go` (observed 2026-12-06)
+- [x] Post-execution verification is not charged to the step timeout | verify: `/usr/bin/grep -q TestReuseVerificationNotChargedToStepTimeout internal/cirun/step_timeout_scope_test.go` (observed 2026-12-06)
+- [x] cirun tests pass repeatedly under concurrent load and fail when the timer is armed before the slot wait | verify: human — 부하 중 반복 실행 결과와 변이 확인을 독립 리뷰가 확인 (observed 2026-12-06: 운영자 `tmp/issue628/verify.sh` on 6bd08c21, Review Attempts 7)
 
 ## Review Attempts
 
@@ -167,3 +170,15 @@ budget with a hang guard.
 - head `2dcf1553`에 대해 VERDICT: PASS. 1–5차 지적이 모두 해소됐고 제품 계약이 코드와 맞다고 확인했다.
   남은 minor 1건(검증 범위 시험의 sh 기동 여유 1초)과 nit 1건(이전부터 있던 200ms 배타 확인)은 위
   Plan의 «review attempt 6» 항목대로 반영했다.
+
+### 7. 2026-12-06 — reviewer: Grok 4.7 별도 세션(`grok:01a2477b-13b0-7272-a410-f2f4e543b01c`), executor: 실행 `host-slot-budget`(6bd08c21)
+
+- head `6bd08c21`에 대해 VERDICT: PASS, 지적 없음. 1–6차 지적이 모두 해소됐고, 단계 timeout은 슬롯 획득
+  뒤에만 걸리며, 슬롯 해제·상태 분류·시험·문서가 계약과 맞다고 확인했다. `ce task review-evidence`
+  PASS(evidence `e22fb000601f65bab5ccf172719d6521ab5aac7045ba25be6c18c13e7cf3e2ce`).
+- 운영자 실행 `tmp/issue628/verify.sh`(사용자 터미널):
+  - `16aa5bc0`, 2026-12-06 02:04–02:15, load 28.0: `dva ci core` PASS, 범위 시험 ×5 PASS, 변이 6건 KILLED.
+  - `6bd08c21`, 2026-12-06 10:08–10:19, load 11.2: `dva ci core` PASS, 범위 시험 ×5 PASS, 변이 7건
+    (slot·reuse·verify-parent·verify-cap·condition·mise·verify-scope) 모두 KILLED, 작업 트리 깨끗.
+- 범위 밖으로 남긴 것: `profile()`의 5초 기본값은 host slot·재사용 범위 밖 시험 파일에서 그대로다. 그
+  파일들의 deadline·composition 시험이 그 값에 기대며, 이 변경으로 나빠진 곳은 없다고 리뷰가 확인했다.
