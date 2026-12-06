@@ -147,9 +147,14 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   읽을 때부터 집중 창을 돌려준다. 예산은 요청 열쇠를 만든 뒤 시작한다(`internal/cirun/queue.go:222-223`).
   첫 대기(`:260`, 시계 읽기는 `:308`)와 시작 판정(`:268`)이 두 번 읽고, `Run`(`:273`)이 root 가 바쁘다고
   돌아오면 `queuePoll`(시험에서 20ms, `queue_test.go:108`)을 기다리는 `select`(`:284-288`)로 간다.
-- `Run` 과 그 기다림 안에 예산이 끝나면 `:285` 가 `ErrQueueWait` 와 빈 보고를 돌려준다. 동작은 맞고 앞선
-  `ErrQueueWait` 단정은 통과했지만, 시계를 세 번째 읽기 전이라 `calls.Load() < 3` 단정이 실패한다. 부하가 있는
-  러너에서 `Run` 이 바쁜 root 를 보고하기까지 300ms 가까이 걸린 것으로 본다(추론, 재현하지 않음).
+- 예산 시작(`:222`)부터 그 `select` 까지 쓴 시간이 300ms 에 이르면 `:286` 이 `ErrQueueWait` 와 빈 보고를
+  돌려준다. 시계를 두 번 읽고 `ErrQueueWait` 로 끝나는 반환은 이것 하나다. 동작은 맞고 앞선 `ErrQueueWait`
+  단정은 통과했지만, 시계를 세 번째 읽기 전이라 `calls.Load() < 3` 단정이 실패한다.
+- 그 사이의 단계는 막히지 않는 한 예산을 보지 않는다. flight 잠금(`:239`)과 `writeFlight`(`:255`), 열린 창의
+  첫 대기, 대기열 잠금(`:263`)과 시작 판정, 그리고 `waitCtx` 가 아닌 `ctx` 로 도는 `Run` 이다. `Run` 은 root
+  잠금으로 바쁨을 알기(`internal/cirun/cirun.go:323`) 전에 자원 승인 정책을 읽고 영수증을 쓴다(`:148` 부근).
+  부하가 있는 러너에서 이 구간이 300ms 가까이 걸린 것으로 본다. `Run` 의 승인 작업이 큰 몫으로 보이나 그것만은
+  아니다(추론, 재현하지 않음).
 
 ## Reproduction
 
@@ -163,8 +168,9 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - F1 Expected: 0 으로 끝난 검사는 파이프 복사가 늦어도 성공으로 기록된다.
 - F1 Actual: 자식이 종료하고 100ms 안에 파이프 복사가 끝나지 않으면 `exec: WaitDelay expired before I/O
   complete` 가 나서 실패로 기록된다.
-- F9 Expected: 시험은 바쁜 root 를 본 뒤 다시 기다리는지를 `Run` 의 소요 시간과 무관하게 판정한다.
-- F9 Actual: `Run` 이 300ms 예산을 거의 다 쓰면 다시 기다리기 전에 예산이 끝나 시험이 실패한다.
+- F9 Expected: 시험은 바쁜 root 를 본 뒤 다시 기다리는지를 예산 안의 소요 시간과 무관하게 판정한다.
+- F9 Actual: 예산 시작부터 첫 `Run` 이 돌아오기까지 300ms 를 거의 다 쓰면 다시 기다리기 전에 예산이 끝나
+  시험이 실패한다.
 
 ## Completion Criteria
 
@@ -175,4 +181,4 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - [ ] F5: 같은 커밋의 입력 지문이 git 이 기록하지 않는 파일 모드(umask·다시 쓴 권한)와 무관하거나, 그 의존이 문서에 있다 | verify: human — 지문 계산과 다른 umask·0600 파일의 합류 시험을 확인한다
 - [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
 - [ ] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
-- [ ] F9: `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 의 다시 기다림 판정이 `Run` 의 소요 시간에 기대지 않는다 | verify: human — 시험의 시계·예산 구성을 확인한다
+- [ ] F9: `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 의 다시 기다림 판정이 예산 시작부터 첫 `Run` 이 돌아오기까지의 소요 시간에 기대지 않는다 | verify: human — 시험의 시계·예산 구성을 확인한다
