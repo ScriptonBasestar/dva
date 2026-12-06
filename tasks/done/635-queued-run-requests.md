@@ -141,5 +141,5 @@ TASK-635 를 이름으로 대며 거절한다(`internal/cli/ci.go:304`). 비동�
 
 - 단계 카드 TASK-637–640 이 재착지 실행 `queue-reland`(`5776db52`)로 develop 에 들어가
   done 이 됐다. 리뷰와 시험 기록은 각 단계 카드의 «Review Attempts» 에 있다.
-- 기준 4개(단계 카드의 `status: done`)를 2026-12-06 다시 실행해 모두 통과했다.
+- 기준 4개(단계 카드의 `status: done`)를 2026-12-06 실행해 모두 통과했다.
 - 다음 전환: done.

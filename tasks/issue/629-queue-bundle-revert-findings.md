@@ -16,14 +16,15 @@ created: 2026-12-06
 ## Summary
 
 TASK-637–640 묶음을 통합했다가 되돌리고 다시 착지하면서 범위 밖이라 남긴 결함 네 가지(F1, F2,
-F5, F7), 주석 결함 하나(F6), 리뷰 NIT 3건(F3), 제안 하나(F4), 커밋 메시지의 부정확한 서술(F8)을 모았다. F1·F2 는
-되돌리는 동안, F5 는 재착지 실행(`dev/claude/mst/fix/queue-reland`) 중에, F6–F8 은 그 실행의 마지막
-리뷰(`5776db52`)에서 찾았다. F3 은 재착지 실행에서 고쳤다. 카드 유형 `bug` 는 F1·F2·F5·F7 을 따른
-것이고, F6 은 주석, F4 는 결함이 아닌 제안, F8 은 기록이다.
+F5, F7), 주석 결함 하나(F6), 시험 결함 하나(F9), 리뷰 NIT 3건(F3), 제안 하나(F4), 커밋 메시지의 부정확한
+서술(F8)을 모았다. F1·F2 는 되돌리는 동안, F5 는 재착지 실행(`dev/claude/mst/fix/queue-reland`) 중에,
+F6–F8 은 그 실행의 마지막 리뷰(`5776db52`)에서, F9 는 카드를 닫는 브랜치의 CI 에서 찾았다. F3 은 재착지
+실행에서 고쳤다. 카드 유형 `bug` 는 F1·F2·F5·F7·F9 를 따른 것이고, F6 은 주석, F4 는 결함이 아닌 제안,
+F8 은 기록이다.
 
 ## 소유권 — 이 저장소
 
-F1–F3 과 F5–F8 은 이 저장소의 코드·문서·이력이다. F4 는 확인된 결함이 아니라 제안이다. 판정 검사를 소유하는 `ce` 에
+F1–F3 과 F5–F9 는 이 저장소의 코드·문서·이력이다. F4 는 확인된 결함이 아니라 제안이다. 판정 검사를 소유하는 `ce` 에
 올릴지는 따로 정하고, 아직 어디에도 올리지 않았다.
 
 ## 배경
@@ -87,16 +88,18 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - 합류가 비교하는 입력 지문은 파일 모드 문자열을 해시한다. `joinFlight` 가 `fingerprint`
   (`internal/cirun/queue.go:476`, `internal/cirun/cirun.go:613`)를 부르고, 그 `fingerprintInputs`(`:677`)가
   작업 트리 파일마다 `info.Mode().String()` 을 쓴다(`:729`). 단계 재사용 해시(`internal/cirun/ci_reuse.go`
-  의 `reuseInputs`·`reuseOutputState`)도 모드를 담지만 합류와는 따로다. 요청자 작업 트리의 파일 모드가 drain 이 checkout 한 모드와 다르면 같은 커밋이라도
-  지문이 달라진다. 원인은 둘이다. 요청자와 drain 의 umask 가 다를 때, 그리고 도구가 커밋된 파일을 다른
+  의 `reuseInputs`·`reuseOutputState`)도 모드를 담지만 합류와는 따로다.
+- 요청자 작업 트리의 파일 모드가 drain 이 checkout 한 모드와 다르면 같은 커밋이라도 지문이 달라진다. 원인은 둘이다. 요청자와 drain 의 umask 가 다를 때, 그리고 도구가 커밋된 파일을 다른
   권한(예: 0600)으로 다시 쓸 때다. git 의 변경 판정은 실행 비트 밖의 모드를 보지 않으므로 두 경우 모두
   작업 트리는 깨끗하다.
-- 결과: `joinFlight` 가 받을 수 없다고 판정해(`internal/cirun/queue.go` 480-482 줄) drain 이 요청을
-  스스로 실행한다. 요청을 건너뛰지는 않고 중복 실행만 생긴다.
+- 결과: `joinFlight` 가 받을 수 없다고 판정해(`internal/cirun/queue.go` 480-482 줄) 기다린 쪽이 스스로
+  실행한다. 두 방향 모두 그렇다. drain 이 동기 리더의 결과에 합류하지 못하거나
+  (`internal/cirun/drain_candidate.go:237`), 동기 `--queue --wait` 가 drain 이 남긴 결과에 합류하지
+  못한다(`queue.go:246`). 요청을 건너뛰지는 않고 중복 실행만 생긴다.
 - 재착지 실행의 3c415db3 이 시험 fixture 의 0600 쓰기 때문에 이 의존을 드러냈다. fixture 는 이제
   checkout 과 같은 모드로 쓰므로 시험은 모드 차이를 다루지 않는다. 지문에 실행 비트만 담을지
   (git 이 기록하는 모드와 같게) 정해야 한다. 지문 형식을 바꾸면 기존 flight 기록과의 합류가 한 번 끊긴다.
-- 모드 해시는 묶음보다 먼저 있었다(`b60dba84` 와 묶음 이전 `98079092^` 의 `cirun.go:707`). 묶음이 새로 더한 것은
+- 모드 해시는 묶음보다 먼저 있었다(`b60dba84` 와 묶음 기준점 `98079092` 의 `cirun.go:707`). 묶음이 새로 더한 것은
   요청자 작업 트리의 지문을 drain 작업 트리의 실행과 합류시키는 일이다. 5e74be44 의 메시지가 이 의존을
   «the restored bundle's design» 으로 적은 것은 그만큼 넓다(F8).
 
@@ -135,16 +138,33 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - 5e74be44 의 «the restored bundle's design»: F5 마지막 항목.
 - 이 커밋들은 develop 에 들어가 공유 이력이므로 고치지 않는다. 이 항목에는 완료 기준을 두지 않는다.
 
+### F9. `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 이 예산 안에 `Run` 이 끝난다고 가정한다 (시험 결함)
+
+- 관측: 카드를 닫는 브랜치의 CI run 47584820155 (head b2df03dd)에서 이 시험이
+  `queue_test.go:284: the request never retried after the busy run (2 gate reads)` 로 실패했다. 그 head 의
+  Go 소스는 develop CI 47568884764 와 브랜치 CI 47583673811 이 초록이던 5776db52·0d796b48 과 같다.
+- 시험(`internal/cirun/queue_test.go:262`, TASK-636 e59036e4)은 기다림 예산을 300ms 로 두고 시계를 세 번째
+  읽을 때부터 집중 창을 돌려준다. 예산은 요청 열쇠를 만든 뒤 시작한다(`internal/cirun/queue.go:222-223`).
+  첫 대기(`:260`, 시계 읽기는 `:308`)와 시작 판정(`:268`)이 두 번 읽고, `Run`(`:273`)이 root 가 바쁘다고
+  돌아오면 `queuePoll`(시험에서 20ms, `queue_test.go:108`)을 기다리는 `select`(`:284-288`)로 간다.
+- `Run` 과 그 기다림 안에 예산이 끝나면 `:285` 가 `ErrQueueWait` 와 빈 보고를 돌려준다. 동작은 맞고 앞선
+  `ErrQueueWait` 단정은 통과했지만, 시계를 세 번째 읽기 전이라 `calls.Load() < 3` 단정이 실패한다. 부하가 있는
+  러너에서 `Run` 이 바쁜 root 를 보고하기까지 300ms 가까이 걸린 것으로 본다(추론, 재현하지 않음).
+
 ## Reproduction
 
 1. F1: 부하가 있는 러너에서 `tools/internal/cimetrics` 시험을 돌린다. CI run 47545048425 와 47582818198 에서
    관측했고, 로컬에서는 재현하지 않았다.
+2. F9: 부하가 있는 러너에서 `internal/cirun` 의 `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 을 돌린다.
+   CI run 47584820155 에서 관측했고, 로컬에서는 재현하지 않았다.
 
 ## Expected vs Actual
 
-- Expected: 0 으로 끝난 검사는 파이프 복사가 늦어도 성공으로 기록된다.
-- Actual: 자식이 종료하고 100ms 안에 파이프 복사가 끝나지 않으면 `exec: WaitDelay expired before I/O
+- F1 Expected: 0 으로 끝난 검사는 파이프 복사가 늦어도 성공으로 기록된다.
+- F1 Actual: 자식이 종료하고 100ms 안에 파이프 복사가 끝나지 않으면 `exec: WaitDelay expired before I/O
   complete` 가 나서 실패로 기록된다.
+- F9 Expected: 시험은 바쁜 root 를 본 뒤 다시 기다리는지를 `Run` 의 소요 시간과 무관하게 판정한다.
+- F9 Actual: `Run` 이 300ms 예산을 거의 다 쓰면 다시 기다리기 전에 예산이 끝나 시험이 실패한다.
 
 ## Completion Criteria
 
@@ -155,3 +175,4 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - [ ] F5: 같은 커밋의 입력 지문이 git 이 기록하지 않는 파일 모드(umask·다시 쓴 권한)와 무관하거나, 그 의존이 문서에 있다 | verify: human — 지문 계산과 다른 umask·0600 파일의 합류 시험을 확인한다
 - [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
 - [ ] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
+- [ ] F9: `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 의 다시 기다림 판정이 `Run` 의 소요 시간에 기대지 않는다 | verify: human — 시험의 시계·예산 구성을 확인한다
