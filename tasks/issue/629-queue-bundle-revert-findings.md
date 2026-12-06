@@ -81,10 +81,10 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   저장소 admin 역할의 bypass 가 `always` 이고 조회한 `gh-s` 계정이 그 역할이라, master 에서도 검사를
   건너뛸 수 있다.
 - `ce` 쪽 판정(`integration-judgment-runner` → `.gz-git/readiness/check` → `ce validate readiness`)도 CI
-  결론을 보지 않는다. 이 항목의 앞선 판은 이를 `ce` 소유의 제안으로 적고 "지원 여부는 확인하지 않았다"
-  고 했으나 틀렸다. `ce` 는 대상 저장소가 선언하는 `integration-ci-verifier` 와
-  `integration-authorization-policy: ci-and-review` 를 이미 지원하고, dva 가 선언하지 않았을 뿐이다.
-  다만 forge CI run 을 그 v3 증거로 바꾸는 계약은 없다.
+  결론을 보지 않는다. 이 항목의 앞선 판은 이를 `ce` 에 새 검사를 더할 제안으로 적었는데, 그 틀이
+  틀렸다. `ce` 는 대상 저장소가 선언하는 `integration-ci-verifier` 와
+  `integration-authorization-policy: ci-and-review` 를 이미 지원하고 dva 는 둘 다 선언하지 않았다. 다만
+  forge CI run 을 그 v3 증거로 바꾸는 계약이 없어, dva 가 선언만으로 쓸 수는 없다.
 - 고칠 곳: forge 의 required status checks 는 직접 push 에도 적용되고 이 저장소의 통합은
   fast-forward 라, ruleset 을 develop 까지 넓히고 bypass 를 닫는 것으로 고친다. TASK-641 이 맡는다.
 
@@ -161,12 +161,13 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
   부하가 있는 러너에서 이 구간이 300ms 가까이 걸린 것으로 본다. `Run` 의 승인 작업이 큰 몫으로 보이나 그것만은
   아니다(추론, 재현하지 않음).
 
-### F10. claim 이 실패하면 요청을 상태와 무관하게 `pending` 으로 덮어쓴다 (추론, 도달 미확인)
+### F10. claim 전의 되돌림이 요청을 상태와 무관하게 `pending` 으로 덮어쓴다 (추론, 도달 미확인)
 
-- `internal/cirun/drain_candidate.go:263-267`: `claim` 이 실패하면 `revert` 가 `revertPending`
-  (`internal/cirun/request_store_drain.go:153-158`)을 부른다. `markRunning` 은 `pending` 이 아닌 요청을
-  거절하지만, `revertPending` 은 현재 상태를 보지 않고 `pending` 으로 쓴다. 그래서 고른 뒤 claim 전에 다른
-  상태로 바뀐 요청이 `pending` 으로 되돌아갈 수 있다.
+- `revertPending`(`internal/cirun/request_store_drain.go:153-160`)은 현재 상태를 보지 않고 `pending` 으로
+  쓴다. `markRunning` 은 `pending` 이 아닌 요청을 거절한다. 요청을 고른 뒤 claim 이 끝나기 전에 부르는
+  되돌림은 두 곳이다. 승인 거절(`internal/cirun/drain_candidate.go:260`)과 claim 실패(`:263-267`)다. 그
+  사이 다른 상태로 바뀐 요청이 `pending` 으로 되돌아갈 수 있다. 재확인 거절(`:275`)은 이미 이 drain 이
+  `running` 으로 바꾼 뒤라 해당하지 않는다.
 - 도달 여부는 확인하지 않았다. drain 은 잠금 아래에서 돌고, 요청을 취소하는 명령이 아직 없다. 재착지
   실행의 마지막 리뷰에서 범위 밖 후보로 나왔다.
 
@@ -179,6 +180,9 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 
 ## Expected vs Actual
 
+- F4 Expected: CI 가 성공하지 않은 커밋으로는 develop 을 갱신할 수 없다.
+- F4 Actual: `bb40b661` 은 브랜치 CI 가 성공한 적 없이 develop 에 들어갔고 develop CI run 47538829828 이
+  실패했다.
 - F1 Expected: 0 으로 끝난 검사는 파이프 복사가 늦어도 성공으로 기록된다.
 - F1 Actual: 자식이 종료하고 100ms 안에 파이프 복사가 끝나지 않으면 `exec: WaitDelay expired before I/O
   complete` 가 나서 실패로 기록된다.
@@ -191,9 +195,9 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - [ ] F1: 완료된 검사의 `exec.ErrWaitDelay` 가 성공을 실패로 바꾸지 않거나, 바꾸는 조건이 문서에 있다 | verify: human — cimetrics 의 WaitDelay 처리와 시험을 확인한다
 - [ ] F2: `CHANGELOG.md` 가 DECISION-001 의 보관 트리거 아래로 내려가거나, 트리거를 바꾼 결정이 있다 | verify: human — `CHANGELOG.md` 크기와 보관 문서를 확인한다
 - [x] F3: TASK-640 리뷰 NIT 3건을 고쳤다 | verify: human — 재착지 실행의 diff 를 확인한다
-- [ ] F4: develop 갱신이 CI 성공을 요구하고 admin 이 건너뛰지 못한다(TASK-641 완료) | verify: human — TASK-641 의 완료 기록을 확인한다
+- [ ] F4: develop 갱신이 CI 성공을 요구하고 admin 이 직접 push 에서 건너뛰지 못한다(TASK-641 완료) | verify: human — TASK-641 의 완료 기록을 확인한다
 - [ ] F5: 같은 커밋의 입력 지문이 git 이 기록하지 않는 파일 모드(umask·다시 쓴 권한)와 무관하거나, 그 의존이 문서에 있다 | verify: human — 지문 계산과 다른 umask·0600 파일의 합류 시험을 확인한다
 - [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
 - [ ] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
 - [ ] F9: `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 의 다시 기다림 판정이 예산 시작부터 첫 `Run` 이 돌아오기까지의 소요 시간에 기대지 않는다 | verify: human — 시험의 시계·예산 구성을 확인한다
-- [ ] F10: claim 실패의 되돌림이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다 | verify: human — `revertPending` 과 claim 실패 경로를 확인한다
+- [ ] F10: claim 전의 되돌림(`revertPending`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다 | verify: human — `revertPending` 과 그것을 부르는 승인 거절·claim 실패 경로를 확인한다
