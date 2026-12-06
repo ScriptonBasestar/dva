@@ -8,7 +8,7 @@ exec-tier: human
 status: done
 delivered-by: 1b76c83b
 quality-review: pass
-quality-review-evidence: "card ## 완료 기록 (닫는 실행 close-641-ruleset 의 Claude Opus 5.5 subagent 리뷰가 ruleset 조회·verify·문서를 따로 확인해 VERDICT: PASS; 선행 실행 1b76c83b 의 리뷰 VERDICT: PASS, review-evidence 48c243f5)"
+quality-review-evidence: "card ## 완료 기록 (닫는 실행 close-641-ruleset 의 Claude Opus 5.5 subagent 리뷰들이 head c722df43·3fb333a8 에서 ruleset 조회와 기준 2·3 verify 를 따로 돌려 확인; 선행 실행 1b76c83b 의 리뷰 VERDICT: PASS, review-evidence 48c243f5)"
 created: 2026-12-06
 ---
 
@@ -75,7 +75,7 @@ forge 가 CI 를, `ce` 가 리뷰나 사용자 승인을 요구하므로 합쳐�
 
 - [x] 선행: ISSUE-629 F1(cimetrics WaitDelay)과 F9(busy-retry 시험의 예산 시간)이 고쳐져 그 항목이 체크됐다 | verify: human — ISSUE-629 의 F1·F9 기준과 그 수정 커밋을 확인한다
 - [x] `require-ci` 가 develop 에 lint·test·commit-subjects 를 요구한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rules/branches/develop --jq '[.[]|select(.type=="required_status_checks" and .ruleset_id==25476604)|.parameters.required_status_checks[].context]|sort==["commit-subjects","lint","test"]' | /usr/bin/grep -qx true` (observed 2026-12-06)
-- [x] admin 역할이 직접 push 에서 `require-ci` 를 건너뛰지 못한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rulesets/25476604 --jq '[(.bypass_actors // [])[]|select(.bypass_mode!="pull_request")]|length==0' | /usr/bin/grep -qx true` (observed 2026-12-06)
+- [x] admin 역할이 직접 push 에서 `require-ci` 를 건너뛰지 못한다 | verify: `gh-s api repos/ScriptonBasestar/dva/rulesets/25476604 --jq '(.bypass_actors|type=="array") and ([.bypass_actors[]?|select(.bypass_mode!="pull_request")]|length==0)' | /usr/bin/grep -qx true` (observed 2026-12-06)
 - [x] `docs/ci-event-routing.md` 에 바뀐 설정의 새 관찰이 날짜와 함께 있고 2026-11-16 관찰은 그대로다 | verify: human — 문서 diff 를 확인한다
 
 ## 완료 기록
@@ -90,6 +90,9 @@ forge 가 CI 를, `ce` 가 리뷰나 사용자 승인을 요구하므로 합쳐�
   사용자가 같은 PUT 본문으로 바꿨다. 적용 뒤 조회: 대상 `["~DEFAULT_BRANCH","refs/heads/develop"]`,
   `bypass_actors` 는 빈 목록, 필수 검사와 strict false 는 그대로, `updated_at` 2026-12-06T16:07:35+09:00.
   bypass 를 `pull_request` 모드로 남기지 않고 없앴으므로 PR 병합으로도 건너뛸 수 없다. 기준 2·3 의
-  verify 는 둘 다 0 으로 끝났다. 닫는 실행의 독립 리뷰가 같은 조회와 verify 를 따로 돌려 확인했다.
-- 기준 3 의 verify 는 bypass 가 빈 목록이거나 없는 경우에도 돌도록 `(.bypass_actors // [])[]` 로 고쳤다.
+  verify 는 둘 다 0 으로 끝났다. 닫는 실행의 독립 리뷰들(head c722df43, 3fb333a8)이 같은 조회와
+  verify 를 따로 돌려 확인했다.
+- 기준 3 의 verify 는 `bypass_actors` 가 배열로 돌아올 것을 요구한다. GitHub 는 ruleset 에 쓰기 권한이 없는
+  호출자에게 이 필드를 돌려주지 않으므로, 필드가 없으면 bypass 가 없다는 뜻이 아니라 볼 수 없다는 뜻이고
+  verify 는 실패한다. 빈 배열이면 통과한다.
 - 문서(범위 4): `docs/ci-event-routing.md` 에 2026-12-06 관찰을 더했고 2026-11-16 관찰은 그대로 두었다.

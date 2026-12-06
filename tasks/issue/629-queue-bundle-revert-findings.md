@@ -228,5 +228,5 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
 - [ ] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
 - [x] F9: `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 의 다시 기다림 판정이 예산 시작부터 첫 `Run` 이 돌아오기까지의 소요 시간에 기대지 않는다 | verify: human — 시험의 시계·예산 구성을 확인한다
-- [ ] F10: claim 전의 두 되돌림(승인 거절 `drain_candidate.go:260`, claim 실패 `:263-267`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다. `revertPending` 자체를 상태 확인으로 바꾸면 claim 뒤의 되돌림(`:275`, `:362-367`)이 `running` 요청을 되돌리지 못하므로 고칠 곳은 두 호출 경로다 | verify: human — 두 호출 경로와 그 시험을 확인한다
+- [ ] F10: claim 전의 두 되돌림(승인 거절 `drain_candidate.go:260`, claim 실패 `:263-267`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다. claim 뒤의 되돌림(`:275`, `:362-367`)은 그대로 `running` 요청을 `pending` 으로 되돌린다(단순히 `pending` 일 때만 쓰게 하면 이것이 깨진다) | verify: human — 두 claim 전 경로, claim 뒤 되돌림과 그 시험을 확인한다
 - [ ] F11: `TestMetricsRunWithoutJSONMarksTestCoveragePartial` 이 파이프 복사의 지연과 무관하게 판정하거나, 그 노출이 문서에 있다 | verify: human — 시험의 단정과 cimetrics 의 파이프 처리를 확인한다
