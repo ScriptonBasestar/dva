@@ -11,4 +11,4 @@ worktree-roots:
   mst: /Users/archmagece/worktrees/misc/dva
 integration-provider: gz-git
 integration-network-policy: allow
-integration-judgment-runner: .gz-git/readiness/check
+integration-judgment-runner: .ce/readiness/check

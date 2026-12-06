@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gz-git readiness V1 → `ce validate readiness` 런처.
+# CE readiness json-v1 → `ce validate readiness` 런처.
 #
 # 검사의 순서와 범위는 설치된 `ce`가 소유한다(ADR-0165). 이 파일은 `ce`와 그
 # 하위 명령이 있는지만 확인하고 인자를 그대로 넘긴다. 검사가 바뀌어도 이 파일은

@@ -53,7 +53,7 @@ F의 일간·주간 자동 실행은 추가 보장이 없어 미채택이며 이
 | 원격 branch push | [.github/workflows/ci.yml](../.github/workflows/ci.yml), `master`·`develop`·`dev/**` | 자동, 원격 검사 결과 생성 |
 | pull/fetch 후 | 전용 hook·전체 CI 없음 | 자동 전체 CI 해당 없음; 준비 변경은 수동 확인 |
 | PR 갱신 | 같은 workflow의 `pull_request`, 대상 `master` | 자동; required-check 차단 설정은 미확인 |
-| 병합 직전 | [.gz-git/readiness/check](../.gz-git/readiness/check)는 `ce validate readiness` 런처 | CE가 대상 커밋 이후 카드·trailer·revert를 판정; 최신 병합 결과 CI 연결은 미구현 |
+| 병합 직전 | [.ce/readiness/check](../.ce/readiness/check)는 `ce validate readiness` 런처 | CE가 대상 커밋 이후 카드·trailer·revert를 판정; 최신 병합 결과 CI 연결은 미구현 |
 | 병합 후 | `master` push workflow | 자동, 병합 후 검사 결과; 선행 통합 검증을 대체하지 않음 |
 | 일간 | CI workflow에 `schedule` 없음 | 미구현, 확대할 검사 범위부터 선정 |
 | 주간 | CI workflow에 `schedule` 없음 | 미구현, 일간과 다른 보장부터 선정 |
