@@ -100,7 +100,7 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
 ## Completion Criteria
 
 - [x] `--queue`·`--wait`·`--schedule` 플래그가 있다 | verify: `/usr/bin/grep -q 'DurationVar(&ciWait, "wait"' internal/cli/ci.go` (observed 2026-12-05)
-- [x] `--wait` 없는 `--queue`는 TASK-635를 가리키며 거부한다 | verify: `/usr/bin/grep -q 'asynchronous queue (dva TASK-635)' internal/cli/ci.go` (observed 2026-12-05)
+- [x] `--wait` 없는 `--queue`는 TASK-635를 가리키며 거부했다(observed 2026-12-05). TASK-637(TASK-635 1단계)이 이 거부를 비동기 요청 접수로 대체했다(`1e28d2ac`, 재반영 `abc04ad4`; 아래 "대체 기록") | verify: `/usr/bin/grep -q 'intake := ciQueue && !cmd.Flags().Changed("wait")' internal/cli/ci.go` (observed 2026-12-06)
 - [x] 대기열 진입 조건 거절이 구현된다 | verify: `/usr/bin/grep -q 'requires profile %q to declare admission' internal/cirun/queue.go` (observed 2026-12-05)
 - [x] 실행 창 판정이 공유 함수다 | verify: `/usr/bin/grep -q 'func (s \*Schedule) Gate(' internal/cirun/schedule.go` (observed 2026-12-05)
 - [x] 요청 키에 root 절대 경로가 없고 env_file 내용이 들어간다 | verify: `/usr/bin/grep -q 'state.Digest = hex.EncodeToString' internal/cirun/requestkey.go` (observed 2026-12-05)
@@ -131,3 +131,13 @@ devenv ADR-0013(동기 대기 = `--queue --wait`, 실행 창 공유, worktree �
   - 사용자가 2026-12-05 cirun 의 위 기존 실패를 이번 한정으로 수용했다(선택 «a»). 그래서 마지막 기준을
     체크했다. 부하 의존 시험 정리는 후보로만 보고했다(dva 의 발견 기록 경로가 선언되지 않음).
 - 다음 전환: done.
+
+## 대체 기록 (2026-12-06)
+
+- 두 번째 완료 기준이 확인하던 거부 문구 `asynchronous queue (dva TASK-635)` 는 TASK-637(TASK-635 1단계)이
+  `1e28d2ac` 에서 지웠다. `--wait` 없는 `--queue` 는 이제 요청을 기록하고 끝나는 비동기 접수다
+  (`internal/cli/ci.go` 의 `intake := ciQueue && !cmd.Flags().Changed("wait")`). 이 카드가 계획한 대로
+  TASK-635 가 그 자리를 채운 것이다.
+- 옛 문구를 찾던 검증 조건 때문에 develop `56f2c3c4` 부터 `ce task gate` 가 실패했다. 기준 문장에 대체 사실을
+  남기고, 검증 조건은 지금 계약(비동기 접수 분기)을 확인하도록 바꿨다. 다른 기준과 리뷰 판정은 바꾸지 않았다.
+- 이 카드는 `blocks:` 가 없어 봉인 카드가 아니다(docs/406-sealed-card-correction.md 1절 조건 2).
