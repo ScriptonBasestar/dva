@@ -107,8 +107,25 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 				t.Errorf("%s/%s can bypass %s", profile, name, required)
 			}
 		}
-		if !strings.Contains(commands["test"], "-race -cover") || !strings.Contains(commands["test"], "-count=1") {
-			t.Errorf("%s lost race/coverage/fresh test contract", profile)
+		if commands["test"] != "make test DVA_PROJECT_CI_RAW_JSON=0 GOTESTFLAGS=" {
+			t.Errorf("%s/test must use the shared unit suite with the metrics wrapper: %q", profile, commands["test"])
+		}
+	}
+
+	for _, fresh := range []string{"0", "1"} {
+		cmd := exec.Command("make", "-n", "test", "DVA_PROJECT_CI_RAW_JSON=0", "GOTESTFLAGS=", "DVA_CI_FRESH="+fresh)
+		cmd.Dir = filepath.Join("..", "..")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("expand unit test recipe with DVA_CI_FRESH=%s: %v\n%s", fresh, err, out)
+		}
+		flags := "-timeout 5m -race -cover ./..."
+		if fresh == "1" {
+			flags = "-count=1 " + flags
+		}
+		recipe := strings.Join(strings.Fields(string(out)), " ")
+		if !strings.Contains(recipe, "go run ./tools/cimetrics run --check unit -- go test -json "+flags) {
+			t.Errorf("DVA_CI_FRESH=%s: unit recipe lost race/coverage/fresh test contract: %s", fresh, out)
 		}
 	}
 }
