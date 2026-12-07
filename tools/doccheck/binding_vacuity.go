@@ -11,7 +11,7 @@ var (
 	// cards.  A todo card naming a test that already exists proves no proposed
 	// change. The optional leading ! is captured so an absence assertion is not
 	// mistaken for a positive proof that the proposed test already exists.
-	grepTestNameRe = regexp.MustCompile(`(?:^|[;&|])\s*(!\s*)?(?:/usr/bin/)?grep(?:\s+-[A-Za-z0-9_-]+)*\s+['"]?func\s+(Test[A-Za-z0-9_]+)\(['"]?\s+([^\s;|&]+)`)
+	grepTestNameRe = regexp.MustCompile(`(?:^|[;&|])\s*(!\s*)?(?:command\s+(?:-p\s+)?)?(?:/usr/bin/)?grep(?:\s+-[A-Za-z0-9_-]+)*\s+['"]?func\s+(Test[A-Za-z0-9_]+)\(['"]?\s+([^\s;|&]+)`)
 )
 
 var bareSuiteTargets = map[string]struct{}{
@@ -32,7 +32,7 @@ func checkBindingVacuity(from, body string, testDecls map[string][]string) (inve
 	for _, binding := range extractVerifyBindings(body) {
 		if bindingInvokesGrepDashL(binding.Span) {
 			inverted++
-			msgs = append(msgs, fmt.Sprintf("%s:%d: verify binding passes grep -L; BSD and GNU grep invert its success meaning, use ! /usr/bin/grep -q for absence", from, binding.Line))
+			msgs = append(msgs, fmt.Sprintf("%s:%d: verify binding passes grep -L; BSD and GNU grep invert its success meaning, use ! command grep -q for absence", from, binding.Line))
 		}
 
 		if _, bare := bareSuiteTargets[strings.TrimSpace(binding.Span)]; bare && !binding.RegressionGuard {
@@ -128,6 +128,9 @@ func isCommandPosition(tokens []bindingShellToken, i int) bool {
 		return true
 	}
 	for j := i - 1; j >= 0 && !tokens[j].op; j-- {
+		if tokens[j].text == "-p" && j > 0 && !tokens[j-1].op && tokens[j-1].text == "command" {
+			continue // command -p grep: -p selects the default PATH, the operand still runs
+		}
 		if tokens[j].text != "!" && !isShellAssignment(tokens[j].text) && !isCommandPrefix(tokens[j].text) {
 			return false
 		}

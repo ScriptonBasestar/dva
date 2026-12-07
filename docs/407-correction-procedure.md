@@ -45,8 +45,9 @@ side instead:
 After the rename, sweep every reference to the retired ID:
 
 1. Search all card zones for the old id string:
-   `/usr/bin/grep -rq --include='*.md' 'OLD-ID' tasks/` (absolute path keeps
-   the invocation reproducible in an ordinary shell).
+   `command grep -rq --include='*.md' 'OLD-ID' tasks/` (the `command` builtin
+   bypasses shell functions and aliases, so the invocation is reproducible in
+   an ordinary shell).
 2. Repoint each match to the new ID, or to whichever state directory actually
    holds the card — doccheck resolves `tasks/<state>/NNN-…` links and the same
    path inside inline code (where `verify:` bindings live) to the single
@@ -55,4 +56,4 @@ After the rename, sweep every reference to the retired ID:
 3. Re-run `make doc-check` and confirm zero `DUP-ID` lines; also run
    `go test ./tools/doccheck/` when the sweep touched checker-adjacent files.
 4. Confirm the duplicate-ID guard is still wired:
-   `/usr/bin/grep -q 'func checkDuplicateCardIDs' tools/doccheck/cardids.go`.
+   `command grep -q 'func checkDuplicateCardIDs' tools/doccheck/cardids.go`.

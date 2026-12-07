@@ -12,8 +12,11 @@ var wrappedBindingTools = map[string]struct{}{
 }
 
 // checkBindingTool rejects verify bindings that invoke a shell-wrapped tool by
-// bare name. An absolute path makes the recorded result reproducible in an
-// ordinary reader's shell instead of depending on an agent's function wrapper.
+// bare name. The POSIX `command` builtin (`command grep`, `command -p grep`)
+// bypasses shell functions and aliases and still searches PATH, so the recorded
+// result is reproducible in an ordinary reader's shell on any host, including
+// those without /usr/bin tools. An absolute path (`/usr/bin/grep`) is accepted
+// too, for existing cards.
 func checkBindingTool(from, body string) (checked, bare int, msgs []string) {
 	for _, binding := range extractVerifyBindings(body) {
 		wrapped, tools := bindingWrappedTools(binding.Span)
@@ -25,15 +28,19 @@ func checkBindingTool(from, body string) (checked, bare int, msgs []string) {
 			continue
 		}
 		bare++
-		msgs = append(msgs, fmt.Sprintf("%s:%d: verify binding invokes bare wrapped tool(s): %s", from, binding.Line, strings.Join(tools, ", ")))
+		msgs = append(msgs, fmt.Sprintf("%s:%d: verify binding invokes bare wrapped tool(s): %s; prefix each with the command builtin (`command grep`, `command find`) so shell functions and aliases cannot replace it (an absolute path also passes)", from, binding.Line, strings.Join(tools, ", ")))
 	}
 	return checked, bare, msgs
 }
 
-// bareWrappedTools lexes enough shell structure to recognize a command word
+// bindingWrappedTools lexes enough shell structure to recognize a command word
 // without mistaking quoted patterns or later argv for commands. Operators and
 // command substitutions open a new command position; assignments and shell
-// control words do not consume it.
+// control words do not consume it. The `command` builtin keeps the position
+// open for its operand: `command grep` and `command -p grep` invoke grep
+// without function or alias lookup, so the tool counts as wrapped but not bare,
+// while `command -v grep` and `command -V grep` only look the name up and
+// invoke nothing.
 func bindingWrappedTools(span string) (wrapped, bare []string) {
 	type quote byte
 	const (
@@ -42,8 +49,20 @@ func bindingWrappedTools(span string) (wrapped, bare []string) {
 		doubleQuoted
 	)
 
+	// builtinOperand tracks the words after a `command` builtin at a command
+	// position: noBuiltin outside one, builtinBypass while the next word is
+	// the operand it runs without function or alias lookup, builtinUnguarded
+	// after an option other than -p (the operand is then treated as bare).
+	type builtinState byte
+	const (
+		noBuiltin builtinState = iota
+		builtinBypass
+		builtinUnguarded
+	)
+
 	state := unquoted
 	commandStart := true
+	builtin := noBuiltin
 	var commandRestore []bool
 	var quoteRestore []quote
 	var token strings.Builder
@@ -68,12 +87,34 @@ func bindingWrappedTools(span string) (wrapped, bare []string) {
 			redirectionOperand = needsOperand
 			return
 		}
+		if builtin != noBuiltin && strings.HasPrefix(word, "-") && word != "-" {
+			if strings.ContainsAny(word, "vV") {
+				// command -v/-V is a lookup: its operand is not invoked.
+				builtin = noBuiltin
+				commandStart = false
+				return
+			}
+			if word != "-p" && word != "--" {
+				builtin = builtinUnguarded
+			}
+			return
+		}
+		if word == "command" {
+			if builtin != builtinUnguarded {
+				builtin = builtinBypass
+			}
+			return
+		}
+		bypass := builtin == builtinBypass
+		builtin = noBuiltin
 		if isShellAssignment(word) || isCommandPrefix(word) {
 			return
 		}
 		if _, ok := wrappedBindingTools[word]; ok {
 			found[word] = struct{}{}
-			foundBare[word] = struct{}{}
+			if !bypass {
+				foundBare[word] = struct{}{}
+			}
 		} else if strings.HasPrefix(word, "/") {
 			name := word[strings.LastIndexByte(word, '/')+1:]
 			if _, ok := wrappedBindingTools[name]; ok {
@@ -113,6 +154,7 @@ func bindingWrappedTools(span string) (wrapped, bare []string) {
 				commandRestore = append(commandRestore, commandStart)
 				quoteRestore = append(quoteRestore, doubleQuoted)
 				commandStart = true
+				builtin = noBuiltin
 				state = unquoted
 				i++
 				continue
@@ -133,13 +175,16 @@ func bindingWrappedTools(span string) (wrapped, bare []string) {
 		case '\n', ';', '|', '&':
 			consume()
 			commandStart = true
+			builtin = noBuiltin
 		case '(':
 			consume()
 			commandRestore = append(commandRestore, commandStart)
 			quoteRestore = append(quoteRestore, unquoted)
 			commandStart = true
+			builtin = noBuiltin
 		case ')':
 			consume()
+			builtin = noBuiltin
 			if len(commandRestore) > 0 {
 				commandStart = commandRestore[len(commandRestore)-1]
 				commandRestore = commandRestore[:len(commandRestore)-1]
@@ -164,6 +209,7 @@ func bindingWrappedTools(span string) (wrapped, bare []string) {
 				commandRestore = append(commandRestore, commandStart)
 				quoteRestore = append(quoteRestore, unquoted)
 				commandStart = true
+				builtin = noBuiltin
 				i++
 				continue
 			}

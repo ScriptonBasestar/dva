@@ -74,6 +74,48 @@ func TestBindingToolShellCommandWords(t *testing.T) {
 	}
 }
 
+// TestBindingToolCommandBuiltin covers the POSIX command builtin: `command grep`
+// and `command -p grep` run the tool without function or alias lookup, so they
+// count as wrapped-tool bindings that are not bare; `command -v`/`-V` only look
+// a name up and invoke nothing.
+func TestBindingToolCommandBuiltin(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		span          string
+		wrapped, bare int
+	}{
+		{"command grep", `command grep x f`, 1, 0},
+		{"substitution", `n=$(command grep -c x f)`, 1, 0},
+		{"pipeline find", `a | command find . -name x`, 1, 0},
+		{"default PATH option", `command -p grep x f`, 1, 0},
+		{"end of options", `command -- grep x f`, 1, 0},
+		{"lookup -v", `command -v grep`, 0, 0},
+		{"lookup -V", `command -V find`, 0, 0},
+		{"lookup combined with -p", `command -pv grep`, 0, 0},
+		{"after bang", `! command grep -q x f`, 1, 0},
+		{"after if", `if command grep -q x f; then echo y; fi`, 1, 0},
+		{"after and", `true && command grep -q x f`, 1, 0},
+		{"quoted builtin", `"command" grep x f`, 1, 0},
+		{"absolute operand", `command /usr/bin/grep x f`, 1, 0},
+		{"lookup then bare", `command -v grep >/dev/null && grep x f`, 1, 1},
+		{"unknown option", `command -x grep x f`, 1, 1},
+		{"later bare in pipeline", `command grep x f | grep y`, 1, 1},
+		{"substitution operand", `command $(grep -l x f)`, 1, 1},
+		{"builtin does not leak past separator", `command true; grep x f`, 1, 1},
+		{"argument named command", `printf command; grep x f`, 1, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := portabilityFixture(t, "- [ ] shell | verify: `"+tt.span+"`\n")
+			if res.WrappedToolBindings != tt.wrapped || res.BareToolBindings != tt.bare {
+				t.Fatalf("wrapped/bare tools = %d/%d, want %d/%d; detail=%v", res.WrappedToolBindings, res.BareToolBindings, tt.wrapped, tt.bare, res.PortabilityDetail)
+			}
+			if tt.bare > 0 && !containsAny(res.PortabilityDetail, "command grep") {
+				t.Fatalf("bare finding does not recommend the command builtin: %v", res.PortabilityDetail)
+			}
+		})
+	}
+}
+
 func TestBindingToolHumanForms(t *testing.T) {
 	res := portabilityFixture(t, strings.Join([]string{
 		"- [ ] normal human | verify: human — inspect `grep x file`",

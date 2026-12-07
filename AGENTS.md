@@ -237,16 +237,19 @@ The checker inventories **tracked files that still exist in the worktree + non-i
 **Verify bindings must not depend on agent shell wrappers (TASK-221).** On a task criterion
 line, doccheck reads the first inline-code span after `verify:` after removing fenced examples;
 later spans are annotations. Human-only checks use unquoted `verify: human — …`; a backticked
-`human —` span is mechanical like any other inline binding. Mechanical bindings invoke `grep` and `find` by absolute path
-(`/usr/bin/grep`, `/usr/bin/find`) so the recorded corpus and ordering are reproducible in an
-ordinary shell. `wrapped_tool_bindings` reports the declared population and
-`bare_tool_bindings` must remain zero.
+`human —` span is mechanical like any other inline binding. Mechanical bindings invoke `grep` and `find` through the
+POSIX `command` builtin (`command grep`, `command find`; `command -p grep` also passes), which
+bypasses shell functions and aliases and still searches `PATH`, so the recorded corpus and
+ordering are reproducible in an ordinary shell on any host, including those without
+`/usr/bin` tools. An absolute path (`/usr/bin/grep`) still passes for existing cards;
+`command -v grep` is a lookup, not an invocation. `wrapped_tool_bindings` reports the declared
+population and `bare_tool_bindings` must remain zero.
 
 **The validator's volatile-zone suggestion needs one edit before it passes here (ISSUE-011).**
 `ce task validate` rejects a binding that names a card by its state directory and suggests a
 replacement of the form ``find tasks -name '…'`` or ``grep -rq --include='…' … tasks``. Taken
 literally that suggestion fails the rule above, because both tools are named bare. Prefix them
-(`/usr/bin/find`, `/usr/bin/grep`) and both gates pass. The two checks are each correct and a
+(`command find`, `command grep`) and both gates pass. The two checks are each correct and a
 form satisfying both exists; only the advice is one edit short, so write the prefixed form
 directly instead of discovering it at the second gate.
 

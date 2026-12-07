@@ -10,8 +10,9 @@
 //   - verify bindings: every `go test … -run …` written in inline code selects at
 //     least one test declared in the tree, so a binding cannot name a test that
 //     does not exist and still exit 0 (TASK-136)
-//   - binding tools: grep and find use absolute paths so agent shell wrappers
-//     cannot change a criterion's corpus or output (TASK-221)
+//   - binding tools: grep and find run through the command builtin
+//     (`command grep`) or an absolute path so agent shell wrappers cannot
+//     change a criterion's corpus or output (TASK-221)
 //   - archive frontmatter: every card under tasks/archive/ carries `id:` or
 //     `type:`. Older ce tested those fields before testing whether the file was
 //     archived, so a card missing both was audited against a format that

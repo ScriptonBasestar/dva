@@ -11,6 +11,8 @@ func TestBindingPortabilityRejectsGrepDashL(t *testing.T) {
 	for _, binding := range []string{
 		"/usr/bin/grep -rq -L 'needle' docs",
 		"! /usr/bin/find tasks/done -name '*.md' | /usr/bin/xargs -r /usr/bin/grep -L '^quality-review:' | /usr/bin/grep -q .",
+		"command grep -rq -L 'needle' docs",
+		"command -p grep -L needle docs",
 	} {
 		res := portabilityFixture(t, "- [ ] absence | verify: `"+binding+"`\n")
 		if res.OK || res.InvertedGrepBindings != 1 || !containsAny(res.PortabilityDetail, "bsd and gnu", "grep -l") {
@@ -52,6 +54,22 @@ func TestBindingVacuityRejectsAlreadyMatchingTestName(t *testing.T) {
 	res := portabilityFixture(t, "- [ ] future test | verify: `/usr/bin/grep -rq 'func TestSameStringSet(' pkg`\n")
 	if res.OK || res.ExistingTodoTestNames != 1 || !containsAny(res.PortabilityDetail, "already-declared test testsamestringset") {
 		t.Fatalf("existing=%d detail=%v ok=%v", res.ExistingTodoTestNames, res.PortabilityDetail, res.OK)
+	}
+}
+
+func TestBindingVacuityRejectsAlreadyMatchingTestNameViaCommandBuiltin(t *testing.T) {
+	for _, binding := range []string{
+		"command grep -rq 'func TestSameStringSet(' pkg",
+		"command -p grep -rq 'func TestSameStringSet(' pkg",
+	} {
+		res := portabilityFixture(t, "- [ ] future test | verify: `"+binding+"`\n")
+		if res.OK || res.ExistingTodoTestNames != 1 || !containsAny(res.PortabilityDetail, "already-declared test testsamestringset") {
+			t.Fatalf("binding=%q existing=%d detail=%v ok=%v", binding, res.ExistingTodoTestNames, res.PortabilityDetail, res.OK)
+		}
+	}
+	res := portabilityFixture(t, "- [ ] absent test is required | verify: `! command grep -rq 'func TestSameStringSet(' pkg`\n")
+	if res.ExistingTodoTestNames != 0 {
+		t.Fatalf("negated command grep produced existing=%d detail=%v", res.ExistingTodoTestNames, res.PortabilityDetail)
 	}
 }
 
