@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/output"
 )
 
@@ -159,7 +160,7 @@ func submitRequest(ctx context.Context, in cirun.IntakeRequest) (cirun.IntakeRes
 func runQueueIntake(cmd *cobra.Command, args []string) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	profile := "commit"
+	profile := config.DefaultCIProfileName
 	if len(args) != 0 {
 		profile = args[0]
 	}

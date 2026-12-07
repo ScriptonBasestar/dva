@@ -9,8 +9,13 @@ import (
 	"time"
 )
 
+// DefaultCIProfileName is the profile `dva ci` runs when no profile is named:
+// the fast edit-loop profile. commitCIProfileName only selects the commit
+// profile's hard budget caps and is not a default.
+const DefaultCIProfileName = "dev"
+
 const (
-	defaultCIProfileName     = "commit"
+	commitCIProfileName      = "commit"
 	defaultCICommitTimeout   = 10 * time.Minute
 	defaultCICommitWarnAfter = 5 * time.Minute
 	defaultCIMaxParallel     = 1
@@ -98,27 +103,46 @@ type CIStep struct {
 	OCI         *CIOCI            `yaml:"oci,omitempty" json:"oci,omitempty"`
 }
 
+// undefinedCIProfileError names the declared profiles so a caller can pick one,
+// and says when the missing name is the implicit default.
+func undefinedCIProfileError(name string, profiles map[string]CIProfile) error {
+	declared := make([]string, 0, len(profiles))
+	for key := range profiles {
+		declared = append(declared, key)
+	}
+	sort.Strings(declared)
+	list := "none"
+	if len(declared) > 0 {
+		list = strings.Join(declared, ", ")
+	}
+	if name == DefaultCIProfileName {
+		return fmt.Errorf("ci profile %q is not defined (%q is the default when no profile is named; name one of the declared profiles: %s)", name, DefaultCIProfileName, list)
+	}
+	return fmt.Errorf("ci profile %q is not defined (declared profiles: %s)", name, list)
+}
+
 // CICondition selects a native step using a bounded, project-owned command.
 type CICondition struct {
 	Run     string `yaml:"run" json:"run"`
 	Timeout string `yaml:"timeout" json:"timeout"`
 }
 
-// ResolveCIProfile returns an executable CI profile. An empty name selects commit.
-// It never synthesizes steps: callers must explicitly declare every gate.
+// ResolveCIProfile returns an executable CI profile. An empty name selects
+// DefaultCIProfileName. It never synthesizes steps: callers must explicitly
+// declare every gate, and an undeclared name fails with the declared names.
 func (c *Config) ResolveCIProfile(name string) (CIProfile, error) {
 	if name == "" {
-		name = defaultCIProfileName
+		name = DefaultCIProfileName
 	}
 	if err := validateCIProfileName(name); err != nil {
 		return CIProfile{}, err
 	}
 	if c == nil || c.CI == nil {
-		return CIProfile{}, fmt.Errorf("ci profile %q is not defined", name)
+		return CIProfile{}, undefinedCIProfileError(name, nil)
 	}
 	profile, ok := c.CI.Profiles[name]
 	if !ok {
-		return CIProfile{}, fmt.Errorf("ci profile %q is not defined", name)
+		return CIProfile{}, undefinedCIProfileError(name, c.CI.Profiles)
 	}
 	var err error
 	profile, err = c.resolveCIBudget(profile, c.CI.Family, name)
@@ -205,7 +229,7 @@ func validateCIProfile(name string, profile CIProfile) error {
 	if err != nil {
 		return err
 	}
-	if name == defaultCIProfileName && profileTimeout > defaultCICommitTimeout {
+	if name == commitCIProfileName && profileTimeout > defaultCICommitTimeout {
 		return fmt.Errorf("ci profile %q: timeout must not exceed %s", name, defaultCICommitTimeout)
 	}
 	if profile.WarnAfter != "" {
@@ -216,7 +240,7 @@ func validateCIProfile(name string, profile CIProfile) error {
 		if warnAfter > profileTimeout {
 			return fmt.Errorf("ci profile %q: warn_after must not exceed timeout", name)
 		}
-		if name == defaultCIProfileName && warnAfter > defaultCICommitWarnAfter {
+		if name == commitCIProfileName && warnAfter > defaultCICommitWarnAfter {
 			return fmt.Errorf("ci profile %q: warn_after must not exceed %s", name, defaultCICommitWarnAfter)
 		}
 	}

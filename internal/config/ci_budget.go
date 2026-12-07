@@ -157,7 +157,7 @@ func (c *Config) resolveCIBudget(profile CIProfile, family, name string) (CIProf
 			return profile, fmt.Errorf("custom CI budget kind %q needs timeout and warn_after from policy or project", kind)
 		}
 	}
-	if name == defaultCIProfileName {
+	if name == commitCIProfileName {
 		apply(ciBudget{Timeout: "10m0s", WarnAfter: "5m0s"}, "builtin")
 	}
 	if sources["warn_after"] != "project" && profile.WarnAfter != "" && profile.Timeout != "" {

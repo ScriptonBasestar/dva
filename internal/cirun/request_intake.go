@@ -329,7 +329,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	}
 	profileName := in.Profile
 	if profileName == "" {
-		profileName = "commit"
+		profileName = config.DefaultCIProfileName
 	}
 	profile, err := c.ResolveCIProfile(profileName)
 	if err != nil {

@@ -15,12 +15,48 @@ func TestResolveCIProfileCommitDefaults(t *testing.T) {
 		},
 	}}}
 
+	profile, err := cfg.ResolveCIProfile("commit")
+	if err != nil {
+		t.Fatalf("ResolveCIProfile(\"commit\") error: %v", err)
+	}
+	if profile.Timeout != "10m0s" || profile.WarnAfter != "5m0s" || profile.MaxParallel != 1 || profile.ToolJobs != nil || profile.Locks == nil {
+		t.Fatalf("commit defaults = timeout %q, warn_after %q, max_parallel %d, locks %#v", profile.Timeout, profile.WarnAfter, profile.MaxParallel, profile.Locks)
+	}
+}
+
+func TestResolveCIProfileDefaultIsDev(t *testing.T) {
+	steps := []CIStep{{Name: "unit", Run: "true"}}
+	cfg := &Config{CI: &CIConfig{Profiles: map[string]CIProfile{
+		"dev":    {Timeout: "3m", Steps: steps},
+		"commit": {Steps: steps},
+	}}}
 	profile, err := cfg.ResolveCIProfile("")
 	if err != nil {
 		t.Fatalf("ResolveCIProfile(\"\") error: %v", err)
 	}
-	if profile.Timeout != "10m0s" || profile.WarnAfter != "5m0s" || profile.MaxParallel != 1 || profile.ToolJobs != nil || profile.Locks == nil {
-		t.Fatalf("commit defaults = timeout %q, warn_after %q, max_parallel %d, locks %#v", profile.Timeout, profile.WarnAfter, profile.MaxParallel, profile.Locks)
+	if profile.Timeout != "3m" {
+		t.Fatalf("default profile timeout = %q, want dev's 3m", profile.Timeout)
+	}
+}
+
+func TestResolveCIProfileUndeclaredDefaultNamesDeclared(t *testing.T) {
+	steps := []CIStep{{Name: "unit", Run: "true"}}
+	cfg := &Config{CI: &CIConfig{Profiles: map[string]CIProfile{
+		"full":   {Timeout: "20m", Steps: steps},
+		"commit": {Steps: steps},
+	}}}
+	_, err := cfg.ResolveCIProfile("")
+	if err == nil {
+		t.Fatal("ResolveCIProfile(\"\") without a dev profile succeeded")
+	}
+	for _, want := range []string{`"dev" is not defined`, "default when no profile is named", "commit, full"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q lacks %q", err, want)
+		}
+	}
+	_, err = cfg.ResolveCIProfile("unit")
+	if err == nil || !strings.Contains(err.Error(), "declared profiles: commit, full") || strings.Contains(err.Error(), "default") {
+		t.Fatalf("named undeclared profile error = %v", err)
 	}
 }
 

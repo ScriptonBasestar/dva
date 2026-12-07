@@ -59,6 +59,12 @@ All notable changes to DVA are documented here.
 
 ### Changed
 
+- **Breaking.** 프로필 이름 없는 `dva ci`(`--plan`·`--dry-run`·`--lookup`·`--queue` 포함)의 기본
+  프로필이 `commit`에서 `dev`로 바뀝니다. 빠른 편집 루프 검사가 기본이라는 이식 계약과 맞춥니다.
+  `dev`를 선언하지 않은 프로젝트에서는 실패하고, 오류가 선언된 프로필 이름을 보입니다.
+  기존 동작은 `dva ci commit`처럼 프로필을 적어 유지하십시오. 정의되지 않은 프로필 오류는 이제
+  선언된 프로필 이름을 함께 보입니다. `commit`의 예산 상한(경고 5분·종료 10분)과
+  `--static-only`는 그대로입니다(TASK-644).
 - **Breaking.** 프로필 이름 `queue`는 `status`·`logs`처럼 `dva ci` 하위 명령 이름으로 예약되어
   검증 오류가 됩니다. 이 이름의 프로필은 다른 이름으로 바꾸십시오.
 - **Breaking.** `--queue --wait`가 기다림 한계에 닿으면 요청을 비동기 대기열에 넘기고

@@ -15,7 +15,9 @@ when a technical verification method is needed.
 When mapping commit, push, PR/MR, scheduled or release-check events, read the
 [event contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-lifecycle.md)
 and its linked adoption status first. Map events to existing declared profiles;
-event names are not built-in profiles or automatic hooks. Keep current required
+event names are not built-in profiles or automatic hooks. A bare `dva ci` runs
+`dev`, and fails with the declared names where `dev` is undeclared; name the
+profile in scripts and hooks. Keep current required
 gates until the project's acceptance contract adopts a split.
 
 ## Discover and execute

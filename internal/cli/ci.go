@@ -39,8 +39,8 @@ const ciSupervisorEnv = "DVA_CI_SUPERVISOR"
 
 var ciCmd = &cobra.Command{
 	Use:   "ci [profile]",
-	Short: "Run budgeted CI checks (default: commit), with scoped exclusion",
-	Long: "Run a declared ci.profiles entry (default: commit). Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
+	Short: "Run budgeted CI checks (default: dev), with scoped exclusion",
+	Long: "Run a declared ci.profiles entry (default: dev; a project without a dev profile must name one). Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
 		"Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. " +
 		"A conflicting owning directory or shared lock returns busy unless explicit queue waiting is requested. " +
 		"--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.",
@@ -142,7 +142,7 @@ var ciCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		name := "commit"
+		name := config.DefaultCIProfileName
 		if len(args) != 0 {
 			name = args[0]
 		}
