@@ -7,8 +7,10 @@ This guide shows how to integrate DVA commands into your project's Makefile for 
 ### 1. Install DVA
 
 ```bash
-# See README.md for installation methods
-go install github.com/ScriptonBasestar/dva/cmd/dva@latest
+# Latest stable Release; other methods are in README.md
+latest_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+  https://github.com/ScriptonBasestar/dva/releases/latest)"
+go install "github.com/ScriptonBasestar/dva/cmd/dva@${latest_url##*/}"
 ```
 
 ### 2. Create dva.yml

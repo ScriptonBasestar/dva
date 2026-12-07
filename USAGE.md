@@ -17,14 +17,12 @@ CI 조회 명령과 호스트 실행 규칙은 [CI 프로필](docs/53-ci-profile
 
 ## 버전과 지원 범위
 
-2026-11-02 기준 공개 설치 버전은 **v0.4.4**다. 최신 개발 소스는 v0.5.0이며,
-v0.4.5 후보는 검증된 기존 commit으로 동결해 별도로 보존한다. v0.4.0 tag는 Release 없이 남았으므로
-v0.3.0 다음 공개판은 v0.4.1이고, v0.4.2~v0.4.4는 그 위의 patch다. 이 문서는 현재 소스의 사용법도
-포함하므로 아래에서 `미공개`인 기능은 v0.4.4 설치만으로 사용할 수 없다. 공개 기록은
-[v0.4.3·v0.4.4 공개](ROADMAP.md#2026-11-02-v043v044-공개)에 있다.
+최신 안정 공개판과 개발 소스 버전은 [버전 기준](docs/versions.md)이 소유한다. v0.4.0 tag는
+Release 없이 남았으므로 v0.3.0 다음 공개판은 v0.4.1이다. 이 문서는 현재 소스의 사용법도
+포함하므로 아래에서 `미공개`인 기능은 최신 공개판 설치만으로 사용할 수 없다.
 로컬 빌드는 같은 버전 문자열을 사용할 수 있으므로 `dva version`의 commit도 확인한다.
-Release archive의 바이너리는 tag commit을 맨 SHA로, `go install …@v0.4.4` 같은 module
-설치는 `unknown (module v0.4.4)`를, checkout 안의 빌드는 `<revision> (vcs)`를(변경이 있던
+Release archive의 바이너리는 tag commit을 맨 SHA로, `go install …@vX.Y.Z` 같은 module
+설치는 `unknown (module vX.Y.Z)`를, checkout 안의 빌드는 `<revision> (vcs)`를(변경이 있던
 tree면 `<revision>-dirty (vcs)`) 보고하며 `--json`의 `commit_source`가 그 출처를 준다.
 v0.4.1 이하에서 ldflags 없이 만든 빌드(module 설치·checkout 빌드 모두)와, VCS revision도
 module 버전도 없는 빌드(`-buildvcs=false` 등)는 commit을 `dev`로 보고한다
@@ -57,22 +55,26 @@ module 버전도 없는 빌드(`-buildvcs=false` 등)는 commit을 `dev`로 보�
 `make install`은 PATH에서 앞선 다른 `dva`가 새 설치를 가리거나 설치 경로가 PATH에 없으면
 경고합니다.
 
-재현 가능한 기본 설치는 공개 버전을 고정한 Go module 설치입니다.
+재현 가능한 기본 설치는 공개 버전을 고정한 Go module 설치입니다. 아래 절차는 GitHub의
+Latest Release에서 최신 안정 공개판을 읽어 그 버전으로 고정합니다.
 
 ```bash
 set -euo pipefail
-go install github.com/ScriptonBasestar/dva/cmd/dva@v0.4.4
+latest_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+  https://github.com/ScriptonBasestar/dva/releases/latest)"
+version="${latest_url##*/}"
+go install "github.com/ScriptonBasestar/dva/cmd/dva@$version"
 go_bin="$(go env GOBIN)"
 test -n "$go_bin" || go_bin="$(go env GOPATH)/bin"
 "$go_bin/dva" version
 "$go_bin/dva" skill install
 ```
 
-`@latest`는 이후 릴리스를 자동 추적해야 할 때만 사용합니다. 특정 작업공간이나 자동화에서는
-검증한 버전을 고정해야 같은 바이너리를 다시 설치할 수 있습니다. 이후 `dva`를 직접
-호출하려면 위에서 확인한 `go_bin`을 `PATH`에 추가합니다.
+Go의 `@latest`는 Release가 아니라 가장 높은 tag를 고르므로 공개판 설치에 쓰지 않습니다.
+특정 작업공간이나 자동화에서는 읽어 온 `version`을 기록해 고정해야 같은 바이너리를 다시
+설치할 수 있습니다. 이후 `dva`를 직접 호출하려면 위에서 확인한 `go_bin`을 `PATH`에 추가합니다.
 
-Go toolchain 없이 설치하려면 [v0.4.4 Release](https://github.com/ScriptonBasestar/dva/releases/tag/v0.4.4)에서
+Go toolchain 없이 설치하려면 [Latest Release](https://github.com/ScriptonBasestar/dva/releases/latest)에서
 현재 플랫폼의 archive와 `checksums.txt`를 내려받습니다.
 
 | OS | Architecture | Asset |
@@ -88,7 +90,9 @@ macOS Apple Silicon 예시:
 
 ```bash
 set -euo pipefail
-version=v0.4.4
+latest_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+  https://github.com/ScriptonBasestar/dva/releases/latest)"
+version="${latest_url##*/}"
 asset=dva_darwin_arm64.tar.gz
 base=https://github.com/ScriptonBasestar/dva/releases/download/$version
 curl -fLO "$base/$asset"
@@ -1180,7 +1184,7 @@ sites:
 ```
 
 이 예시가 실제로 통과하는지는 확인한 것입니다. 이전 판의 예시는 순서만 보여주려고
-`modes:`를 넣었지만 최신 v0.5.0 소스에서는 이 키가 거부됩니다 — 순서를 설명하는 예시가 그 자리에서 경고를 내면 읽는 쪽은
+`modes:`를 넣었지만 v0.5.0 이후 소스에서는 이 키가 거부됩니다 — 순서를 설명하는 예시가 그 자리에서 경고를 내면 읽는 쪽은
 어느 쪽을 따라야 할지 알 수 없습니다.
 
 예시를 옮겨 쓸 때 걸리는 곳들: `entries`는 `- name: api` 형태의 맵 목록이라
@@ -1552,7 +1556,7 @@ plans:
 
 ### default_mode
 
-최신 v0.5.0 소스는 `modes`·`default_mode`·`--mode/-M`를 거부합니다. 이 항목은 구버전
+v0.5.0 이후 소스는 `modes`·`default_mode`·`--mode/-M`를 거부합니다. 이 항목은 구버전
 설정의 이관 안내입니다. `dva config migrate` preview를 확인하고, 완전히 변환된 결과만
 `--write`로 적용하세요. 기본 실행 대상은 `default_plan`으로 선언합니다.
 

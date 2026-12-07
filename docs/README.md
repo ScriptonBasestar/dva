@@ -63,6 +63,7 @@
 ## 운영 절차와 에이전트 규칙
 
 - [수동 공개 릴리스](52-manual-release-runbook.md)
+- [버전 기준](versions.md)
 - [improve flow 백업과 복원](50-improve-flow-backup-and-restore.md)
 - [flowcheck 규칙](51-flowcheck-rules.md)
 - [프로젝트 개발도구 위임 진단 기록](74-project-local-tooling-verification.md)

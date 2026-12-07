@@ -6,17 +6,22 @@
 **제품 특성**: 재사용할 실행 대상은 `stack`, 실행할 조합은 **named plan**으로 선언합니다.
 구성과 실행 방식이 달라져도 공통 환경 입력과 의존 관계를 유지합니다. 제품 경계는 [PRODUCT.md](PRODUCT.md#product-boundaries)를 따릅니다.
 
-아래 설치·빠른 시작은 공개 버전 **v0.4.4** 기준입니다. 최신 소스의 추가 기능은
+아래 설치·빠른 시작은 최신 안정 공개판 기준입니다. 공개판과 개발 소스 버전은
+[버전 기준](docs/versions.md), 최신 소스의 추가 기능은
 [버전과 지원 범위](USAGE.md#버전과-지원-범위), 다음 릴리스의 완료 기준은
 [ROADMAP.md](ROADMAP.md)를 확인하세요.
 
 ## Install
 
-DVA는 Go toolchain에서 버전을 고정해 설치하는 방법을 권장합니다.
+DVA는 Go toolchain에서 버전을 고정해 설치하는 방법을 권장합니다. 아래 명령은 GitHub의
+Latest Release에서 최신 안정 공개판을 읽어 그 버전으로 고정해 설치합니다.
 
 ```bash
-# Reproducible module install
-go install github.com/ScriptonBasestar/dva/cmd/dva@v0.4.4
+# Module install pinned to the latest stable Release
+latest_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+  https://github.com/ScriptonBasestar/dva/releases/latest)"
+version="${latest_url##*/}"
+go install "github.com/ScriptonBasestar/dva/cmd/dva@$version"
 
 # Or build locally
 make build
@@ -26,10 +31,10 @@ make build
 Go가 설치한 바이너리는 `GOBIN` 또는 `$(go env GOPATH)/bin`에 생성됩니다. 해당 디렉터리가
 `PATH`에 없으면 추가한 뒤 `dva`를 실행하세요.
 
-Go toolchain 없이 설치하려면 [v0.4.4 Release](https://github.com/ScriptonBasestar/dva/releases/tag/v0.4.4)에서
+Go toolchain 없이 설치하려면 [Latest Release](https://github.com/ScriptonBasestar/dva/releases/latest)에서
 OS/architecture archive와 `checksums.txt`를 함께 내려받으세요. 자산 선택과 SHA-256 검증 절차는
-[USAGE.md의 설치](USAGE.md#설치)를 따릅니다. 최신판을 자동 추적하려는 경우에만 `@latest`를
-사용하세요.
+[USAGE.md의 설치](USAGE.md#설치)를 따릅니다. Go의 `@latest`는 Release가 아니라 가장 높은
+tag를 고르므로 공개판 설치에 쓰지 않습니다([버전 기준](docs/versions.md)).
 
 `make install`은 PATH에서 앞선 다른 `dva`가 새 설치를 가리거나 설치 경로가 PATH에 없으면
 경고합니다. `make install`은 DVA 바이너리만 설치합니다. 내장된 `dva`, `dva-ci`, `dva-config` 스킬은

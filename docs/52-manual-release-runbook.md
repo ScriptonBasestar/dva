@@ -66,6 +66,7 @@ default branch HEAD에 tag를 만들 수 있으므로 preflight는 공개 전에
 Release가 final인지, 정확한 7개 asset을 검사하고, 모든 archive를 내려받아 공개
 `checksums.txt`와 대조한 뒤 임시 다운로드를 제거합니다. 기존 tag에 만든 Release는
 `targetCommitish`로 branch 이름을 보고하므로 commit identity는 remote tag로만 판정합니다.
+postflight가 통과하면 [버전 기준](versions.md)의 최신 안정 공개판을 새 Release로 갱신합니다.
 
 ## 실패 처리
 
