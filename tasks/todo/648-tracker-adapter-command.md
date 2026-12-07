@@ -43,7 +43,9 @@ Scope:
 - Oldest open item = `created_at` ascending (missing last), then `id` (numeric
   when both are decimal, else bytewise).
 - `command` adapter: argv templates without a shell, the four placeholders only,
-  title and body on stdin only, child environment limited to PATH, HOME, LANG,
+  title and body on stdin only, every stdin request carrying `project_key`,
+  `fingerprint` and `label` with unused per-operation fields `null`, child
+  environment limited to PATH, HOME, LANG,
   `command.env` and `command.secret_env`, the `check` document shape of the
   adapters doc, 1 MiB stdout cap, last 4 KiB of redacted stderr in errors,
   process-group kill on timeout, `fingerprint` mismatch items dropped.

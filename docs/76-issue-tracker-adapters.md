@@ -7,11 +7,11 @@
 
 dedupe 엔진(조회 → 생성·댓글·재오픈 결정)은 공통 코드 하나이며 어댑터는 아래 작업만 구현한다.
 
-| 작업 | 입력 | 출력 | 필수 |
+| 작업 | 작업별 입력(식별 필드 외) | 출력 | 필수 |
 |---|---|---|---|
 | `check` | 없음 | `principal`(선택), `find_states: all`, `find_consistency` | 예 |
-| `find` | fingerprint, label | 모든 상태(닫힘·보관 포함)의 항목 0개 이상 | 예 |
-| `create` | 제목, 본문, labels, fingerprint, 멱등 키 | 항목 1개 | 예 |
+| `find` | 없음 | 모든 상태(닫힘·보관 포함)의 항목 0개 이상 | 예 |
+| `create` | 제목, 본문, labels, 멱등 키 | 항목 1개 | 예 |
 | `comment` | id, 본문 | 항목 1개 | `on_open: comment` 또는 `on_closed: reopen`일 때 |
 | `reopen` | id | 항목 1개 | `on_closed: reopen`일 때 |
 | `status` | id | 항목 1개 | 상태 읽기에 |
@@ -129,8 +129,8 @@ tracker:
  "title": "...", "body": "..."}
 ```
 
-모든 작업이 이 문서를 받고 쓰지 않는 필드는 `null`이다. `create`는 제목·본문·labels·멱등 키,
-`comment`는 id·본문, `reopen`·`status`는 id, `find`는 fingerprint·label을 쓴다.
+모든 작업이 이 문서를 받는다. 식별 필드 `project_key`·`fingerprint`·`label`은 항상 채우고,
+위 표의 작업별 입력 중 그 작업이 쓰지 않는 필드는 `null`이다.
 
 ### stdout 응답
 

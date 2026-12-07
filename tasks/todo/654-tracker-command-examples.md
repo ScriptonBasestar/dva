@@ -35,7 +35,8 @@ gains no dependency on any of them.
 - Every wrapper's `find` must return items in all states. The CE wrapper
   searches the same scope `--origin-key` searches (all zones, kind directories
   and the archive), maps done or archived cards to `closed`, and its `check`
-  declares `find_states: all`. A tool whose find cannot see closed items gets no
+  declares `find_states: all` and its `find_consistency`. A tool whose find
+  cannot see closed items gets no
   example.
 - Each example is verified against the installed tool's `--help` and one dry
   exchange in a scratch board, with the tool version recorded in the card. A tool
@@ -47,6 +48,6 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 ## Completion Criteria
 
 - [ ] The CE example creates issues with origin-key set to the idempotency key | verify: `/usr/bin/grep -rq "origin-key" examples/tracker`
-- [ ] The CE wrapper's find returns the archived first card as closed, its check declares find_states all, it maps "existing": true to the response item, and a recurrence after the first card is archived creates a second card | verify: human — the recorded scratch-board exchange in the card Outcome section
+- [ ] The CE wrapper's find returns the archived first card as closed, its check declares find_states all and a find_consistency value, it maps "existing": true to the response item, and a recurrence after the first card is archived creates a second card | verify: human — the recorded scratch-board exchange in the card Outcome section
 - [ ] Every shipped example passes dva validate | verify: human — dva validate on each examples/tracker file, output recorded in the card
 - [ ] Each shipped example was exercised against the installed tool, with tool version and exchange recorded, and each omitted tool has a recorded reason | verify: human — read the card Outcome section
