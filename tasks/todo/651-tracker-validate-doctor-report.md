@@ -29,7 +29,8 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 
 ## Completion Criteria
 
-- [ ] validate and doctor accept --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/doctor.go internal/cli/validate.go`
+- [ ] doctor accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/doctor.go`
+- [ ] validate accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/validate.go`
 - [ ] validate reports errors, reports warnings only with include_warnings, and never reports suppressed warnings | verify: human — the validate report tests pass in branch CI
 - [ ] doctor reports failed checks and its exit code under default and --strict is unchanged by any tracker outcome | verify: human — the doctor report tests pass in branch CI
 - [ ] max_items_per_run caps sends and the overflow is listed as skipped: limit | verify: human — the limit tests pass in branch CI

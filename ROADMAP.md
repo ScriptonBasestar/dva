@@ -330,11 +330,12 @@ ISSUE-534(`ci --subproject`의 무관한 import 해석)는 고쳐지지 않아 �
 | 3 | TASK-649 | GitHub·GitLab 내장 어댑터, self-hosted `base_url`, 토큰 비노출 |
 | 3 | TASK-650 | `dva ci --report`, receipt `tracker` 필드, 판정 불변 |
 | 3 | TASK-651 | `dva validate --report`, `dva doctor --report` |
-| 3 | TASK-652 | `dva tracker status`, `dva ci status --with-tracker` |
 | 3 | TASK-653 | Jira Cloud·Data Center 어댑터 |
 | 3 | TASK-654 | CE·bd·task_manager용 `command` 설정 예시 |
+| 4 | TASK-652 | `dva tracker status`, `dva ci status --with-tracker` |
 
-순서 3의 카드는 TASK-648 뒤에 서로 독립이다. 각 카드는 독립 리뷰와 해당 모듈 검사를
+순서 3의 카드는 TASK-648 뒤에 서로 독립이다. TASK-652는 TASK-650이 receipt에 남긴
+`tracker` 필드를 읽으므로 TASK-650 뒤다. 각 카드는 독립 리뷰와 해당 모듈 검사를
 통과해야 완료하며, 지원 표시는 USAGE.md에 구현과 회귀 검증이 들어간 뒤에만 한다.
 
 ## 선택적 후속 후보

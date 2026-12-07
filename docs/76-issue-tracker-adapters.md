@@ -28,8 +28,26 @@ redaction한 메시지를 결과에 남긴다.
 `status`·`check`만 `unavailable`·`rate_limited`에 한 번 재시도한다. `create`·`comment`는 멱등이
 아니므로 재시도하지 않고, 결과가 불명확하면 `find`로 다시 확인해 보고한다.
 
-**멱등성**: 엔진은 `create` 전에 항상 `find`한다. 요청에는 fingerprint와 같은 `idempotency_key`를
-넣는다. 이를 지원하는 provider는 중복 생성을 막고, 지원하지 않는 provider는 무시한다.
+**멱등성**: 엔진은 `create` 전에 항상 `find`한다. `idempotency_key`는 fingerprint가 아니라
+"이 조회 결과에서 한 번의 생성 시도"를 식별한다.
+
+```text
+idempotency_key = fingerprint + ":" + h
+h = "0"                                      (find 결과 없음)
+h = hex(sha256(join("\n", sort(닫힌 항목 id))))[:12]   (닫힌 항목만 있음)
+```
+
+같은 시점에 같은 결과를 본 두 머신은 같은 키를 내므로 키를 받는 provider가 하나만 만든다.
+이전 항목이 닫힌 뒤 재발하면 닫힌 id 집합이 키에 들어가 키가 바뀐다. 그래서 키 일치로 기존
+항목을 돌려주는 도구(예: 보관함까지 찾는 CLI)도 닫힌 항목에 재발을 묶지 않는다. 문자는
+`[A-Za-z0-9:-]`, 최대 40자다. `create` 응답 항목에 `"existing": true`가 있으면 경쟁에서 진
+것이므로 엔진은 그 항목을 조회 결과로 보고 `on_open` 정책을 적용한다. 키를 지원하지 않는
+provider는 무시한다.
+
+**생성 확인**: label을 쓰는 provider는 `create` 응답 항목에 fingerprint label이 붙었는지
+확인한다. 없으면 이슈 URL과 함께 `invalid`("fingerprint label not applied")로 보고한다(GitHub은
+push 권한이 없는 토큰의 label을 조용히 버린다). 생성 뒤 다시 조회해 방금 만든 항목이 안 보여도
+같은 오류다. 이 상태로는 다음 실패가 이슈를 찾지 못해 중복을 만들기 때문이다.
 
 ## 내장 어댑터 선택
 
@@ -48,6 +66,18 @@ redaction한 메시지를 결과에 남긴다.
 낸다. Jira는 Cloud·DC의 API 버전과 본문 형식(ADF·wiki)이 달라 별도 단계로 둔다.
 CLI 도구는 DVA 바이너리가 그 도구에 의존하지 않도록 코드가 아닌 command 설정 예시로만 낸다.
 OAuth 브라우저 흐름과 SSO 직접 연동은 하지 않는다. SSO 조직은 그 조직이 발급한 토큰을 쓴다.
+
+| provider | `find` | `check` 확인 | 상태 매핑 |
+|---|---|---|---|
+| GitHub | `GET /repos/{o}/{r}/issues?state=all&labels=<fp>` (`pull_request` 항목 제외) | 인증 주체와 저장소 `permissions.push`(label 부착 권한) | `open`·`closed` |
+| GitLab | `GET /projects/:id/issues?labels=<fp>` (`state` 생략 = 전체) | 인증 주체와 프로젝트 접근 수준 Reporter 이상 | `opened`→open, `closed`→closed |
+| Jira Cloud | `POST /rest/api/3/search/jql` (`labels = "<fp>"`) | 인증 주체와 프로젝트 `CREATE_ISSUES`·`TRANSITION_ISSUES` 권한 | status category `done`→closed, 그 밖→open |
+| Jira DC | `GET /rest/api/2/search` (같은 JQL) | 같음 | 같음 |
+
+검색 API(GitHub `search/issues` 등)는 색인이 늦어 방금 만든 이슈를 놓치므로 쓰지 않는다.
+Jira JQL도 색인 지연이 있으므로 생성 확인은 JQL 재조회가 아니라 만든 id의 `GET issue`로 하고,
+동시 생성 경고는 다음 실행의 조회로 미룬다. Jira 재오픈은 `jira.reopen_transition`(전이 이름)이
+있어야 하며 없으면 `on_closed: reopen`이 검증 오류다.
 
 내장 어댑터는 HTTP 클라이언트에 시스템 신뢰 저장소와 `ca_file`, 표준 `HTTPS_PROXY`·`NO_PROXY`를
 쓴다. 토큰은 `Authorization` 헤더에만 넣고 URL·로그에 쓰지 않는다.
@@ -80,7 +110,7 @@ tracker:
 ```json
 {"protocol": "dva.tracker/v1", "operation": "create", "project_key": "payments-api",
  "fingerprint": "v1-0123456789abcdef01234567", "label": "dva-fp-v1-0123456789abcdef01234567",
- "idempotency_key": "v1-0123456789abcdef01234567", "id": null,
+ "idempotency_key": "v1-0123456789abcdef01234567:0", "id": null,
  "labels": ["dva", "ci-failure", "dva-fp-v1-0123456789abcdef01234567"],
  "title": "...", "body": "..."}
 ```
@@ -96,7 +126,8 @@ tracker:
 ```
 
 - 종료 0과 stdout의 JSON 객체 하나(최대 1 MiB)가 성공이다. `find`는 0개 이상, 다른 작업은
-  정확히 1개 항목을 돌려준다. `fingerprint`가 요청과 다른 항목은 버린다.
+  정확히 1개 항목을 돌려준다. `fingerprint`가 요청과 다른 항목은 버린다. `create` 항목은
+  선택 필드 `existing`(bool)을 가질 수 있다.
 - 실패는 0이 아닌 종료다. stdout에 `{"protocol": "dva.tracker/v1", "error": {"kind": "auth",
   "message": "..."}}`가 있으면 그 종류를 쓰고, 없으면 `unavailable`로 분류한다. stderr는
   redaction 후 마지막 4 KiB만 오류 메시지에 남긴다.

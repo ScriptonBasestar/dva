@@ -25,7 +25,12 @@ and to stderr (`tracker.errors[]` in --json). Both keys are required to send: th
 event enabled in dva.yml and `--report` on the invocation. `--project` uses the
 child's block, `--subproject` the root's with the subproject in the fingerprint.
 
-Log excerpt: only when `log_excerpt.max_lines > 0`, last N lines, redacted, capped.
+`--report` on a profile not listed in `events.ci_failure.profiles` prints
+"profile not listed in tracker events" and contacts nothing.
+
+Log excerpt: only when `log_excerpt.max_lines > 0`, the last N lines of the run
+log (one file per run, steps interleaved), labelled "run log tail (all steps)",
+redacted, capped.
 
 Depends on TASK-648. Grades: implementation standard; independent review strong
 (verdict invariance and secret handling).
@@ -33,7 +38,7 @@ Depends on TASK-648. Grades: implementation standard; independent review strong
 ## Completion Criteria
 
 - [ ] dva ci accepts --report and --report=preview | verify: `/usr/bin/grep -rq "\"report\"" internal/cli/ci.go`
-- [ ] A failed profile with the event enabled and --report creates or comments per the dedupe table; without --report, or with the event disabled, nothing is contacted | verify: human — the ci report tests pass in branch CI against the fake command adapter
+- [ ] A failed profile with the event enabled and --report creates or comments per the dedupe table; without --report, with the event disabled, or for a profile not listed in the event, nothing is contacted | verify: human — the ci report tests pass in branch CI against the fake command adapter
 - [ ] The CI exit code and receipt status are identical with a tracker success, a tracker error and no tracker block | verify: human — the verdict-invariance tests pass in branch CI
 - [ ] Reporting runs after the receipt write and lock release and outside the profile timeout; busy, skipped and cancelled steps are not reported | verify: human — the ordering and exclusion tests pass in branch CI
 - [ ] The receipt carries the optional tracker field with per-item outcome, id and url, and older receipts without it still load | verify: human — the receipt compatibility tests pass in branch CI

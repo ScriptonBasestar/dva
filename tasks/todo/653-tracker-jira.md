@@ -21,9 +21,16 @@ because Cloud and Data Center differ in API version and body format.
   `deployment: cloud|data_center`, `token_env`, and `email_env` for Cloud.
 - Data Center: REST v2, PAT as Bearer, wiki-markup body. Cloud: REST v3, basic
   auth with email and API token, ADF body.
-- find by JQL `labels = "dva-fp-…"` within the project, marker re-check, create,
-  comment, transition-based reopen only when a reopen transition is configured,
-  status mapped from status category (done → closed, others → open).
+- find by JQL `labels = "dva-fp-…"` within the project: Cloud through
+  `POST /rest/api/3/search/jql`, Data Center through `GET /rest/api/2/search`.
+  Marker re-check, create, comment, status mapped from status category (done →
+  closed, others → open).
+- JQL results lag the index, so the adapter declares an index-lagged find: the
+  post-create confirmation reads the new id with `GET issue`, and duplicate-open
+  detection is left to the next run's find.
+- Reopen uses `jira.reopen_transition` (a workflow transition name); `on_closed:
+  reopen` without it is a validation error. `check` verifies CREATE_ISSUES and,
+  when reopen is configured, TRANSITION_ISSUES.
 - Same TLS, proxy and token-leak rules as TASK-649.
 
 Depends on TASK-648. Grades: implementation standard; independent review strong.
@@ -32,6 +39,6 @@ Depends on TASK-648. Grades: implementation standard; independent review strong.
 
 - [ ] jira is an accepted provider with deployment cloud or data_center | verify: `/usr/bin/grep -q "data_center" internal/config/schema.json`
 - [ ] Data Center uses REST v2 with Bearer PAT and wiki body; Cloud uses REST v3 with email plus API token and ADF body | verify: human — the httptest tests for both deployments pass in branch CI
-- [ ] find uses an exact label JQL query and re-checks the marker; state maps from status category | verify: human — the find and state mapping tests pass in branch CI
-- [ ] on_closed reopen without a configured reopen transition is a validation error | verify: human — the jira validation test passes in branch CI
+- [ ] find uses an exact label JQL query on /rest/api/3/search/jql (Cloud) or /rest/api/2/search (Data Center) and re-checks the marker; state maps from status category; create is confirmed by GET issue on the new id | verify: human — the find, confirmation and state mapping tests pass in branch CI, asserting the request paths
+- [ ] Reopen runs the configured reopen_transition; on_closed reopen without reopen_transition is a validation error | verify: human — the jira reopen and validation tests pass in branch CI
 - [ ] USAGE.md documents provider jira for both deployments | verify: `/usr/bin/grep -q "provider: jira" USAGE.md`

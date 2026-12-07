@@ -58,11 +58,14 @@ dva ci status --with-tracker          # receipt에 연결된 이슈 상태를 �
 ```
 
 `tracker`는 예약 명령 이름이 된다(`target`·`compare`와 같은 규칙). `--report`는 이벤트가
-비활성이면 "event disabled in dva.yml"로 알리고 아무것도 보내지 않는다. 이때도 종료 코드는
+비활성이면 "event disabled in dva.yml", 실행한 프로필이 `events.ci_failure.profiles`에 없으면
+"profile not listed in tracker events"로 알리고 아무것도 보내지 않는다. 이때도 종료 코드는
 원래 명령의 판정이다. `preview` 출력은 실제 전송과 같은 redaction·크기 제한을 거친 결과다.
 
-`dva ci status`는 원래 현재 설정·비밀값을 읽지 않는다. `--with-tracker`를 줄 때만 설정과
-토큰 변수를 읽으며, 기본 출력은 receipt에 기록된 마지막 전송 결과만 보여 준다.
+`dva ci status`는 원래 현재 설정·비밀값을 읽지 않는다. `--with-tracker`를 줄 때만 receipt의
+`Root`에 있는 **현재** 설정에서 소유 규칙([병합과 소유](76-issue-tracker-config.md#병합과-소유))으로
+`tracker` 블록을 고르고 토큰 변수를 읽는다. 블록이 없으면 경고 한 줄만 낸다. 기본 출력은
+receipt에 기록된 마지막 전송 결과만 보여 준다.
 
 ## 실패 의미론
 
@@ -71,19 +74,32 @@ dva ci status --with-tracker          # receipt에 연결된 이슈 상태를 �
 - 결과는 항목마다 `created`·`commented`·`reopened`·`unchanged`·`preview`·`error` 중 하나다.
   receipt의 선택적 `tracker` 필드와 stderr 요약(`tracker: error: <kind>: <message>`)에 남는다.
 - `error`는 숨기지 않는다. 텍스트 출력은 경고 줄, `--json`은 `tracker.errors[]`에 싣는다.
-  종료 코드는 바꾸지 않는다. `dva tracker check`만 설정·인증 오류에 0이 아닌 코드를 낸다.
+  판정 명령(`ci`·`validate`·`doctor`·`ci status --with-tracker`)의 종료 코드는 바꾸지 않는다.
+  트래커 응답 자체가 결과인 `dva tracker check`·`dva tracker status`만 설정 없음·인증·조회
+  오류에 0이 아닌 코드를 낸다.
 - 전송 대상이 `limits.max_items_per_run`을 넘으면 넘은 항목을 `skipped: limit`로 보고한다.
 - busy(락 충돌)·조건 생략·fail-fast로 취소된 단계는 실패가 아니므로 보내지 않는다.
 
 ## 보안과 개인정보
 
-- **redaction 먼저**: 제목·본문·댓글은 크기 제한 전에 redaction을 거친다. 그 실행이 이미
-  해석한 env 입력(`env_file`·sops)의 값, 토큰 변수 값, 이름이 비밀 패턴(`*TOKEN*`, `*SECRET*`,
-  `*PASSWORD*`, `*KEY*`)인 환경 변수 값을 정확 일치로 `[redacted]`로 바꾼다. 이어 bearer 토큰,
-  private key 블록, `password=` 형태를 패턴으로 가린다. 값 목록 기반을 먼저 두는 이유는 패턴만으로는
-  임의 형식의 비밀값을 놓치기 때문이다.
-- **경로·호스트**: 절대 경로는 설정 root 기준 상대 경로로 바꾼다(사용자 이름 노출 방지).
+- **처리 순서**: 원문(단계 `error`, 경고·finding 메시지, 로그 줄) → redaction → 경로 치환 →
+  정규화·fingerprint → 제목·본문 렌더링 → 크기 제한. fingerprint·signature·제목도 redaction한
+  텍스트에서만 만든다. 정규화(숫자→`<n>` 등)가 비밀값 모양을 바꿔 정확 일치를 놓치지 않게 하고,
+  비밀값이 제목이나 해시 입력에 남지 않게 하려는 순서다.
+- **redaction**: 그 실행이 해석한 env 입력(`env_file`·sops)의 값, 토큰 변수 값, `command.env`
+  변수 값, 이름이 비밀 패턴(`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`)인 환경 변수 값을 정확
+  일치로 `[redacted]`로 바꾼다. 이어 bearer 토큰, private key 블록, `password=` 형태를 패턴으로
+  가린다. 값 목록을 먼저 두는 이유는 패턴만으로는 임의 형식의 비밀값을 놓치기 때문이다.
+- **오프라인 preview의 한계**: `dva tracker preview ci <run-id>`는 receipt와 로그만 읽고 값
+  목록은 preview 시점의 현재 설정·환경에서 다시 만든다. 원래 실행에만 있던 값은 알 수 없으므로
+  출력 첫 줄에 "redaction uses current values"를 표시한다. 실제 전송은 실행 자신의 값을 쓴다.
+- **경로·호스트**: 긴 접두사부터 치환한다. 설정 root → 상대 경로, `GOMODCACHE`→`<gomodcache>`,
+  `GOPATH`→`<gopath>`, 임시 디렉터리(`TMPDIR`·OS 임시)→`<tmp>`, `HOME`→`<home>`, 그 밖의
+  절대 경로 → `<abs>/<마지막 요소>`. 머신이 달라도 같은 문자열이 되고 사용자 이름이 남지 않는다.
   호스트 이름은 보내지 않는다.
+- **로그 발췌**: CI 로그는 실행당 한 파일이며 단계가 병렬로 섞여 쓰인다. 발췌는 실행 로그의
+  마지막 N줄이고 본문에 "run log tail (all steps)"로 표시한다. 단계별 발췌는 단계 분리 로그가
+  생기기 전에는 제공하지 않는다.
 - **크기**: 제목 120자, 본문 32 KiB, 로그 발췌 최대 200줄·16 KiB. 넘으면 잘랐다고 표시한다.
 - **비밀값 미출력**: 토큰은 preview·오류·로그·receipt에 쓰지 않는다. 트래커 오류 응답 본문도
   redaction 후 512바이트까지만 보여 준다.
@@ -103,4 +119,5 @@ dva ci status --with-tracker          # receipt에 연결된 이슈 상태를 �
 | g | Jira 내장 | Cloud·Data Center REST, JQL label 조회 |
 | h | command 예시 | CE·bd·task_manager 설정 예시, 설치된 도구로 검증 |
 
-a→b가 선행이고 c~h는 b 뒤에 독립적이다. d는 c 없이도 `command`로 끝까지 검증할 수 있다.
+a→b가 선행이다. c·d·e·g·h는 b 뒤에 서로 독립적이고, f는 d가 receipt에 남긴 `tracker` 필드를
+읽으므로 d 뒤다. d는 c 없이도 `command`로 끝까지 검증할 수 있다.

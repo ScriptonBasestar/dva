@@ -23,7 +23,15 @@ gains no dependency on any of them.
   Where a tool cannot read the stdin request or print the response document
   directly, the example uses a small wrapper script under `examples/tracker/`.
 - CE: create through `ce task new issue` with `--origin-key` set to the
-  idempotency key, so duplicate creation is refused natively.
+  request's `idempotency_key`. `ce task new` searches every card (all zones,
+  kind directories and the archive) for that key; one match of the same kind is
+  returned with exit 0 and `"existing": true` and nothing is created, while
+  several matches or a different kind are refused. `--severity` and
+  `--discovered-in` are checked before the search, so the wrapper always passes
+  both, also on a replay. The wrapper passes
+  `existing` through to the response item. Because the key carries the closed-id
+  hash (adapters doc, 멱등성), a recurrence after a card is closed gets a new key
+  and a new card instead of the archived one.
 - Each example is verified against the installed tool's `--help` and one dry
   exchange in a scratch board, with the tool version recorded in the card. A tool
   that is not installed or cannot meet the contract gets no example; the card
@@ -33,6 +41,7 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 
 ## Completion Criteria
 
-- [ ] The CE example creates issues with origin-key set to the idempotency key | verify: `/usr/bin/grep -q "origin-key" examples/tracker/ce.yml`
+- [ ] The CE example creates issues with origin-key set to the idempotency key | verify: `/usr/bin/grep -rq "origin-key" examples/tracker`
+- [ ] The CE wrapper maps "existing": true to the response item, and a recurrence after the first card is archived creates a second card | verify: human — the recorded scratch-board exchange in the card Outcome section
 - [ ] Every shipped example passes dva validate | verify: human — dva validate on each examples/tracker file, output recorded in the card
 - [ ] Each shipped example was exercised against the installed tool, with tool version and exchange recorded, and each omitted tool has a recorded reason | verify: human — read the card Outcome section

@@ -6,7 +6,7 @@ priority: P2
 effort: S
 exec-tier: standard
 status: todo
-depends-on: ["648-tracker-adapter-command.md"]
+depends-on: ["648-tracker-adapter-command.md", "650-tracker-ci-failure-report.md"]
 created: 2026-12-07
 ---
 
@@ -21,14 +21,19 @@ Reads linked item state: `dva tracker status [--run <id> | --fingerprint <fp>]
 - Output per item: fingerprint, id, url, open/closed, and the receipt's last
   outcome. Adapter errors are shown per item and do not hide the other items.
 - `dva ci status` without `--with-tracker` keeps its contract: it reads neither
-  the current config nor secrets, and shows only the recorded outcome.
+  the current config nor secrets, and shows only the recorded outcome. With it,
+  the `tracker` block comes from the current config at the receipt's `Root`,
+  chosen by the ownership rule; a missing block is a one-line warning and the
+  exit code is unchanged. `dva tracker status` exits non-zero on a missing block
+  or an adapter error.
 
-Depends on TASK-648. Grades: implementation standard; independent review standard.
+Depends on TASK-648, and on TASK-650 for the receipt `tracker` field it reads.
+Grades: implementation standard; independent review standard.
 
 ## Completion Criteria
 
 - [ ] dva tracker status supports --run, --fingerprint and --json | verify: `/usr/bin/grep -rq "fingerprint" internal/cli/tracker_status.go`
 - [ ] Status uses the receipt's recorded id first and falls back to find by fingerprint | verify: human — the status lookup tests pass in branch CI
-- [ ] dva ci status without --with-tracker reads no config and no token variable; with it, it shows id, url and open or closed per linked item | verify: human — the ci status tests pass in branch CI
+- [ ] dva ci status without --with-tracker reads no config and no token variable; with it, it uses the tracker block owning the receipt's Root and shows id, url and open or closed per linked item, warning without changing the exit code when no block exists | verify: human — the ci status tests pass in branch CI
 - [ ] One item's adapter error is shown for that item and the others still render | verify: human — the partial-failure status test passes in branch CI
 - [ ] USAGE.md documents dva tracker status and --with-tracker | verify: `/usr/bin/grep -q "with-tracker" USAGE.md`

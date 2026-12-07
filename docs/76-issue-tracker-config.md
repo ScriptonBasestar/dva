@@ -35,6 +35,8 @@ tracker:
   `check`·`status`는 사용자가 명시적으로 호출한 읽기이므로 이벤트 활성화와 무관하게 동작한다.
 - provider 설정은 `provider`와 같은 이름의 하위 블록 하나만 허용한다. 다른 provider 블록이
   있으면 검증 오류다(선택되지 않은 설정이 조용히 무시되지 않게).
+- Jira 블록은 `base_url`·`project`·`token_env`와 Cloud의 `email_env`, 선택 `reopen_transition`
+  (재오픈에 쓸 워크플로 전이 이름)을 가진다. 워크플로마다 전이 이름이 달라 추측하지 않는다.
 - 같은 설정 root에는 provider가 하나다. fingerprint 네임스페이스를 둘로 나누지 않기 위해서다.
 
 ## 병합과 소유
@@ -57,8 +59,12 @@ tracker:
 - `base_url`이 `https`가 아니고 loopback도 아닌데 `insecure_http: true`가 없다.
 - `events.ci_failure.enabled: true`인데 `profiles`가 비었거나 선언되지 않은 프로필을 가리킨다.
 - `log_excerpt.max_lines`가 0~200 밖이다. `max_items_per_run`이 1~50 밖이다.
-- `dedupe.on_closed: reopen`인데 command provider에 `reopen` 작업이 없다.
-- label이 provider의 label 규칙(공백·쉼표 금지, 255자)을 어긴다.
+- `dedupe.on_closed: reopen`인데 command provider에 `reopen` 작업이 없거나 Jira에
+  `reopen_transition`이 없다.
+- label이 DVA 공통 규칙을 어긴다: 1~50자, `^[A-Za-z0-9][A-Za-z0-9._:-]*$`. provider별 제한을
+  따로 두지 않고 쉼표·공백 구분자 문제가 없는 보수적 규칙 하나로 막는다. provider가 그래도
+  거부하면 전송 시 `invalid` 오류로 드러난다. fingerprint label `dva-fp-v1-<24hex>`(34자)도
+  이 규칙 안에 있다.
 
 검증은 네트워크와 환경 변수 값을 읽지 않는다. 변수 존재와 인증은 `dva tracker check`가 확인한다.
 
@@ -74,9 +80,10 @@ fingerprint = "v1-" + hex(sha256(join("\x00", "v1", project_key, source, scope, 
 | `validate` | `-` | 경고·오류 `category` (스키마 오류는 `schema:<path>`) | 정규화한 첫 줄 메시지 |
 | `doctor` | `-` | 검사 `name` | 정규화한 `finding` |
 
-정규화는 결정적이며 순서대로 적용한다. 설정 root 아래 절대 경로 → 상대 경로, 그 밖의 임시
-경로 → `<tmp>`, 7자 이상 16진수 → `<hex>`, 10진수 → `<n>`, 연속 공백 → 공백 하나,
-앞뒤 공백 제거, 512바이트로 자르기. 로그 본문은 signature에 넣지 않는다. 같은 원인이라도
+입력은 원문이 아니라 redaction과 경로 치환을 마친 텍스트다(순서와 경로 placeholder는
+[설계의 보안 절](76-issue-tracker-design.md#보안과-개인정보)). 이어 정규화를 순서대로 적용한다:
+7자 이상 16진수 → `<hex>`, 10진수 → `<n>`, 연속 공백 → 공백 하나, 앞뒤 공백 제거,
+512바이트로 자르기. placeholder(`<home>`·`<tmp>` 등)는 이 단계에서 바뀌지 않는다. 로그 본문은 signature에 넣지 않는다. 같은 원인이라도
 출력 순서·시간이 매번 달라 fingerprint가 흔들리기 때문이다. 로그 발췌는 본문에만 들어간다.
 
 96비트(24 hex)는 label 길이 제한 안에 들어가면서 한 프로젝트의 문제 수에서 충돌을 무시할 수 있다.
