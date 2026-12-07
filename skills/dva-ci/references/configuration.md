@@ -36,6 +36,7 @@ ci:
 | 필드 | 의미 |
 | --- | --- |
 | `profiles.<name>.description` | 목적 |
+| `ci.family`, `profiles.<name>.kind` | 제품군·검사 종류의 예산 선택. [예산 상속](../../../docs/ci-budget.md) 참조 |
 | `timeout` | 준비와 검사를 포함한 전체 실행 제한 |
 | `warn_after` | 권장 시간 초과 경고 시점 |
 | `max_parallel` | 동시에 실행할 준비 완료 단계 수, 기본 1 |
@@ -99,7 +100,8 @@ composition 기한 포함)과 외부 취소다.
 바꾼다. 장비별 값은 기존 사용자 설정을 보존하며 로컬 `dva.override.yml`에 둔다.
 `ci`를 `.sb/dva/` 모듈로 옮길 때는 각 프로필을 한 파일에 온전히 둔다. 두 레이어에
 나눈 프로필은 `steps`를 선언한 나중 레이어의 단계만 남는다([설정 모듈](https://github.com/ScriptonBasestar/dva/blob/master/docs/32-config-modules.md)).
-`status`와 `logs`는 프로필 이름으로 사용할 수 없다.
+`status`, `logs`, `queue`, `retry-failed`는 예약 이름이다.
+`history`는 조회 선택자 없이 부르면 같은 이름으로 선언한 프로필을 실행한다.
 
 `child_ci`는 검사 목록을 복제하지 않고 child의 고유 profile을 실행할 때만 채택한다.
 부모 예산·전체 ancestor 검증·취소·구버전 호환은 [구성 계약](../../../docs/ci-child-composition-proposal.md)을 따른다.

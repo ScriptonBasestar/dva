@@ -40,8 +40,11 @@ const ciSupervisorEnv = "DVA_CI_SUPERVISOR"
 var ciCmd = &cobra.Command{
 	Use:   "ci [profile]",
 	Short: "Run budgeted CI checks (default: commit), with scoped exclusion",
-	Long:  "Run a declared ci.profiles entry. Commit checks warn after five minutes and have a ten-minute maximum. Full checks require an explicit timeout. A concurrent CI that has the same owning config directory or declared shared lock returns busy instead of starting. Use --dry-run to inspect the resolved profile without executing checks. --project runs a declared subproject's own profile in its directory; --subproject runs this root's profile and exports the declared subproject name to its steps as DVA_CI_SUBPROJECT.",
-	Args:  cobra.MaximumNArgs(1),
+	Long: "Run a declared ci.profiles entry (default: commit). Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
+		"Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. " +
+		"A conflicting owning directory or shared lock returns busy unless explicit queue waiting is requested. " +
+		"--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.",
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if ciPlan || ciStaticOnly {
 			for _, name := range []string{"plan", "static-only", "json"} {

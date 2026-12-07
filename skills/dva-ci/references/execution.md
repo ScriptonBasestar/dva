@@ -6,14 +6,17 @@
   may tighten these values, not relax them. Prepare dependencies explicitly
   before entering the profile; missing preparation must fail, not trigger an
   installation. Every operation inside the profile shares the deadline.
-- `full`: project-declared finite timeout, covering the complete required gate
-  set. Release publishing and production operations remain outside CI.
-- Agents run only profiles whose effective `timeout` (the resolved value from
-  `dva ci --dry-run <profile>` or the manifest, not the profile name) is 10
-  minutes or less. Longer or unbounded profiles such as
-  a 30-minute `full`/`audit` run only in idle-gated scheduled runs, CI, or by
-  the user; an agent reports them as "not verified (long run, deferred to
-  idle/CI)" while unrun.
+- Every executable profile has a finite effective timeout. Check the resolved
+  value and its source in the plan or manifest. The
+  [budget contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-budget.md)
+  explains project overrides and inherited defaults.
+- On development hosts, agents run build, compile, lint, format and static checks.
+  Inspect the actual commands through wrappers and child profiles. Send test
+  execution to the project's authorized CI or scheduled runner, or use evidence
+  from a user run. Report unrun tests as "not verified (test not run)".
+- Apply the active task and host time limits to allowed commands. A short
+  timeout does not authorize a test, and a profile name does not establish its
+  scope. Use the project's required gates and authorized evidence.
 - Measure cold and warm runs separately. A slow cold run is still bounded;
   prepare dependencies explicitly before verification and record prerequisites.
 - A timeout stops work and fails. Never report a reduced check set as full success.

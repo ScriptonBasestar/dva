@@ -99,9 +99,8 @@ dva manifest -f json
 
 ### Execute Commands
 
-For CI profiles, commit/full verification, time budgets, or duplicate AI-session
-checks, use the bundled `dva-ci` skill. Discover `ci_profiles` in the manifest;
-`dva ci` defaults to `commit`, while `dva ci status` inspects existing runs.
+For CI profile selection, migration, or result diagnosis, use the bundled
+`dva-ci` skill. Discover declared profiles in the manifest before choosing one.
 
 Run project-defined interaction commands directly. The `run` prefix is optional for
 names that are not reserved:

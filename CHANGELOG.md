@@ -86,6 +86,8 @@ All notable changes to DVA are documented here.
 
 ### Fixed
 
+- `retry-failed`가 예약된 CI 하위 명령 이름으로 검증됩니다. 같은 이름의 프로필은 다른 이름으로 바꿉니다.
+
 - 재사용 단계의 실행 후 입력 검증이 프로필·호출자 기한이나 취소, 또는 probe·`mise which`의
   10초 상한으로 중단되면 이제 `timed_out` 또는 `canceled`로 보고합니다. 전에는 입력이 바뀐
   것처럼 재사용 무결성 실패(`failed`)로 보고했습니다. `mise which`가 자기 상한에 걸려 종료된

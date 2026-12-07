@@ -110,11 +110,8 @@ func (c *Config) ResolveCIProfile(name string) (CIProfile, error) {
 	if name == "" {
 		name = defaultCIProfileName
 	}
-	if !validCIName(name) {
-		return CIProfile{}, fmt.Errorf("ci profile %q: name must match %s", name, ciNamePattern.String())
-	}
-	if name == "status" || name == "logs" || name == "queue" {
-		return CIProfile{}, fmt.Errorf("ci profile %q: name is reserved", name)
+	if err := validateCIProfileName(name); err != nil {
+		return CIProfile{}, err
 	}
 	if c == nil || c.CI == nil {
 		return CIProfile{}, fmt.Errorf("ci profile %q is not defined", name)
@@ -185,11 +182,8 @@ func validateCIProfile(name string, profile CIProfile) error {
 			}
 		}
 	}
-	if !validCIName(name) {
-		return fmt.Errorf("ci profile %q: name must match %s", name, ciNamePattern.String())
-	}
-	if name == "status" || name == "logs" || name == "queue" {
-		return fmt.Errorf("ci profile %q: name is reserved", name)
+	if err := validateCIProfileName(name); err != nil {
+		return err
 	}
 	seenLocks := make(map[string]struct{}, len(profile.Locks))
 	for _, lock := range profile.Locks {
@@ -334,6 +328,19 @@ func parsePositiveCIDuration(subject, field, value string) (time.Duration, error
 func IsCIName(name string) bool { return ciNamePattern.MatchString(name) }
 
 func validCIName(name string) bool { return IsCIName(name) }
+
+func validateCIProfileName(name string) error {
+	if !validCIName(name) {
+		return fmt.Errorf("ci profile %q: name must match %s", name, ciNamePattern.String())
+	}
+	// The history subcommand forwards to the declared history profile when
+	// called without receipt selectors.
+	switch name {
+	case "status", "logs", "queue", "retry-failed":
+		return fmt.Errorf("ci profile %q: name is reserved", name)
+	}
+	return nil
+}
 
 func hasCIStepCycle(steps map[string]CIStep) bool {
 	const (

@@ -64,7 +64,11 @@ help safely in a disposable fixture.
    variant — `dva app up --dev` was removed with `dva app`.
 7. `docker compose ... config --quiet` succeeds for every configured combination.
    This check needs no daemon — passing it does not prove a daemon is reachable.
-8. Target-specific lint and tests pass.
+8. For CI changes, compare the declared profiles, stages, and effective budgets
+   with the actual hooks, Make aliases, scripts and hosted jobs. Use the manifest
+   or `dva ci <profile> --plan --json` when supported. Run allowed static checks
+   and collect test evidence from authorized runners. Report inspected scope,
+   executed checks and unrun tests separately.
 9. Runtime startup and health checks run only when authorized and locally safe.
 
 **A zero exit code does not override contradictory or materially incorrect

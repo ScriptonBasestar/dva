@@ -11,19 +11,21 @@ DVA는 `ci.profiles`의 검사와 시간 예산을 감독한다. 서비스 수�
 
 ```bash
 dva manifest -f json          # ci_profiles 확인
-dva ci                       # commit 프로필
-dva ci commit
+dva ci                       # 선언된 commit 프로필 실행
 dva ci full                  # long run: agents do not run; idle/CI/user only
 dva ci --project api commit   # child 설정·환경·디렉터리 사용
 dva ci --subproject api predeploy  # root 프로필, 단계에 DVA_CI_SUBPROJECT=api
-dva ci --dry-run full         # 실행 없이 해석한 프로필 출력
-dva ci status                # 머신의 실행 기록 조회
+dva ci full --plan --json    # 프로젝트 환경을 불러오지 않고 CI 선언 조회
+dva ci full --dry-run        # 실행 환경을 반영한 계획
+dva ci full --lookup         # 단계별 재사용 가능 여부 조회
+dva ci status               # 머신의 실행 기록 조회
 dva ci logs <run-id>
 ```
 
-`status`와 `logs`는 현재 설정·비밀값을 읽지 않는다. `--json`은 검사 출력을 stderr,
-결과 문서를 stdout에 쓴다.
-`ci`는 예약 명령이며 기존 `interaction.ci`는 이름 충돌을 해결해야 한다.
+`status`와 `logs`는 로컬 기록을 읽는다. `--json`으로 실행하면 검사 출력은 stderr,
+결과는 stdout에 쓴다. [이력](ci-history-analysis.md), [대기열](ci-queue.md),
+[실패 재시도](ci-failure-analysis.md), [호스트 정적 검사](ci-static-provider.md)는 각 계약을 따른다.
+`ci`를 interaction 이름으로 쓰던 설정은 그 이름을 바꾼다.
 
 ## subproject 범위 실행
 
@@ -38,22 +40,14 @@ CI는 root 환경·CI 프로필만 검증하고 child import와 stack·remote·p
 
 ## 시간과 동시 실행
 
-`commit` 기본 권장은 5분, 하드 제한은 10분이다. 더 짧게 지정할 수 있지만 상한을
-늘릴 수 없다. 다른 프로필은 양의 유한 `timeout`을 명시한다. 에이전트는 프로필 이름이 아니라 `dva ci --dry-run`·manifest가
-보여 주는 유효 `timeout`이 10분 이하인 프로필만 실행하며, `full`·`audit`처럼 더 긴 프로필은
-idle 예약 실행·CI·사용자만 실행한다(long run: agents do not run; idle/CI/user only). 경고는 실패가 아니며
-deadline 도달은 실패다. 종료 신호와 강제 종료 사이 짧은 정리 시간이 필요할 수
-있다. 제한을 맞추려고 검사를 생략하지 않는다.
+`commit`의 기본 경고는 5분이고 종료 상한은 10분이다. 모든 프로필에는 양의 유한
+실행 제한이 필요하며, 명시값이나 [예산 상속](ci-budget.md)으로 정한다. 실행 허용
+범위는 [호스트 실행 규칙](../skills/dva-ci/references/execution.md)을 따른다.
+경고 뒤에도 실행은 계속되고 제한 도달은 실패다. 종료 신호 뒤 짧은 정리 시간이
+필요할 수 있다.
 
-호출자가 RFC 3339 절대 시각 `DVA_DEADLINE`을 주면 모든 step은 min(자기 예산, `DVA_DEADLINE`)
-안에서 실행된다. 예산을 줄이기만 하고 늘리지 않는다. 지난 값은 시작 전에, 잘못된 값은
-즉시 거부한다. 도달하면 오류와 영수증이 `DVA_DEADLINE`을 binding limit으로 기록한다.
-설정은 이 값을 바꿀 수 없고 자식은 호출자 값을 그대로 받는다. 상대 예산
-`DVA_TIME_BUDGET_SECONDS`(양의 정수 초)는 가장 바깥 dva가 시작 시각 기준 절대 시각으로 바꿔
-`DVA_DEADLINE`과 min으로 합친다. 이 실패는 종료 코드 124다. `dva up`·`stop`·`restart`의
-대기도 이 시각에 끝나고, `--dry-run`에는 적용하지 않는다. 읽기 전용 명령은 지난 값에도 동작한다. 터미널 stdin을 쓰는 대화형
-명령은 감독하지 않고 stderr에 알린다. SIGKILL로 죽은 dva의 자식은 남는다.
-상세: [CI budget](ci-budget.md#external-deadline).
+호출자는 `DVA_DEADLINE` 또는 `DVA_TIME_BUDGET_SECONDS`로 예산을 줄일 수 있다.
+적용 범위와 종료 코드 124의 의미는 [호출자 기한](ci-budget.md#external-deadline)을 따른다.
 
 CI는 프로필을 소유한 설정 디렉터리를 자동으로 배타 잠근다. 경로는 심볼릭 링크를
 해석한 절대 경로이므로, 같은 root의 서로 다른 프로필·호출 경로·심볼릭 링크 별칭은
