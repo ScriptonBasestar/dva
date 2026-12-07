@@ -25,9 +25,10 @@ tracker:
       enabled: true
       profiles: [full]             # 필수. 보고할 수 있는 프로필
       labels: [ci-failure]
+      include_message: false       # 메시지 발췌(기본 끔)
       log_excerpt: { max_lines: 0 }
-    validate: { enabled: false, include_warnings: false }
-    doctor:   { enabled: false }
+    validate: { enabled: false, include_warnings: false, include_message: false }
+    doctor:   { enabled: false, include_message: false }
 ```
 
 - 이벤트는 기본 `enabled: false`다. 비활성 이벤트의 `--report`는 트래커에 접속하지 않는다.
@@ -99,9 +100,9 @@ fingerprint = "v1-" + hex(sha256(join("\x00", "v1", project_key, source, scope, 
 
 signature는 [텍스트 처리 계약](76-issue-tracker-redaction.md)(비밀값 가림, 경로 치환)을 지킨
 뒤 **정규화**한 값이다: 7자 이상 16진수 → `<hex>`, 10진수 → `<n>`, 연속 공백 → 하나, 앞뒤 공백
-제거, 512바이트. 정규화는 signature(와 제목의 signature 부분)에만 쓴다. 로그 본문은 signature에
-넣지 않는다. 같은 원인이라도 출력 순서·시간이 매번 달라 fingerprint가 흔들리기 때문이다. 로그
-발췌는 본문에만 들어가며 정규화하지 않는다(줄 번호 보존).
+제거, 512바이트. 정규화는 signature에만 쓰며, signature 원문은 보내지 않고 해시 입력으로만
+쓴다. 로그 본문은 signature에 넣지 않는다. 같은 원인이라도 출력 순서·시간이 매번 달라
+fingerprint가 흔들리기 때문이다. 로그 발췌는 본문에만 들어가며 정규화하지 않는다(줄 번호 보존).
 
 96비트(24 hex)는 label 길이 제한 안에 들어가면서 한 프로젝트의 문제 수에서 충돌을 무시할 수 있다.
 `v1`은 규칙 버전이다. 정규화를 바꾸면 `v2`로 올리고 이전 이슈와 자동으로 합치지 않는다.
@@ -134,7 +135,6 @@ signature는 [텍스트 처리 계약](76-issue-tracker-redaction.md)(비밀값 
 
 ## 본문
 
-제목: `[dva] <project_key> <source> <scope> <subject>: <signature 앞부분>`(120자).
-본문 항목: source·scope·subject, status, 정규화 signature, commit·dirty(attestation이
-있을 때), run ID, DVA 버전, 선택적 로그 발췌(마지막 N줄, 정규화 없음), marker.
-호스트 이름·절대 경로·환경 변수 목록은 넣지 않는다.
+제목: `[dva] <project_key> <source> <scope> <subject>: <status>`(120자). 제목·본문·댓글은
+[허용 필드](76-issue-tracker-redaction.md#허용-필드)와 opt-in [발췌](76-issue-tracker-redaction.md#발췌)로만
+만들고, 본문 마지막 줄은 marker다.

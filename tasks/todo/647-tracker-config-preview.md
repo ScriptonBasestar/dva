@@ -20,9 +20,10 @@ and `dva tracker preview`. Nothing is sent in this slice.
 Contract owners: [config and dedupe](../../docs/76-issue-tracker-config.md) for the
 schema, validation rules, fingerprint, normalisation and body;
 [text processing contract](../../docs/76-issue-tracker-redaction.md) for the
-redaction invariants I1–I4; the design doc's "보안과 개인정보" section for size
-caps. This card owns the redaction **details** through the test corpus in its
-completion criteria; the implementation review checks the corpus against I1–I4.
+allowlisted fields, the fail-closed excerpt path and the invariants I1–I4; the design doc's "보안과 개인정보" section for size
+caps. This card owns the redaction **details** and the coverage of the defence-in-depth
+layer through the test corpus and property and fuzz tests in its completion
+criteria; the implementation review checks them against I1–I4.
 
 Scope:
 
@@ -32,19 +33,23 @@ Scope:
   validation of **every** provider block in the config doc's "provider 블록"
   table (github, gitlab, jira, command); TASK-648, TASK-649 and TASK-653 add the
   adapters only. Validation reads no network and no environment values.
-- New package `internal/tracker`: text processing that satisfies I1–I4 of the
-  contract (known-secret masking over the whole text before any cut, per line
-  for multi-line values; exact-value replacement of known paths; masking before
-  path rewriting; patterns as defence in depth), then normalisation of the
-  signature only, fingerprint (`v1-` + 24 hex), marker, label, title and body
-  rendering, and size caps with a visible truncation note. Log excerpts are
+- New package `internal/tracker`: payload rendering from the contract's
+  allowlisted fields only (title, body, comment and the stdin request), with
+  each value format-checked; the fail-closed excerpt path (redaction over the
+  whole text before any cut, per line for multi-line values; exact-value
+  replacement of known paths; masking before path rewriting; then the separate
+  remaining-secret check that replaces the whole excerpt with
+  `excerpt withheld`); the defence-in-depth masking (encoded variants,
+  patterns); normalisation of the signature only, fingerprint (`v1-` + 24 hex),
+  marker and label; size caps with a visible truncation note. Excerpts are
   redacted and path-rewritten but not normalised. Tokenisation and the
   best-effort `<abs>/<last element>` rewrite are implementation details fixed
   by the corpus below.
 - Corpus: `internal/tracker/testdata/redaction/` holds one named case per
   corpus entry in the completion criteria, each with the raw input, the known
   secrets and paths of the simulated machine, and the expected outbound text.
-  A defect found later is added as a new case before it is fixed.
+  A property test and a fuzz target cover the excerpt path. A defect found later
+  is added as a new case before it is fixed.
 - `preview ci <run-id>` builds the redaction value list from the current config
   and environment and says so on its first line ("redaction uses current values").
 - `internal/config/reserved.go`: reserve `tracker`; run `make generate`.
@@ -66,9 +71,12 @@ fingerprint stability are the security-relevant parts).
 - [ ] The fingerprint is v1- plus 24 hex over the documented fields with the documented normalisation order | verify: `/usr/bin/grep -rq "func Fingerprint" internal/tracker`
 - [ ] The same failure seen from two checkout paths, two HOME directories, two GOMODCACHE or temp locations (including a /private/var/folders spelling of TMPDIR), or with different numbers and hex ids, yields one fingerprint, and no username appears in the signature | verify: human — the fingerprint stability tests pass in branch CI
 - [ ] The redaction corpus directory exists with one case per entry below | verify: `/usr/bin/find internal/tracker/testdata/redaction -type f -print -quit`
-- [ ] Corpus I1 (secrets): a base64 secret containing `/`; a webhook-URL secret inside a Go dial error (`Post "https://hooks.example/services/T0/B0/XXXX": dial tcp …`); a secret overlapping the config root; a multi-line PEM secret under a `*KEY*` variable, rendered whole and with a tail cut and a size cap that land inside it; a secret of 8 or more bytes made of digits or hex (masked, not normalised to <n> or <hex>); a sops `DB_PASSWORD` containing `"`, `\` and `&` rendered through Go `%q` (a net/url `parse "postgres://app:…@db/app"` error), through Go's JSON encoder (with `\u0026` for `&`), and percent-encoded in a URL query and in userinfo; the same secret printed as standard and URL-safe base64; a `PASSWORD` whose length is not a multiple of 3 inside `base64(user + ":" + password)` (`curl -u` Basic auth, Docker `auth`) with `user:` prefix lengths of 0, 1 and 2 mod 3, caught by the trimmed shift 0, 1 and 2 variants respectively; a secret followed by data with a prefix of 0 mod 3 and a secret length not a multiple of 3 (`base64(token + ":x-oauth-basic")` from `curl -u "$GITHUB_TOKEN:x-oauth-basic"`), caught only by the trimmed shift 0 variant. Each output contains no known secret, no 8-byte-or-longer line of one, no 8-byte-or-longer registered encoding of either, and no `<abs>/` inside a masked span | verify: human — the corpus I1 cases pass in branch CI and the strong implementation review confirms each case asserts I1
-- [ ] Corpus I2 (known paths): a `file:///` URI under home (Kotlin/Gradle `e: file:///…`); `-L/home/x/lib`; `PATH=/usr/bin:/home/x/bin`; a Windows path `C:\Users\John Smith\…` with home from os.UserHomeDir, its Go `%q`-escaped form, and its file URI `file:///C:/Users/John%20Smith/…`; a /private/var/folders spelling of TMPDIR. Each output contains no known path and no username; `[redacted]` and placeholders are never rewritten | verify: human — the corpus I2 cases pass in branch CI and the strong implementation review confirms each case asserts I2
-- [ ] Corpus negatives and stability: a non-secret short env_file value (DEBUG=1) and an APP_NAME contained in the root path are not redacted; a secret under 8 bytes is not redacted and is warned about; URL userinfo, query values, bearer tokens, `Authorization: Basic <token>` headers, private key blocks and password= forms are masked by patterns; no hostname is rendered; the same failure on two simulated machines (different root, home, GOMODCACHE, temp dir and secret values) yields identical outbound text and one fingerprint | verify: human — the corpus negative and two-machine cases pass in branch CI
+- [ ] I1 allowlist: for ci, validate and doctor items, the rendered stdin request has exactly the protocol keys of the adapters doc, and every title, body and comment line is an allowlisted field of the redaction doc, the marker, or an excerpt block; with include_message false and log_excerpt.max_lines 0, a step error, validate message, doctor finding and run log that each hold a known secret contribute no byte to the payload, and a field value failing its format check is left empty | verify: human — the payload allowlist tests pass in branch CI
+- [ ] I1 fail closed (masking disabled in the test, so the remaining-secret check acts alone): an excerpt containing a base64-shifted secret (trimmed shift 1 inside `base64(user:password)`) is withheld; a double-base64 secret and a base64-of-percent-encoded secret, neither a masking variant, are withheld; a withheld excerpt is replaced whole by `excerpt withheld` and no line of it appears in the payload; a check that cannot finish also withholds | verify: human — the excerpt fail-closed tests pass in branch CI
+- [ ] I1 property and fuzz: a property test over generated secrets of 8 or more bytes, the defence-in-depth encodings and surrounding text, and a fuzz target over the excerpt path, assert that every outbound excerpt is either `excerpt withheld` or passes the remaining-secret check | verify: human — the property test and the fuzz seed corpus pass in branch CI
+- [ ] Corpus defence in depth (masking keeps the excerpt): a base64 secret containing `/`; a webhook-URL secret inside a Go dial error (`Post "https://hooks.example/services/T0/B0/XXXX": dial tcp …`); a secret overlapping the config root; a multi-line PEM secret under a `*KEY*` variable, rendered whole and with a tail cut and a size cap that land inside it; a secret of 8 or more bytes made of digits or hex (masked, not normalised to <n> or <hex>); a sops `DB_PASSWORD` containing `"`, `\` and `&` rendered through Go `%q` (a net/url `parse "postgres://app:…@db/app"` error), through Go's JSON encoder (with `\u0026` for `&`), and percent-encoded in a URL query and in userinfo; the same secret printed as standard and URL-safe base64; a `PASSWORD` whose length is not a multiple of 3 inside `base64(user + ":" + password)` (`curl -u` Basic auth, Docker `auth`) with `user:` prefix lengths of 0, 1 and 2 mod 3, caught by the trimmed shift 0, 1 and 2 variants respectively; a secret followed by data with a prefix of 0 mod 3 and a secret length not a multiple of 3 (`base64(token + ":x-oauth-basic")` from `curl -u "$GITHUB_TOKEN:x-oauth-basic"`), caught only by the trimmed shift 0 variant. Each case renders the excerpt masked, not withheld; the output passes the remaining-secret check and has no `<abs>/` inside a masked span | verify: human — the defence-in-depth corpus cases pass in branch CI and the strong implementation review confirms each case asserts its expected output
+- [ ] Corpus I2 (known paths): a `file:///` URI under home (Kotlin/Gradle `e: file:///…`); `-L/home/x/lib`; `PATH=/usr/bin:/home/x/bin`; a Windows path `C:\Users\John Smith\…` with home from os.UserHomeDir; a /private/var/folders spelling of TMPDIR; as defence-in-depth cases, the Windows path's Go `%q`-escaped form and its file URI `file:///C:/Users/John%20Smith/…`. Each output contains no known path and no username; `[redacted]` and placeholders are never rewritten | verify: human — the corpus I2 cases pass in branch CI and the strong implementation review confirms each case asserts I2
+- [ ] Corpus negatives and stability: a non-secret short env_file value (DEBUG=1) and an APP_NAME contained in the root path are not redacted; a secret under 8 bytes is not redacted, does not withhold an excerpt, and is warned about; URL userinfo, query values, bearer tokens, `Authorization: Basic <token>` headers, private key blocks and password= forms are masked by patterns; no hostname is rendered; the same failure on two simulated machines (different root, home, GOMODCACHE, temp dir and secret values) yields identical outbound text and one fingerprint | verify: human — the corpus negative and two-machine cases pass in branch CI
 - [ ] dva tracker preview ci <run-id> renders title, body, labels and marker from a recorded failed receipt without network; preview validate and preview doctor render one item per problem, in text and --json | verify: human — the preview command tests pass in branch CI with no network listener
 - [ ] tracker is a reserved command name and the generated references are current | verify: `/usr/bin/grep -Eq "\"tracker\":[[:space:]]*true" internal/config/reserved.go`
 - [ ] USAGE.md documents the tracker block and dva tracker preview as implemented | verify: `/usr/bin/grep -q "dva tracker preview" USAGE.md`

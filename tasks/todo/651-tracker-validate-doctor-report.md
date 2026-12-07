@@ -22,6 +22,10 @@ the fingerprint rows for `validate` and `doctor` in
   suppressed warnings (docs/56) are never reported.
 - doctor: failed checks; the doctor exit code keeps its current advisory and
   `--strict` semantics regardless of tracker outcome.
+- Payload: only the allowlisted fields of
+  [the text processing contract](../../docs/76-issue-tracker-redaction.md); the
+  validate message or doctor finding is sent only with the event's
+  `include_message`, through the fail-closed excerpt path.
 - `limits.max_items_per_run` caps sends; overflow is reported as `skipped: limit`.
 - `--json` documents gain a `tracker` object; text output prints a stderr summary.
 
@@ -33,5 +37,6 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 - [ ] validate accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/validate.go`
 - [ ] validate reports errors, reports warnings only with include_warnings, and never reports suppressed warnings | verify: human — the validate report tests pass in branch CI
 - [ ] doctor reports failed checks and its exit code under default and --strict is unchanged by any tracker outcome | verify: human — the doctor report tests pass in branch CI
+- [ ] Without include_message a validate message or doctor finding holding a known secret contributes no byte to the payload; with it, a message whose secret masking misses (masking disabled in the test) is replaced whole by `excerpt withheld` | verify: human — the validate and doctor payload tests pass in branch CI
 - [ ] max_items_per_run caps sends and the overflow is listed as skipped: limit | verify: human — the limit tests pass in branch CI
 - [ ] The validate and doctor --json documents carry the tracker object without changing existing keys | verify: human — the JSON shape tests pass in branch CI

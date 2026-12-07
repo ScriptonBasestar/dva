@@ -130,7 +130,8 @@ tracker:
 ```
 
 모든 작업이 이 문서를 받는다. 식별 필드 `project_key`·`fingerprint`·`label`은 항상 채우고,
-위 표의 작업별 입력 중 그 작업이 쓰지 않는 필드는 `null`이다.
+그 작업이 쓰지 않는 필드는 `null`이다. 값은 [허용 필드](76-issue-tracker-redaction.md#허용-필드)와
+발췌뿐이다.
 
 ### stdout 응답
 
