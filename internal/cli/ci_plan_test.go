@@ -45,14 +45,26 @@ ci:
 		t.Fatal(runErr)
 	}
 	var plan struct {
-		Schema  string           `json:"schema"`
-		Profile config.CIProfile `json:"profile"`
+		Schema     string           `json:"schema"`
+		BudgetKind ciPlanBudgetKind `json:"budget_kind"`
+		Profile    config.CIProfile `json:"profile"`
 	}
 	if err := json.Unmarshal([]byte(data), &plan); err != nil {
 		t.Fatal(err)
 	}
 	if plan.Schema != "dva-ci-plan/1" || len(plan.Profile.Steps) != 1 || plan.Profile.Steps[0].Environment["TOKEN"] != "[redacted]" || strings.Contains(data, "confidential") {
 		t.Fatalf("unexpected plan %s", data)
+	}
+	var raw struct {
+		BudgetKind map[string]any `json:"budget_kind"`
+	}
+	if err := json.Unmarshal([]byte(data), &raw); err != nil {
+		t.Fatal(err)
+	}
+	_, hasKind := raw.BudgetKind["kind"]
+	_, hasSource := raw.BudgetKind["source"]
+	if plan.BudgetKind != (ciPlanBudgetKind{}) || !hasKind || !hasSource {
+		t.Fatalf("commit has no budget kind, plan %s", data)
 	}
 	for _, name := range []string{"executed", "condition-executed"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {

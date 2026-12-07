@@ -7,6 +7,10 @@ All notable changes to DVA are documented here.
 
 ### Added
 
+- `dva ci <profile> --plan --json`은 `budget_kind`(`kind`, `source`)를 함께 보입니다. 예산 조회에
+  쓰는 kind가 선언(`project`)에서 왔는지 표준 프로필 이름(`name`, `audit`은 `full`)에서 왔는지,
+  적용되는 kind가 없는지(빈 값)를 실행 없이 확인합니다. 실행 프로필과 대기열 키는 바뀌지
+  않습니다(TASK-645).
 - `dva ci [profile] --queue`(`--wait` 없음)는 CI 요청을 호스트 요청 저장소에 맡기고 요청 ID를 받아
   바로 끝납니다. 단계를 시작하지 않고 `DVA_CI_SUPERVISOR`로 넘기지 않습니다. 같은 저장소·commit·
   프로필·입력의 요청은 다른 worktree에서 왔어도 한 요청이 되고, 끝난 요청은 그 결과를 돌려줍니다.

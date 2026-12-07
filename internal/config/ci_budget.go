@@ -93,6 +93,23 @@ func (c *Config) budgetPolicy() (*ciBudgetPolicy, error) {
 	return c.ciBudgetSnapshot, c.ciBudgetError
 }
 
+// EffectiveCIKind returns the budget kind a profile resolves with and where it
+// came from: "project" for a declared kind, "name" when a standard profile
+// name implies it (audit implies full), and "" with an empty kind otherwise.
+// It reads the declaration only; the resolved profile is not changed.
+func EffectiveCIKind(name string, profile CIProfile) (kind, source string) {
+	if profile.Kind != "" {
+		return profile.Kind, "project"
+	}
+	switch name {
+	case "dev", "unit", "integration", "test", "e2e", "full":
+		return name, "name"
+	case "audit":
+		return "full", "name"
+	}
+	return "", ""
+}
+
 func (c *Config) resolveCIBudget(profile CIProfile, family, name string) (CIProfile, error) {
 	if profile.BudgetSources != nil {
 		return profile, nil
@@ -119,15 +136,7 @@ func (c *Config) resolveCIBudget(profile CIProfile, family, name string) (CIProf
 			sources["warn_after"] = source
 		}
 	}
-	kind := profile.Kind
-	if kind == "" {
-		switch name {
-		case "dev", "unit", "integration", "test", "e2e", "full":
-			kind = name
-		case "audit":
-			kind = "full"
-		}
-	}
+	kind, _ := EffectiveCIKind(name, profile)
 	if family != "" {
 		apply(policy.Families[family][kind], "family:"+family)
 	}

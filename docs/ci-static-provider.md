@@ -3,6 +3,8 @@
 `dva ci <profile> --plan --json`은 프로젝트 CI 선언을 `dva-ci-plan/1` JSON으로
 조회한다. 환경 파일, 조건, 재사용 probe, 검사 명령과 CI 감독자를 실행하지 않으며
 단계 환경 값은 `[redacted]`로 표시한다. 모듈·override와 로컬 CI 예산 정책은 읽는다.
+`budget_kind`는 예산 조회에 쓰는 kind와 그 출처(`project`, `name`, 없으면 빈 값)를
+보인다([예산 상속](ci-budget.md)).
 결과는 조회 시점의 선언이며 안전성 판정이나 이후 실행의 입력 일치 증거가 아니다.
 기존 `--dry-run`은 실행 환경을 반영한 미리보기이고 `--lookup`은 재사용 조회다.
 

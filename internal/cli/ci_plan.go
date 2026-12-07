@@ -17,11 +17,21 @@ func printCIPlan(name string, profile config.CIProfile) error {
 			step.OCI = &oci
 		}
 	}
+	kind, source := config.EffectiveCIKind(name, profile)
 	return output.PrintJSON(struct {
-		Schema  string           `json:"schema"`
-		Name    string           `json:"name"`
-		Profile config.CIProfile `json:"profile"`
-	}{"dva-ci-plan/1", name, profile})
+		Schema     string           `json:"schema"`
+		Name       string           `json:"name"`
+		BudgetKind ciPlanBudgetKind `json:"budget_kind"`
+		Profile    config.CIProfile `json:"profile"`
+	}{"dva-ci-plan/1", name, ciPlanBudgetKind{kind, source}, profile})
+}
+
+// ciPlanBudgetKind shows the budget kind the profile resolves with, so a
+// reader can tell a declared kind from one implied by a standard name, and
+// see when no kind applies (empty kind and source).
+type ciPlanBudgetKind struct {
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
 }
 
 func redactCIPlanEnvironment(env map[string]string) map[string]string {
