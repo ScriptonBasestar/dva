@@ -162,8 +162,10 @@ test-env:
 # Check if dva is installed
 dva version
 
-# If not, install it
-go install github.com/ScriptonBasestar/dva/cmd/dva@latest
+# If not, install the latest stable Release
+latest_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+  https://github.com/ScriptonBasestar/dva/releases/latest)"
+go install "github.com/ScriptonBasestar/dva/cmd/dva@${latest_url##*/}"
 ```
 
 ### dva.yml not found
