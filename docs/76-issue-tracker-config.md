@@ -35,9 +35,21 @@ tracker:
   `check`·`status`는 사용자가 명시적으로 호출한 읽기이므로 이벤트 활성화와 무관하게 동작한다.
 - provider 설정은 `provider`와 같은 이름의 하위 블록 하나만 허용한다. 다른 provider 블록이
   있으면 검증 오류다(선택되지 않은 설정이 조용히 무시되지 않게).
-- Jira 블록은 `base_url`·`project`·`token_env`와 Cloud의 `email_env`, 선택 `reopen_transition`
-  (재오픈에 쓸 워크플로 전이 이름)을 가진다. 워크플로마다 전이 이름이 달라 추측하지 않는다.
 - 같은 설정 root에는 provider가 하나다. fingerprint 네임스페이스를 둘로 나누지 않기 위해서다.
+
+### provider 블록
+
+| provider | 필수 | 선택(기본값) |
+|---|---|---|
+| `github` | `repository`(`owner/name`), `token_env` | `base_url`(`https://api.github.com`), `ca_file`, `insecure_http`(false), `timeout`(15s) |
+| `gitlab` | `base_url`, `project`(경로 또는 id), `token_env` | `ca_file`, `insecure_http`(false), `timeout`(15s) |
+| `jira` | `base_url`, `deployment`(`cloud`·`data_center`), `project`(키), `issue_type`, `token_env`; `cloud`면 `email_env` | `reopen_transition`, `ca_file`, `insecure_http`(false), `timeout`(15s) |
+| `command` | `check`, `find`, `create` argv | `comment`·`reopen`·`status` argv, `env`·`secret_env`(변수 이름), `timeout`(15s) |
+
+- Jira Cloud·Data Center는 URL로 추측하지 않고 `deployment`로 고른다. `email_env`는 `cloud`
+  전용 필수 값이다. `reopen_transition`은 워크플로 전이 이름이며 추측하지 않는다.
+- `timeout`은 작업 하나의 deadline(1s~60s)이다. `env`·`secret_env`는 모두 자식에 전달하고
+  `secret_env` 값만 redaction한다.
 
 ## 병합과 소유
 
@@ -53,14 +65,19 @@ tracker:
 `dva validate`가 실행 전에 거부하는 경우다.
 
 - `project_key`가 없거나 `^[a-z0-9][a-z0-9._-]{0,63}$`가 아니다.
-- `provider`가 알 수 없는 값이다. 선택한 provider의 필수 필드가 없다.
-- `token_env`·`command.env` 항목이 환경 변수 이름 형식(`^[A-Za-z_][A-Za-z0-9_]*$`)이 아니다.
+- `provider`가 알 수 없는 값이다. 선택한 provider의 필수 필드가 없거나 표에 없는 필드가 있다.
+  Jira `deployment`가 두 값 밖이거나 `email_env`가 `deployment`와 맞지 않는다. `timeout`이
+  1s~60s 밖이다.
+- `token_env`·`email_env`·`command.env`·`command.secret_env` 항목이 환경 변수 이름 형식
+  (`^[A-Za-z_][A-Za-z0-9_]*$`)이 아니다.
   토큰 값을 받을 필드는 스키마에 없으므로 `token:` 같은 키는 알 수 없는 필드로 거부된다.
 - `base_url`이 `https`가 아니고 loopback도 아닌데 `insecure_http: true`가 없다.
 - `events.ci_failure.enabled: true`인데 `profiles`가 비었거나 선언되지 않은 프로필을 가리킨다.
 - `log_excerpt.max_lines`가 0~200 밖이다. `max_items_per_run`이 1~50 밖이다.
 - `dedupe.on_closed: reopen`인데 command provider에 `reopen` 작업이 없거나 Jira에
   `reopen_transition`이 없다.
+- `dedupe.on_open: comment` 또는 `on_closed: reopen`(재오픈 뒤 댓글)인데 command provider에
+  `comment` 작업이 없다.
 - label이 DVA 공통 규칙을 어긴다: 1~50자, `^[A-Za-z0-9][A-Za-z0-9._:-]*$`. provider별 제한을
   따로 두지 않고 쉼표·공백 구분자 문제가 없는 보수적 규칙 하나로 막는다. provider가 그래도
   거부하면 전송 시 `invalid` 오류로 드러난다. fingerprint label `dva-fp-v1-<24hex>`(34자)도
@@ -80,11 +97,31 @@ fingerprint = "v1-" + hex(sha256(join("\x00", "v1", project_key, source, scope, 
 | `validate` | `-` | 경고·오류 `category` (스키마 오류는 `schema:<path>`) | 정규화한 첫 줄 메시지 |
 | `doctor` | `-` | 검사 `name` | 정규화한 `finding` |
 
-입력은 원문이 아니라 redaction과 경로 치환을 마친 텍스트다(순서와 경로 placeholder는
-[설계의 보안 절](76-issue-tracker-design.md#보안과-개인정보)). 이어 정규화를 순서대로 적용한다:
-7자 이상 16진수 → `<hex>`, 10진수 → `<n>`, 연속 공백 → 공백 하나, 앞뒤 공백 제거,
-512바이트로 자르기. placeholder(`<home>`·`<tmp>` 등)는 이 단계에서 바뀌지 않는다. 로그 본문은 signature에 넣지 않는다. 같은 원인이라도
-출력 순서·시간이 매번 달라 fingerprint가 흔들리기 때문이다. 로그 발췌는 본문에만 들어간다.
+signature는 아래 텍스트 처리를 마친 값이다. 로그 본문은 signature에 넣지 않는다. 같은
+원인이라도 출력 순서·시간이 매번 달라 fingerprint가 흔들리기 때문이다. 로그 발췌는 본문에만
+들어간다.
+
+## 텍스트 처리
+
+단계 `error`, 경고·finding 메시지, 로그 줄은 이 순서를 거친 뒤에만 fingerprint·제목·본문에 쓴다.
+
+1. **경로 치환**(긴 접두사부터): 설정 root → 상대 경로, `GOMODCACHE` → `<gomodcache>`,
+   `GOPATH` → `<gopath>`, `TMPDIR`·`os.TempDir()` → `<tmp>`, `HOME` → `<home>`, 그 밖의 절대
+   경로 → `<abs>/<마지막 요소>`. 접두사마다 원래 값과 symlink를 푼 값을 모두 찾는다(macOS
+   `/var/folders/…` = `/private/var/folders/…`).
+2. **비밀값 redaction**(긴 값부터, 정확 일치): `token_env`·`command.secret_env` 값, sops로
+   복호화한 env 입력 값, 이름이 `*TOKEN*`·`*SECRET*`·`*PASSWORD*`·`*KEY*`인 변수 값만 가린다.
+   일반 `env_file` 값(`DEBUG=1`, `APP_NAME=…`)은 대상이 아니다. 8바이트 미만 값은 가리지 않고
+   `check`·preview가 "secret shorter than 8 bytes is not masked"로 경고한다. GitLab masked
+   variable의 최소 8자와 같은 하한이며, 짧은 값은 평범한 텍스트와 겹쳐 머신마다 출력과
+   fingerprint를 바꾸기 때문이다.
+3. **패턴 redaction**: bearer 토큰, private key 블록, `password=` 형태.
+4. **정규화**: 7자 이상 16진수 → `<hex>`, 10진수 → `<n>`, 연속 공백 → 하나, 앞뒤 공백 제거,
+   512바이트로 자르기. `[redacted]`와 placeholder는 그대로 둔다.
+
+경로가 먼저인 이유: 접두사는 비밀이 아닌 설정·환경 값이라 redaction이 경로 일부를 바꿔 root
+일치를 깨지 않게 한다. redaction이 정규화보다 먼저인 이유: `<n>`·`<hex>`로 바뀐 비밀값은 정확
+일치로 찾을 수 없고 해시 입력에 남는다.
 
 96비트(24 hex)는 label 길이 제한 안에 들어가면서 한 프로젝트의 문제 수에서 충돌을 무시할 수 있다.
 `v1`은 규칙 버전이다. 정규화를 바꾸면 `v2`로 올리고 이전 이슈와 자동으로 합치지 않는다.
@@ -94,9 +131,8 @@ fingerprint = "v1-" + hex(sha256(join("\x00", "v1", project_key, source, scope, 
 - 본문 마지막 줄에 보이는 marker `dva-fingerprint: v1-<24hex>`를 쓴다. HTML 주석은 Jira 등에서
   렌더링·검색 방식이 달라 쓰지 않는다.
 - label을 지원하는 provider는 `dva-fp-v1-<24hex>` label을 더하고 그 정확 일치로 찾는다.
-- DVA는 조회 결과마다 본문(또는 command 응답의 `fingerprint`)이 같은 marker를 가지는지 다시
-  확인한다. 전문 검색이 비슷한 이슈를 돌려줘도 잘못 연결하지 않는다.
-- 로컬 dedupe 상태는 없다. 트래커가 유일한 정본이라 머신·runner 사이에 동기화할 것이 없다.
+- DVA는 조회 결과마다 본문(또는 command 응답의 `fingerprint`)의 marker를 다시 확인한다.
+- 로컬 dedupe 상태는 없다. 트래커가 유일한 정본이다.
 
 ## dedupe 정책
 
@@ -106,6 +142,11 @@ fingerprint = "v1-" + hex(sha256(join("\x00", "v1", project_key, source, scope, 
 | 열린 이슈 여러 개 | 가장 오래된 이슈에 댓글, 나머지 id를 경고로 보고 | `unchanged`, 같은 경고 |
 | 닫힌 이슈만 | `on_closed: new`면 새 이슈(본문에 이전 이슈 링크), `reopen`이면 다시 열고 댓글 | 같음 |
 | 없음 | 새 이슈 → `created` | 같음 |
+
+조회는 닫힌 항목을 포함한 모든 상태를 돌려줘야 한다
+([어댑터 계약](76-issue-tracker-adapters.md#어댑터-계약)). "가장 오래된" 순서는 `created_at`
+오름차순(없는 항목은 뒤)이고, 같으면 `id`를 비교한다(둘 다 10진수면 수 크기, 아니면 바이트
+순). 머신마다 같은 이슈를 고르게 하려는 결정적 순서다.
 
 두 머신이 동시에 처음 실패를 보내면 중복 생성이 가능하다. 생성 뒤 한 번 더 조회해 열린 이슈가
 여럿이면 경고로 보고한다. DVA는 중복 이슈를 닫지 않는다. 생성을 원자적으로 막는 provider

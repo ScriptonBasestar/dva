@@ -82,20 +82,16 @@ receipt에 기록된 마지막 전송 결과만 보여 준다.
 
 ## 보안과 개인정보
 
-- **처리 순서**: 원문(단계 `error`, 경고·finding 메시지, 로그 줄) → redaction → 경로 치환 →
-  정규화·fingerprint → 제목·본문 렌더링 → 크기 제한. fingerprint·signature·제목도 redaction한
-  텍스트에서만 만든다. 정규화(숫자→`<n>` 등)가 비밀값 모양을 바꿔 정확 일치를 놓치지 않게 하고,
-  비밀값이 제목이나 해시 입력에 남지 않게 하려는 순서다.
-- **redaction**: 그 실행이 해석한 env 입력(`env_file`·sops)의 값, 토큰 변수 값, `command.env`
-  변수 값, 이름이 비밀 패턴(`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`)인 환경 변수 값을 정확
-  일치로 `[redacted]`로 바꾼다. 이어 bearer 토큰, private key 블록, `password=` 형태를 패턴으로
-  가린다. 값 목록을 먼저 두는 이유는 패턴만으로는 임의 형식의 비밀값을 놓치기 때문이다.
+- **처리 순서와 redaction**: 경로 치환 → 비밀값 redaction → 패턴 redaction → 정규화·fingerprint
+  → 렌더링 → 크기 제한. 비밀로 **알려진** 값만 정확 일치로 가리며 8바이트 미만 값은 값으로
+  가리지 않는다. 대상 목록, 길이 하한의 근거, 순서의 이유는
+  [텍스트 처리](76-issue-tracker-config.md#텍스트-처리)가 소유한다. fingerprint·제목은 이
+  처리를 마친 텍스트에서만 만든다.
 - **오프라인 preview의 한계**: `dva tracker preview ci <run-id>`는 receipt와 로그만 읽고 값
   목록은 preview 시점의 현재 설정·환경에서 다시 만든다. 원래 실행에만 있던 값은 알 수 없으므로
   출력 첫 줄에 "redaction uses current values"를 표시한다. 실제 전송은 실행 자신의 값을 쓴다.
-- **경로·호스트**: 긴 접두사부터 치환한다. 설정 root → 상대 경로, `GOMODCACHE`→`<gomodcache>`,
-  `GOPATH`→`<gopath>`, 임시 디렉터리(`TMPDIR`·OS 임시)→`<tmp>`, `HOME`→`<home>`, 그 밖의
-  절대 경로 → `<abs>/<마지막 요소>`. 머신이 달라도 같은 문자열이 되고 사용자 이름이 남지 않는다.
+- **경로·호스트**: 절대 경로는 이름 있는 placeholder(`<home>`·`<tmp>` 등)나 root 상대 경로가
+  되어 머신이 달라도 같은 문자열이고 사용자 이름이 남지 않는다(규칙은 텍스트 처리 절).
   호스트 이름은 보내지 않는다.
 - **로그 발췌**: CI 로그는 실행당 한 파일이며 단계가 병렬로 섞여 쓰인다. 발췌는 실행 로그의
   마지막 N줄이고 본문에 "run log tail (all steps)"로 표시한다. 단계별 발췌는 단계 분리 로그가

@@ -25,15 +25,23 @@ Scope:
 
 - `internal/config`: `TrackerConfig` structs, `schema.json` entries, merge rule
   (`provider` is structural, an override that changes it is a hard error), and the
-  validation rules listed in the config doc. Validation reads no network and no
-  environment values.
-- New package `internal/tracker`: the pipeline raw text → redaction (known values
-  first, then patterns) → path placeholders → normalisation and fingerprint
-  (`v1-` + 24 hex) → marker, label, title and body rendering → size caps with a
-  visible truncation note. Nothing hashed or rendered sees unredacted text.
+  validation rules listed in the config doc. This card owns the schema and
+  validation of **every** provider block in the config doc's "provider 블록"
+  table (github, gitlab, jira, command); TASK-648, TASK-649 and TASK-653 add the
+  adapters only. Validation reads no network and no environment values.
+- New package `internal/tracker`: the "텍스트 처리" pipeline of the config doc,
+  in its order: path placeholders → known-secret value redaction → pattern
+  redaction → normalisation and fingerprint (`v1-` + 24 hex) → marker, label,
+  title and body rendering → size caps with a visible truncation note.
 - Path placeholders, longest prefix first: config root → relative, `GOMODCACHE`
-  → `<gomodcache>`, `GOPATH` → `<gopath>`, temp dirs → `<tmp>`, `HOME` →
-  `<home>`, any other absolute path → `<abs>/<last element>`.
+  → `<gomodcache>`, `GOPATH` → `<gopath>`, `TMPDIR` and `os.TempDir()` →
+  `<tmp>`, `HOME` → `<home>`, any other absolute path → `<abs>/<last element>`;
+  each prefix matches both its raw and symlink-resolved form (macOS
+  `/var/folders` and `/private/var/folders`).
+- Value redaction covers only known secrets: `token_env` and
+  `command.secret_env` values, sops-decrypted env inputs, and variables named
+  `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`. Plain env_file values are not
+  redacted. Values under 8 bytes are not redacted and produce a warning.
 - `preview ci <run-id>` builds the redaction value list from the current config
   and environment and says so on its first line ("redaction uses current values").
 - `internal/config/reserved.go`: reserve `tracker`; run `make generate`.
@@ -49,12 +57,13 @@ fingerprint stability are the security-relevant parts).
 ## Completion Criteria
 
 - [ ] The schema declares the tracker block of docs/76-issue-tracker-config.md | verify: `/usr/bin/grep -q "\"tracker\"" internal/config/schema.json`
-- [ ] dva validate rejects each invalid case the config doc lists (missing project_key, unknown provider, extra provider block, bad env-var name, token value key, plain http without insecure_http, empty or undeclared ci_failure profiles, out-of-range limits, reopen without a command reopen op) without network or env-value reads | verify: human — the tracker validation tests, one per listed case, pass in branch CI
+- [ ] The schema declares the jira deployment values | verify: `/usr/bin/grep -q "data_center" internal/config/schema.json`
+- [ ] dva validate rejects each invalid case the config doc lists (missing project_key, unknown provider, extra provider block, missing or unknown provider field for each of github, gitlab, jira and command, jira deployment outside cloud or data_center, email_env present or absent against deployment, timeout outside 1s to 60s, bad env-var name, token value key, plain http without insecure_http, empty or undeclared ci_failure profiles, out-of-range limits, reopen without a command reopen op or a jira reopen_transition, comment policy without a command comment op) without network or env-value reads | verify: human — the tracker validation tests, one per listed case, pass in branch CI
 - [ ] A module or override that changes tracker.provider is a hard merge error; other tracker keys deep-merge like other map sections | verify: human — the tracker merge tests pass in branch CI
 - [ ] The fingerprint is v1- plus 24 hex over the documented fields with the documented normalisation order | verify: `/usr/bin/grep -rq "func Fingerprint" internal/tracker`
-- [ ] The same failure seen from two checkout paths, two HOME directories, two GOMODCACHE or temp locations, or with different numbers and hex ids, yields one fingerprint, and no username appears in the signature | verify: human — the fingerprint stability tests pass in branch CI
-- [ ] Redaction runs on the raw text before path placeholders, normalisation, fingerprint and size caps: a secret made of digits or hex is replaced, not normalised to <n> or <hex>, and two runs differing only in the secret value yield one fingerprint | verify: human — the redaction-order tests pass in branch CI
-- [ ] Redaction replaces resolved env-input values, the token variable value, command.env values and secret-named variable values, then masks bearer tokens, private key blocks and password= forms; no hostname is rendered | verify: human — the redaction tests pass in branch CI, including a secret placed in a step error and in a log excerpt
+- [ ] The same failure seen from two checkout paths, two HOME directories, two GOMODCACHE or temp locations (including a /private/var/folders spelling of TMPDIR), or with different numbers and hex ids, yields one fingerprint, and no username appears in the signature | verify: human — the fingerprint stability tests pass in branch CI
+- [ ] Value redaction runs after path placeholders and before normalisation, fingerprint and size caps: a secret of 8 or more bytes made of digits or hex is replaced, not normalised to <n> or <hex>, and two runs differing only in the secret value yield one fingerprint | verify: human — the redaction-order tests pass in branch CI
+- [ ] Only known secrets are value-redacted (token_env, command.secret_env, sops-decrypted inputs, secret-named variables); env_file values such as DEBUG=1 or an APP_NAME contained in the root path change neither the text nor the fingerprint; a secret under 8 bytes is not redacted and is warned about; patterns then mask bearer tokens, private key blocks and password= forms; no hostname is rendered | verify: human — the redaction tests pass in branch CI, including a secret placed in a step error and in a log excerpt
 - [ ] dva tracker preview ci <run-id> renders title, body, labels and marker from a recorded failed receipt without network; preview validate and preview doctor render one item per problem, in text and --json | verify: human — the preview command tests pass in branch CI with no network listener
 - [ ] tracker is a reserved command name and the generated references are current | verify: `/usr/bin/grep -q "\"tracker\": true" internal/config/reserved.go`
 - [ ] USAGE.md documents the tracker block and dva tracker preview as implemented | verify: `/usr/bin/grep -q "dva tracker preview" USAGE.md`
