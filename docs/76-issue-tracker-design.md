@@ -2,7 +2,8 @@
 
 상태: **채택(2026-12-07), 미구현**. 실행 카드와 순서는 [ROADMAP.md](../ROADMAP.md)가 소유한다.
 설정 계약은 [설정과 dedupe](76-issue-tracker-config.md), 어댑터 계약은
-[어댑터와 command 프로토콜](76-issue-tracker-adapters.md)이 소유한다. 지원 표시는 구현과
+[어댑터와 command 프로토콜](76-issue-tracker-adapters.md), redaction은
+[텍스트 처리 계약](76-issue-tracker-redaction.md)이 소유한다. 지원 표시는 구현과
 회귀 검증이 들어간 뒤 [USAGE.md](../USAGE.md)에만 한다.
 
 ## 문제
@@ -82,32 +83,29 @@ receipt에 기록된 마지막 전송 결과만 보여 준다.
 
 ## 보안과 개인정보
 
-- **처리 순서**: 원문의 비밀값 구간 → 패턴 redaction → 경로 치환 → 정규화·fingerprint →
-  렌더링 → 크기 제한. 비밀로 **알려진** 값만 가린다. 대상, 절대 경로 정의, 단계 규칙은
-  [텍스트 처리](76-issue-tracker-config.md#텍스트-처리)가 소유한다. fingerprint·제목은 이
-  처리를 마친 텍스트에서만 만든다. 순서의 이유:
-  - 비밀값이 맨 앞: 다른 변환이 비밀값 일부를 먼저 바꾸면 정확 일치가 깨지고 나머지가 샌다.
-    `/`를 담은 base64 키나 webhook URL은 경로로 읽혀 `<abs>/<꼬리>`가 될 수 있다. 원문에서
-    구간을 먼저 가리므로 경로 치환은 비밀값 안의 문자를 바꿀 수 없다. 겹치면 비밀값이 이긴다.
-  - root 접두사 보호: 값으로 가리는 대상이 알려진 비밀값뿐이라 `APP_NAME` 같은 일반 값이
-    root 경로를 깨지 않는다. 비밀값이 root 경로와 겹치는 드문 경우는 가림이 우선이다.
-  - 정규화가 마지막: `<n>`·`<hex>`로 바뀐 비밀값은 정확 일치로 찾을 수 없고 해시 입력에 남는다.
-  - 8바이트 하한: 짧은 값은 평범한 텍스트와 겹쳐 머신마다 출력과 fingerprint를 바꾼다. GitLab
-    masked variable의 최소 8자와 같은 하한이다.
+- **텍스트 처리 계약**: 바깥으로 나가는 모든 텍스트는
+  [텍스트 처리 계약](76-issue-tracker-redaction.md)의 불변식 I1~I4를 지킨다. 알려진 비밀값은
+  자르기 전에 전체 텍스트에서 가리고(여러 줄 값은 줄마다), 알려진 경로는 어디에 있든
+  placeholder가 되며, 가림이 경로 치환보다 우선한다. 패턴 redaction은 심층 방어다. 세부
+  알고리즘은 TASK-647의 테스트 corpus가 소유한다. fingerprint·제목은 이 처리를 마친 텍스트에서만
+  만든다.
 - **오프라인 preview의 한계**: `dva tracker preview ci <run-id>`는 receipt와 로그만 읽고 값
   목록은 preview 시점의 현재 설정·환경에서 다시 만든다. 원래 실행에만 있던 값은 알 수 없으므로
   출력 첫 줄에 "redaction uses current values"를 표시한다. 실제 전송은 실행 자신의 값을 쓴다.
 - **경로·호스트**: 절대 경로는 이름 있는 placeholder(`<home>`·`<tmp>` 등)나 root 상대 경로가
-  되어 머신이 달라도 같은 문자열이고 사용자 이름이 남지 않는다(규칙은 텍스트 처리 절).
+  되어 머신이 달라도 같은 문자열이고 사용자 이름이 남지 않는다(I2). 알려지지 않은 절대 경로의
+  `<abs>/<마지막 요소>` 치환은 best-effort다.
   호스트 이름은 보내지 않는다.
 - **로그 발췌**: CI 로그는 실행당 한 파일이며 단계가 병렬로 섞여 쓰인다. 발췌는 실행 로그의
-  마지막 N줄이고 본문에 "run log tail (all steps)"로 표시한다. 단계별 발췌는 단계 분리 로그가
-  생기기 전에는 제공하지 않는다.
+  마지막 N줄이고 본문에 "run log tail (all steps)"로 표시한다. 로그 전체를 가린 뒤 자르며(I1),
+  정규화하지 않아 줄 번호가 남는다. 단계별 발췌는 단계 분리 로그가 생기기 전에는 제공하지 않는다.
 - **크기**: 제목 120자, 본문 32 KiB, 로그 발췌 최대 200줄·16 KiB. 넘으면 잘랐다고 표시한다.
 - **비밀값 미출력**: 토큰은 preview·오류·로그·receipt에 쓰지 않는다. 트래커 오류 응답 본문도
   redaction 후 512바이트까지만 보여 준다.
 - **전송 대상**: 설정한 `base_url` 또는 command 프로세스만 호출한다. 텔레메트리는 없다.
-  `https`가 기본이며 loopback 밖의 `http`는 `insecure_http: true`가 있어야 한다.
+  `https`가 기본이며 loopback 밖의 `http`는 `insecure_http: true`가 있어야 한다. 내장 어댑터는
+  시스템 신뢰 저장소와 `ca_file`, 표준 `HTTPS_PROXY`·`NO_PROXY`를 쓴다. 토큰은 `Authorization`
+  헤더에만 넣고 URL·로그에 쓰지 않는다.
 
 ## 롤아웃
 

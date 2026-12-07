@@ -16,10 +16,10 @@ tracker:
     ca_file: certs/corp-ca.pem     # 선택. 시스템 신뢰 저장소에 더한다
   labels: [dva]                    # 모든 이슈에 붙인다
   dedupe:
-    on_open: comment               # comment | silent
-    on_closed: new                 # new | reopen
+    on_open: comment               # comment(기본) | silent
+    on_closed: new                 # new(기본) | reopen
   limits:
-    max_items_per_run: 5
+    max_items_per_run: 5           # 기본 5
   events:
     ci_failure:
       enabled: true
@@ -97,32 +97,11 @@ fingerprint = "v1-" + hex(sha256(join("\x00", "v1", project_key, source, scope, 
 | `validate` | `-` | 경고·오류 `category` (스키마 오류는 `schema:<path>`) | 정규화한 첫 줄 메시지 |
 | `doctor` | `-` | 검사 `name` | 정규화한 `finding` |
 
-signature는 아래 텍스트 처리를 마친 값이다. 로그 본문은 signature에 넣지 않는다. 같은
-원인이라도 출력 순서·시간이 매번 달라 fingerprint가 흔들리기 때문이다. 로그 발췌는 본문에만
-들어간다.
-
-## 텍스트 처리
-
-단계 `error`, 경고·finding 메시지, 로그 줄은 이 순서를 거친 뒤에만 fingerprint·제목·본문에 쓴다.
-
-1. **비밀값 구간**: **원문**에서 알려진 비밀값의 모든 출현을 정확 일치로 찾아 구간으로 잡고,
-   겹치거나 맞닿은 구간은 합쳐 `[redacted]`로 바꾼다. 대상은 `token_env`·`command.secret_env`
-   값, sops로 복호화한 env 입력 값, 이름이 `*TOKEN*`·`*SECRET*`·`*PASSWORD*`·`*KEY*`인 변수
-   값뿐이다. 일반 `env_file` 값(`DEBUG=1`)은 대상이 아니다. 8바이트 미만 값은
-   가리지 않고 `check`·preview가 "secret shorter than 8 bytes is not masked"로 경고한다.
-2. **패턴 redaction**: bearer 토큰, private key 블록, `password=` 형태, URL의 userinfo
-   (`scheme://[redacted]@host`)와 query 값(`?k=[redacted]`).
-3. **경로 치환**(긴 접두사부터): 설정 root → 상대 경로, `GOMODCACHE` → `<gomodcache>`,
-   `GOPATH` → `<gopath>`, `TMPDIR`·`os.TempDir()` → `<tmp>`, `HOME` → `<home>`, 그 밖의 절대
-   경로 → `<abs>/<마지막 요소>`. 접두사마다 원래 값과 symlink를 푼 값을 모두 찾는다(macOS
-   `/var/folders/…` = `/private/var/folders/…`). **절대 경로**는 토큰 경계(텍스트 시작, 공백,
-   `"` `'` `(` `[` `,` `=` 뒤)에서 `/`(바로 뒤가 `/`가 아님) 또는 드라이브 문자(`C:\`·`C:/`)로
-   시작하는 문자열이다. `scheme://`를 담은 토큰은 URL이라 경로가 아니며 2단계만 받는다.
-   `[redacted]`는 경로 치환이 바꾸지 않는다.
-4. **정규화**: 7자 이상 16진수 → `<hex>`, 10진수 → `<n>`, 연속 공백 → 하나, 앞뒤 공백 제거,
-   512바이트로 자르기. `[redacted]`와 placeholder는 그대로 둔다.
-
-순서의 이유: [보안과 개인정보](76-issue-tracker-design.md#보안과-개인정보).
+signature는 [텍스트 처리 계약](76-issue-tracker-redaction.md)(비밀값 가림, 경로 치환)을 지킨
+뒤 **정규화**한 값이다: 7자 이상 16진수 → `<hex>`, 10진수 → `<n>`, 연속 공백 → 하나, 앞뒤 공백
+제거, 512바이트. 정규화는 signature(와 제목의 signature 부분)에만 쓴다. 로그 본문은 signature에
+넣지 않는다. 같은 원인이라도 출력 순서·시간이 매번 달라 fingerprint가 흔들리기 때문이다. 로그
+발췌는 본문에만 들어가며 정규화하지 않는다(줄 번호 보존).
 
 96비트(24 hex)는 label 길이 제한 안에 들어가면서 한 프로젝트의 문제 수에서 충돌을 무시할 수 있다.
 `v1`은 규칙 버전이다. 정규화를 바꾸면 `v2`로 올리고 이전 이슈와 자동으로 합치지 않는다.
@@ -157,5 +136,5 @@ signature는 아래 텍스트 처리를 마친 값이다. 로그 본문은 signa
 
 제목: `[dva] <project_key> <source> <scope> <subject>: <signature 앞부분>`(120자).
 본문 항목: source·scope·subject, status, 정규화 signature, commit·dirty(attestation이
-있을 때), run ID, DVA 버전, 선택적 로그 발췌(마지막 N줄, redaction 후), marker.
+있을 때), run ID, DVA 버전, 선택적 로그 발췌(마지막 N줄, 정규화 없음), marker.
 호스트 이름·절대 경로·환경 변수 목록은 넣지 않는다.

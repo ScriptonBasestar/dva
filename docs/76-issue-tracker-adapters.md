@@ -58,7 +58,7 @@ h = hex(sha256(join("\n", sort(닫힌 항목 id))))[:12]   (닫힌 항목만 있
 **생성 확인**: label을 쓰는 provider는 `create` 응답 항목에 fingerprint label이 붙었는지
 확인한다. 없으면 이슈 URL과 함께 `invalid`("fingerprint label not applied")로 보고한다(GitHub은
 push 권한이 없는 토큰의 label을 조용히 버린다). 생성 확인(`immediate`면 재조회, `lagged`면
-`status(id)`)에서 방금 만든 항목이 안 보여도 같은 오류다. 이 상태로는 다음 실패가 이슈를 찾지 못해 중복을 만들기 때문이다.
+`status(id)`)에서 방금 만든 항목이 안 보여도 같은 오류다. 그대로 두면 다음 실패가 중복을 만든다.
 
 ## 내장 어댑터 선택
 
@@ -75,16 +75,19 @@ push 권한이 없는 토큰의 label을 조용히 버린다). 생성 확인(`im
 배포가 있어 SaaS 없이 폐쇄망에서 동작, (4) 라이선스와 SSO 환경에서 발급 가능한 토큰,
 (5) 정확 일치 label 조회. GitLab·GitHub은 모두 만족하고 요청 모양이 같아 함께 낸다. Jira는
 Cloud·DC의 API 버전과 본문 형식(ADF·wiki)이 달라 따로 낸다. CLI 도구는 DVA가 의존하지 않도록
-command 설정 예시로만 낸다. OAuth 브라우저 흐름·SSO 직접 연동은 없고 조직이 발급한 토큰을 쓴다.
+command 설정 예시로만 낸다. OAuth 브라우저 흐름·SSO 직접 연동 없이 조직이 발급한 토큰을 쓴다.
 
 | provider | `find` | consistency | `check` 확인 | 상태 매핑 |
 |---|---|---|---|---|
 | GitHub | `GET /repos/{o}/{r}/issues?state=all&labels=<fp>` (`pull_request` 항목 제외) | immediate | 인증 주체와 저장소 `permissions.push`(label 부착 권한) | `open`·`closed` |
 | GitLab | `GET /projects/:id/issues?labels=<fp>` (`state` 생략 = 전체) | immediate | 인증 주체와 프로젝트 접근 수준 Planner(15) 이상 | `opened`→open, `closed`→closed |
-| Jira Cloud | `POST /rest/api/3/search/jql` (`labels = "<fp>"`); 생성 확인은 `reconcileIssues`에 새 id | immediate | 아래 Jira 권한 | status category `done`→closed, 그 밖→open |
+| Jira Cloud | `POST /rest/api/3/search/jql` (`project = "<key>" AND labels = "<fp>"`); 생성 확인은 `reconcileIssues`에 새 id | immediate | 아래 Jira 권한 | status category `done`→closed, 그 밖→open |
 | Jira DC | `GET /rest/api/2/search` (같은 JQL) | lagged | 같음 | 같음 |
 
 검색 API(GitHub `search/issues` 등)는 색인이 늦어 방금 만든 이슈를 놓치므로 쓰지 않는다.
+App 설치 토큰에서 GitHub `permissions.push`가 실제 권한과 같은지는 확인하지 못했다. 그래서
+`check`의 결과는 조기 경고이고, 권위 있는 방어는 생성 확인의 label 검사다. HTTP·TLS·proxy
+규칙은 설계의 보안 절이 소유한다.
 GitLab에서 새 이슈에 label을 붙이려면 Planner 이상이 필요하다(Planner가 없는 버전은 Reporter).
 Jira Cloud의 `search/jql`은 `reconcileIssues`로 지정한 이슈에 read-after-write를 보장하므로
 생성 확인에 새 id를 넣는다. Data Center는 그런 옵션이 없어 `lagged`로 선언하고 `GET issue`로
@@ -93,9 +96,6 @@ Jira Cloud의 `search/jql`은 `reconcileIssues`로 지정한 이슈에 read-afte
 **Jira 권한**(`GET mypermissions`로 확인): 항상 `BROWSE_PROJECTS`·`CREATE_ISSUES`,
 `on_open: comment` 또는 `on_closed: reopen`이면 `ADD_COMMENTS`, `on_closed: reopen`이면
 `TRANSITION_ISSUES`. 재오픈은 `reopen_transition`(전이 이름)을 쓰며 없으면 검증 오류다.
-
-내장 어댑터는 HTTP 클라이언트에 시스템 신뢰 저장소와 `ca_file`, 표준 `HTTPS_PROXY`·`NO_PROXY`를
-쓴다. 토큰은 `Authorization` 헤더에만 넣고 URL·로그에 쓰지 않는다.
 
 ## command 어댑터
 

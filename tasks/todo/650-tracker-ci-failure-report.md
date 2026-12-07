@@ -30,7 +30,9 @@ child's block, `--subproject` the root's with the subproject in the fingerprint.
 
 Log excerpt: only when `log_excerpt.max_lines > 0`, the last N lines of the run
 log (one file per run, steps interleaved), labelled "run log tail (all steps)",
-redacted, capped.
+redacted and path-rewritten over the whole log before the cut (I1 of
+[the text processing contract](../../docs/76-issue-tracker-redaction.md)),
+not normalised, capped.
 
 Depends on TASK-648. Grades: implementation standard; independent review strong
 (verdict invariance and secret handling).
@@ -43,4 +45,5 @@ Depends on TASK-648. Grades: implementation standard; independent review strong
 - [ ] Reporting runs after the receipt write and lock release and outside the profile timeout; busy, skipped and cancelled steps are not reported | verify: human — the ordering and exclusion tests pass in branch CI
 - [ ] The receipt carries the optional tracker field with per-item outcome, id and url, and older receipts without it still load | verify: human — the receipt compatibility tests pass in branch CI
 - [ ] The log excerpt is absent by default and, when enabled, is redacted and capped | verify: human — the log excerpt tests pass in branch CI with a secret in the step output
+- [ ] When the excerpt's first line falls inside a multi-line known secret (a PEM block in the step output), no 8-byte-or-longer line of that secret appears in the excerpt, and line numbers in the excerpt are not normalised | verify: human — the excerpt-cut tests pass in branch CI
 - [ ] docs/53-ci-profiles.md links the tracker design for --report | verify: `/usr/bin/grep -q "76-issue-tracker-design.md" docs/53-ci-profiles.md`
