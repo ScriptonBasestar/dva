@@ -25,6 +25,8 @@
 - [kubernetes Secret 목적지](69-kubernetes-secret-target.md)
 - 비교안 동시 실행: [설계](75-variant-comparison-design.md),
   [config 모드 규칙·결정 기록](75-variant-comparison-details.md)
+- 이슈 트래커 연동(미구현): [설계](76-issue-tracker-design.md),
+  [설정과 dedupe](76-issue-tracker-config.md), [어댑터와 command 프로토콜](76-issue-tracker-adapters.md)
 - Capability-driven init: [설계](58-capability-driven-init-design.md),
   [검증](59-capability-driven-init-verification.md),
   [인벤토리](60-capability-driven-init-label-inventory.md),
