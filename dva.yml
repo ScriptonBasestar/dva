@@ -99,7 +99,7 @@ ci:
   profiles:
     dev:
       admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
-      description: Fast edit-loop checks for changed Go packages and their reverse test dependencies
+      description: Static edit-loop checks (no tests); affected runs the changed-package tests
       timeout: 5m
       max_parallel: 1
       steps:
@@ -142,12 +142,17 @@ ci:
         - name: commit-subjects
           run: go run ./tools/commitcheck
           depends_on: [lint-preflight]
-        - name: affected-test
-          run: 'set -eu; packages=$(go run ./tools/affectedtests --base "${DVA_BASE:?DVA_BASE=<source-ref> is required}"); test -n "$packages" || { printf "%s\n" "affectedtests selected no packages" >&2; exit 1; }; go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 2m $packages'
-          depends_on: [commit-subjects]
         - name: build
           run: go build -trimpath -o bin/dva ./cmd/dva
-          depends_on: [affected-test]
+          depends_on: [commit-subjects]
+    affected:
+      admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
+      description: Tests of changed Go packages and their reverse test dependencies (T2); needs DVA_BASE
+      timeout: 5m
+      max_parallel: 1
+      steps:
+        - name: affected-test
+          run: 'set -eu; packages=$(go run ./tools/affectedtests --base "${DVA_BASE:?DVA_BASE=<source-ref> is required}"); test -n "$packages" || { printf "%s\n" "affectedtests selected no packages" >&2; exit 1; }; go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 2m $packages'
     commit:
       admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
       description: Staged fast checks; broad/shared changes require core/full

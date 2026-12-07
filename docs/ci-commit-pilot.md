@@ -7,9 +7,9 @@
 
 | 시점 | 실행 | 보장 범위 |
 |---|---|---|
-| 편집 중 | 필요한 좁은 native 검사 또는 `dev` | 작업 중 입력의 피드백 |
+| 편집 중 | 필요한 좁은 native 검사 또는 `dev`(정적 검사만, 테스트 없음) | 작업 중 입력의 피드백 |
 | commit | T1 무결성·형식·구문 검사; 필요하면 `dva ci commit` | 아래 staged fast 검사. 자동 hook과 별도로 호출 |
-| task branch push | `DVA_BASE=<source-ref> dva ci dev` | 변경·역방향 의존 테스트와 빌드(T2) |
+| task branch push | `DVA_BASE=<source-ref> dva ci affected` | 변경·역방향 의존 테스트(T2) |
 | 전체 core 확인 | `dva ci core` | 이전 commit 프로필의 전체 core 검사 |
 | 통합 직전 | 독립 리뷰; 필수 `full` 게이트(`dva ci full`, long run: agents do not run; idle/CI/user only)는 idle·CI·사용자 실행 영수증으로 충족 | 기존 full 필수 범위, 미실행이면 "not verified (long run, deferred to idle/CI)", 보드 판정은 CE 소유 |
 | 전체 fresh | `dva ci audit` (long run: agents do not run; idle/CI/user only) | full과 같은 범위, 결과 재사용 우회 |
