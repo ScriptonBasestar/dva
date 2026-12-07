@@ -27,7 +27,7 @@
 
 | 결정 | 근거 기준 |
 |---|---|
-| DVA는 특정 트래커·CE에 의존하지 않는다. 내장 어댑터는 공개 REST 표준만 쓰고, 나머지는 `command` 어댑터로 설정만으로 연결한다 | 사용자 결정, 의존 방향(ARCHITECTURE) |
+| DVA는 특정 트래커·CE에 의존하지 않는다. 내장 어댑터는 공개 REST 표준만 쓰고, 나머지는 `command` 어댑터로 설정만으로 연결한다. OAuth 브라우저 흐름·SSO 직접 연동 없이 조직이 발급한 토큰을 쓴다 | 사용자 결정, 의존 방향(ARCHITECTURE) |
 | 전송은 두 열쇠: dva.yml의 이벤트 활성화와 호출의 `--report`가 모두 있어야 한다 | 바깥으로 나가는 효과는 호출에서 보여야 한다(SOUL 5). 편집 루프 실패가 이슈가 되지 않는다 |
 | dedupe 상태는 트래커 자체가 소유한다. 이슈 본문의 marker와 정확 일치 label로 찾는다 | 머신 간 일관성, 로컬 상태 동기화 불필요 |
 | 트래커 오류는 CI·validate·doctor 판정과 종료 코드를 바꾸지 않는다 | 실패를 성공으로, 성공을 실패로 바꾸지 않는다(SOUL 4) |
@@ -62,6 +62,8 @@ dva ci status --with-tracker          # receipt에 연결된 이슈 상태를 �
 비활성이면 "event disabled in dva.yml", 실행한 프로필이 `events.ci_failure.profiles`에 없으면
 "profile not listed in tracker events"로 알리고 아무것도 보내지 않는다. 이때도 종료 코드는
 원래 명령의 판정이다. `preview` 출력은 실제 전송과 같은 redaction·크기 제한을 거친 결과다.
+`--report`는 전송 전에 `check`를 한 번 실행한다(command 어댑터의 `find_consistency` 선언이
+필요하다). `check`가 실패하면 아무것도 보내지 않고 `error`로 보고하며, 경고는 출력에만 남긴다.
 
 `dva ci status`는 원래 현재 설정·비밀값을 읽지 않는다. `--with-tracker`를 줄 때만 receipt의
 `Root`에 있는 **현재** 설정에서 소유 규칙([병합과 소유](76-issue-tracker-config.md#병합과-소유))으로

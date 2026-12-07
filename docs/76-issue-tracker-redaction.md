@@ -17,11 +17,23 @@ corpus에 없는 입력에서 불변식이 깨지면 corpus에 사례를 더하�
 - `token_env`·`command.secret_env` 값.
 - sops로 복호화한 env 입력 값 전부. DVA는 sops 파일 안에서 비밀인 값과 아닌 값을 구분하지
   않는다.
-- 이름이 `*TOKEN*`·`*SECRET*`·`*PASSWORD*`·`*KEY*`인 변수 값.
+- 이름이 `*TOKEN*`·`*SECRET*`·`*PASSWORD*`·`*KEY*`인 변수 값. 이름 규칙은 DVA 프로세스 환경과
+  DVA가 단계에 넘기는 해석된 env 입력(`env_file`·sops·`env` 선언) 양쪽의 변수에 적용한다.
 
-일반 `env_file` 값(`DEBUG=1`, `APP_NAME=…`)은 대상이 아니다. 8바이트 미만 값(여러 줄 값이면
-8바이트 미만 줄)은 가리지 않고 `check`·preview가 "secret shorter than 8 bytes is not masked"로
-경고한다.
+일반 `env_file` 값(`DEBUG=1`, `APP_NAME=…`)은 대상이 아니다.
+
+**인코딩 변형**: 알려진 비밀값마다 아래 표준 인코딩 결과를 함께 등록한다(GitHub Actions가
+secret의 인코딩 변형을 함께 masking하는 방식). 각 변형도 정확한 값으로 다룬다.
+
+- Go `%q`·`strconv.Quote`의 따옴표 안 본문.
+- JSON 문자열 escape 본문. Go 인코더가 `&`·`<`·`>`를 `\u0026` 등으로 바꾸는
+  HTML escape를 적용한 형태와 적용하지 않은 형태 모두.
+- URL percent-encoding: query escape와 path·userinfo escape.
+- base64: 표준과 URL-safe, padding 있음과 없음.
+
+8바이트 미만 값(여러 줄 값이면 8바이트 미만 줄, 변형이면 8바이트 미만 변형)은 가리지 않고
+`check`·preview가 "secret shorter than 8 bytes is not masked"로 경고한다. 여러 줄 값은 줄마다
+변형을 만든다.
 
 **알려진 경로**는 설정 root, `GOMODCACHE`, `GOPATH`, 임시 디렉터리(`TMPDIR`·`os.TempDir()`),
 홈 디렉터리(`os.UserHomeDir()`, Windows `USERPROFILE` 포함)다. 각각 원래 값과 symlink를 푼 값
@@ -29,12 +41,14 @@ corpus에 없는 입력에서 불변식이 깨지면 corpus에 사례를 더하�
 
 ## 불변식
 
-- **I1 비밀값 부재**: 알려진 비밀값과, 여러 줄 비밀값의 8바이트 이상인 각 줄은 어떤 바깥
-  텍스트에도 나타나지 않는다. 여러 줄 값은 줄마다 가린다(GitHub Actions가 여러 줄 secret을
+- **I1 비밀값 부재**: 알려진 비밀값, 여러 줄 비밀값의 8바이트 이상인 각 줄, 그리고 이들의
+  8바이트 이상인 인코딩 변형은 어떤 바깥 텍스트에도 나타나지 않는다. 여러 줄 값은 줄마다 가린다(GitHub Actions가 여러 줄 secret을
   줄마다 masking하는 것과 같다). redaction은 자르기·로그 발췌·크기 제한보다 먼저 전체 텍스트에
   적용하므로, 자른 경계가 비밀값 가운데에 떨어져도 조각이 드러나지 않는다.
 - **I2 알려진 경로 부재**: 알려진 경로는 바깥 텍스트 어디에도 나타나지 않는다. `file://` URI,
-  플래그에 붙은 경로(`-L/…`), `:`·`;`로 구분한 목록, 따옴표와 Go `%q` escape 형태 안도 같다.
+  플래그에 붙은 경로(`-L/…`), `:`·`;`로 구분한 목록, 따옴표 안도 같다. 알려진 경로도 Go `%q`·
+  JSON escape·percent-encoding 변형과 Windows 경로의 `/` 표기(`file:///C:/Users/John%20Smith/…`)를
+  함께 찾는다.
   알려진 경로는 정확한 값이므로, 경로 요소 경계(구분자 또는 끝)에서 끝나는 모든 출현을 긴
   값부터 바꾼다: root → 상대 경로, 나머지 → `<gomodcache>`·`<gopath>`·`<tmp>`·`<home>`.
   I3에 따라 가린 구간과 겹친 부분만 예외다.
@@ -51,7 +65,11 @@ best-effort다. 경계를 잘못 읽은 입력은 사용자 이름을 남길 수
 ## 방식과 이유
 
 - **정확 값 일치와 상수 치환**: 비밀값·알려진 경로는 모두 이 실행이 아는 값이다. 정규식으로
-  모양을 추측하지 않고 값 자체를 찾으므로 URL·escape·구분 목록 안에서도 놓치지 않는다.
+  모양을 추측하지 않고 값과 등록한 변형을 찾는다. 바이트가 그대로 남는 문맥(URL 안, 구분 목록,
+  따옴표)은 원래 값으로 찾고, 바이트가 바뀌는 문맥(`%q`, JSON, percent-encoding, base64)은 등록한
+  변형으로만 찾는다. base64 변형은 값 하나만 인코딩한 경우를 잡는다. 더 긴 데이터와 함께
+base64한 값, 등록하지 않은 인코딩(예: 이중 escape, 다른 언어의 quoting)으로 바뀐 값은
+  보장 밖이며, 발견하면 변형 목록과 corpus에 더한다.
 - **비밀값이 먼저**: 다른 변환이 비밀값 일부를 먼저 바꾸면 정확 일치가 깨지고 나머지가 샌다.
   `/`를 담은 base64 키나 webhook URL은 경로로 읽힐 수 있다.
 - **root와 겹침**: 값으로 가리는 대상이 위 목록뿐이라 일반 `env_file` 값은 root 경로를 깨지

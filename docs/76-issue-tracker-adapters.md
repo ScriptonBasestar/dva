@@ -21,7 +21,7 @@ dedupe 엔진(조회 → 생성·댓글·재오픈 결정)은 공통 코드 하�
 어댑터가 매핑하며, 매핑할 수 없으면 `protocol` 오류다. 추측해서 open으로 두지 않는다. 보관·삭제
 표시된 항목은 `closed`다.
 
-**조회 완전성**: `find`는 fingerprint가 같은 항목을 상태와 무관하게 모두 돌려줘야 한다. 열린
+**조회 완전성**: `find`는 fingerprint가 같은 항목을 상태와 무관하게, 모든 페이지를 읽어 돌려줘야 한다. 열린
 항목만 보는 조회는 닫힌 이슈 행과 멱등 키를 깨뜨린다. 어댑터는 `check`에서 `find_states: all`을
 선언해야 하며, 없으면 `check`가 `protocol` 오류로 실패한다. `find_consistency`는 `immediate`
 (방금 만든 항목이 바로 보임) 또는 `lagged`(색인 지연)다. `lagged`면 엔진은 생성 확인을 `find`
@@ -74,8 +74,7 @@ push 권한이 없는 토큰의 label을 조용히 버린다). 생성 확인(`im
 기준: (1) 공개·버전 고정된 표준 인터페이스, (2) 환경 변수 토큰만으로 인증, (3) self-hosted
 배포가 있어 SaaS 없이 폐쇄망에서 동작, (4) 라이선스와 SSO 환경에서 발급 가능한 토큰,
 (5) 정확 일치 label 조회. GitLab·GitHub은 모두 만족하고 요청 모양이 같아 함께 낸다. Jira는
-Cloud·DC의 API 버전과 본문 형식(ADF·wiki)이 달라 따로 낸다. CLI 도구는 DVA가 의존하지 않도록
-command 설정 예시로만 낸다. OAuth 브라우저 흐름·SSO 직접 연동 없이 조직이 발급한 토큰을 쓴다.
+Cloud·DC의 API 버전과 본문 형식(ADF·wiki)이 달라 따로 낸다. CLI 도구는 command 예시로만 낸다.
 
 | provider | `find` | consistency | `check` 확인 | 상태 매핑 |
 |---|---|---|---|---|
@@ -85,9 +84,8 @@ command 설정 예시로만 낸다. OAuth 브라우저 흐름·SSO 직접 연동
 | Jira DC | `GET /rest/api/2/search` (같은 JQL) | lagged | 같음 | 같음 |
 
 검색 API(GitHub `search/issues` 등)는 색인이 늦어 방금 만든 이슈를 놓치므로 쓰지 않는다.
-App 설치 토큰에서 GitHub `permissions.push`가 실제 권한과 같은지는 확인하지 못했다. 그래서
-`check`의 결과는 조기 경고이고, 권위 있는 방어는 생성 확인의 label 검사다. HTTP·TLS·proxy
-규칙은 설계의 보안 절이 소유한다.
+GitHub `check`는 `permissions.push: false`면 `auth`로 실패하고, 응답에 `permissions`가 없으면
+(App 설치 토큰에서 보장을 확인하지 못함) 경고만 낸다. 권위 있는 방어는 생성 확인의 label 검사다.
 GitLab에서 새 이슈에 label을 붙이려면 Planner 이상이 필요하다(Planner가 없는 버전은 Reporter).
 Jira Cloud의 `search/jql`은 `reconcileIssues`로 지정한 이슈에 read-after-write를 보장하므로
 생성 확인에 새 id를 넣는다. Data Center는 그런 옵션이 없어 `lagged`로 선언하고 `GET issue`로
@@ -131,7 +129,8 @@ tracker:
  "title": "...", "body": "..."}
 ```
 
-`find`·`status`·`check`에도 같은 문서를 보내며 쓰지 않는 필드는 `null`이다.
+모든 작업이 이 문서를 받고 쓰지 않는 필드는 `null`이다. `create`는 제목·본문·labels·멱등 키,
+`comment`는 id·본문, `reopen`·`status`는 id, `find`는 fingerprint·label을 쓴다.
 
 ### stdout 응답
 
