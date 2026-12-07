@@ -1,0 +1,41 @@
+---
+id: TASK-650
+title: "tracker: report dva ci failures with dedupe"
+type: feature
+priority: P2
+effort: M
+exec-tier: standard
+status: todo
+depends-on: ["648-tracker-adapter-command.md"]
+created: 2026-12-07
+---
+
+## Summary
+
+Slice (d) of [docs/76-issue-tracker-design.md](../../docs/76-issue-tracker-design.md).
+Wires CI failure reporting: `dva ci <profile> --report[=preview]` sends one item
+per failed step (or the profile deadline) of a profile listed in
+`tracker.events.ci_failure.profiles`, using the engine from TASK-648.
+
+Rules owned by the design doc ("실패 의미론"): reporting runs after the verdict,
+the receipt write and the CI lock release, outside the profile timeout; busy,
+skipped and fail-fast-cancelled steps are not failures; the CI exit code is never
+changed by a tracker outcome; outcomes go to an optional receipt `tracker` field
+and to stderr (`tracker.errors[]` in --json). Both keys are required to send: the
+event enabled in dva.yml and `--report` on the invocation. `--project` uses the
+child's block, `--subproject` the root's with the subproject in the fingerprint.
+
+Log excerpt: only when `log_excerpt.max_lines > 0`, last N lines, redacted, capped.
+
+Depends on TASK-648. Grades: implementation standard; independent review strong
+(verdict invariance and secret handling).
+
+## Completion Criteria
+
+- [ ] dva ci accepts --report and --report=preview | verify: `/usr/bin/grep -rq "\"report\"" internal/cli/ci.go`
+- [ ] A failed profile with the event enabled and --report creates or comments per the dedupe table; without --report, or with the event disabled, nothing is contacted | verify: human — the ci report tests pass in branch CI against the fake command adapter
+- [ ] The CI exit code and receipt status are identical with a tracker success, a tracker error and no tracker block | verify: human — the verdict-invariance tests pass in branch CI
+- [ ] Reporting runs after the receipt write and lock release and outside the profile timeout; busy, skipped and cancelled steps are not reported | verify: human — the ordering and exclusion tests pass in branch CI
+- [ ] The receipt carries the optional tracker field with per-item outcome, id and url, and older receipts without it still load | verify: human — the receipt compatibility tests pass in branch CI
+- [ ] The log excerpt is absent by default and, when enabled, is redacted and capped | verify: human — the log excerpt tests pass in branch CI with a secret in the step output
+- [ ] docs/53-ci-profiles.md links the tracker design for --report | verify: `/usr/bin/grep -q "76-issue-tracker-design.md" docs/53-ci-profiles.md`

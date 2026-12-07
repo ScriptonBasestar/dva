@@ -1,0 +1,36 @@
+---
+id: TASK-651
+title: "tracker: report dva validate and dva doctor problems"
+type: feature
+priority: P2
+effort: S
+exec-tier: standard
+status: todo
+depends-on: ["648-tracker-adapter-command.md"]
+created: 2026-12-07
+---
+
+## Summary
+
+Slice (e) of [docs/76-issue-tracker-design.md](../../docs/76-issue-tracker-design.md).
+Adds `dva validate --report[=preview]` and `dva doctor --report[=preview]` with the
+same two-key rule and dedupe model as CI reporting. One item per problem, keyed by
+the fingerprint rows for `validate` and `doctor` in
+[config and dedupe](../../docs/76-issue-tracker-config.md#fingerprint).
+
+- validate: errors always; warnings only with `events.validate.include_warnings`;
+  suppressed warnings (docs/56) are never reported.
+- doctor: failed checks; the doctor exit code keeps its current advisory and
+  `--strict` semantics regardless of tracker outcome.
+- `limits.max_items_per_run` caps sends; overflow is reported as `skipped: limit`.
+- `--json` documents gain a `tracker` object; text output prints a stderr summary.
+
+Depends on TASK-648. Grades: implementation standard; independent review standard.
+
+## Completion Criteria
+
+- [ ] validate and doctor accept --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/doctor.go internal/cli/validate.go`
+- [ ] validate reports errors, reports warnings only with include_warnings, and never reports suppressed warnings | verify: human — the validate report tests pass in branch CI
+- [ ] doctor reports failed checks and its exit code under default and --strict is unchanged by any tracker outcome | verify: human — the doctor report tests pass in branch CI
+- [ ] max_items_per_run caps sends and the overflow is listed as skipped: limit | verify: human — the limit tests pass in branch CI
+- [ ] The validate and doctor --json documents carry the tracker object without changing existing keys | verify: human — the JSON shape tests pass in branch CI

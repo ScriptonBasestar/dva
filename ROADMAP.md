@@ -316,6 +316,27 @@ ISSUE-534(`ci --subproject`의 무관한 import 해석)는 고쳐지지 않아 �
 각 카드는 독립 리뷰와 해당 모듈 검사를 통과해야 완료한다. 지원 표시는 USAGE.md에
 구현과 회귀 검증이 들어간 뒤에만 한다.
 
+## 이슈 트래커 연동 채택 — 2026-12-07
+
+사용자가 CI 실패·validate·doctor 문제를 이슈로 보내고 연결된 이슈 상태를 읽는 기능을
+채택했다. DVA는 특정 트래커나 CE에 의존하지 않으며, 설계와 결정 근거는
+[이슈 트래커 연동 설계](docs/76-issue-tracker-design.md)가 소유한다. 아직 구현되지 않았고
+공개 버전 배정은 다음 후보 범위 검토에서 정한다.
+
+| 순서 | 카드 | 인수 기준 요지 |
+|---|---|---|
+| 1 | TASK-647 | `tracker` 스키마·검증, fingerprint·redaction, 네트워크 없는 `dva tracker preview` |
+| 2 | TASK-648 | 어댑터 계약, dedupe 엔진, `command` 어댑터, `dva tracker check` |
+| 3 | TASK-649 | GitHub·GitLab 내장 어댑터, self-hosted `base_url`, 토큰 비노출 |
+| 3 | TASK-650 | `dva ci --report`, receipt `tracker` 필드, 판정 불변 |
+| 3 | TASK-651 | `dva validate --report`, `dva doctor --report` |
+| 3 | TASK-652 | `dva tracker status`, `dva ci status --with-tracker` |
+| 3 | TASK-653 | Jira Cloud·Data Center 어댑터 |
+| 3 | TASK-654 | CE·bd·task_manager용 `command` 설정 예시 |
+
+순서 3의 카드는 TASK-648 뒤에 서로 독립이다. 각 카드는 독립 리뷰와 해당 모듈 검사를
+통과해야 완료하며, 지원 표시는 USAGE.md에 구현과 회귀 검증이 들어간 뒤에만 한다.
+
 ## 선택적 후속 후보
 
 아래는 다음 릴리스의 필수 신규 기능이 아니다. 사용자 요구와 지원 비용을 검토해
