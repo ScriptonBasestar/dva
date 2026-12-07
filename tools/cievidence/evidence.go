@@ -320,11 +320,11 @@ func produce(ctx context.Context, args arguments) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "dva-ci-evidence-")
+	dir, cleanup, err := privateTempDir("dva-ci-evidence-")
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer cleanup()
 	if err := os.Mkdir(filepath.Join(dir, "artifacts"), 0o700); err != nil {
 		return nil, err
 	}
@@ -382,13 +382,16 @@ func verify(ctx context.Context, args arguments) ([]byte, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	dir, err := os.MkdirTemp("", "dva-ci-expect-")
+	dir, cleanup, err := privateTempDir("dva-ci-expect-")
 	if err != nil {
 		return nil, 0, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer cleanup()
 	for _, root := range []string{args.sourceDir, "."} {
 		abs, err := filepath.Abs(root)
+		if err == nil {
+			abs, err = filepath.EvalSymlinks(abs)
+		}
 		if err != nil {
 			return nil, 0, err
 		}
@@ -427,6 +430,24 @@ func verify(ctx context.Context, args arguments) ([]byte, int, error) {
 		return nil, 0, err
 	}
 	return verdict, code, nil
+}
+
+// privateTempDir creates a 0700 temporary directory and returns its
+// symlink-free path. CE refuses report and expectation paths with a symlink
+// ancestor (ce-agent-kit verification_v3_paths.go rejectSymlinkAncestors), and
+// the default TMPDIR can sit under one (macOS /var -> private/var).
+func privateTempDir(prefix string) (string, func(), error) {
+	created, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(created) }
+	resolved, err := filepath.EvalSymlinks(created)
+	if err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("resolve temporary directory: %w", err)
+	}
+	return resolved, cleanup, nil
 }
 
 func runCE(ctx context.Context, dir string, args ...string) ([]byte, error) {

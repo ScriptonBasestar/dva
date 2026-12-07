@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // policyPath is read from the target commit, never from the candidate, so a
@@ -38,6 +39,7 @@ type policy struct {
 var (
 	githubRepoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	workflowPattern   = regexp.MustCompile(`^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$`)
+	plainPathPattern  = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 )
 
 // candidate is everything about S and T that the evidence binds to.
@@ -185,6 +187,8 @@ func decodePolicy(raw []byte) (policy, error) {
 		return policy{}, fmt.Errorf("%s: requiredJobs must be a sorted, unique, non-empty list", policyPath)
 	case len(p.ProtectedPaths) == 0 || !sortedUnique(p.ProtectedPaths):
 		return policy{}, fmt.Errorf("%s: protectedPaths must be a sorted, unique, non-empty list", policyPath)
+	case !plainPaths(p.ProtectedPaths):
+		return policy{}, fmt.Errorf("%s: protectedPaths may only use A-Z a-z 0-9 . _ / - so case folding also covers Unicode normalisation", policyPath)
 	}
 	for _, path := range []string{policyPath, p.Workflow, selectorPaths[0], selectorPaths[1]} {
 		if !protected(path, p.ProtectedPaths) {
@@ -192,6 +196,27 @@ func decodePolicy(raw []byte) (policy, error) {
 		}
 	}
 	return p, nil
+}
+
+// fold maps every rune to the smallest member of its Unicode simple-fold
+// orbit, so two strings fold equal exactly when strings.EqualFold holds.
+func fold(value string) string {
+	return strings.Map(func(r rune) rune {
+		smallest := r
+		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+			smallest = min(smallest, next)
+		}
+		return smallest
+	}, value)
+}
+
+func plainPaths(values []string) bool {
+	for _, value := range values {
+		if !plainPathPattern.MatchString(value) {
+			return false
+		}
+	}
+	return true
 }
 
 func sortedUnique(values []string) bool {
@@ -203,9 +228,19 @@ func sortedUnique(values []string) bool {
 	return true
 }
 
-// protected matches an exact path, or everything under an entry ending in "/".
+// protected matches an exact path, or everything under an entry ending in "/",
+// after case folding both sides. Folding refuses a path that only differs in
+// case (a case-insensitive checkout would write it over the protected file).
+// Entries use only A-Z a-z 0-9 . _ / - (decodePolicy), so folding also covers
+// Unicode NFC: composition never yields one of those characters, and the only
+// canonical singleton decomposition onto one of them, U+212A KELVIN SIGN to K,
+// shares the simple-fold orbit of k and K. (The other singletons onto ASCII,
+// U+037E and U+1FEF, map to ; and `, which entries cannot contain.) This
+// avoids adding golang.org/x/text, which DVA does not depend on.
 func protected(path string, entries []string) bool {
+	path = fold(path)
 	for _, entry := range entries {
+		entry = fold(entry)
 		if path == entry || strings.HasSuffix(entry, "/") && strings.HasPrefix(path, entry) {
 			return true
 		}
