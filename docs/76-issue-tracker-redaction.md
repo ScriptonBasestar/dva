@@ -29,11 +29,12 @@ secret의 인코딩 변형을 함께 masking하는 방식). 각 변형도 정확
 - JSON 문자열 escape 본문. Go 인코더가 `&`·`<`·`>`를 `\u0026` 등으로 바꾸는
   HTML escape를 적용한 형태와 적용하지 않은 형태 모두.
 - URL percent-encoding: query escape와 path·userinfo escape.
-- base64: 표준과 URL-safe, padding 있음과 없음. 두 alphabet 모두 shift 1·2 변형도 등록한다:
-  값 앞에 1바이트 또는 2바이트를 붙여 인코딩한 뒤, 접두사가 걸친 앞 문자와 끝의 불완전 문자·
-  padding을 잘라 낸다. `base64(user:password)`(HTTP Basic, Docker `auth`)처럼 접두사 뒤에서
-  인코딩된 값을 잡는다(actions/runner `Base64StringEscapeShift1`·`Shift2`와 같다). 8바이트
-  하한은 잘라 낸 변형에 적용한다.
+- base64: 표준과 URL-safe, padding 있음과 없음. 두 alphabet 모두 끝을 자른 shift 0·1·2
+  변형도 등록한다: 값 앞에 0·1·2바이트를 붙여 인코딩한 뒤, 접두사가 걸친 앞 문자(shift 1은
+  2자, shift 2는 3자)와 끝의 불완전 문자·padding을 잘라 낸다. `base64(user:password)`(HTTP
+  Basic, Docker `auth`)처럼 앞이나 뒤에 데이터가 붙어 인코딩된 값을 잡는다(actions/runner
+  `Base64StringEscapeShift1`·`Shift2`에서 착안했고, 뒤에 데이터가 붙은 경우도 잡도록 양끝을
+  자른다). 8바이트 하한은 잘라 낸 변형에 적용한다.
 
 8바이트 미만 값(여러 줄 값이면 8바이트 미만 줄, 변형이면 8바이트 미만 변형)은 가리지 않고
 `check`·preview가 "secret shorter than 8 bytes is not masked"로 경고한다. 여러 줄 값은 줄마다
@@ -73,7 +74,7 @@ best-effort다. 경계를 잘못 읽은 입력은 사용자 이름을 남길 수
 - **정확 값 일치와 상수 치환**: 비밀값·알려진 경로는 모두 이 실행이 아는 값이다. 정규식으로
   모양을 추측하지 않고 값과 등록한 변형을 찾는다. 바이트가 그대로 남는 문맥(URL 안, 구분 목록,
   따옴표)은 원래 값으로 찾고, 바이트가 바뀌는 문맥(`%q`, JSON, percent-encoding, base64)은 등록한
-  변형으로만 찾는다. base64 변형은 shift 0·1·2로 앞뒤 데이터와 함께 인코딩된 값도 잡는다.
+  변형으로만 찾는다. base64 변형은 끝을 자른 shift 0·1·2로 앞뒤 데이터와 함께 인코딩된 값도 잡는다.
   다른 변환을 거친 뒤 base64한 값(압축, 이중 인코딩)과 등록하지 않은 인코딩(예: 이중 escape,
   다른 언어의 quoting)으로 바뀐 값은 보장 밖이며, 발견하면 변형 목록과 corpus에 더한다.
 - **비밀값이 먼저**: 다른 변환이 비밀값 일부를 먼저 바꾸면 정확 일치가 깨지고 나머지가 샌다.
