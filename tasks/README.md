@@ -92,7 +92,7 @@ TASK-500은 대조와 독립 리뷰를 마쳤으며
 - policy:stop-own-card-conflict — 그 카드의 통합 충돌이나 관련 실패면 그 카드만 blocked로 두고 다음으로 간다.
 - policy:preexisting-nonworsening — 기존 실패는 실패 자체와 악화되지 않은 증거를 함께 남긴다. 그 기록만으로 멈추지 않는다.
 - policy:no-intercard-questions — 카드 사이에 질문하지 않는다.
-- policy:integrate-after-review-pass — 자동 통합은 독립 리뷰 PASS 다음에만 한다. 작성자 PASS는 통합이 아니다. PASS 자동 통합은 설정된 소스 push와 worktree·브랜치 cleanup을 포함한다. ce가 처리한다.
+- policy:integrate-after-review-pass — 자동 통합은 독립 리뷰 PASS, 또는 선언된 `integration-ci-verifier`가 받아들이는 CI 근거(`go run ./tools/cievidence run` → `ce task run-finish --verification-evidence`) 다음에만 한다. 검증기가 거절한 단위(보호 경로 변경 등)는 리뷰 PASS로만 통합한다. 작성자 PASS는 통합이 아니다. PASS 자동 통합은 설정된 소스 push와 worktree·브랜치 cleanup을 포함한다. ce가 처리한다.
 - policy:final-report — 끝에 통합 해시, blocked 이유, 이슈 ID, 사람 항목, 의존 항목을 보고한다.
 - policy:no-second-board-grader — 두 번째 보드 채점기를 만들지 않는다. 판정은 선언된 ce task gate 다.
 
