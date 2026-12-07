@@ -44,7 +44,7 @@ jobs:
         run: sh scripts/without-dva.sh make build
 
       - name: Skill Installer Dogfood
-        run: sh scripts/without-dva.sh make test-skill-dogfood
+        run: sh scripts/without-dva.sh make test-skill-dogfood-prebuilt
 
       # GOMAXPROCS=1 leaves a core for the runner heartbeat on 2-core hosts.
       # A full-core -race compile starved that heartbeat and GitHub aborted
@@ -187,24 +187,8 @@ jobs:
           go install golang.org/x/tools/gopls@v0.22.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      # gopls check reports findings on stdout and exits 0 even when it has some,
-      # so the finding text is what decides the verdict. A non-zero exit therefore
-      # means the tool itself failed, with stdout empty — checked explicitly rather
-      # than left to the runner's default `bash -e`, so the gate does not depend on
-      # a platform default to avoid passing silently. Mirrors the Makefile.
       - name: gopls check
-        run: |
-          find cmd internal tools -name '*.go' > "$RUNNER_TEMP/gopls-files"
-          mapfile -t go_files < "$RUNNER_TEMP/gopls-files"
-          findings=$(gopls check -severity=hint "${go_files[@]}") || {
-            echo "ERROR: gopls check could not run; see stderr above."
-            exit 1
-          }
-          if [ -n "$findings" ]; then
-            echo "ERROR: gopls check found issues:"
-            printf '%s\n' "$findings" | sed 's/^/  /'
-            exit 1
-          fi
+        run: sh scripts/without-dva.sh sh scripts/ci-lint.sh gopls
 
   # Hosted runners verify Linux. Darwin execution is an explicit local gate
   # (make ci-macos); see docs/ci-macos-local.md for required change scopes.

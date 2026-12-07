@@ -131,7 +131,7 @@ step의 선택적 `worker_budget`은 자식 환경에 전달하는 `DVA_CI_JOBS`
 
 ## 이관
 
-최종 방향은 `make ci → dva ci commit → native tools`다. 서로 재귀 호출하지 않는다.
+일상 검증은 `dva ci <profile>`, Make 별칭은 호환용이다.
 기존 영수증을 해석하는 소비자가 있으면 해당 계약을 먼저 이관하거나 명시적인 임시
 adapter로 보존한다. Make 전체 pipeline을 감싼 상태는 감독 기능 적용이며 단계별
 오케스트레이션 이관 완료가 아니다.

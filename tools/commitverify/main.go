@@ -85,7 +85,7 @@ func verify(ctx context.Context, phase string, run runner, out io.Writer) error 
 	}
 	sel := selectChanges(changes)
 	if sel.all {
-		return errors.New("change requires core/full; run make ci-core or make ci-full")
+		return errors.New("change requires core/full; run dva ci core or dva ci full")
 	}
 	if phase == "integrity" {
 		if _, err := run(ctx, "git", "diff", "--cached", "--check"); err != nil {
@@ -339,7 +339,7 @@ func affectedPackages(ctx context.Context, run runner, productionDirs, testDirs 
 				return nil, fmt.Errorf("invalid embedded path %q", path)
 			}
 			if testDirs[filepath.ToSlash(embedDir)] {
-				return nil, errors.New("embedded Go test input requires core/full; run make ci-core or make ci-full")
+				return nil, errors.New("embedded Go test input requires core/full; run dva ci core or dva ci full")
 			}
 		}
 		dir := filepath.ToSlash(rel)
@@ -354,16 +354,16 @@ func affectedPackages(ctx context.Context, run runner, productionDirs, testDirs 
 	}
 	for dir := range productionDirs {
 		if !mapped[dir] {
-			return nil, errors.New("unmapped Go change requires core/full; run make ci-core or make ci-full")
+			return nil, errors.New("unmapped Go change requires core/full; run dva ci core or dva ci full")
 		}
 	}
 	for dir := range testDirs {
 		if !mapped[dir] {
-			return nil, errors.New("unmapped Go change requires core/full; run make ci-core or make ci-full")
+			return nil, errors.New("unmapped Go change requires core/full; run dva ci core or dva ci full")
 		}
 	}
 	if len(selected) == 0 && len(testPackages) == 0 {
-		return nil, errors.New("unmapped Go change requires core/full; run make ci-core or make ci-full")
+		return nil, errors.New("unmapped Go change requires core/full; run dva ci core or dva ci full")
 	}
 	for changed := true; changed; {
 		changed = false

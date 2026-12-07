@@ -27,7 +27,7 @@ self-hosted runner를 등록하거나 로컬 Mac을 GitHub job에 연결하지 �
 선언 진입점은 [Makefile](../Makefile)과 [dva.yml](../dva.yml)이다.
 
 1. `make prepare-macos-platform`: project `tmp/`에 검증된 도구를 준비한다.
-2. `make ci-macos` 또는 `dva ci macos-platform`: 준비된 도구로 검사만 실행한다.
+2. `dva ci macos-platform`으로 준비된 도구를 사용해 검사한다.
    `dva.yml`의 `macos-platform` `timeout`은 20m이다(long run: agents do not run; idle/CI/user only).
 
 준비는 네트워크를 사용한다. 공용 [설치 스크립트](../scripts/ci-install-sops-age.sh)의

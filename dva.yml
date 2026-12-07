@@ -50,12 +50,12 @@ interaction:
     runner: local
 
   test:
-    description: "Run all tests"
+    description: "Run the native unit suite; use dva ci for supervised verification"
     command: "make test"
     runner: local
     subcommands:
       integration:
-        description: "Run integration tests"
+        description: "Run the native integration suite; use dva ci full for the complete gate"
         command: "make test-integration"
         runner: local
 
@@ -83,7 +83,7 @@ provision:
   default:
     - step: "Build binary"
       run: "make build"
-    - step: "Run tests"
+    - step: "Run the native unit suite"
       run: "make test"
     - step: "Ready"
       note: "Run 'dva run install' to install to ~/.local/share/ce/bin"
@@ -93,7 +93,8 @@ provision:
     - step: "Rebuild"
       run: "make build"
 
-# CI orchestration is native; Make aliases only enter these profiles.
+# DVA owns profile ordering and budgets. Native Make targets also serve
+# hosted CI and recovery without invoking DVA.
 ci:
   profiles:
     dev:
@@ -122,7 +123,7 @@ ci:
           run: make check-generate
           depends_on: [format]
         - name: docs
-          run: go run ./tools/doccheck && go run ./tools/cilabels && go run ./tools/flowcheck && go run ./tools/planprogress && go run ./tools/yamlcheck && go run ./tools/changelogcheck
+          run: make doc-check
           depends_on: [check-generate]
         - name: vet
           run: go vet ./...
@@ -182,7 +183,7 @@ ci:
           reuse: *reuse-format
         - &ci-docs
           name: docs
-          run: go run ./tools/doccheck && go run ./tools/cilabels && go run ./tools/flowcheck && go run ./tools/planprogress && go run ./tools/yamlcheck && go run ./tools/changelogcheck
+          run: make doc-check
           depends_on: [check-generate]
         # check-generate rewrites generated files before comparing them, so the steps that read
         # those files (docs, vet) wait for it instead of racing it.
@@ -227,7 +228,7 @@ ci:
             max_age: 12h
         - &ci-test
           name: test
-          run: 'fresh=; if [ "$DVA_CI_FRESH" = 1 ]; then fresh=-count=1; fi; go run ./tools/cimetrics run --check unit -- go test -json $fresh -timeout 5m -race -cover ./...'
+          run: make test DVA_PROJECT_CI_RAW_JSON=0 GOTESTFLAGS=
           environment:
             GOMAXPROCS: "2"
             GOFLAGS: "-p=2"
@@ -254,10 +255,10 @@ ci:
         - *ci-test
         - *ci-build
         - name: integration
-          run: 'fresh=; if [ "$DVA_CI_FRESH" = 1 ]; then fresh=-count=1; fi; go run ./tools/cimetrics run --check integration -- go test -json $fresh -tags=integration -race -timeout 10m ./internal/integration/...'
+          run: make test-integration DVA_PROJECT_CI_RAW_JSON=0 GOTESTFLAGS=
           depends_on: [build]
         - name: skill-dogfood
-          run: 'fresh=; if [ "$DVA_CI_FRESH" = 1 ]; then fresh=-count=1; fi; DVA_DOGFOOD_BIN="$PWD/bin/dva" go run ./tools/cimetrics run --check skill-dogfood -- go test -json $fresh -run "^TestBuiltExecutableDogfood$" ./tools/skilldogfood'
+          run: make test-skill-dogfood-prebuilt DVA_DOGFOOD_BIN="$PWD/bin/dva"
           depends_on: [integration]
         - name: commit-subjects
           run: go run ./tools/commitcheck

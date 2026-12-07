@@ -476,7 +476,7 @@ func TestBroadChangesFailBeforeExpensiveChecks(t *testing.T) {
 				return nil, nil
 			}
 			err := verify(context.Background(), phase, run, &bytes.Buffer{})
-			if err == nil || !strings.Contains(err.Error(), "requires core/full; run make ci-core or make ci-full") {
+			if err == nil || !strings.Contains(err.Error(), "requires core/full; run dva ci core or dva ci full") {
 				t.Fatalf("broad %q phase %s: %v", input, phase, err)
 			}
 		}

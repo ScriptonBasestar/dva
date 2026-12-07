@@ -63,7 +63,7 @@ Schema 1 receipts remain readable only for native directory installations; they 
 authorize a flat Agent Mesh target. The Codex/Antigravity shared destination must retain
 the same installed bytes and complete receipt after one runtime is unlinked; only its
 exact remaining-runtime membership may change. Final uninstall must remove the receipt.
-CI separately runs `make test-skill-dogfood`, which builds the current checkout and
+CI builds the current checkout first, then runs `make test-skill-dogfood-prebuilt`, which
 uses a temporary isolated Git repository with stable pre-existing work. That
 hermetic smoke covers behavior only;
 it does not replace the caller-supplied digest or real-flow evidence above.

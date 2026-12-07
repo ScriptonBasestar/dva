@@ -27,7 +27,7 @@ WF_PUBLIC_FLOWS := agent-mesh-flows/dva-diagnose.yaml \
 	agent-mesh-flows/dva-improve-guided/00-analyze.yaml \
 	agent-mesh-flows/dva-improve-guided/30-configure.yaml
 
-.PHONY: install-hooks build install install-binary test test-integration test-skill-dogfood lint clean fmt fmt-check vet help generate check-generate doc-check commit-check release-check release-preflight release-clean release-postflight dogfood-skill-install
+.PHONY: install-hooks build install install-binary test test-integration test-skill-dogfood test-skill-dogfood-prebuilt lint clean fmt fmt-check vet help generate check-generate doc-check commit-check release-check release-preflight release-clean release-postflight dogfood-skill-install
 
 ## build: Build the dva binary (CI)
 build: generate
@@ -232,6 +232,11 @@ dogfood-skill-install:
 	@test -n "$(FLOW_ROOT)" || { echo "ERROR: set FLOW_ROOT to an absolute flow Git repository root whose state will remain stable" >&2; exit 2; }
 	go run ./tools/skilldogfood --dva-bin "$(DVA_BIN)" --expected-sha256 "$(DVA_SHA256)" --flow-root "$(FLOW_ROOT)"
 
+go_test_fresh = $(if $(filter 1,$(DVA_CI_FRESH)),-count=1)
+unit_test_args = $(go_test_fresh) -timeout 5m -race -cover $(GOTESTFLAGS) ./...
+integration_test_args = $(go_test_fresh) -tags=integration -race -timeout 10m $(GOTESTFLAGS) ./internal/integration/...
+DVA_DOGFOOD_BIN ?= $(abspath $(BUILD_DIR)/$(BINARY))
+
 ## test: Run all tests (CI)
 # Two GitHub Actions constraints live outside this recipe:
 # 1. Do not close stdin here. The runner multiplexes the step over fd 0;
@@ -242,21 +247,26 @@ dogfood-skill-install:
 #    saturate a 2-core hosted runner and starve its heartbeat.
 test:
 	@if [ "$${DVA_PROJECT_CI_RAW_JSON:-}" = 1 ]; then \
-		go test -timeout 5m -race -cover $(GOTESTFLAGS) ./...; \
+		go test $(unit_test_args); \
 	else \
-		go run ./tools/cimetrics run --check unit -- go test -json -timeout 5m -race -cover $(GOTESTFLAGS) ./...; \
+		go run ./tools/cimetrics run --check unit -- go test -json $(unit_test_args); \
 	fi
 
-## test-skill-dogfood: Run the built executable through a hermetic skill-installer round-trip (CI)
+## test-skill-dogfood: Build and run the skill-installer round-trip independently
 test-skill-dogfood: build
-	DVA_DOGFOOD_BIN="$(abspath $(BUILD_DIR)/$(BINARY))" go run ./tools/cimetrics run --check skill-dogfood -- go test -json -run '^TestBuiltExecutableDogfood$$' ./tools/skilldogfood
+	$(MAKE) test-skill-dogfood-prebuilt DVA_DOGFOOD_BIN="$(abspath $(BUILD_DIR)/$(BINARY))"
+
+## test-skill-dogfood-prebuilt: Run the skill-installer round-trip with the binary already built (CI)
+test-skill-dogfood-prebuilt:
+	@test -x "$(DVA_DOGFOOD_BIN)" || { echo "ERROR: executable missing: $(DVA_DOGFOOD_BIN)" >&2; exit 1; }
+	DVA_DOGFOOD_BIN="$(DVA_DOGFOOD_BIN)" go run ./tools/cimetrics run --check skill-dogfood -- go test -json $(go_test_fresh) -run '^TestBuiltExecutableDogfood$$' ./tools/skilldogfood
 
 ## test-integration: Run integration tests (requires build tag) (CI)
 test-integration:
 	@if [ "$${DVA_PROJECT_CI_RAW_JSON:-}" = 1 ]; then \
-		go test -tags=integration -race -timeout 10m $(GOTESTFLAGS) ./internal/integration/...; \
+		go test $(integration_test_args); \
 	else \
-		go run ./tools/cimetrics run --check integration -- go test -json -tags=integration -race -timeout 10m $(GOTESTFLAGS) ./internal/integration/...; \
+		go run ./tools/cimetrics run --check integration -- go test -json $(integration_test_args); \
 	fi
 
 ## lint: Run linters (golangci-lint v2 + gopls check, both pinned in .mise.toml)
@@ -407,24 +417,19 @@ help:
 	@echo "Available targets:"
 	@grep -E '^##' $(MAKEFILE_LIST) | sed 's/## /  /' | column -t -s ':'
 
-# DVA with CI profile support supervises the whole run, including callers from other AI sessions.
-# TASK-413: this is the one Makefile→DVA delegation point (docs/53-ci-profiles.md:
-# "make ci -> dva ci commit -> native tools"). ci.profiles only runs as a whole profile
-# (`dva ci --help` takes at most one profile name, never an individual step) so
-# delegation is profile-granular, not step-selective — a fast, docs-only path stays
-# possible only because `make doc-check` keeps calling its own leaf tools directly
-# instead of going through here (see doc-check below and tools/ciparity).
+# Compatibility aliases for callers of the supervised profiles. Native Make
+# targets shared by recovery, hosted CI and DVA never call these aliases.
 DVA ?= dva
 .PHONY: ci ci-core ci-full
-## ci: Supervise staged fast commit checks via `dva ci commit` (docs/53-ci-profiles.md)
+## ci: Compatibility alias for `dva ci commit`
 ci:
 	$(DVA) ci commit
 
-## ci-core: Run all former commit gates via `dva ci core`
+## ci-core: Compatibility alias for `dva ci core`
 ci-core:
 	$(DVA) ci core
 
-## ci-full: Supervise the full CI profile via `dva ci full` (docs/53-ci-profiles.md)
+## ci-full: Compatibility alias for `dva ci full`
 ci-full:
 	$(DVA) ci full
 
@@ -439,6 +444,6 @@ recovery-check:
 prepare-macos-platform:
 	bash scripts/local-macos-platform.sh prepare
 
-## ci-macos: Run the declared native macOS platform profile (prepare tools separately)
+## ci-macos: Compatibility alias for `dva ci macos-platform`
 ci-macos:
-	dva ci macos-platform
+	$(DVA) ci macos-platform

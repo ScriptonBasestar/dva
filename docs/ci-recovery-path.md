@@ -2,8 +2,11 @@
 
 DVA 저장소는 설치된 DVA CLI가 실행되지 않아도 수정·빌드·필수 검증을 할 수
 있어야 한다. `make build`, `make test`, `make lint`, `make doc-check`는 native
-도구를 직접 실행하는 경로로 유지한다. `make ci`와 `make ci-full`(long run: agents do not run; idle/CI/user only)은 평상시의
-감독 진입점이며, 복구 중에는 사용하지 않는다.
+도구를 직접 실행하는 경로로 유지한다. 일상 검증은 명시적인 `dva ci <프로필>`에서
+시작한다. `make ci` 등 기존 CI 별칭은 DVA에 위임하므로 복구 진입점에서 제외한다.
+문서 검사와 단위·통합·스킬 테스트는 호스팅 CI와 DVA가 같은 native Make 타깃을
+사용한다. DVA가 검사 순서·시간 예산·영수증을 관리하고, GitHub의 스킬 설치 검사는
+같은 job의 Build 단계에서 만든 바이너리를 사용한다.
 
 ```bash
 make recovery-check   # long run: agents do not run; idle/CI/user only
@@ -20,8 +23,8 @@ make recovery-check   # long run: agents do not run; idle/CI/user only
 
 이 보장은 설치된 CLI 없이 개발할 수 있다는 뜻이다. 소스의 컴파일 오류나
 검사 도구의 결함까지 성공으로 처리하지 않는다. 특히 `doc-check`의 CI 일치
-검사는 소스의 설정 패키지를 사용하므로 설정 로더 결함이 있으면 실패할 수
-있다. 이 경우 `make build` 또는 해당 패키지의 `go test`로 결함을 수정한 뒤
+검사는 소스의 설정 패키지로 DVA 프로필의 `docs` 단계 연결을 확인하므로 설정
+로더 결함이 있으면 실패할 수 있다. 이 경우 `make build` 또는 해당 패키지의 `go test`로 결함을 수정한 뒤
 전체 검사를 다시 실행한다. 절대 경로로 설치된 DVA를 호출하면 PATH 차단을
 우회하므로 native 검사에 그런 호출을 추가하지 않는다.
 

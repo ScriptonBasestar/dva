@@ -81,7 +81,16 @@ elif command -v gopls >/dev/null 2>&1; then \
 else \
 	echo "Install gopls (https://pkg.go.dev/golang.org/x/tools/gopls) or run 'mise install'"; exit 1; \
 fi; \
-rc=0; findings=$($gopls_cmd check -severity=hint $(find cmd internal tools -name '*.go')) || rc=$?; \
+files=$(find cmd internal tools -name '*.go') || exit 1
+[ -n "$files" ] || { echo "ERROR: gopls found no Go files." >&2; exit 1; }
+old_ifs=$IFS
+IFS='
+'
+set -f
+set -- $files
+IFS=$old_ifs
+set +f
+rc=0; findings=$($gopls_cmd check -severity=hint "$@") || rc=$?; \
 if [ $rc -ne 0 ]; then \
 	echo "ERROR: gopls check could not run (exit $rc); see stderr above."; exit 1; \
 fi; \
