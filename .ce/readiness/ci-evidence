@@ -1,0 +1,18 @@
+#!/bin/sh
+# CE integration-ci-verifier → `go run ./tools/cievidence check` 런처.
+#
+# `ce task run-finish --verification-evidence ID`가 통합 대상 T의 고정 checkout에서
+# 이 파일을 실행한다. 검사는 CI를 돌리지 않는다: GitHub에 S의 CI run을 다시 묻고,
+# T의 정책(.ce/readiness/ci-evidence.json)으로 기대값을 만들어
+# `ce validate gate-evidence`에 저장된 증거와 비교시킨다.
+#
+# 인자(고정):
+#   --source-dir <path> --source-sha <sha> --target-sha <sha> --evidence-id <sha256>
+# 출력: ready/not_ready면 stdout에 CE verdict JSON 한 줄(종료코드 0/1).
+#       그 밖의 거절은 stderr에 원인, stdout은 비우고 종료코드 2.
+
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
+cd "$root"
+exec go run ./tools/cievidence check "$@"

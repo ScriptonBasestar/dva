@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "repositoryId": "dva",
+  "profile": "github-actions-ci",
+  "githubRepository": "ScriptonBasestar/dva",
+  "workflow": ".github/workflows/ci.yml",
+  "event": "push",
+  "requiredJobs": ["commit-subjects", "lint", "test"],
+  "protectedPaths": [
+    ".ce/",
+    ".github/",
+    ".golangci.yml",
+    ".goreleaser.yml",
+    ".gz-git.yaml",
+    "Makefile",
+    "scripts/ci-input.sh",
+    "scripts/ci-install-sops-age.sh",
+    "scripts/ci-lint.sh",
+    "scripts/without-dva.sh",
+    "tools/cievidence/",
+    "tools/cimetrics/",
+    "tools/commitcheck/"
+  ]
+}

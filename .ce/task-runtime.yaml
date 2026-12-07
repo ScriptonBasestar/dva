@@ -12,3 +12,8 @@ worktree-roots:
 integration-provider: gz-git
 integration-network-policy: allow
 integration-judgment-runner: .ce/readiness/check
+# 기본 정책 ci-or-review에서 `--verification-evidence ID`로 CI 성공만으로 통합하게
+# 하는 검증기. 증거는 `go run ./tools/cievidence run ...`이 GitHub Actions run을
+# 관측해 저장한다. CI 정의(.ce/readiness/ci-evidence.json protectedPaths)를 바꾼
+# 후보는 거절되므로 그런 단위는 리뷰로 통합한다.
+integration-ci-verifier: .ce/readiness/ci-evidence

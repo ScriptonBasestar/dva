@@ -78,6 +78,30 @@ API 관찰 원문을 보존한다.
   force-push로 이력을 바꾸거나 브랜치를 지울 수 없다. CE 통합은 fast-forward라
   이 두 규칙에 걸리지 않는다.
 
+## CE 통합 CI 증거
+
+2026-12-07부터 `.ce/task-runtime.yaml`이 `integration-ci-verifier:
+.ce/readiness/ci-evidence`를 선언한다(TASK-655). 기본 정책 `ci-or-review`에서
+`ce task run-finish --verification-evidence ID`는 이 검증기가 `ready`/`matched_pass`를
+돌려주면 리뷰나 사용자 승인 없이 통합한다. 둘 다 테스트나 CI job을 실행하지 않는다.
+
+- 생성: 작업 브랜치 push CI가 성공한 뒤 `go run ./tools/cievidence run --source-dir W
+  --source-sha S --target-sha T`. S에 대한 `ci.yml` push run 중 가장 최근 것과 그 최신
+  attempt의 job을 GitHub API로 읽는다. 모든 job이 성공이고 `commit-subjects`·`lint`·`test`가
+  있을 때만 v3 기록을 만들어 `ce task gate-evidence`로 저장하고 `evidenceId`를 출력한다.
+- 검증: CE가 T의 고정 checkout에서 런처를 실행한다. 검증기는 T의
+  `.ce/readiness/ci-evidence.json`과 GitHub 재조회로 기대값을 만들고
+  `ce validate gate-evidence`가 저장 증거와 대조한다. check의 invocationDigest가 run ID·
+  attempt·job ID를 담아, 재실행 등으로 run이 바뀌면 증거를 다시 만들어야 한다.
+- 거절: S가 T의 자손이 아닐 때(fast-forward가 아니면 CI가 본 트리와 통합 트리가 다르다),
+  실패·진행 중·누락 job, GitHub 응답 오류, 후보가 정책의 `protectedPaths`(workflow,
+  Makefile, CI 스크립트, `.ce/`, 검증기 자신)를 바꿀 때. 마지막은 CI가 자기 정의를
+  보증할 수 없어서이며 그런 단위는 리뷰로 통합한다. 모든 거절은 stderr에 원인을 남긴다.
+- 한계: ce-agent-kit의 v3 계약은 로컬 runner의 실행 관측을 전제한다. 이 기록은
+  GitHub API 관측이라 toolchain 플랫폼을 `github-actions`/`hosted`로 적고, 근거는 검증
+  시점의 재조회다. 공개 저장소라 토큰 없이 조회하며 `GH_TOKEN`·`GITHUB_TOKEN`이 있으면
+  쓴다(익명 한도 시간당 60회).
+
 ## 일간·주간·릴리스
 
 이번 적용은 정기 workflow를 자동 등록하지 않는다. 현재 push·PR은 이미 전체 테스트,

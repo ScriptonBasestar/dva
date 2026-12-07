@@ -37,6 +37,9 @@ deadline과 별도로 GNU `timeout`의 10분 제한과 30초 강제 종료 유�
 
 ## 검증 기록
 
+2026-12-07: 아래 2026-11-04 기록의 후속으로 `integration-ci-verifier`를 선언했다(TASK-655).
+hosted CI 성공을 CE 통합 증거로 쓰는 방법은 [CI 이벤트 경로](ci-event-routing.md)에 있다.
+
 2026-11-17: 선택기·fake port·reseal·측정 환경 보정과 남은 성능 관찰은
 [CI 트러블슈팅 기록](ci-troubleshooting.md)에 정리했다.
 수치와 원문은 기존 실측 문서를 참조한다. [수집안 분석](ci-metrics-proposal.md)과
