@@ -71,8 +71,8 @@ receipt에 기록된 마지막 전송 결과만 보여 준다.
 
 - 전송은 판정과 receipt 저장, CI 락 해제 뒤에 실행한다. 프로필 `timeout`에 포함하지 않는다.
 - 각 작업은 timeout(기본 15초)을 가지며 한 실행의 전송 전체는 60초를 넘지 않는다.
-- 결과는 항목마다 `created`·`commented`·`reopened`·`unchanged`·`preview`·`error` 중 하나다.
-  receipt의 선택적 `tracker` 필드와 stderr 요약(`tracker: error: <kind>: <message>`)에 남는다.
+- 결과는 항목마다 `created`·`commented`·`reopened`·`unchanged`·`preview`·`skipped: limit`·
+  `error` 중 하나다. receipt의 선택적 `tracker` 필드와 stderr 요약(`tracker: error: <kind>: <message>`)에 남는다.
 - `error`는 숨기지 않는다. 텍스트 출력은 경고 줄, `--json`은 `tracker.errors[]`에 싣는다.
   판정 명령(`ci`·`validate`·`doctor`·`ci status --with-tracker`)의 종료 코드는 바꾸지 않는다.
   트래커 응답 자체가 결과인 `dva tracker check`·`dva tracker status`만 설정 없음·인증·조회
@@ -82,11 +82,18 @@ receipt에 기록된 마지막 전송 결과만 보여 준다.
 
 ## 보안과 개인정보
 
-- **처리 순서와 redaction**: 경로 치환 → 비밀값 redaction → 패턴 redaction → 정규화·fingerprint
-  → 렌더링 → 크기 제한. 비밀로 **알려진** 값만 정확 일치로 가리며 8바이트 미만 값은 값으로
-  가리지 않는다. 대상 목록, 길이 하한의 근거, 순서의 이유는
+- **처리 순서**: 원문의 비밀값 구간 → 패턴 redaction → 경로 치환 → 정규화·fingerprint →
+  렌더링 → 크기 제한. 비밀로 **알려진** 값만 가린다. 대상, 절대 경로 정의, 단계 규칙은
   [텍스트 처리](76-issue-tracker-config.md#텍스트-처리)가 소유한다. fingerprint·제목은 이
-  처리를 마친 텍스트에서만 만든다.
+  처리를 마친 텍스트에서만 만든다. 순서의 이유:
+  - 비밀값이 맨 앞: 다른 변환이 비밀값 일부를 먼저 바꾸면 정확 일치가 깨지고 나머지가 샌다.
+    `/`를 담은 base64 키나 webhook URL은 경로로 읽혀 `<abs>/<꼬리>`가 될 수 있다. 원문에서
+    구간을 먼저 가리므로 경로 치환은 비밀값 안의 문자를 바꿀 수 없다. 겹치면 비밀값이 이긴다.
+  - root 접두사 보호: 값으로 가리는 대상이 알려진 비밀값뿐이라 `APP_NAME` 같은 일반 값이
+    root 경로를 깨지 않는다. 비밀값이 root 경로와 겹치는 드문 경우는 가림이 우선이다.
+  - 정규화가 마지막: `<n>`·`<hex>`로 바뀐 비밀값은 정확 일치로 찾을 수 없고 해시 입력에 남는다.
+  - 8바이트 하한: 짧은 값은 평범한 텍스트와 겹쳐 머신마다 출력과 fingerprint를 바꾼다. GitLab
+    masked variable의 최소 8자와 같은 하한이다.
 - **오프라인 preview의 한계**: `dva tracker preview ci <run-id>`는 receipt와 로그만 읽고 값
   목록은 preview 시점의 현재 설정·환경에서 다시 만든다. 원래 실행에만 있던 값은 알 수 없으므로
   출력 첫 줄에 "redaction uses current values"를 표시한다. 실제 전송은 실행 자신의 값을 쓴다.

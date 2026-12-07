@@ -105,23 +105,24 @@ signature는 아래 텍스트 처리를 마친 값이다. 로그 본문은 signa
 
 단계 `error`, 경고·finding 메시지, 로그 줄은 이 순서를 거친 뒤에만 fingerprint·제목·본문에 쓴다.
 
-1. **경로 치환**(긴 접두사부터): 설정 root → 상대 경로, `GOMODCACHE` → `<gomodcache>`,
+1. **비밀값 구간**: **원문**에서 알려진 비밀값의 모든 출현을 정확 일치로 찾아 구간으로 잡고,
+   겹치거나 맞닿은 구간은 합쳐 `[redacted]`로 바꾼다. 대상은 `token_env`·`command.secret_env`
+   값, sops로 복호화한 env 입력 값, 이름이 `*TOKEN*`·`*SECRET*`·`*PASSWORD*`·`*KEY*`인 변수
+   값뿐이다. 일반 `env_file` 값(`DEBUG=1`)은 대상이 아니다. 8바이트 미만 값은
+   가리지 않고 `check`·preview가 "secret shorter than 8 bytes is not masked"로 경고한다.
+2. **패턴 redaction**: bearer 토큰, private key 블록, `password=` 형태, URL의 userinfo
+   (`scheme://[redacted]@host`)와 query 값(`?k=[redacted]`).
+3. **경로 치환**(긴 접두사부터): 설정 root → 상대 경로, `GOMODCACHE` → `<gomodcache>`,
    `GOPATH` → `<gopath>`, `TMPDIR`·`os.TempDir()` → `<tmp>`, `HOME` → `<home>`, 그 밖의 절대
    경로 → `<abs>/<마지막 요소>`. 접두사마다 원래 값과 symlink를 푼 값을 모두 찾는다(macOS
-   `/var/folders/…` = `/private/var/folders/…`).
-2. **비밀값 redaction**(긴 값부터, 정확 일치): `token_env`·`command.secret_env` 값, sops로
-   복호화한 env 입력 값, 이름이 `*TOKEN*`·`*SECRET*`·`*PASSWORD*`·`*KEY*`인 변수 값만 가린다.
-   일반 `env_file` 값(`DEBUG=1`, `APP_NAME=…`)은 대상이 아니다. 8바이트 미만 값은 가리지 않고
-   `check`·preview가 "secret shorter than 8 bytes is not masked"로 경고한다. GitLab masked
-   variable의 최소 8자와 같은 하한이며, 짧은 값은 평범한 텍스트와 겹쳐 머신마다 출력과
-   fingerprint를 바꾸기 때문이다.
-3. **패턴 redaction**: bearer 토큰, private key 블록, `password=` 형태.
+   `/var/folders/…` = `/private/var/folders/…`). **절대 경로**는 토큰 경계(텍스트 시작, 공백,
+   `"` `'` `(` `[` `,` `=` 뒤)에서 `/`(바로 뒤가 `/`가 아님) 또는 드라이브 문자(`C:\`·`C:/`)로
+   시작하는 문자열이다. `scheme://`를 담은 토큰은 URL이라 경로가 아니며 2단계만 받는다.
+   `[redacted]`는 경로 치환이 바꾸지 않는다.
 4. **정규화**: 7자 이상 16진수 → `<hex>`, 10진수 → `<n>`, 연속 공백 → 하나, 앞뒤 공백 제거,
    512바이트로 자르기. `[redacted]`와 placeholder는 그대로 둔다.
 
-경로가 먼저인 이유: 접두사는 비밀이 아닌 설정·환경 값이라 redaction이 경로 일부를 바꿔 root
-일치를 깨지 않게 한다. redaction이 정규화보다 먼저인 이유: `<n>`·`<hex>`로 바뀐 비밀값은 정확
-일치로 찾을 수 없고 해시 입력에 남는다.
+순서의 이유: [보안과 개인정보](76-issue-tracker-design.md#보안과-개인정보).
 
 96비트(24 hex)는 label 길이 제한 안에 들어가면서 한 프로젝트의 문제 수에서 충돌을 무시할 수 있다.
 `v1`은 규칙 버전이다. 정규화를 바꾸면 `v2`로 올리고 이전 이슈와 자동으로 합치지 않는다.

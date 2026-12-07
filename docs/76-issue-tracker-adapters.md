@@ -12,7 +12,7 @@ dedupe 엔진(조회 → 생성·댓글·재오픈 결정)은 공통 코드 하�
 | `check` | 없음 | `principal`(선택), `find_states: all`, `find_consistency` | 예 |
 | `find` | fingerprint, label | 모든 상태(닫힘·보관 포함)의 항목 0개 이상 | 예 |
 | `create` | 제목, 본문, labels, fingerprint, 멱등 키 | 항목 1개 | 예 |
-| `comment` | id, 본문 | 항목 1개 | `on_open: comment`일 때 |
+| `comment` | id, 본문 | 항목 1개 | `on_open: comment` 또는 `on_closed: reopen`일 때 |
 | `reopen` | id | 항목 1개 | `on_closed: reopen`일 때 |
 | `status` | id | 항목 1개 | 상태 읽기에 |
 
