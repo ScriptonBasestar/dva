@@ -7,7 +7,7 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 
 | 시점 | 실행 | 보장 범위 |
 |---|---|---|
-| 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | 변경 영향 범위의 정적 검사. |
+| 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | `dev`가 선언한 정적 검사에는 저장소 전체 형식·vet 검사도 포함된다. |
 | 로컬 커밋 | `commit`, T1 커밋 무결성과 [메시지 훅](../.githooks/commit-msg) | 메시지 검사는 훅이 설정된 곳에서 실행한다. staged 테스트가 필요한 수동 경로는 아래의 `dva ci commit`이다. |
 | 작업 브랜치 push | T2 정적 피드백, `dva ci dev` | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. `dva ci affected`의 변경·역의존 테스트는 별도 실행 경로다. |
 | 원격 push·PR·merge queue | [호스팅 CI](../.github/workflows/ci.yml) | 불변 후보의 native 검사 결과를 발급한다. 필수 상태 검사 적용 여부는 원격 보호 규칙에서 확인한다. |
