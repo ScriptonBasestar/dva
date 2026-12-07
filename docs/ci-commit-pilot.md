@@ -2,20 +2,23 @@
 
 ## 이벤트와 실행 경계
 
-공통 [이벤트 계약](ci-lifecycle.md)을 DVA 자체 저장소에 적용한다.
-포트폴리오의 T1/T2 규칙은 유지하며 모든 이벤트에서 같은 전체 검사를 반복하지 않는다.
+공통 단계와 증거 기준은 ce-agent-kit의 `quality.verification-workflow`가 소유한다.
+DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 각 이벤트의 실행 범위를 정한다.
 
 | 시점 | 실행 | 보장 범위 |
 |---|---|---|
-| 편집 중 | 필요한 좁은 native 검사 또는 `dev`(정적 검사만, 테스트 없음) | 작업 중 입력의 피드백 |
-| commit | T1 무결성·형식·구문 검사; 필요하면 `dva ci commit` | 아래 staged fast 검사. 자동 hook과 별도로 호출 |
-| task branch push | `DVA_BASE=<source-ref> dva ci affected` | 변경·역방향 의존 테스트(T2) |
-| 전체 core 확인 | `dva ci core` | 이전 commit 프로필의 전체 core 검사 |
-| 통합 직전 | 독립 리뷰; 필수 `full` 게이트(`dva ci full`, long run: agents do not run; idle/CI/user only)는 idle·CI·사용자 실행 영수증으로 충족 | 기존 full 필수 범위, 미실행이면 "not verified (long run, deferred to idle/CI)", 보드 판정은 CE 소유 |
-| 전체 fresh | `dva ci audit` (long run: agents do not run; idle/CI/user only) | full과 같은 범위, 결과 재사용 우회 |
+| 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | 변경 영향 범위의 정적 검사. |
+| 로컬 커밋 | `commit`, T1 커밋 무결성과 [메시지 훅](../.githooks/commit-msg) | 메시지 검사는 훅이 설정된 곳에서 실행한다. staged 테스트가 필요한 수동 경로는 아래의 `dva ci commit`이다. |
+| 작업 브랜치 push | T2 정적 피드백, `dva ci dev` | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. `dva ci affected`의 변경·역의존 테스트는 별도 실행 경로다. |
+| 원격 push·PR·merge queue | [호스팅 CI](../.github/workflows/ci.yml) | 불변 후보의 native 검사 결과를 발급한다. 필수 상태 검사 적용 여부는 원격 보호 규칙에서 확인한다. |
+| 작업 브랜치에서 `develop`로 통합 | `integrate`, CE `run-finish` → [대상 readiness](../.ce/readiness/check) | 대상 커밋이 선언한 게이트와 후보에 유효한 통합 증거를 사용한다. 전체 검사는 별도 실행 경로다. |
+| 릴리스 브랜치로 승격 | `promote`, CE 승격 경로 | 대상이 요구한 검사·승인 증거를 후보에 연결한다. |
+| 공개 릴리스 대상 확인 | `deploy`, [수동 공개 릴리스 런북](52-manual-release-runbook.md) | 승인된 커밋의 산출물과 macOS 실행 근거를 확인한다. 게시 권한은 런북의 별도 승인으로 관리한다. |
 
-`make ci`는 `dva ci commit`으로 위임하는 호환 별칭이다. 과거의 전체 core 범위가
-필요하면 `dva ci core` 또는 `dva ci full`을 선택한다.
+`make ci`는 `dva ci commit`으로 위임하는 호환 별칭이다. 전체 core 범위는
+`dva ci core`, 전체 검증은 `dva ci full`, 같은 전체 범위의 fresh 실행은 `dva ci audit`을 사용한다.
+개발 장비 에이전트의 검사는 정적·컴파일 범위로 제한한다. 테스트 실행 결과가 없으면
+해당 검사는 미검증으로 기록한다.
 
 ## staged 입력 계약
 
