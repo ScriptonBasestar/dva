@@ -10,8 +10,6 @@ created: 2026-12-07
 
 ## Summary
 
-## Summary
-
 `ci.profiles.<name>.kind` picks the budget defaults a profile inherits, and a
 standard profile name (dev, unit, integration, test, e2e, full; audit implies
 full) implies the kind when none is declared. Nothing showed which kind a
