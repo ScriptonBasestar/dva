@@ -39,16 +39,19 @@ runner 에서 코드 변경 없이 실패한다. 이 카드는 기록이며 아�
 
 ## 근본 해결 방향
 
-- signal 사례는 timeout 과 무관한 동작이므로 timeout 을 시험 시간보다 충분히 길게 두어 경주를 없앤다.
+- signal 사례는 timeout 을 검사하지 않는다. `--execution-timeout` 은 필수 인자라 남기되, 판정에 관여하지 않는
+  안전망으로만 충분히 길게 두어 경주 자체를 없앤다(확률을 바꾸는 완화가 아니다).
 - grandchild 사례는 timeout 만료 시점을 시험이 통제해야 한다. resource 실행의 timeout 타이머를 주입 가능하게
   하고(시계·타이머 seam), 시험은 PID 파일이 생긴 뒤에 만료를 일으킨다. 벽시계 sleep 으로 기다리지 않는다.
 - 수정 뒤 두 시험을 `-count` 반복과 `-race` 로 branch CI 에서 확인한다.
 
 ## Reproduction
 
-1. 
+1. 부하가 있는 Linux runner 에서 `internal/cli` 의 두 시험을 실행한다(관찰한 사례: run 47867427007 의
+   `config-env-platform (ubuntu-latest, 3.13.1)` job 의 Unit suite).
+2. 자식 셸의 시작과 첫 동작이 100ms·300ms 실행 timeout 보다 늦으면 실패한다. 같은 SHA 의 다른 run 은 통과한다.
 
 ## Expected vs Actual
 
-- Expected: 
-- Actual: 
+- Expected: signal 사례는 143 으로 끝나고, grandchild 사례는 timeout 뒤 PID 파일을 읽어 손자 정리를 확인한다.
+- Actual: signal 사례가 124(timeout)로 끝났고, grandchild 사례는 PID 파일이 없어(`no such file or directory`) 실패했다.

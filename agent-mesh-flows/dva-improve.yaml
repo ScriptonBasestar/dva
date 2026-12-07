@@ -99,8 +99,9 @@ steps:
       # instead and let the step failure carry the reason.
       dva_available: |
         if ! command -v dva >/dev/null 2>&1; then
-          echo "ERROR: DVA CLI not found. Install the latest GitHub Release (see docs/versions.md in the dva repository):" >&2
-          echo "  go install github.com/ScriptonBasestar/dva/cmd/dva@<latest Release tag>" >&2
+          echo "ERROR: DVA CLI not found. Install the latest GitHub Release (docs/versions.md in the dva repository):" >&2
+          echo '  version="$(curl -fsSLI -o /dev/null -w "%{url_effective}" https://github.com/ScriptonBasestar/dva/releases/latest)"' >&2
+          echo '  go install "github.com/ScriptonBasestar/dva/cmd/dva@${version##*/}"' >&2
           exit 1
         fi
         printf 'yes'
