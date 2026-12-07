@@ -40,7 +40,7 @@ ci:
 	})
 	ciPlan, ciLookup, ciProject, ciSubproject, ciFresh = true, false, "", "", false
 	var runErr error
-	data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, nil) })
+	data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, []string{"commit"}) })
 	if runErr != nil {
 		t.Fatal(runErr)
 	}
@@ -70,5 +70,54 @@ ci:
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			t.Fatalf("plan executed %s: %v", name, err)
 		}
+	}
+}
+
+func TestCIPlanWithoutProfileUsesDevDefault(t *testing.T) {
+	steps := "      steps:\n        - name: check\n          run: touch executed\n"
+	cases := []struct {
+		name, manifest, wantName, wantErr string
+	}{
+		{"dev declared", "ci:\n  profiles:\n    dev:\n      timeout: 1m\n" + steps + "    commit:\n" + steps, "dev", ""},
+		{"dev undeclared", "ci:\n  profiles:\n    commit:\n" + steps, "", `"dev" is not defined ("dev" is the default when no profile is named; name one of the declared profiles: commit)`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte(tc.manifest), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := config.Load(dir, config.ForCI())
+			if err != nil {
+				t.Fatal(err)
+			}
+			withEnvPolicyGlobals(t, c, true)
+			t.Setenv(ciSupervisorEnv, "invalid-for-execution")
+			oldPlan, oldLookup, oldProject, oldSubproject, oldFresh := ciPlan, ciLookup, ciProject, ciSubproject, ciFresh
+			t.Cleanup(func() {
+				ciPlan, ciLookup, ciProject, ciSubproject, ciFresh = oldPlan, oldLookup, oldProject, oldSubproject, oldFresh
+			})
+			ciPlan, ciLookup, ciProject, ciSubproject, ciFresh = true, false, "", "", false
+			var runErr error
+			data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, nil) })
+			if tc.wantErr != "" {
+				if runErr == nil || !strings.Contains(runErr.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", runErr, tc.wantErr)
+				}
+				return
+			}
+			if runErr != nil {
+				t.Fatal(runErr)
+			}
+			var plan struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal([]byte(data), &plan); err != nil || plan.Name != tc.wantName {
+				t.Fatalf("plan name = %q (%v), want %q: %s", plan.Name, err, tc.wantName, data)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "executed")); !os.IsNotExist(err) {
+				t.Fatalf("plan executed a step: %v", err)
+			}
+		})
 	}
 }

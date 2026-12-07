@@ -29,7 +29,7 @@ func TestCIAdmissionModeManifestAndDryRun(t *testing.T) {
 	t.Cleanup(func() { ciProject = oldProject })
 	dryRun = true
 	var runErr error
-	payload := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, nil) })
+	payload := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, []string{"commit"}) })
 	if runErr != nil {
 		t.Fatal(runErr)
 	}

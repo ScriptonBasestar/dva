@@ -35,7 +35,7 @@ func TestCIDiscoveryAndDryRunDoNotExecute(t *testing.T) {
 	}
 	dryRun = true
 	var runErr error
-	data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, nil) })
+	data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, []string{"commit"}) })
 	if runErr != nil {
 		t.Fatal(runErr)
 	}
@@ -73,7 +73,7 @@ func TestCIManifestAndDryRunExposeLocks(t *testing.T) {
 	t.Cleanup(func() { ciProject = oldProject })
 	dryRun = true
 	var runErr error
-	data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, nil) })
+	data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, []string{"commit"}) })
 	if runErr != nil {
 		t.Fatal(runErr)
 	}
@@ -159,7 +159,7 @@ func TestCIChildDryRunUsesOwningWorkerEnvironment(t *testing.T) {
 	t.Cleanup(func() { ciProject = oldProject })
 	ciProject, dryRun = "child", true
 	var runErr error
-	data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, nil) })
+	data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, []string{"commit"}) })
 	if runErr != nil {
 		t.Fatal(runErr)
 	}
@@ -261,7 +261,7 @@ func TestCIProjectAndDirectChildShareRoot(t *testing.T) {
 			t.Cleanup(func() { ciProject = oldProject })
 			output.ResetStdoutDocument()
 			var runErr error
-			data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, nil) })
+			data := captureStdout(t, func() { runErr = ciCmd.RunE(ciCmd, []string{"commit"}) })
 			if !errors.Is(runErr, cirun.ErrBusy) {
 				t.Fatalf("RunE() error = %v, want busy", runErr)
 			}
