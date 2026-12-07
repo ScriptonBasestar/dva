@@ -11,7 +11,7 @@ var (
 	// cards.  A todo card naming a test that already exists proves no proposed
 	// change. The optional leading ! is captured so an absence assertion is not
 	// mistaken for a positive proof that the proposed test already exists.
-	grepTestNameRe = regexp.MustCompile(`(?:^|[;&|])\s*(!\s*)?(?:command\s+(?:-p\s+)?)?(?:/usr/bin/)?grep(?:\s+-[A-Za-z0-9_-]+)*\s+['"]?func\s+(Test[A-Za-z0-9_]+)\(['"]?\s+([^\s;|&]+)`)
+	grepTestNameRe = regexp.MustCompile(`(?:^|[;&|])\s*(!\s*)?(?:command\s+(?:-p\s+)?(?:--\s+)?)?(?:/usr/bin/)?grep(?:\s+-[A-Za-z0-9_-]+)*\s+['"]?func\s+(Test[A-Za-z0-9_]+)\(['"]?\s+([^\s;|&]+)`)
 )
 
 var bareSuiteTargets = map[string]struct{}{
@@ -131,11 +131,23 @@ func isCommandPosition(tokens []bindingShellToken, i int) bool {
 		if tokens[j].text == "-p" && j > 0 && !tokens[j-1].op && tokens[j-1].text == "command" {
 			continue // command -p grep: -p selects the default PATH, the operand still runs
 		}
+		if tokens[j].text == "--" && j > 0 && !tokens[j-1].op && isCommandOptionsEnd(tokens, j-1) {
+			continue // command [-p] -- grep: -- ends command's options, the operand still runs
+		}
 		if tokens[j].text != "!" && !isShellAssignment(tokens[j].text) && !isCommandPrefix(tokens[j].text) {
 			return false
 		}
 	}
 	return true
+}
+
+// isCommandOptionsEnd reports whether tokens[i] is `command` or the `-p` of
+// `command -p`, so a following `--` ends command's own options.
+func isCommandOptionsEnd(tokens []bindingShellToken, i int) bool {
+	if tokens[i].text == "command" {
+		return true
+	}
+	return tokens[i].text == "-p" && i > 0 && !tokens[i-1].op && tokens[i-1].text == "command"
 }
 
 func bindingCommandName(word string) string {

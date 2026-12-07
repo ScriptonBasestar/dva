@@ -13,6 +13,8 @@ func TestBindingPortabilityRejectsGrepDashL(t *testing.T) {
 		"! /usr/bin/find tasks/done -name '*.md' | /usr/bin/xargs -r /usr/bin/grep -L '^quality-review:' | /usr/bin/grep -q .",
 		"command grep -rq -L 'needle' docs",
 		"command -p grep -L needle docs",
+		"command -- grep -L needle docs",
+		"command -p -- grep -L needle docs",
 	} {
 		res := portabilityFixture(t, "- [ ] absence | verify: `"+binding+"`\n")
 		if res.OK || res.InvertedGrepBindings != 1 || !containsAny(res.PortabilityDetail, "bsd and gnu", "grep -l") {
@@ -61,6 +63,8 @@ func TestBindingVacuityRejectsAlreadyMatchingTestNameViaCommandBuiltin(t *testin
 	for _, binding := range []string{
 		"command grep -rq 'func TestSameStringSet(' pkg",
 		"command -p grep -rq 'func TestSameStringSet(' pkg",
+		"command -- grep -rq 'func TestSameStringSet(' pkg",
+		"command -p -- grep -rq 'func TestSameStringSet(' pkg",
 	} {
 		res := portabilityFixture(t, "- [ ] future test | verify: `"+binding+"`\n")
 		if res.OK || res.ExistingTodoTestNames != 1 || !containsAny(res.PortabilityDetail, "already-declared test testsamestringset") {
