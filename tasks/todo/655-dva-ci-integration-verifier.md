@@ -24,13 +24,21 @@ and stores a v3 record with `ce task gate-evidence`. `check` re-queries GitHub,
 builds the expectation from the target's `.ce/readiness/ci-evidence.json`, and
 lets `ce validate gate-evidence` compare. Both refuse when the source does not
 descend from the target, or when the candidate changes a path in the policy's
-`protectedPaths`: `.ce/`, `.github/`, the lint, release and gz-git configs, every
-name GNU make reads (`GNUmakefile`, `makefile`, `Makefile`), the `scripts/` files
-`ci.yml` runs, and each `tools/` directory that `ci.yml` or its make targets run
-(with `tools/internal/` and the verifier itself). Paths are compared after Unicode
-simple case folding, so a case variant is refused too; entries are restricted to
-`[A-Za-z0-9._/-]`, which makes folding also cover NFC. Such units still integrate
-by review. Neither runs a test or a CI job.
+`protectedPaths`: `.ce/`, `.github/`, the lint, release, gz-git and mise configs,
+every name GNU make reads (`GNUmakefile`, `makefile`, `Makefile`), `go.mod`,
+`go.sum`, `go.work`, `go.work.sum`, the `scripts/` files `ci.yml` runs, and each
+`tools/` directory that `ci.yml` or its make targets run (with `tools/internal/`
+and the verifier itself). Paths are compared after Unicode simple case folding, so
+a case variant is refused too; entries are restricted to `[A-Za-z0-9._/-]`, which
+makes folding also cover NFC. Such units still integrate by review. Neither runs a
+test or a CI job.
+
+The protected paths are defence in depth over check definitions and build
+resolution, not a proof that checks are unchanged. Gate tools also import product
+packages (for example `internal/config`), so the CI route attests only that the
+required CI passed on the exact candidate. Whether a candidate weakened a check
+through shared code is for independent review or a human full run to judge, as
+ce-agent-kit `docs/10-ce-cli/48-trunk-authorization.md` "확대된 후보" describes.
 
 The board's `policy:integrate-after-review-pass` still requires a review PASS
 before the autonomous loop integrates; changing it is a user decision and is
