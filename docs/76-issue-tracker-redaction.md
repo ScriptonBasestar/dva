@@ -20,9 +20,9 @@ fingerprint의 signature 입력으로 쓰지만 해시만 나가고, 원문은 �
 |---|---|---|
 | `project_key`, `fingerprint`, `label`(`dva-fp-…`), marker 줄 | 식별 필드 | 모든 요청에 항상 채운다 |
 | `source`, `scope`, `subject` | [fingerprint 표](76-issue-tracker-config.md#fingerprint)의 값: 프로필·subproject, 단계 이름·`(profile)`, validate `category`, doctor 검사 `name` | 제목·본문 |
-| 단계 `status`, 종료 코드 | status 열거값, 정수 | 제목·본문 |
+| `status`, 종료 코드 | source별 열거값: `ci`는 단계 `status`, `validate`는 심각도 `error`·`warning`, `doctor`는 검사 결과 `failed`. 종료 코드는 `ci`만, 정수 | 제목·본문 |
 | commit SHA·dirty | attestation이 있을 때만, 16진수·bool | 본문·댓글 |
-| run ID, CI 실행 URL | DVA run ID, 외부 CI가 표준 변수로 준 실행 URL(GitHub `…/actions/runs/<id>`, GitLab `CI_JOB_URL`) | 본문·댓글 |
+| run ID, CI 실행 URL | run ID, 외부 CI가 표준 변수로 준 실행 URL(GitHub `…/actions/runs/<id>`, GitLab `CI_JOB_URL`) | 본문·댓글 |
 | 발생 시각, DVA 버전 | RFC 3339, 빌드 버전 | 본문·댓글 |
 | labels | `tracker.labels`·이벤트 `labels`(검증된 label 규칙) | 생성 |
 | 프로토콜 필드 | `protocol`, `operation`, `id`, `idempotency_key`, 이전 항목 `url` | 요청 |
@@ -40,9 +40,9 @@ fingerprint의 signature 입력으로 쓰지만 해시만 나가고, 원문은 �
 
 발췌마다 순서는 redaction(전체 텍스트에 [심층 방어](#심층-방어) 가림과 I2·I3) → 자르기·크기
 제한 → 남은 비밀값 검사다. 자르기 전에 가리므로 자른 경계가 비밀값 가운데에 떨어져도 조각이
-드러나지 않는다. 검사가 8바이트 이상인 알려진 비밀값(여러 줄 값이면 8바이트 이상인 줄)을
-하나라도 찾으면 그 발췌 전체를 빼고 그 자리에 `excerpt withheld`만 남긴다. 문제 줄만 빼거나
-일부만 보내지 않는다. 검사가 끝나지 못해도(시간 초과, 내부 오류) 같다.
+드러나지 않는다. 검사가 8바이트 이상인 알려진 비밀값(여러 줄 값이면 8바이트 이상인 줄)이나
+알려진 경로·사용자 이름을 하나라도 찾으면 그 발췌 전체를 빼고 그 자리에 `excerpt withheld`만
+남긴다. 문제 줄만 빼거나 일부만 보내지 않는다. 검사가 끝나지 못해도 같다.
 
 ## 입력 목록
 
@@ -61,32 +61,32 @@ fingerprint의 signature 입력으로 쓰지만 해시만 나가고, 원문은 �
 
 **알려진 경로**는 설정 root, `GOMODCACHE`, `GOPATH`, 임시 디렉터리(`TMPDIR`·`os.TempDir()`),
 홈 디렉터리(`os.UserHomeDir()`, Windows `USERPROFILE` 포함)다. 각각 원래 값과 symlink를 푼 값
-(macOS `/var/folders/…` = `/private/var/folders/…`)을 모두 쓴다.
+(macOS `/var/folders/…` = `/private/var/folders/…`)을 모두 쓴다. **사용자 이름**은 홈 디렉터리의
+마지막 요소이며 경로 요소(앞뒤가 구분자 또는 끝)로 나타날 때만 찾는다.
 
 ## 불변식
 
 - **I1 허용 필드만 나감**: 호스트 밖으로는 허용 필드만 나가고, 자유 텍스트는 fail closed인 발췌
   경로로만 나간다. 나간 발췌는 남은 비밀값 검사를 통과한 전체이거나 `excerpt withheld`이며, 그
   중간은 없다. signature 원문은 나가지 않고 fingerprint 해시 입력으로만 쓴다.
-- **I2 알려진 경로 부재**: 알려진 경로의 원래 바이트는 발췌와 signature에 남지 않는다. `file://`
-  URI, 플래그에 붙은 경로(`-L/…`), `:`·`;`로 구분한 목록, 따옴표 안도 같다. 알려진 경로는 정확한
-  값이므로, 경로 요소 경계(구분자 또는 끝)에서 끝나는 모든 출현을 긴 값부터 바꾼다: root → 상대
-  경로, 나머지 → `<gomodcache>`·`<gopath>`·`<tmp>`·`<home>`. I3에 따라 가린 구간과 겹친 부분만
-  예외다. 바이트가 바뀐 인코딩 형태는 심층 방어다.
+- **I2 알려진 경로 부재**: 발췌와 signature에서 경로 요소 경계(구분자 또는 끝)에서 끝나는 알려진
+  경로의 원래 바이트 출현(`file://` URI, `-L/…`, `:`·`;` 목록, 따옴표 안 포함)을 긴 값부터 바꾼다:
+  root → 상대 경로, 나머지 → `<gomodcache>`·`<gopath>`·`<tmp>`·`<home>`. I3에 따라 가린 구간과
+  겹친 부분만 예외다. 치환 뒤 검사가 알려진 경로나 사용자 이름을 찾으면 그 발췌는 통째로 빠진다.
+  그래서 나간 발췌에는 검사가 찾는 형태의 알려진 경로·사용자 이름이 없다.
 - **I3 가림 우선**: 비밀값 가림이 경로 치환보다 먼저이며, 경로 치환은 가린 구간 안을 바꾸지
   않는다. 가림 결과는 상수 `[redacted]`라 비밀값이 머신마다 달라도 fingerprint가 같다.
   `[redacted]`와 placeholder는 이후 어떤 단계도 다시 바꾸지 않는다.
 - **I4 심층 방어는 보장이 아니다**: 아래 심층 방어의 가림과 검사는 발췌를 쓸모 있게 남기고 놓친
   값을 막는 장치다. I1은 이들의 범위에 기대지 않는다.
 
-**보장이 아닌 것**: 알려지지 않은 절대 경로를 `<abs>/<마지막 요소>`로 바꾸는 것은 경계 기반
-best-effort다. 경계를 잘못 읽은 입력은 사용자 이름을 남길 수 있다. 알려진 경로는 I2로 보장되므로
-사용자 홈 아래 경로는 이 한계에 걸리지 않는다.
+**보장이 아닌 것**: 알려지지 않은 절대 경로의 `<abs>/<마지막 요소>` 치환은 경계 기반
+best-effort다. 검사가 디코딩하지 못하는 형태로 남은 알려진 경로·사용자 이름도 I2 밖이다.
 
 ## 심층 방어
 
 아래 목록은 완전성 주장이 아니다. 범위는 TASK-647 corpus와 property·fuzz 테스트가 검증하며 이
-명세가 보장하지 않는다. 놓친 변환은 발견하면 목록과 corpus에 더한다.
+명세가 보장하지 않는다.
 
 - **정확 값 가림**: 알려진 비밀값과 각 줄을 `[redacted]`로 바꾼다.
 - **인코딩 변형 가림**: 알려진 비밀값마다 아래 표준 인코딩 결과를 함께 가린다(GitHub Actions가
@@ -97,24 +97,22 @@ best-effort다. 경계를 잘못 읽은 입력은 사용자 이름을 남길 수
   - base64: 표준과 URL-safe, padding 있음과 없음. 두 alphabet 모두 끝을 자른 shift 0·1·2 변형:
     값 앞에 0·1·2바이트를 붙여 인코딩한 뒤, 접두사가 걸친 앞 문자(shift 1은 2자, shift 2는
     3자)와 끝의 불완전 문자·padding을 잘라 낸다. `base64(user:password)`(HTTP Basic, Docker
-    `auth`)처럼 앞뒤에 데이터가 붙어 인코딩된 값을 잡는다(actions/runner `Base64StringEscapeShift1`·
-    `Shift2`에서 착안). 8바이트 하한은 잘라 낸 변형에 적용한다.
+    `auth`)처럼 앞뒤에 데이터가 붙어 인코딩된 값을 잡는다. 8바이트 하한은 잘라 낸 변형에 적용한다.
 - **경로의 인코딩 형태**: 알려진 경로의 Go `%q`·JSON escape·percent-encoding 형태와 Windows
   경로의 `/` 표기(`file:///C:/Users/John%20Smith/…`)도 I2와 같은 placeholder로 바꾼다.
 - **패턴 가림**: bearer 토큰, `Authorization: Basic <token>`, private key 블록, `password=` 형태,
   URL의 userinfo·query 값.
 - **남은 비밀값 검사**: 가림과 코드를 공유하지 않는 별도 구현이다. 발췌 원문과, base64(표준·
   URL-safe, 모든 정렬)·percent·JSON·`%q` escape로 보이는 구간을 디코딩한 결과(한 번 더 디코딩한
-  결과 포함)에서 알려진 비밀값을 찾는다. 한쪽의 누락을 다른 쪽이 잡게 한다.
+  결과 포함)에서 알려진 비밀값과, I2와 같은 경계 규칙으로 알려진 경로·사용자 이름을 찾는다.
 
 ## 방식과 이유
 
 - **허용 목록과 fail closed**: 인코딩 변형을 열거해 "비밀값이 나타나지 않는다"를 약속하면 입력
   공간이 열려 있어 반례가 끝나지 않는다. 그래서 보장은 무엇이 나가는지(허용 필드)와 의심스러운
   발췌를 통째로 빼는 규칙으로 좁히고, 열거는 심층 방어로 둔다. 원문이 필요한 사람만 발췌를 켠다.
-- **정확 값 일치와 상수 치환**: 비밀값·알려진 경로는 모두 이 실행이 아는 값이다. 정규식으로
-  모양을 추측하지 않고 값을 찾는다. 바이트가 그대로 남는 문맥(URL 안, 구분 목록, 따옴표)은 원래
-  값으로 찾고, 바이트가 바뀌는 문맥은 심층 방어의 변형으로 찾는다.
+- **정확 값 일치와 상수 치환**: 비밀값·알려진 경로는 모두 이 실행이 아는 값이다. 바이트가 그대로 남는
+  문맥(URL 안, 구분 목록, 따옴표)은 원래 값으로 찾고, 바이트가 바뀌는 문맥은 심층 방어의 변형으로 찾는다.
 - **비밀값이 먼저**: 다른 변환이 비밀값 일부를 먼저 바꾸면 정확 일치가 깨지고 나머지가 샌다.
   `/`를 담은 base64 키나 webhook URL은 경로로 읽힐 수 있다.
 - **root와 겹침**: 값으로 가리는 대상이 위 목록뿐이라 일반 `env_file` 값은 root 경로를 깨지
