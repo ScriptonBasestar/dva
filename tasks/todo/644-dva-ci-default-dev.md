@@ -10,8 +10,6 @@ created: 2026-12-07
 
 ## Summary
 
-## Summary
-
 A bare `dva ci` ran `commit`, while the portable CI contract and the
 ce-agent-kit verification policy name `dev` as the fast edit-loop profile an
 agent reaches for first. Make `dev` the default profile name for `dva ci`,
