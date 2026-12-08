@@ -33,50 +33,34 @@ push의 head와 PR·queue의 결합 결과는 서로 다른 입력이다. 같은
 한쪽을 제거하거나 성공으로 표시하지 않는다. task branch는 PR 없이 source로 직접
 전달할 수 있으므로 PR 존재를 가정해 push 검사를 생략하지 않는다.
 
-동시성 키는 이벤트 이름과 ref를 함께 사용한다. 같은 이벤트·ref의 이전 실행만 취소해
-새 push가 수동 실행이나 다른 입력의 검증을 취소하지 않게 한다. 부하 감소가 필요하면
-실제 보호 규칙·입력·검사 범위와 증거의 동등성을 확인한 별도 변경으로 처리한다.
+동시성 그룹에는 실행 하나와 대기 하나만 있고, 새 대기가 이전 대기를 대신한다(GitHub
+[concurrency](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)).
+2026-12-08부터(ISSUE-634) push와 수동 실행은 ref마다 한 그룹을 쓰고, PR·merge queue는
+이벤트와 ref로 따로 묶는다.
 
-2026-11-16 기존 인증으로 master의 적용 규칙을 읽기 전용 조회했다.
-API 관찰 원문을 보존한다.
+| 실행 | 돌던 실행 | 결과 |
+|---|---|---|
+| develop·master push | 끝까지 둔다 | 그동안 온 push는 가장 최근 하나만 대기한다. 그 SHA가 앞 commit을 모두 포함하므로 합친 상태로 한 번 더 돈다 |
+| `workflow_dispatch` | 같은 ref의 실행을 취소한다 | 강제 실행은 기존 실행을 멈추고 새로 돈다. develop·master push는 돌던 수동 실행을 취소하지 않고, 대기 중인 수동 실행은 더 최신 SHA를 담은 push가 대신한다 |
+| `dev/**` push | 같은 ref의 실행을 취소한다 | 작업 브랜치는 최신 head만 의미가 있다 |
+| PR·merge queue | 같은 이벤트·ref의 실행을 취소한다 | 결합 입력이 달라 push·수동 실행과 섞지 않는다 |
 
-- `GET /repos/ScriptonBasestar/dva/rules/branches/master`와
-  `GET /repos/ScriptonBasestar/dva/rulesets/25476604`에서 active `require-ci`
-  ruleset의 required contexts `lint`, `test`, `commit-subjects`를 확인했다.
-  대상은 `~DEFAULT_BRANCH`, strict 정책은 false이고 bypass 설정도 있다.
-  이는 모든 쓰기 경로의 강제 차단이나 최신 target 결합 검증 보장이 아니다.
-- GraphQL `repository.mergeQueue(branch: "master")`는 null이다. 현재 조회상
-  master queue 객체가 없으며 실제 merge_group 실행 성공은 아직 관찰하지 않았다.
-- 별도 `GET /repos/ScriptonBasestar/dva/branches/master/protection`은 HTTP 403이다.
-  legacy branch protection 전체 설정은 여전히 미확인이다.
+develop의 중간 SHA는 자체 develop 실행 없이 지나갈 수 있다. 통합은 fast-forward라 각 SHA는
+작업 브랜치 push에서 이미 검사됐고, 합친 결과는 마지막 실행이 검사한다. 같은 SHA를
+develop에서 다시 도는 중복은 남긴다. skip을 성공 증거로 쓰지 않으므로 건너뛰지 않고
+합쳐서 줄인다.
 
-이는 측정 시점의 관찰이며 향후 설정을 보장하지 않는다. 권한·보호 규칙·queue를
-변경하지 않았다. job 이름을 유지하고 skip을 성공 증거로 대신하지 않는다.
+## CI 성공 판정
 
-2026-12-06 `require-ci`의 대상에 develop을 더하고 bypass를 없앴다(TASK-641).
-에이전트 인증은 ruleset 쓰기에서 HTTP 403이라 저장소 관리 권한이 있는 사용자가
-적용했고, 적용 뒤 기존 인증으로 읽기 전용 조회했다.
-
-- `GET /repos/ScriptonBasestar/dva/rulesets/25476604`에서 대상은
-  `~DEFAULT_BRANCH`와 `refs/heads/develop`, bypass 목록은 비어 있다. required
-  contexts `lint`, `test`, `commit-subjects`와 strict false는 그대로다.
-  `updated_at`은 2026-12-06T16:07:35+09:00이다.
-- `GET /repos/ScriptonBasestar/dva/rules/branches/develop`에 같은 ruleset의 세
-  검사가 적용된다.
-- 그래서 develop·master 직접 push는 push한 SHA에 세 검사가 성공해 있어야
-  받아들여진다. CE 통합은 fast-forward라 push한 SHA가 작업 브랜치 head와 같고,
-  `dev/**` push CI가 그 근거다. PR 병합은 PR head SHA에 붙은 검사를 본다.
-  master 대상 PR은 merge ref에서 돈 결과가 head SHA에 붙고, develop 대상 PR은
-  pull_request CI가 없어 push나 수동 실행으로 검사된 head만 통과한다.
-- strict가 false라 PR 병합에서는 최신 target과의 결합 검증을 보장하지 않는다.
-  fast-forward push는 target을 이미 포함한다. 긴급 우회는 ruleset을 바꾸는
-  기록된 조작으로만 한다.
-- 같은 날 사용자가 같은 ruleset에 `non_fast_forward`와 `deletion` 규칙을 더했다.
-  `updated_at` 2026-12-06T17:05:38+09:00 뒤 `rules/branches/develop`과
-  `rules/branches/master` 모두 이 ruleset의 `required_status_checks`,
-  `non_fast_forward`, `deletion`을 돌려준다. 그래서 검사가 초록인 SHA라도
-  force-push로 이력을 바꾸거나 브랜치를 지울 수 없다. CE 통합은 fast-forward라
-  이 두 규칙에 걸리지 않는다.
+`ci-ok` job이 이 workflow의 성공을 하나로 정한다. 모든 다른 job을 `needs`로 받고
+`if: always()`로 돌아, 하나라도 `success`가 아니면 실패한다. skip도 실패다. GitHub는
+skip된 필수 검사를 통과로 세므로 `!cancelled()`를 쓰지 않는다. 그래서 실행이 취소되면
+`ci-ok`도 실패한다. 결과만 읽어 몇 초에 끝나고, 가장 긴 `test`가 이미 필수라 통합 대기
+시간을 늘리지 않는다. CE 통합 증거는 이 job을 요구한다. 서버 `require-ci` ruleset은
+`lint`·`test`·`commit-subjects`만 요구해, 다른 job이 실패한 b39ac0a0이 리뷰 경로로
+develop에 들어갔다(ISSUE-634). ruleset의 required context를 `ci-ok`로 바꾸는 일은 저장소
+관리 권한이 필요하고, 실제 설정은 [필수 검사 ruleset 관찰](ci-required-checks.md)에 날짜와
+함께 기록한다.
 
 ## CE 통합 CI 증거
 
@@ -87,7 +71,7 @@ API 관찰 원문을 보존한다.
 
 - 생성: 작업 브랜치 push CI가 성공한 뒤 `go run ./tools/cievidence run --source-dir W
   --source-sha S --target-sha T`. S에 대한 `ci.yml` push run 중 가장 최근 것과 그 최신
-  attempt의 job을 GitHub API로 읽는다. 모든 job이 성공이고 `commit-subjects`·`lint`·`test`가
+  attempt의 job을 GitHub API로 읽는다. 모든 job이 성공이고 `ci-ok`·`commit-subjects`·`lint`·`test`가
   있을 때만 v3 기록을 만들어 `ce task gate-evidence`로 저장하고 `evidenceId`를 출력한다.
 - 검증: CE가 T의 고정 checkout에서 런처를 실행한다. 검증기는 T의
   `.ce/readiness/ci-evidence.json`과 GitHub 재조회로 기대값을 만들고

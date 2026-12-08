@@ -23,24 +23,26 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 		} `yaml:"on"`
 		Concurrency struct {
 			Group  string `yaml:"group"`
-			Cancel bool   `yaml:"cancel-in-progress"`
+			Cancel string `yaml:"cancel-in-progress"`
 		} `yaml:"concurrency"`
 		Jobs map[string]struct {
-			If             string `yaml:"if"`
-			TimeoutMinutes int    `yaml:"timeout-minutes"`
-			RunsOn         any    `yaml:"runs-on"`
+			If             string   `yaml:"if"`
+			Needs          []string `yaml:"needs"`
+			TimeoutMinutes int      `yaml:"timeout-minutes"`
+			RunsOn         any      `yaml:"runs-on"`
 			Strategy       struct {
 				FailFast bool                `yaml:"fail-fast"`
 				Matrix   map[string][]string `yaml:"matrix"`
 			} `yaml:"strategy"`
 			Steps []struct {
-				ContinueOnError bool           `yaml:"continue-on-error"`
-				TimeoutMinutes  int            `yaml:"timeout-minutes"`
-				Name            string         `yaml:"name"`
-				Uses            string         `yaml:"uses"`
-				Run             string         `yaml:"run"`
-				If              string         `yaml:"if"`
-				With            map[string]any `yaml:"with"`
+				ContinueOnError bool              `yaml:"continue-on-error"`
+				TimeoutMinutes  int               `yaml:"timeout-minutes"`
+				Name            string            `yaml:"name"`
+				Uses            string            `yaml:"uses"`
+				Run             string            `yaml:"run"`
+				If              string            `yaml:"if"`
+				With            map[string]any    `yaml:"with"`
+				Env             map[string]string `yaml:"env"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
@@ -55,7 +57,10 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 	if _, ok := workflow.On["workflow_dispatch"]; !ok {
 		t.Fatal("manual trigger missing")
 	}
-	if workflow.Concurrency.Group != "ci-${{ github.event_name }}-${{ github.ref }}" || !workflow.Concurrency.Cancel {
+	// push and manual runs share one group per ref; develop/master pushes keep
+	// the running check and coalesce, every other run cancels (ISSUE-634).
+	if workflow.Concurrency.Group != "${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('ci-ref-{0}', github.ref) || format('ci-{0}-{1}', github.event_name, github.ref) }}" ||
+		workflow.Concurrency.Cancel != "${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master')) }}" {
 		t.Fatalf("unexpected concurrency: %+v", workflow.Concurrency)
 	}
 	want := []string{"test", "commit-subjects", "lint", "config-env-platform", "goreleaser-snapshot"}
@@ -66,8 +71,19 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 		"config-env-platform": {"Unit suite", "Install cosign", "Install verified sops and age", "Verify the pinned toolchain resolves", "Integration Test"},
 		"goreleaser-snapshot": {"GoReleaser snapshot"},
 	}
-	if len(workflow.Jobs) != len(want) {
+	if len(workflow.Jobs) != len(want)+1 {
 		t.Fatalf("unexpected jobs: %+v", workflow.Jobs)
+	}
+	// ci-ok is the one required check: it needs every other job and must run
+	// (and fail) when one fails, is skipped or its run is cancelled, because
+	// GitHub counts a skipped required check as passing.
+	gate, ok := workflow.Jobs["ci-ok"]
+	if !ok || gate.If != "always()" || !reflect.DeepEqual(gate.Needs, want) || gate.RunsOn != "ubuntu-latest" ||
+		gate.TimeoutMinutes <= 0 || gate.TimeoutMinutes > 30 || len(gate.Steps) != 1 ||
+		gate.Steps[0].ContinueOnError || gate.Steps[0].If != "" ||
+		gate.Steps[0].Env["NEEDS"] != "${{ toJSON(needs) }}" ||
+		!strings.Contains(gate.Steps[0].Run, `jq -e 'length > 0 and all(.[]; .result == "success")'`) {
+		t.Fatalf("ci-ok must require every job to succeed: %+v", gate)
 	}
 	for _, name := range want {
 		job, ok := workflow.Jobs[name]

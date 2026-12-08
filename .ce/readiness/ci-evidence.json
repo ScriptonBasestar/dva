@@ -5,7 +5,7 @@
   "githubRepository": "ScriptonBasestar/dva",
   "workflow": ".github/workflows/ci.yml",
   "event": "push",
-  "requiredJobs": ["commit-subjects", "lint", "test"],
+  "requiredJobs": ["ci-ok", "commit-subjects", "lint", "test"],
   "protectedPaths": [
     ".ce/",
     ".github/",

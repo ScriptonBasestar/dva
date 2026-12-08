@@ -39,7 +39,7 @@
 - [native 단계의 조건부 선택](ci-step-conditions.md)
 - [기록된 단계 시간 순위](ci-history-recorded-ranking.md)
 - [CI 이벤트별 검사 계약](ci-lifecycle.md), [채택 계획과 현재 적용 상태](ci-lifecycle-adoption.md)
-- [원격 CI 이벤트와 입력](ci-event-routing.md), [Hosted CI 실행 예산](ci-hosted-budgets.md), [로컬 macOS 검증](ci-macos-local.md)
+- [원격 CI 이벤트와 입력](ci-event-routing.md), [필수 검사 ruleset 관찰](ci-required-checks.md), [Hosted CI 실행 예산](ci-hosted-budgets.md), [로컬 macOS 검증](ci-macos-local.md)
 - [DVA 자체 commit 검사 파일럿](ci-commit-pilot.md), [제한된 실측](ci-commit-measurements.md)
 - [테스트 격리·선택기 개선 후 실측](ci-commit-followup-measurements.md)
 - [일반 Go 변경·full lint 실측과 재사용 판정](ci-production-measurements.md)

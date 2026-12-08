@@ -1,4 +1,4 @@
-# size-limit: exempt, ceiling: 280 lines -- 16줄 초과를 없애는 reusable-workflow 분할이 CI 동작 리스크보다 크다 (DECISION-004). ceiling 도달 시 분할을 평가한다.
+# size-limit: exempt, ceiling: 300 lines -- reusable-workflow 분할은 필수 check 이름을 바꿔 ruleset·통합 검증과 어긋난다 (DECISION-004, 2026-12-08 평가). ceiling 도달 시 다시 평가한다.
 name: CI
 
 on:
@@ -13,9 +13,10 @@ on:
 permissions:
   contents: read
 
+# develop/master pushes coalesce; the rest cancel (docs/ci-event-routing.md 중복과 취소).
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('ci-ref-{0}', github.ref) || format('ci-{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master')) }}
 
 jobs:
   test:
@@ -269,3 +270,17 @@ jobs:
 
       - name: GoReleaser snapshot
         run: make release-check
+
+  # The one required check: every job succeeded (docs/ci-event-routing.md CI 성공 판정).
+  ci-ok:
+    if: always()
+    needs: [test, commit-subjects, lint, config-env-platform, goreleaser-snapshot]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          printf '%s' "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")' > /dev/null

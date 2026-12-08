@@ -44,3 +44,13 @@ CI를 나누는 작업을 열지 않는다.
 - 마커 두 줄은 이미 있다. 별도 분할 TASK는 없다.
 - ci.yml이 280을 넘는 날에 reusable-workflow 분할을 평가한다.
 - full-stack.yml이 320을 넘는 날에 예시 자체를 재검토한다.
+
+## 2026-12-08 ci.yml 분할 평가
+
+ISSUE-634의 `ci-ok` 집계 job과 동시성 식으로 ci.yml이 286줄이 되어 280을 넘었고, 위
+결과대로 reusable-workflow 분할을 평가했다. 호출된 workflow의 job은 check 이름이
+`<호출 job> / <job>`으로 바뀐다. 그러면 `require-ci` ruleset의 required context,
+`tools/cievidence`가 찾는 `commit-subjects`·`lint`·`test`, `tools/cilabels`의 job 검사가
+함께 바뀌어야 하고, 바뀌는 동안 통합 판정이 어긋난다. 새 job은 결과만 읽는 14줄이라
+분할 비용이 초과보다 크다. 그래서 분할하지 않고 ceiling을 300으로 올렸다. 300을 넘는
+날에 다시 평가한다.
