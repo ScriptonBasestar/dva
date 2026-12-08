@@ -3,7 +3,7 @@ id: ISSUE-633
 title: "Resource run tests race a short timeout against child startup"
 type: bug
 priority: P1
-status: todo
+status: done
 severity: medium
 ownership: local
 discovered-in: "branch CI run 47867427007 on b39ac0a0 (config-env-platform 3.13.1)"
@@ -72,3 +72,6 @@ runner 에서 코드 변경 없이 실패한다. ISSUE-634 의 선행 작업이�
 - 독립 리뷰가 timeout 사례에 남은 창을 짚었다. 부모가 약 1초 멈추면 `/bin/sleep 1` 이 먼저 정상 종료할 수
   있었다. 자식을 `/bin/sleep 60` 으로 바꿔 한도에서 죽이므로, 시간 비용 없이 그 창도 닫았다. 이 card 를
   닫는 head 의 CI 는 통합 검증이 다시 확인한다.
+- 이 card 를 archive 하자 2026-11-20 에 비운 `tasks/_archive/` 가 다시 생겨, 존재할 때 150장 이상을 요구하던
+  `TestArchiveFrontmatter_sweepsTheRealCorpus` 가 실패했다(run 47966165527). 다른 corpus 도달 floor 처럼 1장으로
+  낮췄다. 이 시험은 크기가 아니라 도달을 판정한다.

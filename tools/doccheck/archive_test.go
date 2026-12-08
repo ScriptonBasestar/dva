@@ -187,11 +187,11 @@ func TestArchiveFrontmatter_sweepsTheRealCorpus(t *testing.T) {
 	}
 	res := Check(CheckInput{Root: root, Inventory: inv})
 
-	// 201 archived cards on 2026-08-20, 0 carrying neither field (198 when TASK-206 was written; 8762d15
-	// archived two more). The floor is well under that:
-	// this test owns "the sweep still reaches the archive", not "the archive stopped shrinking".
-	if res.ArchiveCards < 150 {
-		t.Errorf("archive_cards=%d (from %d file(s) under %s), want at least 150 — the archive sweep no longer reaches the corpus",
+	// This test owns "the sweep still reaches the archive", not its size. The archive was cleared on
+	// 2026-11-20 and `ce task archive` starts it again one resolved card at a time, so the floor is
+	// one card, like the other corpus-reach floors.
+	if res.ArchiveCards < 1 {
+		t.Errorf("archive_cards=%d (from %d file(s) under %s), want at least 1 — the archive sweep no longer reaches the corpus",
 			res.ArchiveCards, res.ArchiveFilesSeen, archivePrefix)
 	}
 	if res.ArchiveMissing > 0 {
