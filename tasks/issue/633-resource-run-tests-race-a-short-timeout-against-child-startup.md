@@ -9,6 +9,9 @@ ownership: local
 discovered-in: "branch CI run 47867427007 on b39ac0a0 (config-env-platform 3.13.1)"
 discovered-at: 2026-12-08
 created: 2026-12-08
+resolution: fixed
+resolved-at: 2026-12-08T01:41:58Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary
@@ -58,6 +61,14 @@ runner 에서 코드 변경 없이 실패한다. ISSUE-634 의 선행 작업이�
 
 ## Completion Criteria
 
-- [ ] signal 사례의 timeout 이 판정에 관여하지 않는다 | verify: `/usr/bin/grep -q 'name: "signal", timeout: "1m"' internal/cli/resource_test.go`
-- [ ] 실행 timeout 의 만료 시점을 시험이 정한다 | verify: `/usr/bin/grep -q 'resourceExecutionContext(ctx, execution)' internal/cli/resource.go`
-- [ ] 두 시험이 branch CI 에서 통과한다 | verify: human — 수정 head 의 branch CI run 에서 `test`·`config-env-platform` 성공
+- [x] signal 사례의 timeout 이 판정에 관여하지 않는다 | verify: `/usr/bin/grep -q 'name: "signal", timeout: "1m"' internal/cli/resource_test.go`
+- [x] 실행 timeout 의 만료 시점을 시험이 정한다 | verify: `/usr/bin/grep -q 'resourceExecutionContext(ctx, execution)' internal/cli/resource.go`
+- [x] 두 시험이 branch CI 에서 통과한다 | verify: human — 수정 head 의 branch CI run 에서 `test`·`config-env-platform` 성공
+
+## 결과 (2026-12-08)
+
+- 수정 head `623c1fae` 의 branch CI run 47963446848 에서 여섯 job(`config-env-platform` 두 조합 포함)이
+  모두 성공했다. 로컬에서는 테스트를 실행하지 않았다(개발 호스트 정책).
+- 독립 리뷰가 timeout 사례에 남은 창을 짚었다. 부모가 약 1초 멈추면 `/bin/sleep 1` 이 먼저 정상 종료할 수
+  있었다. 자식을 `/bin/sleep 60` 으로 바꿔 한도에서 죽이므로, 시간 비용 없이 그 창도 닫았다. 이 card 를
+  닫는 head 의 CI 는 통합 검증이 다시 확인한다.

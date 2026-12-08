@@ -91,8 +91,9 @@ func TestResourceRunTimeoutAndSignal(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("native resource admission not available")
 	}
-	// The timeout case cannot finish inside its limit, so 124 does not depend on
-	// runner speed. The signal case never reaches its limit: the timeout is a
+	// The timeout child sleeps far past its limit and is killed there, so even a
+	// parent stalled for seconds sees the limit expire before the child could
+	// exit, and 124 does not depend on runner speed. The signal case never reaches its limit: the timeout is a
 	// required backstop only, long enough that startup on a loaded runner never
 	// races it.
 	for _, tc := range []struct {
@@ -101,7 +102,7 @@ func TestResourceRunTimeoutAndSignal(t *testing.T) {
 		args    []string
 		code    int
 	}{
-		{name: "timeout", timeout: "100ms", args: []string{"/bin/sleep", "1"}, code: 124},
+		{name: "timeout", timeout: "100ms", args: []string{"/bin/sleep", "60"}, code: 124},
 		{name: "signal", timeout: "1m", args: []string{"/bin/sh", "-c", "kill -TERM $$"}, code: 143},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
