@@ -91,13 +91,18 @@ func TestResourceRunTimeoutAndSignal(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("native resource admission not available")
 	}
+	// The timeout case cannot finish inside its limit, so 124 does not depend on
+	// runner speed. The signal case never reaches its limit: the timeout is a
+	// required backstop only, long enough that startup on a loaded runner never
+	// races it.
 	for _, tc := range []struct {
-		name string
-		args []string
-		code int
+		name    string
+		timeout string
+		args    []string
+		code    int
 	}{
-		{name: "timeout", args: []string{"/bin/sleep", "1"}, code: 124},
-		{name: "signal", args: []string{"/bin/sh", "-c", "kill -TERM $$"}, code: 143},
+		{name: "timeout", timeout: "100ms", args: []string{"/bin/sleep", "1"}, code: 124},
+		{name: "signal", timeout: "1m", args: []string{"/bin/sh", "-c", "kill -TERM $$"}, code: 143},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DVA_RESOURCE_SUPERVISED", "")
@@ -117,7 +122,7 @@ func TestResourceRunTimeoutAndSignal(t *testing.T) {
 			var out, stderr bytes.Buffer
 			cmd.SetOut(&out)
 			cmd.SetErr(&stderr)
-			cmd.SetArgs(append([]string{"run", "--policy", policy, "--class", "light", "--execution-timeout", "100ms", "--"}, tc.args...))
+			cmd.SetArgs(append([]string{"run", "--policy", policy, "--class", "light", "--execution-timeout", tc.timeout, "--"}, tc.args...))
 			err := cmd.Execute()
 			var child *resourceChildExit
 			if !errors.As(err, &child) || child.code != tc.code {

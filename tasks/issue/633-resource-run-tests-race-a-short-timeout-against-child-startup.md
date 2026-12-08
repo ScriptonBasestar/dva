@@ -14,7 +14,7 @@ created: 2026-12-08
 ## Summary
 
 `internal/cli` 의 resource 실행 시험 두 개가 짧은 실행 timeout 과 자식 프로세스 시작을 경주시켜, 부하가 있는
-runner 에서 코드 변경 없이 실패한다. 이 카드는 기록이며 아직 고치지 않는다.
+runner 에서 코드 변경 없이 실패한다. ISSUE-634 의 선행 작업이다(통합 판정이 모든 job 을 요구하기 전에 없앤다).
 
 ## 소유권 — 이 저장소
 
@@ -55,3 +55,9 @@ runner 에서 코드 변경 없이 실패한다. 이 카드는 기록이며 아�
 
 - Expected: signal 사례는 143 으로 끝나고, grandchild 사례는 timeout 뒤 PID 파일을 읽어 손자 정리를 확인한다.
 - Actual: signal 사례가 124(timeout)로 끝났고, grandchild 사례는 PID 파일이 없어(`no such file or directory`) 실패했다.
+
+## Completion Criteria
+
+- [ ] signal 사례의 timeout 이 판정에 관여하지 않는다 | verify: `/usr/bin/grep -q 'name: "signal", timeout: "1m"' internal/cli/resource_test.go`
+- [ ] 실행 timeout 의 만료 시점을 시험이 정한다 | verify: `/usr/bin/grep -q 'resourceExecutionContext(ctx, execution)' internal/cli/resource.go`
+- [ ] 두 시험이 branch CI 에서 통과한다 | verify: human — 수정 head 의 branch CI run 에서 `test`·`config-env-platform` 성공

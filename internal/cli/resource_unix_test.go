@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -37,10 +38,19 @@ func TestResourceTimeoutRecordedGrandchildGoneOrQuarantined(t *testing.T) {
 	}
 	defer null.Close()
 	pidPath := filepath.Join(dir, "pid")
+	// Expire the execution limit only once the child has recorded the
+	// grandchild PID, so the outcome never depends on how fast the child
+	// starts. --execution-timeout stays a backstop for a child that never
+	// writes it.
+	oldExec := resourceExecutionContext
+	resourceExecutionContext = func(parent context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+		return newExpireWhenFileWritten(parent, pidPath, limit)
+	}
+	t.Cleanup(func() { resourceExecutionContext = oldExec })
 	cmd := newResourceCommand()
 	cmd.SetOut(null)
 	cmd.SetErr(null)
-	cmd.SetArgs([]string{"run", "--policy", policy, "--class", "light", "--execution-timeout", "300ms", "--", "/bin/sh", "-c", `sleep 20 & printf '%s' "$!" > "$1"; wait`, "_", pidPath})
+	cmd.SetArgs([]string{"run", "--policy", policy, "--class", "light", "--execution-timeout", "1m", "--", "/bin/sh", "-c", `sleep 20 & printf '%s' "$!" > "$1"; wait`, "_", pidPath})
 	err = cmd.Execute()
 	var child *resourceChildExit
 	if !errors.As(err, &child) || child.code != 124 {
@@ -70,5 +80,62 @@ func TestResourceTimeoutRecordedGrandchildGoneOrQuarantined(t *testing.T) {
 	}
 	if len(claims) != 1 || claims[0].State != "quarantined" {
 		t.Fatalf("recorded grandchild PID %d may remain (probe %v) without quarantine: %+v", pid, probe, claims)
+	}
+}
+
+// expireWhenFileWritten is an execution context whose limit expires, with the
+// same context.DeadlineExceeded error as context.WithTimeout, once path holds
+// content. backstop still expires it if that never happens, and a done parent
+// ends it with the parent's error.
+type expireWhenFileWritten struct {
+	context.Context
+	done chan struct{}
+	stop chan struct{}
+	once sync.Once
+	err  error
+}
+
+func newExpireWhenFileWritten(parent context.Context, path string, backstop time.Duration) (context.Context, context.CancelFunc) {
+	c := &expireWhenFileWritten{Context: parent, done: make(chan struct{}), stop: make(chan struct{})}
+	go func() {
+		limit := time.NewTimer(backstop)
+		defer limit.Stop()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-parent.Done():
+				c.finish(parent.Err())
+				return
+			case <-c.stop:
+				c.finish(context.Canceled)
+				return
+			case <-limit.C:
+				c.finish(context.DeadlineExceeded)
+				return
+			case <-tick.C:
+				if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
+					c.finish(context.DeadlineExceeded)
+					return
+				}
+			}
+		}
+	}()
+	return c, func() { c.once.Do(func() { close(c.stop) }) }
+}
+
+func (c *expireWhenFileWritten) finish(err error) {
+	c.err = err
+	close(c.done)
+}
+
+func (c *expireWhenFileWritten) Done() <-chan struct{} { return c.done }
+
+func (c *expireWhenFileWritten) Err() error {
+	select {
+	case <-c.done:
+		return c.err
+	default:
+		return nil
 	}
 }

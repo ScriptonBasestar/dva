@@ -53,6 +53,11 @@ var resourceStateDirectory = resourceadmission.DefaultDirectory
 var resourceReportSync = func(f *os.File) error { return f.Sync() }
 var resourceReportClose = func(f *os.File) error { return f.Close() }
 
+// resourceExecutionContext bounds the child by --execution-timeout. Tests
+// replace it to decide when the limit expires instead of racing a wall clock
+// against child startup.
+var resourceExecutionContext = context.WithTimeout
+
 func newResourceCommand() *cobra.Command {
 	var policyPath, class, priority, waitLimit, executionLimit, reportPath string
 	var queueShare bool
@@ -160,7 +165,7 @@ func newResourceCommand() *cobra.Command {
 			return errors.Join(err, writeReport())
 		}
 		result.ClaimID = lease.ID()
-		execCtx, execCancel := context.WithTimeout(ctx, execution)
+		execCtx, execCancel := resourceExecutionContext(ctx, execution)
 		defer execCancel()
 		child := exec.Command(args[0], args[1:]...)
 		child.WaitDelay = time.Second
