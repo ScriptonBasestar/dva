@@ -53,7 +53,8 @@ GitHub 과 `ce` 는 설정대로 동작했으므로 외부에 올리지 않는�
 2. **실행 규칙**(GitHub `concurrency`: 그룹마다 실행 하나·대기 하나, 새 대기가 이전 대기를 대신한다)
    - develop·master push: 앞 실행을 끝까지 돌리고, 그동안 온 push 는 가장 최근 하나만 대기한다. 최근 SHA 는
      앞 commit 을 모두 포함하므로 합친 상태로 한 번 다시 돈다.
-   - `workflow_dispatch`: 같은 ref 의 기존 실행을 멈추고 새로 돈다. push 는 수동 실행을 취소하지 않는다.
+   - `workflow_dispatch`: 같은 ref 의 기존 실행을 멈추고 새로 돈다. develop·master push 는 돌던 수동 실행을
+     취소하지 않고, 대기 중인 수동 실행은 더 최신 SHA 를 담은 push 가 대신한다.
    - `dev/**` push: 최신 head 만 의미가 있으므로 지금처럼 앞 실행을 취소한다.
    - PR·merge queue: 입력이 달라([CI 이벤트 경로](../../docs/ci-event-routing.md) «중복과 취소») 별도 그룹을 둔다.
 3. **선행**: ISSUE-633 의 시험 경주를 먼저 없앤다. 그대로 두면 1 이 가끔 통합을 막는다.
@@ -81,7 +82,15 @@ skip 을 성공 증거로 쓰지 않는다는 문서 계약 때문에 건너뛰�
 
 ## Completion Criteria
 
-- [ ] `ci-ok` 집계 job 이 있다 | verify: `/usr/bin/grep -q '^  ci-ok:' .github/workflows/ci.yml`
-- [ ] develop·master push 는 돌던 실행을 취소하지 않는다 | verify: human — ci.yml 의 concurrency 식과 cilabels 회귀 검사
-- [ ] ISSUE-633 이 해결되었다 | verify: human — 633 카드의 Outcome
-- [ ] ruleset 이 `ci-ok` 를 요구한다 | verify: human — 사용자 적용 뒤 `GET /repos/ScriptonBasestar/dva/rulesets/25476604` 관찰을 docs/ci-event-routing.md 에 기록
+- [x] `ci-ok` 집계 job 이 있다 | verify: `/usr/bin/grep -q '^  ci-ok:' .github/workflows/ci.yml`
+- [x] develop·master push 는 돌던 실행을 취소하지 않는다 | verify: human — ci.yml 의 concurrency 식과 cilabels 회귀 검사
+- [x] ISSUE-633 이 해결되었다 | verify: human — 633 카드의 결과 절(`tasks/_archive/issue/633-…`)
+- [ ] ruleset 이 `ci-ok` 를 요구한다 | verify: human — 사용자 적용 뒤 `GET /repos/ScriptonBasestar/dva/rulesets/25476604` 관찰을 docs/ci-required-checks.md 에 기록
+
+## 진행 (2026-12-08)
+
+- 3(선행): ISSUE-633 을 고쳐 develop `88154423` 에 통합했다.
+- 1·2: `ci-ok` job, 동시성 식, cilabels 회귀 검사, CE CI 증거 정책의 `requiredJobs` 를 이 card 의 작업
+  브랜치에서 바꿨다. 첫 branch CI(`611f7691`)에서 `ci-ok` 가 다른 job 과 함께 성공했다. ruleset 관찰 기록은
+  크기 상한 때문에 [필수 검사 ruleset 관찰](../../docs/ci-required-checks.md)로 옮겼다.
+- 4 가 남는다: develop 에서 `ci-ok` 가 성공한 뒤 사용자가 ruleset 을 바꾸고, 그 관찰을 기록하면 닫는다.
