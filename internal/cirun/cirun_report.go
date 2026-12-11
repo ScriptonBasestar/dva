@@ -82,6 +82,7 @@ type RequestObservation struct {
 	ID      string `json:"id"`
 	Root    string `json:"root"`
 	Head    string `json:"head"`
+	Base    string `json:"base,omitempty"`
 	Attempt int    `json:"attempt"`
 }
 

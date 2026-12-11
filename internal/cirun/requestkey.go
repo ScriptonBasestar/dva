@@ -28,6 +28,7 @@ type RequestKey struct {
 	Profile    string
 	// Head is the full lower-case object name of HEAD.
 	Head string
+	Base string
 	// ConfigPath is the config file relative to the worktree top.
 	ConfigPath string
 	// EnvFiles are the declared env_file locations in declaration order.
@@ -60,6 +61,10 @@ func (k RequestKey) Digest() (string, error) {
 		envFiles = append(envFiles, [3]any{f.Location, f.Present, f.Digest})
 	}
 	fields := []any{"v2", k.CommonDir, k.RelPath, k.Subproject, k.Profile, strings.ToLower(k.Head), k.ConfigPath, envFiles, k.Fresh}
+	if k.Base != "" {
+		fields[0] = "v3"
+		fields = append(fields, strings.ToLower(k.Base))
+	}
 	if k.DirtyDigest != "" {
 		fields = append(fields, "dirty:"+k.DirtyDigest)
 	}

@@ -30,7 +30,7 @@ const (
 )
 
 // requestRecordVersion is the layout version of a request record file.
-const requestRecordVersion = 1
+const requestRecordVersion = 2
 
 // maxRequestsPerKey bounds the records one key may have: the first request
 // and one --rerun, so a deterministic failure uses at most two heavy runs.
@@ -73,6 +73,7 @@ type QueueRequestRecord struct {
 	CommonDir string `json:"common_dir"`
 	// Head is the full lower-case object name of the requested commit.
 	Head         string    `json:"head"`
+	Base         string    `json:"base,omitempty"`
 	ObjectFormat string    `json:"object_format"`
 	RequestedAt  time.Time `json:"requested_at"`
 	UID          int       `json:"uid"`
@@ -365,7 +366,10 @@ func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, 
 			break
 		}
 	}
-	rec.Version = requestRecordVersion
+	rec.Version = 1
+	if rec.Base != "" {
+		rec.Version = requestRecordVersion
+	}
 	rec.RequestedAt = now
 	rec.State = RequestPending
 	rec.Attempts = 0
@@ -564,8 +568,10 @@ func (s RequestStore) readRecord(id string) (QueueRequestRecord, error) {
 	switch {
 	case r.Version > requestRecordVersion:
 		return QueueRequestRecord{}, recordError(path, fmt.Errorf("%w: version %d, this dva reads %d", errRecordNewer, r.Version, requestRecordVersion))
-	case r.Version != requestRecordVersion:
-		return QueueRequestRecord{}, recordError(path, fmt.Errorf("record version %d is not %d", r.Version, requestRecordVersion))
+	case r.Version != 1 && r.Version != requestRecordVersion:
+		return QueueRequestRecord{}, recordError(path, fmt.Errorf("unsupported record version %d", r.Version))
+	case (r.Version == requestRecordVersion) != (r.Base != ""):
+		return QueueRequestRecord{}, recordError(path, errors.New("request base does not match the record version"))
 	case r.ID != id:
 		return QueueRequestRecord{}, recordError(path, fmt.Errorf("record ID %q does not match the file name", r.ID))
 	}

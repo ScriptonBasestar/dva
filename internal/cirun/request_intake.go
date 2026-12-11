@@ -63,6 +63,8 @@ type IntakeRequest struct {
 	Fresh      bool
 	// Head is the requested commit; empty means the root worktree's HEAD.
 	Head string
+	// Base identifies the optional immutable comparison commit.
+	Base string
 	// CheckDirty refuses a root worktree whose tracked files differ from Head.
 	// The bare intake sets it when --head is absent; the handoff always does.
 	CheckDirty bool
@@ -129,6 +131,12 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	loc, result, err := resolveRequestLocation(ctx, filepath.Dir(configFile), in.Head)
 	if err != nil || result != nil {
 		return derefResult(result), err
+	}
+	in.Base = strings.ToLower(in.Base)
+	if in.Base != "" {
+		if err := validateQueueBase(ctx, loc.root, loc.objectFormat, in.Base); err != nil {
+			return rejected(ReasonInvalidRequest, err), nil
+		}
 	}
 	if in.CheckDirty {
 		dirty, err := worktreeDiffers(ctx, loc.top, loc.head)
@@ -209,6 +217,21 @@ func checkCatFileNUL(ctx context.Context) error {
 var hexObjectName = map[string]*regexp.Regexp{
 	"sha1":   regexp.MustCompile(`^[0-9a-f]{40}$`),
 	"sha256": regexp.MustCompile(`^[0-9a-f]{64}$`),
+}
+
+func validateQueueBase(ctx context.Context, root, format, base string) error {
+	pattern := hexObjectName[format]
+	if pattern == nil || !pattern.MatchString(base) {
+		return fmt.Errorf("base %q is not a full %s object name", base, format)
+	}
+	kind, err := requestGitOutput(ctx, root, "cat-file", "-t", base)
+	if err != nil {
+		return fmt.Errorf("read base commit %s: %w", base, err)
+	}
+	if strings.TrimSpace(kind) != "commit" {
+		return fmt.Errorf("base %s is not a commit", base)
+	}
+	return nil
 }
 
 // resolveRequestLocation is «입구» 5: root must be a directory of a Git
@@ -335,6 +358,9 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	if err != nil {
 		return fail(rejected(ReasonConfigError, err))
 	}
+	if profile.QueueBaseRequired && in.Base == "" {
+		return fail(rejected(ReasonInvalidRequest, fmt.Errorf("ci profile %q requires --base with a full comparison commit", profileName)))
+	}
 	envFiles, missingRequired, err := inspectRequestEnvFiles(c, loc.top)
 	if err != nil {
 		return fail(rejected(ReasonConfigError, err))
@@ -405,7 +431,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	if err != nil {
 		return fail(rejected(ReasonConfigOutsideHead, fmt.Errorf("config file %s resolves outside the worktree %s", configFile, loc.top)))
 	}
-	key := RequestKey{CommonDir: loc.commonDir, RelPath: loc.rel, Subproject: in.Subproject, Profile: profileName, Head: loc.head, ConfigPath: keyConfigRel, Fresh: in.Fresh || profile.Fresh}
+	key := RequestKey{CommonDir: loc.commonDir, RelPath: loc.rel, Subproject: in.Subproject, Profile: profileName, Head: loc.head, Base: in.Base, ConfigPath: keyConfigRel, Fresh: in.Fresh || profile.Fresh}
 	for _, f := range envFiles {
 		key.EnvFiles = append(key.EnvFiles, EnvFileState{Location: f.Location, Present: f.Present, Digest: f.Digest})
 	}
@@ -416,7 +442,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	rec := QueueRequestRecord{
 		Key: digest, Profile: profileName, Subproject: in.Subproject, Fresh: key.Fresh,
 		Root: loc.root, Top: loc.top, RelPath: loc.rel, CommonDir: loc.commonDir,
-		Head: loc.head, ObjectFormat: loc.objectFormat, UID: os.Getuid(),
+		Head: loc.head, Base: in.Base, ObjectFormat: loc.objectFormat, UID: os.Getuid(),
 		ConfigPath: configRel, KeyConfigPath: keyConfigRel, EnvFiles: envFiles,
 		Estimate: RequestEstimate{Class: profile.Admission.Class, WaitTimeout: profile.Admission.WaitTimeout, Timeout: profile.Timeout, Cores: profile.Admission.DeclaredCores()},
 	}

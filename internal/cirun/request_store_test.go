@@ -98,7 +98,7 @@ func TestRequestStoreSubmitWritesPrivateRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := res.Record
-	if res.Outcome != submitRecorded || !ValidRequestID(rec.ID) || rec.State != RequestPending || rec.Version != requestRecordVersion || rec.RequestedAt.IsZero() {
+	if res.Outcome != submitRecorded || !ValidRequestID(rec.ID) || rec.State != RequestPending || rec.Version != 1 || rec.RequestedAt.IsZero() {
 		t.Fatalf("submit = %+v", res)
 	}
 	for path, want := range map[string]os.FileMode{s.Dir: os.ModeDir | 0o700, filepath.Join(s.Dir, "lock"): 0o600, filepath.Join(s.Dir, rec.ID+".json"): 0o600} {
@@ -347,7 +347,7 @@ func TestRequestStoreBadRecordNamesItsFile(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				newer := strings.Replace(string(data), `"version": 1,`, `"version": 2,`, 1)
+				newer := strings.Replace(string(data), `"version": 1,`, `"version": 3,`, 1)
 				if newer == string(data) {
 					t.Fatal("record has no version 1 field to replace")
 				}

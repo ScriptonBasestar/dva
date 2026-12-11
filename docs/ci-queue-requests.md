@@ -1,6 +1,6 @@
 # 비동기 CI 요청 (`dva ci --queue`)
 
-`dva ci [profile] --queue [--subproject <이름>] [--fresh] [--head <commit>] [--rerun]`은 CI
+`dva ci [profile] --queue [--subproject <이름>] [--fresh] [--head <commit>] [--base <commit>] [--rerun]`은 CI
 요청을 호스트의 요청 저장소에 맡기고 바로 끝난다. 프로필 단계를 하나도 시작하지 않으므로
 `DVA_CI_SUPERVISOR`로 넘기지 않고 `DVA_DEADLINE` 예산도 쓰지 않는다. 결과가 그 자리에서
 필요하면 [`--queue --wait`](ci-queue.md)를 쓴다. 맡긴 요청은
@@ -14,6 +14,9 @@
   sha256 64자)이다. 짧은 이름이나 `HEAD` 같은 이름은 받지 않는다.
 - `--head`가 없으면 작업 트리의 추적 파일이 그 commit과 같아야 한다. 다르면 `dirty_worktree`다.
   커밋하거나 `--head`로 commit을 정한다.
+- `--base`는 같은 Git 저장소의 전체 비교 기준 커밋 SHA를 받는다. 작업자는 이 값을
+  `DVA_BASE`에 주입하고 영수증의 `request.base`에 기록한다. `queue_base_required: true`인
+  프로필은 비동기 요청에 이 옵션이 필요하다.
 
 ## 입구 검사 순서
 
@@ -52,8 +55,9 @@ drain은 commit의 설정으로 실행하므로, 요청자가 읽은 설정 파�
 절대 경로가 없으므로 같은 저장소·같은 commit의 다른 worktree는 같은 요청이 된다. 키의 한계도
 같다.
 
-- 프로세스 환경 변수는 키에 없다. 같은 키로 합친 요청은 처음 요청자(비동기면 drain)의
-  환경에서 나온 결과를 받는다.
+- 일반 프로세스 환경 변수는 키에 없다. 같은 키로 합친 요청은 처음 요청자(비동기면
+  drain)의 환경에서 나온 결과를 받는다. `--base`를 주면 그 SHA도 키의 일부가 되며
+  단계별 재사용도 이 값을 검사한다. 해당 요청은 version 2 레코드로 보존된다.
 - Git 입력 digest는 파일 권한 비트 전체를 잰다. 권한이 다른 worktree끼리는 키가 같아도
   digest가 달라 결과를 공유하지 않는다.
 

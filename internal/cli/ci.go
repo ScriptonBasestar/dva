@@ -150,6 +150,9 @@ var ciCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if ciQueue && profile.QueueBaseRequired {
+			return fmt.Errorf("ci profile %q requires an asynchronous --queue request with --base", name)
+		}
 		if ciPlan {
 			return printCIPlan(name, profile)
 		}
@@ -270,6 +273,7 @@ func init() {
 	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m; when it ends first the request is queued asynchronously")
 	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue --wait, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
 	ciCmd.Flags().StringVar(&ciHead, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")
+	ciCmd.Flags().StringVar(&ciBase, "base", "", "With --queue (no --wait), the full object name of the comparison commit")
 	ciCmd.Flags().BoolVar(&ciRerun, "rerun", false, "With --queue (no --wait), queue once more when the last identical request did not pass")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
@@ -312,7 +316,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		return errors.New("--queue=false is not supported")
 	}
 	if !ciQueue {
-		for _, name := range []string{"wait", "schedule", "head", "rerun"} {
+		for _, name := range []string{"wait", "schedule", "head", "base", "rerun"} {
 			if changed(name) {
 				return fmt.Errorf("--%s applies only with --queue", name)
 			}
@@ -331,9 +335,12 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		if changed("head") && ciHead == "" {
 			return errors.New("--head requires a commit")
 		}
+		if changed("base") && ciBase == "" {
+			return errors.New("--base requires a commit")
+		}
 		return nil
 	}
-	for _, name := range []string{"head", "rerun"} {
+	for _, name := range []string{"head", "base", "rerun"} {
 		if changed(name) {
 			return fmt.Errorf("--wait cannot be combined with --%s: --queue --wait runs the working copy", name)
 		}

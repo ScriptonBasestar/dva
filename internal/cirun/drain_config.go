@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,6 +92,24 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 	if err != nil {
 		return dc, nil, skipWith(ReasonConfigError, err)
 	}
+	if profile.QueueBaseRequired && rec.Base == "" {
+		return dc, nil, skipWith(ReasonInvalidRequest, fmt.Errorf("ci profile %q requires a recorded comparison commit", rec.Profile))
+	}
+	if rec.Base != "" {
+		if err := validateQueueBase(ctx, wt, rec.ObjectFormat, rec.Base); err != nil {
+			return dc, nil, skipWith(ReasonInvalidRequest, err)
+		}
+		for i, step := range profile.Steps {
+			if _, defined := step.Environment["DVA_BASE"]; defined {
+				return dc, nil, skipWith(ReasonConfigError, fmt.Errorf("CI step %q overrides the queued comparison base", step.Name))
+			}
+			if step.Reuse != nil && !slices.Contains(step.Reuse.Environment, "DVA_BASE") {
+				reuse := *step.Reuse
+				reuse.Environment = append(slices.Clone(reuse.Environment), "DVA_BASE")
+				profile.Steps[i].Reuse = &reuse
+			}
+		}
+	}
 	if profile.Admission == nil {
 		return dc, nil, skipWith(ReasonAdmissionRequired, fmt.Errorf("ci profile %q in %s has no admission block", rec.Profile, rec.Head))
 	}
@@ -132,6 +151,9 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 		return dc, estimate, skipWith(ReasonConfigError, err)
 	}
 	dc.opts = Options{Root: c.FileDir(), ProfileName: rec.Profile, Subproject: rec.Subproject, Profile: profile, Env: env.EnvSlice(), Fresh: rec.Fresh || profile.Fresh}
+	if rec.Base != "" {
+		dc.opts.Env = setCIEnvironment(dc.opts.Env, "DVA_BASE", rec.Base)
+	}
 	dc.opts.WorkerEnvironment = map[string]bool{}
 	for _, key := range []string{"CARGO_BUILD_JOBS", "RUST_TEST_THREADS"} {
 		_, dc.opts.WorkerEnvironment[key] = env.Vars[key]
@@ -139,6 +161,19 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 	dc.class, dc.cores, dc.limits = admission.Class, cores, limits
 	for _, f := range files {
 		dc.envFiles = append(dc.envFiles, EnvFileState{Location: f.Location, Present: f.Present, Digest: f.Digest})
+	}
+	if rec.Base != "" {
+		key, err := drainRekey(rec, dc.envFiles)(Attestation{})
+		if err != nil {
+			return dc, estimate, skipWith(ReasonInvalidRequest, err)
+		}
+		digest, err := key.Digest()
+		if err != nil {
+			return dc, estimate, skipWith(ReasonInvalidRequest, err)
+		}
+		if digest != rec.Key {
+			return dc, estimate, skipWith(ReasonInvalidRequest, errors.New("recorded comparison base does not match the request key"))
+		}
 	}
 	return dc, estimate, nil
 }
@@ -212,7 +247,7 @@ func drainRekey(rec QueueRequestRecord, envFiles []EnvFileState) func(Attestatio
 	return func(Attestation) (RequestKey, error) {
 		return RequestKey{
 			CommonDir: rec.CommonDir, RelPath: rec.RelPath, Subproject: rec.Subproject,
-			Profile: rec.Profile, Head: rec.Head, ConfigPath: rec.KeyConfigPath,
+			Profile: rec.Profile, Head: rec.Head, Base: rec.Base, ConfigPath: rec.KeyConfigPath,
 			EnvFiles: envFiles, Fresh: rec.Fresh,
 		}, nil
 	}

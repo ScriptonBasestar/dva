@@ -46,18 +46,19 @@ type CIConfig struct {
 
 // CIProfile declares the ordered gates and shared budget for a CI invocation.
 type CIProfile struct {
-	Kind          string            `yaml:"kind,omitempty" json:"kind,omitempty"`
-	BudgetSources map[string]string `yaml:"-" json:"budget_sources,omitempty"`
-	Admission     *CIAdmission      `yaml:"admission,omitempty" json:"admission,omitempty"`
-	Fresh         bool              `yaml:"fresh,omitempty" json:"fresh,omitempty"`
-	Description   string            `yaml:"description" json:"description"`
-	Timeout       string            `yaml:"timeout" json:"timeout"`
-	WarnAfter     string            `yaml:"warn_after" json:"warn_after"`
-	MaxParallel   int               `yaml:"max_parallel" json:"max_parallel"`
-	FailFast      *bool             `yaml:"fail_fast,omitempty" json:"fail_fast,omitempty"`
-	ToolJobs      *int              `yaml:"tool_jobs,omitempty" json:"tool_jobs,omitempty"`
-	Locks         []string          `yaml:"locks" json:"locks"`
-	Steps         []CIStep          `yaml:"steps" json:"steps"`
+	Kind              string            `yaml:"kind,omitempty" json:"kind,omitempty"`
+	BudgetSources     map[string]string `yaml:"-" json:"budget_sources,omitempty"`
+	Admission         *CIAdmission      `yaml:"admission,omitempty" json:"admission,omitempty"`
+	Fresh             bool              `yaml:"fresh,omitempty" json:"fresh,omitempty"`
+	QueueBaseRequired bool              `yaml:"queue_base_required,omitempty" json:"queue_base_required,omitempty"`
+	Description       string            `yaml:"description" json:"description"`
+	Timeout           string            `yaml:"timeout" json:"timeout"`
+	WarnAfter         string            `yaml:"warn_after" json:"warn_after"`
+	MaxParallel       int               `yaml:"max_parallel" json:"max_parallel"`
+	FailFast          *bool             `yaml:"fail_fast,omitempty" json:"fail_fast,omitempty"`
+	ToolJobs          *int              `yaml:"tool_jobs,omitempty" json:"tool_jobs,omitempty"`
+	Locks             []string          `yaml:"locks" json:"locks"`
+	Steps             []CIStep          `yaml:"steps" json:"steps"`
 }
 
 // CIAdmission opts a profile into the host-wide cooperative resource budget.
@@ -405,6 +406,7 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	}
 	// A fresh profile cannot accidentally regain cached execution in an overlay.
 	base.Fresh = base.Fresh || other.Fresh
+	base.QueueBaseRequired = base.QueueBaseRequired || other.QueueBaseRequired
 	if other.Description != "" {
 		base.Description = other.Description
 	}

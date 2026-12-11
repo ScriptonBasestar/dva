@@ -17,19 +17,20 @@ import (
 // alone.
 func queueFlags(t *testing.T, args ...string) *cobra.Command {
 	t.Helper()
-	oldQueue, oldWait, oldSchedule, oldHead, oldRerun := ciQueue, ciWait, ciSchedule, ciHead, ciRerun
+	oldQueue, oldWait, oldSchedule, oldHead, oldBase, oldRerun := ciQueue, ciWait, ciSchedule, ciHead, ciBase, ciRerun
 	oldLookup, oldDry, oldPlan, oldStatic, oldProject := ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject
 	t.Cleanup(func() {
-		ciQueue, ciWait, ciSchedule, ciHead, ciRerun = oldQueue, oldWait, oldSchedule, oldHead, oldRerun
+		ciQueue, ciWait, ciSchedule, ciHead, ciBase, ciRerun = oldQueue, oldWait, oldSchedule, oldHead, oldBase, oldRerun
 		ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject = oldLookup, oldDry, oldPlan, oldStatic, oldProject
 	})
-	ciQueue, ciWait, ciSchedule, ciHead, ciRerun = false, 0, "", "", false
+	ciQueue, ciWait, ciSchedule, ciHead, ciBase, ciRerun = false, 0, "", "", "", false
 	ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject = false, false, false, false, ""
 	cmd := &cobra.Command{Use: "ci"}
 	cmd.Flags().BoolVar(&ciQueue, "queue", false, "")
 	cmd.Flags().DurationVar(&ciWait, "wait", 0, "")
 	cmd.Flags().StringVar(&ciSchedule, "schedule", "", "")
 	cmd.Flags().StringVar(&ciHead, "head", "", "")
+	cmd.Flags().StringVar(&ciBase, "base", "", "")
 	cmd.Flags().BoolVar(&ciRerun, "rerun", false, "")
 	cmd.Flags().BoolVar(&ciLookup, "lookup", false, "")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "")
@@ -56,6 +57,10 @@ func TestCheckQueueFlags(t *testing.T) {
 		{[]string{"--queue", "--head", strings.Repeat("a", 40)}, ""},
 		{[]string{"--queue", "--head", strings.Repeat("a", 40), "--rerun"}, ""},
 		{[]string{"--queue", "--head", ""}, "--head requires a commit"},
+		{[]string{"--queue", "--head", strings.Repeat("a", 40), "--base", strings.Repeat("b", 40)}, ""},
+		{[]string{"--queue", "--base", ""}, "--base requires a commit"},
+		{[]string{"--base", strings.Repeat("b", 40)}, "--base applies only with --queue"},
+		{[]string{"--queue", "--wait", "30m", "--base", strings.Repeat("b", 40)}, "--wait cannot be combined with --base"},
 		{[]string{"--queue", "--schedule", "/etc/s.json"}, "--schedule applies only with --queue --wait"},
 		{[]string{"--queue", "--wait", "30m", "--head", strings.Repeat("a", 40)}, "--wait cannot be combined with --head"},
 		{[]string{"--queue", "--wait", "30m", "--rerun"}, "--wait cannot be combined with --rerun"},

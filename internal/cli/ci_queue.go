@@ -24,6 +24,7 @@ import (
 
 var (
 	ciHead     string
+	ciBase     string
 	ciRerun    bool
 	ciQueueAll bool
 )
@@ -166,7 +167,7 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
 		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
-		Head: ciHead, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
+		Head: ciHead, Base: ciBase, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})
 	if err != nil {
 		return err

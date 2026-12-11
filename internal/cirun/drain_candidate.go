@@ -328,7 +328,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	heavy := dc.class == "heavy"
 	opts := dc.opts
 	opts.HeldLease = &HeldLease{Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
-	opts.Request = &RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Attempt: running.Attempts + 1}
+	opts.Request = &RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: running.Attempts + 1}
 	opts.Output = d.opts.Output
 	if d.paths.State != "" {
 		opts.StateDir, opts.lockDirectory = d.paths.State, d.paths.State

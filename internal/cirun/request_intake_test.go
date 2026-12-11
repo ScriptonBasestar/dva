@@ -133,6 +133,42 @@ func wantRefusal(t *testing.T, res IntakeResult, reason string) {
 	}
 }
 
+func TestQueueComparisonBaseBindsIntakeAndDrain(t *testing.T) {
+	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_base_required: true\n", 1)
+	f := newIntakeFixture(t, map[string]string{config.FileName: spec})
+	firstBase := headOf(t, f.root)
+	writeTreeFile(t, filepath.Join(f.root, "src/input"), "two\n")
+	commitIntakeFixture(t, f.root, "more input")
+	head := headOf(t, f.root)
+	wantRefusal(t, f.submit(t, IntakeRequest{Head: head}), ReasonInvalidRequest)
+	wantRefusal(t, f.submit(t, IntakeRequest{Head: head, Base: "HEAD"}), ReasonInvalidRequest)
+
+	first := f.submit(t, IntakeRequest{Head: head, Base: firstBase})
+	second := f.submit(t, IntakeRequest{Head: head, Base: head})
+	repeat := f.submit(t, IntakeRequest{Head: head, Base: firstBase})
+	if first.Record == nil || second.Record == nil || repeat.Record == nil {
+		t.Fatalf("queue results: %+v %+v %+v", first, second, repeat)
+	}
+	if first.Record.Version != 2 || first.Record.Base != firstBase ||
+		first.Record.Key == second.Record.Key || first.Record.ID != repeat.Record.ID {
+		t.Fatalf("base did not bind queue identity: %+v %+v %+v", first.Record, second.Record, repeat.Record)
+	}
+
+	t.Setenv("DVA_BASE", head)
+	tree := drainTree(t, *first.Record)
+	dc, _, skip := readDrainConfig(context.Background(), *first.Record, tree, drainTestPolicy())
+	if skip != nil {
+		t.Fatalf("read base-bound drain configuration: %v", skip)
+	}
+	if got, ok := lookupCIEnvironment(dc.opts.Env, "DVA_BASE"); !ok || got != firstBase {
+		t.Fatalf("drain DVA_BASE = %q, want recorded base %q", got, firstBase)
+	}
+	changed := *first.Record
+	changed.Base = head
+	_, _, skip = readDrainConfig(context.Background(), changed, tree, drainTestPolicy())
+	wantDrainSkip(t, skip, ReasonInvalidRequest)
+}
+
 // The estimate carries admission.cores as declared, and nothing when the
 // profile keeps the class default (dva TASK-638).
 func TestSubmitQueueRequestEstimateCores(t *testing.T) {

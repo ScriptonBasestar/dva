@@ -497,6 +497,9 @@ func joinFlight(ctx context.Context, flight *os.File, root string, opts Options,
 	if !strings.EqualFold(r.Attestation.Commit, key.Head) {
 		return Report{}, false, nil
 	}
+	if key.Base != "" && (r.Request == nil || r.Request.Base != key.Base) {
+		return Report{}, false, nil
+	}
 	return r, true, nil
 }
 
