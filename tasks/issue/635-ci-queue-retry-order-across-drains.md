@@ -5,6 +5,7 @@ type: bug
 priority: P1
 origin-key: "ci-queue/retry-order-across-drains"
 status: todo
+ownership: local
 severity: medium
 discovered-in: "2026-12-11 mst managed queue 2nd scheduled run"
 discovered-at: 2026-12-11
@@ -38,3 +39,8 @@ drain이 검사 한 개 뒤에 자원 한도로 끝나면 이전 요청이 여�
 
 - Expected: 먼저 대기 중이던 실행 가능 요청 뒤에 재시도 요청을 놓는다.
 - Actual: 새 drain은 재시도를 최초 요청 시각으로 정렬하므로 이전 요청이 먼저 선택된다.
+
+## 소유권 — 이 저장소다
+
+DVA가 로컬 요청의 재대기 상태와 다음 실행 순서를 관리한다. 호스트 정책은 실행 기회와
+자원 상한을 결정한다.
