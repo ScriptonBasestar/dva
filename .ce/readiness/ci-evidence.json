@@ -24,6 +24,7 @@
     "scripts/ci-install-sops-age.sh",
     "scripts/ci-lint.sh",
     "scripts/without-dva.sh",
+    "tools/affectedtests/",
     "tools/agentdenygen/",
     "tools/archcheck/",
     "tools/changelogcheck/",

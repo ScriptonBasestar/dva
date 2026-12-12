@@ -1,0 +1,68 @@
+name: Develop checks
+
+on:
+  push:
+    branches: ['dev/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: develop-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  develop-subjects:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: sh scripts/ci-input.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make commit-check
+
+  develop-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh scripts/ci-input.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: sh scripts/without-dva.sh make fmt-check
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+
+  develop-test:
+    runs-on: ubuntu-latest
+    # Broad changes need room for all packages. Ordinary changes target 90s.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: sh scripts/ci-input.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Verify develop ancestry and select tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse --verify 'refs/remotes/origin/develop^{commit}')
+          git merge-base --is-ancestor "$base" "$GITHUB_SHA"
+          echo "develop=$base candidate=$GITHUB_SHA"
+          selected=$(go run ./tools/affectedtests --develop --base "$base")
+          test -n "$selected"
+          echo "selected=$selected"
+          sh scripts/without-dva.sh make doc-check
+          if [[ "$selected" != DOCS ]]; then
+            read -r -a packages <<< "$selected"
+            sh scripts/without-dva.sh go test -timeout 5m "${packages[@]}"
+          fi

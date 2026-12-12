@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,9 +19,10 @@ import (
 )
 
 type packageInfo struct {
-	path string
-	dir  string
-	deps []string
+	path   string
+	dir    string
+	deps   []string
+	embeds []string
 }
 
 type selector struct {
@@ -29,19 +31,24 @@ type selector struct {
 
 func main() {
 	base := flag.String("base", "", "required source ref")
+	develop := flag.Bool("develop", false, "select the develop fast gate")
 	flag.Parse()
 	if *base == "" || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "usage: affectedtests --base <source-ref>")
 		os.Exit(2)
 	}
 	s := selector{run: gitOrGo}
-	packages, err := s.selectPackages(*base)
+	packages, err := s.selectPackagesMode(*base, *develop)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "affectedtests: %v\n", err)
 		os.Exit(2)
 	}
-	for _, pkg := range packages {
-		fmt.Println(pkg)
+	if *develop {
+		fmt.Println(strings.Join(packages, " "))
+	} else {
+		for _, pkg := range packages {
+			fmt.Println(pkg)
+		}
 	}
 }
 
@@ -52,6 +59,10 @@ func gitOrGo(args ...string) ([]byte, error) {
 }
 
 func (s selector) selectPackages(base string) ([]string, error) {
+	return s.selectPackagesMode(base, false)
+}
+
+func (s selector) selectPackagesMode(base string, develop bool) ([]string, error) {
 	baseCommit, err := s.run("git", "rev-parse", "--verify", base+"^{commit}")
 	if err != nil {
 		return nil, fmt.Errorf("cannot resolve base %q: %w", base, err)
@@ -87,11 +98,22 @@ func (s selector) selectPackages(base string) ([]string, error) {
 		return nil, errors.New("no tracked or untracked changes; refusing an empty selection")
 	}
 
-	packages, err := s.packages()
+	var packages []packageInfo
+	if develop {
+		packages, err = s.packagesDevelop()
+	} else {
+		packages, err = s.packages()
+	}
 	if err != nil {
 		return nil, err
 	}
-	selected, full := affected(packages, mapKeys(changes))
+	var selected []string
+	var full bool
+	if develop {
+		selected, full = affectedDevelop(packages, mapKeys(changes))
+	} else {
+		selected, full = affected(packages, mapKeys(changes))
+	}
 	if full {
 		return []string{"./..."}, nil
 	}
@@ -99,6 +121,101 @@ func (s selector) selectPackages(base string) ([]string, error) {
 		return nil, errors.New("no Go package is affected by this change")
 	}
 	return selected, nil
+}
+
+// packagesDevelop includes embed inputs, because even a markdown or test-only
+// change can affect a package that embeds it.
+func (s selector) packagesDevelop() ([]packageInfo, error) {
+	output, err := s.run("go", "list", "-json", "./...")
+	if err != nil {
+		return nil, fmt.Errorf("go list packages and embed inputs: %w", err)
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return nil, fmt.Errorf("read working directory: %w", err)
+	}
+	var result []packageInfo
+	decoder := json.NewDecoder(bytes.NewReader(output))
+	for decoder.More() {
+		var item struct {
+			ImportPath, Dir                             string
+			Imports, TestImports, XTestImports          []string
+			EmbedFiles, TestEmbedFiles, XTestEmbedFiles []string
+		}
+		if err := decoder.Decode(&item); err != nil {
+			return nil, fmt.Errorf("decode go list output: %w", err)
+		}
+		if item.ImportPath == "" || item.Dir == "" {
+			return nil, errors.New("go list returned an incomplete package")
+		}
+		rel, relErr := filepath.Rel(root, item.Dir)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("package %s lies outside repository", item.ImportPath)
+		}
+		pkg := packageInfo{path: item.ImportPath, dir: filepath.ToSlash(rel)}
+		pkg.deps = append(pkg.deps, item.Imports...)
+		pkg.deps = append(pkg.deps, item.TestImports...)
+		pkg.deps = append(pkg.deps, item.XTestImports...)
+		embeds := append(item.EmbedFiles, item.TestEmbedFiles...)
+		embeds = append(embeds, item.XTestEmbedFiles...)
+		for _, embed := range embeds {
+			pkg.embeds = append(pkg.embeds, filepath.ToSlash(filepath.Join(rel, embed)))
+		}
+		result = append(result, pkg)
+	}
+	if len(result) == 0 {
+		return nil, errors.New("go list returned no packages")
+	}
+	return result, nil
+}
+
+func affectedDevelop(packages []packageInfo, paths []string) ([]string, bool) {
+	byDir := map[string]string{}
+	embedded := map[string]bool{}
+	for _, pkg := range packages {
+		byDir[pkg.dir] = pkg.path
+		for _, path := range pkg.embeds {
+			embedded[path] = true
+		}
+	}
+	var production []string
+	testOnly := map[string]bool{}
+	for _, path := range paths {
+		path = filepath.ToSlash(path)
+		if embedded[path] {
+			return nil, true
+		}
+		if strings.HasSuffix(path, ".md") && (strings.HasPrefix(path, "docs/") || !strings.Contains(path, "/")) {
+			continue
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasPrefix(path, "tools/") {
+			return nil, true
+		}
+		pkg, ok := byDir[filepath.ToSlash(filepath.Dir(path))]
+		if !ok {
+			return nil, true
+		}
+		if strings.HasSuffix(path, "_test.go") {
+			testOnly[pkg] = true
+		} else {
+			production = append(production, path)
+		}
+	}
+	if len(production) == 0 && len(testOnly) == 0 {
+		return []string{"DOCS"}, false
+	}
+	// The existing selector treats internal/cirun as shared. In develop mode
+	// its normal Go files still use the complete reverse dependency graph.
+	if len(production) > 0 {
+		selected, full := affectedGraph(packages, production)
+		if full {
+			return nil, true
+		}
+		for _, pkg := range selected {
+			testOnly[pkg] = true
+		}
+	}
+	return mapKeys(testOnly), false
 }
 
 func (s selector) packages() ([]packageInfo, error) {
@@ -190,6 +307,15 @@ func validStatus(status string) bool {
 }
 
 func affected(packages []packageInfo, paths []string) ([]string, bool) {
+	for _, path := range paths {
+		if sharedInput(filepath.ToSlash(path)) {
+			return nil, true
+		}
+	}
+	return affectedGraph(packages, paths)
+}
+
+func affectedGraph(packages []packageInfo, paths []string) ([]string, bool) {
 	byPath := map[string]packageInfo{}
 	byDir := map[string]string{}
 	for _, pkg := range packages {
@@ -199,9 +325,6 @@ func affected(packages []packageInfo, paths []string) ([]string, bool) {
 	seeds := map[string]bool{}
 	for _, path := range paths {
 		path = filepath.ToSlash(path)
-		if sharedInput(path) {
-			return nil, true
-		}
 		if !strings.HasSuffix(path, ".go") {
 			return nil, true
 		}

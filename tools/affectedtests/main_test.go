@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -25,6 +26,49 @@ func TestAffectedWidensSharedAndUnknownInputs(t *testing.T) {
 		if _, full := affected(packages, []string{path}); !full {
 			t.Errorf("%s did not widen", path)
 		}
+	}
+}
+
+func TestAffectedDevelopSelection(t *testing.T) {
+	packages := []packageInfo{
+		{path: "example/a", dir: "internal/cirun", embeds: []string{"internal/cirun/fixture.md"}},
+		{path: "example/b", dir: "internal/b", deps: []string{"example/a"}},
+	}
+	for _, tc := range []struct {
+		name  string
+		paths []string
+		want  string
+		full  bool
+	}{
+		{"docs", []string{"docs/guide.md", "README.md"}, "DOCS", false},
+		{"test-only", []string{"internal/cirun/a_test.go"}, "example/a", false},
+		{"production", []string{"internal/cirun/a.go", "docs/guide.md"}, "example/a example/b", false},
+		{"mixed tests and production", []string{"internal/b/b_test.go", "internal/cirun/a.go"}, "example/a example/b", false},
+		{"embed", []string{"internal/cirun/fixture.md"}, "", true},
+		{"shared", []string{"go.mod"}, "", true},
+		{"unknown", []string{"internal/unknown/a.go"}, "", true},
+		{"tool", []string{"tools/check/main.go"}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, full := affectedDevelop(packages, tc.paths)
+			if strings.Join(got, " ") != tc.want || full != tc.full {
+				t.Fatalf("affectedDevelop = %v, %v; want %s, %v", got, full, tc.want, tc.full)
+			}
+		})
+	}
+}
+
+func TestPackagesDevelopReadsEmbedNamesWithSpaces(t *testing.T) {
+	root, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := selector{run: func(args ...string) ([]byte, error) {
+		return []byte(`{"ImportPath":"example/a","Dir":` + strconv.Quote(filepath.Join(root, "internal", "a")) + `,"EmbedFiles":["file name.md"]}`), nil
+	}}
+	packages, err := s.packagesDevelop()
+	if err != nil || len(packages) != 1 || strings.Join(packages[0].embeds, " ") != "internal/a/file name.md" {
+		t.Fatalf("packages = %#v, err = %v", packages, err)
 	}
 }
 
