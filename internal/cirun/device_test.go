@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -48,6 +49,42 @@ func TestMemoryWarningAdmitsOnlyOneLightWorker(t *testing.T) {
 	r, err := RunDirect(ctx, opts, source)
 	if err != nil || r.Status != "succeeded" || f.executions(t) != 1 {
 		t.Fatalf("idle light request: %+v %v", r, err)
+	}
+}
+
+// A light request admitted on a warning must not start if the pressure
+// escalates during acquisition. Its lease must be available after recovery.
+func TestLightAdmissionRechecksPressureBeforeLaunch(t *testing.T) {
+	f := newQueueFixture(t)
+	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+	opts := f.options("true")
+	opts.ProfileName = "dev"
+	opts.Profile.Admission.Class = "light"
+	source := f.request(f.root, time.Second).Key
+	samples := 0
+	pressureProbe = func(context.Context) (string, bool) {
+		samples++
+		if samples == 1 {
+			return memoryWarning, false
+		}
+		return "critical memory pressure", true
+	}
+	_, err := RunDirect(t.Context(), opts, source)
+	if err == nil || !strings.Contains(err.Error(), "critical memory pressure") || f.executions(t) != 0 {
+		t.Fatalf("pressure escalation did not prevent launch: %v", err)
+	}
+	_, digest, err := resourceadmission.ReadPolicy(f.policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := resourceadmission.Status(t.Context(), f.resource, digest)
+	if err != nil || len(claims) != 0 {
+		t.Fatalf("claim left after refusal: %v %v", claims, err)
+	}
+	pressureProbe = func(context.Context) (string, bool) { return "", false }
+	r, err := RunDirect(t.Context(), opts, source)
+	if err != nil || r.Status != "succeeded" || f.executions(t) != 1 {
+		t.Fatalf("recovered run: %+v %v", r, err)
 	}
 }
 
