@@ -47,6 +47,9 @@ func CreateReport(path string) (*os.File, error) {
 
 // Status is read-only: stale active claims are reported, never removed.
 func Status(ctx context.Context, dir, digest string) ([]StatusEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	info, err := os.Lstat(dir)
 	if os.IsNotExist(err) {
 		return []StatusEntry{}, nil
@@ -60,7 +63,7 @@ func Status(ctx context.Context, dir, digest string) ([]StatusEntry, error) {
 	result := []StatusEntry{}
 	lockPath := filepath.Join(dir, "state.lock")
 	if _, err = os.Lstat(lockPath); os.IsNotExist(err) {
-		entries, readErr := readEntries(dir)
+		entries, readErr := readEntriesContext(ctx, dir)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -72,11 +75,14 @@ func Status(ctx context.Context, dir, digest string) ([]StatusEntry, error) {
 		return nil, err
 	}
 	err = lockFile(ctx, lockPath, false, func() error {
-		entries, err := readEntries(dir)
+		entries, err := readEntriesContext(ctx, dir)
 		if err != nil {
 			return err
 		}
 		for _, e := range entries {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if e.Policy != digest {
 				return ErrPolicyMismatch
 			}

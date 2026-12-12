@@ -24,7 +24,7 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 	obs := &AdmissionObservation{Class: class, Priority: priority, PolicyFingerprint: digest, Outcome: "waiting"}
 	start := time.Now()
 	_, _ = fmt.Fprintf(out, "ci admission %s waiting class=%s priority=%s\n", label, class, priority)
-	stop := make(chan struct{})
+	snapshotCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -32,16 +32,16 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stop:
+			case <-snapshotCtx.Done():
 				return
 			case <-ticker.C:
 				_, _ = fmt.Fprintf(out, "ci admission %s waiting elapsed=%s\n", label, time.Since(start).Round(time.Second))
-				logAdmissionSnapshot(dir, digest, label, out)
+				logAdmissionSnapshot(snapshotCtx, dir, digest, label, out)
 			}
 		}
 	}()
 	lease, err := resourceadmission.AcquireShare(ctx, dir, p, digest, class, priority, share)
-	close(stop)
+	stop()
 	<-done
 	duration := time.Since(start).String()
 	obs.WaitDuration = &duration
@@ -58,7 +58,6 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 			obs.Outcome = "failed"
 		}
 		_, _ = fmt.Fprintf(out, "ci admission %s %s waited=%s\n", label, obs.Outcome, duration)
-		logAdmissionSnapshot(dir, digest, label, out)
 		return nil, obs, err
 	}
 	obs.Outcome = "acquired"
@@ -67,13 +66,16 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 	return lease, obs, nil
 }
 
-// A diagnostic snapshot has its own short deadline because the admission
-// context may already be canceled. It never changes or grants admission.
-func logAdmissionSnapshot(dir, digest, label string, out io.Writer) {
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+// A diagnostic snapshot is canceled with admission and has a short deadline.
+// It never changes or grants admission.
+func logAdmissionSnapshot(parent context.Context, dir, digest, label string, out io.Writer) {
+	ctx, cancel := context.WithTimeout(parent, 250*time.Millisecond)
 	defer cancel()
 	entries, err := resourceadmission.Status(ctx, dir, digest)
 	if err != nil {
+		if parent.Err() != nil {
+			return
+		}
 		_, _ = fmt.Fprintf(out, "ci admission %s snapshot=unavailable\n", label)
 		return
 	}

@@ -68,6 +68,9 @@ func locked(ctx context.Context, path string, fn func() error) (retErr error) {
 }
 
 func lockFile(ctx context.Context, path string, create bool, fn func() error) (retErr error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	flags := os.O_RDWR
 	if create {
 		flags |= os.O_CREATE
@@ -89,6 +92,9 @@ func lockFile(ctx context.Context, path string, create bool, fn func() error) (r
 		return errors.New("resource lock is not a private regular file")
 	}
 	for {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
 		err = tryLock(f)
 		if err == nil {
 			break
@@ -134,12 +140,22 @@ func writeEntry(dir string, e entry) (retErr error) {
 }
 
 func readEntries(dir string) ([]entry, error) {
+	return readEntriesContext(context.Background(), dir)
+}
+
+func readEntriesContext(ctx context.Context, dir string) ([]entry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 	var entries []entry
 	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !strings.HasSuffix(f.Name(), ".json") {
 			continue
 		}
@@ -159,6 +175,9 @@ func readEntries(dir string) ([]entry, error) {
 		}
 		b, err := io.ReadAll(io.LimitReader(handle, 8193))
 		closeErr := handle.Close()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		if err != nil {
 			return nil, err
 		}
