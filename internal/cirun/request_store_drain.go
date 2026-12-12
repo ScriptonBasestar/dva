@@ -187,6 +187,9 @@ func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at tim
 	r.State = res.State
 	if r.State == RequestUnknown && r.Attempts < maxAttempts {
 		r.State = RequestPending
+		if res.Counted {
+			r.RetryQueuedAt = at
+		}
 	}
 	if !r.Live() {
 		r.FinishedAt = at

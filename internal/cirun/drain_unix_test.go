@@ -178,6 +178,37 @@ func TestDrainSecondDrainIsAlreadyRunning(t *testing.T) {
 	}
 }
 
+func TestDrainDryRunOrdersRecoveredRetryAfterPending(t *testing.T) {
+	d := newDrainFixture(t)
+	other := submitTestRecord(t, d.store, "other")
+	now := queueNow()
+	for _, item := range []struct {
+		id string
+		at time.Time
+	}{{d.rec.ID, now.Add(-2 * time.Hour)}, {other.ID, now.Add(-time.Hour)}} {
+		if _, err := d.store.update(item.id, func(r *QueueRequestRecord) error {
+			r.RequestedAt = item.at
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.store.markRunning(d.rec.ID, "", drainNote{}, now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	d.opts.DryRun = true
+	doc := d.drain(t, context.Background())
+	if len(doc.Candidates) != 2 || doc.Candidates[0].RequestID != other.ID || doc.Candidates[1].RequestID != d.rec.ID {
+		t.Fatalf("dry-run candidate order = %+v", doc.Candidates)
+	}
+	if !doc.Candidates[1].RetryQueuedAt.Equal(now) {
+		t.Fatalf("dry-run recovery timestamp = %v, want %v", doc.Candidates[1].RetryQueuedAt, now)
+	}
+	if got := d.record(t); got.State != RequestRunning || !got.RetryQueuedAt.IsZero() {
+		t.Fatalf("dry-run changed running record: %+v", got)
+	}
+}
+
 // --dry-run shows the decision and writes no record, tree, lease or flight.
 func TestDrainDryRunChangesNothing(t *testing.T) {
 	d := newDrainFixture(t)

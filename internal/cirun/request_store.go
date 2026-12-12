@@ -76,9 +76,12 @@ type QueueRequestRecord struct {
 	Base         string    `json:"base,omitempty"`
 	ObjectFormat string    `json:"object_format"`
 	RequestedAt  time.Time `json:"requested_at"`
-	UID          int       `json:"uid"`
-	State        string    `json:"state"`
-	Attempts     int       `json:"attempts"`
+	// RetryQueuedAt records when a counted unknown result returned to pending.
+	// Older records and requests without a retry use RequestedAt for ordering.
+	RetryQueuedAt time.Time `json:"retry_queued_at,omitzero"`
+	UID           int       `json:"uid"`
+	State         string    `json:"state"`
+	Attempts      int       `json:"attempts"`
 	// Reason is the reason of the current state, empty for a new request.
 	Reason string `json:"reason,omitempty"`
 	// Receipt is the absolute path of the result's CI receipt.

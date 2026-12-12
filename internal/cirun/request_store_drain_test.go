@@ -3,6 +3,7 @@
 package cirun
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,6 +86,54 @@ func TestRequestStoreDrainTransitions(t *testing.T) {
 	}
 }
 
+func TestRetryQueueOrderPersistsAcrossStoreReopen(t *testing.T) {
+	s := newTestStore(t)
+	a := submitTestRecord(t, s, "first")
+	b := submitTestRecord(t, s, "second")
+	retryAt := b.RequestedAt.Add(time.Minute)
+	if _, err := s.recordResult(a.ID, drainResult{State: RequestUnknown, Reason: "timeout", Counted: true}, 3, retryAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.noteAttempt(a.ID, ReasonFlightBusy, drainNote{}, retryAt.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.revertPending(a.ID, ReasonContended, drainNote{}, retryAt.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.recordResult(a.ID, drainResult{State: RequestUnknown, Reason: "uncounted"}, 3, retryAt.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	reopened := RequestStore{Dir: s.Dir}
+	records, err := reopened.List(false)
+	if err != nil || len(records) != 2 {
+		t.Fatalf("reopened list = %+v, %v", records, err)
+	}
+	if records[0].ID != a.ID || records[1].ID != b.ID {
+		t.Fatalf("inventory order changed: %+v", records)
+	}
+	if !records[0].RequestedAt.Equal(a.RequestedAt) || !records[0].RetryQueuedAt.Equal(retryAt) || !records[1].RetryQueuedAt.IsZero() {
+		t.Fatalf("stored timestamps = %+v", records)
+	}
+	legacyBytes, err := os.ReadFile(filepath.Join(s.Dir, b.ID+".json"))
+	if err != nil || strings.Contains(string(legacyBytes), `"retry_queued_at"`) {
+		t.Fatalf("old-style record contains retry timestamp: %s, %v", legacyBytes, err)
+	}
+	updatedBytes, err := os.ReadFile(filepath.Join(s.Dir, a.ID+".json"))
+	var legacyReader struct {
+		ID string `json:"request_id"`
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(updatedBytes, &legacyReader); err != nil || legacyReader.ID != a.ID {
+		t.Fatalf("legacy JSON decoding = %+v, %v", legacyReader, err)
+	}
+	ordered := drainCandidates(records)
+	if ordered[0].ID != b.ID || ordered[1].ID != a.ID {
+		t.Fatalf("retry queue order = %+v", ordered)
+	}
+}
+
 func TestRequestStoreJoinedIsNotCounted(t *testing.T) {
 	s := newTestStore(t)
 	rec := submitTestRecord(t, s, "k")
@@ -133,6 +182,9 @@ func TestRequestStoreRecoverLost(t *testing.T) {
 	gotB, _ := s.Get(b.ID)
 	if gotA.State != RequestPending || gotA.Attempts != 1 || gotA.Reason != ReasonDrainLost {
 		t.Fatalf("a = %+v", gotA)
+	}
+	if !gotA.RetryQueuedAt.Equal(at) || !planned[0].RetryQueuedAt.Equal(at) {
+		t.Fatalf("recovery time was not preserved: planned=%+v stored=%+v", planned, gotA)
 	}
 	if gotB.State != RequestUnknown || gotB.Attempts != 2 || gotB.FinishedAt.IsZero() {
 		t.Fatalf("b = %+v", gotB)

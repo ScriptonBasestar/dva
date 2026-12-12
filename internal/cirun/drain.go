@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -17,7 +18,7 @@ import (
 )
 
 // `dva ci queue drain` (dva TASK-639): one drain takes pending requests in
-// request order, gives each a fresh work tree under HostRoot()/drain, admits
+// queue order, gives each a fresh work tree under HostRoot()/drain, admits
 // it with a queue-pool lease it holds itself and runs it through Run with
 // HeldLease. The window decisions TASK-640 owns are the hooks in
 // drain_hooks.go.
@@ -97,11 +98,12 @@ type DrainCounts struct {
 // decision from the record's values: start, limit_unknown, exceeds_window,
 // worktree_retained or the window's hold reason.
 type DrainCandidate struct {
-	RequestID   string    `json:"request_id"`
-	Profile     string    `json:"profile"`
-	Class       string    `json:"class,omitempty"`
-	RequestedAt time.Time `json:"requested_at"`
-	Decision    string    `json:"decision"`
+	RequestID     string    `json:"request_id"`
+	Profile       string    `json:"profile"`
+	Class         string    `json:"class,omitempty"`
+	RequestedAt   time.Time `json:"requested_at"`
+	RetryQueuedAt time.Time `json:"retry_queued_at,omitzero"`
+	Decision      string    `json:"decision"`
 }
 
 // DrainDocument is the drain's one stop document.
@@ -382,7 +384,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			return d.stop(DrainStoreError, err)
 		}
 		ran, waiting := false, 0
-		for _, rec := range records {
+		for _, rec := range drainCandidates(records) {
 			if rec.State != RequestPending {
 				continue
 			}
@@ -425,10 +427,12 @@ func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
 	}
 	now, host := queueNow(), sampleHost()
 	ready := false
-	for _, rec := range records {
+	for i, rec := range records {
 		if r, ok := recovered[rec.ID]; ok {
-			rec = r
+			records[i] = r
 		}
+	}
+	for _, rec := range drainCandidates(records) {
 		if rec.State != RequestPending {
 			continue
 		}
@@ -436,7 +440,7 @@ func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
 		if rec.DrainEstimate != nil {
 			est = *rec.DrainEstimate
 		}
-		c := DrainCandidate{RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt}
+		c := DrainCandidate{RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt, RetryQueuedAt: rec.RetryQueuedAt}
 		c.Decision = d.recordDecision(rec, est, now, host)
 		d.doc.Candidates = append(d.doc.Candidates, c)
 		if c.Decision == "start" || c.Decision == "limit_unknown" || c.Decision == ReasonExceedsWindow {
@@ -453,6 +457,29 @@ func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
 	default:
 		return d.stop(DrainDeferred, nil)
 	}
+}
+
+// drainCandidates orders the pending queue independently of the inventory
+// order exposed by RequestStore.List.
+func drainCandidates(records []QueueRequestRecord) []QueueRequestRecord {
+	sort.SliceStable(records, func(i, j int) bool {
+		a, b := records[i], records[j]
+		at, bt := a.RetryQueuedAt, b.RetryQueuedAt
+		if at.IsZero() {
+			at = a.RequestedAt
+		}
+		if bt.IsZero() {
+			bt = b.RequestedAt
+		}
+		if !at.Equal(bt) {
+			return at.Before(bt)
+		}
+		if !a.RequestedAt.Equal(b.RequestedAt) {
+			return a.RequestedAt.Before(b.RequestedAt)
+		}
+		return a.ID < b.ID
+	})
+	return records
 }
 
 // recordDecision is the dry-run decision of one candidate. A tree the real

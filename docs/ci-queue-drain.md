@@ -25,7 +25,7 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
 
 1. 죽은 drain이 `running`으로 남긴 요청을 되돌리고, 이전 drain의 작업 트리를 짝 파일
    (`<h>.claim`)과 lease claim 상태에 따라 지우거나 남긴다. 보존 기간이 지난 끝난 레코드를 지운다.
-2. 요청 순서대로 `pending` 요청을 하나씩 본다. 시작 전마다 호스트 swap·부하를 다시 재고, 한도에
+2. 대기열에 들어간 시각 순으로 `pending` 요청을 하나씩 본다. 시작 전마다 호스트 swap·부하를 다시 재고, 한도에
    걸리면 `load_high`로 멈춘다.
 3. 요청마다 공통 디렉터리로 정한 `HostRoot()/drain/worktrees/<h>`에 head의 작업 트리를 새로
    만든다. 같은 경로에 지우지 못한 트리가 있으면 요청은 `pending`으로 두고 `worktree_retained`를
@@ -55,6 +55,14 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
 꺼냄 조건, 창을 넘는 heavy의 `exceeds_window`, 입장 대기 한계, 입장 뒤 재확인, heavy 실행의
 벽시계 감시와 결과마다의 요청 상태는 [drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md)을
 본다.
+
+### 재시도 순서
+
+새 요청의 대기열 시각은 `requested_at`이다. 시도 횟수에 포함된 `unknown`이 상한 미만으로
+`pending`에 돌아가면 같은 요청 ID에 재대기 시각(`retry_queued_at`)을 저장한다. 이후에는 그 시각을
+사용한다. 시각이 같으면 최초 요청 시각과 요청 ID 순으로 정한다. 기존 레코드는 재대기 시각이 생길
+때까지 `requested_at`을 사용한다.
+입장 보류로 시도 횟수가 늘지 않으면 순서도 유지한다. `requested_at`은 요청 시점과 결과 결합에 계속 사용한다.
 
 ## 멈춤 상태와 종료 코드
 
@@ -93,4 +101,5 @@ drain은 멈출 때 문서 하나를 표준 출력에 낸다(`--json`이면 JSON
 `drain.lock`뿐이고 CI 상태 디렉터리는 만들지 않는다. 레코드, lease, 작업 트리, flight 기록을 바꾸지 않는다.
 실제 실행이 남길 경로만 `retained`에 보이고 그에 따른 `stop_reason`을 낸다. `candidates`에는
 `pending` 요청마다 레코드에 남은 class·입장 대기·실행 제한으로 낸 판정(`start`, `limit_unknown`,
-`exceeds_window`, `worktree_retained`, 창의 보류 이유)이 실린다.
+`exceeds_window`, `worktree_retained`, 창의 보류 이유)이 실제 실행과 같은 순서로 실린다.
+재대기한 후보에는 `retry_queued_at`도 보인다.

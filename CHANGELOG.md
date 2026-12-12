@@ -17,7 +17,7 @@ All notable changes to DVA are documented here.
   `--head <commit>`은 HEAD 대신 그 commit을, `--rerun`은 통과하지 못한 결과를 한 번 더 요청합니다.
   `admission` 블록이 없는 프로필, 더러운 작업 트리, commit에 없거나 꼭대기 밖인 설정 입력은
   거절합니다([비동기 CI 요청](docs/ci-queue-requests.md), TASK-637).
-- `dva ci queue drain [--schedule <경로>] [--policy <경로>]`은 맡긴 `pending` 요청을 요청 순서대로
+- `dva ci queue drain [--schedule <경로>] [--policy <경로>]`은 맡긴 `pending` 요청을 대기열 순서대로
   한 번 처리합니다. 요청마다 `HostRoot()/drain/worktrees`에 head의 작업 트리를 새로 만들어 그 설정을
   읽고, 같은 열쇠의 동기 `--queue --wait` 결과가 있으면 받고(`joined`), 아니면 대기열 몫의 `queue`
   lease를 직접 잡아 실행합니다. `admission` 없는 head(`admission_required`), 읽히지 않는
@@ -95,6 +95,9 @@ All notable changes to DVA are documented here.
   명령을 제한하므로 비교하지 않고, 각각 프로필 `timeout`만 넘지 않으면 됩니다 (ISSUE-628).
 
 ### Fixed
+
+- 예약 실행이 다시 시작돼도 재시도 요청은 재대기 시각을 기준으로 순서를 잡습니다. 앞서 대기 중인
+  요청이 먼저 실행 기회를 받으며, 실제 실행과 `--dry-run`의 순서가 같아집니다(ISSUE-635).
 
 - `retry-failed`가 예약된 CI 하위 명령 이름으로 검증됩니다. 같은 이름의 프로필은 다른 이름으로 바꿉니다.
 

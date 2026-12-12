@@ -119,12 +119,14 @@ dir, commit, 설정 경로, `env_file` 목록, 추정치(admission class, `wait_
 둘 다 요청 레코드만 읽는다. 프로젝트 설정을 읽지 않고, 상태·lease·작업 트리를 바꾸지 않으며,
 기다리지 않는다. 저장소가 아직 없으면 `list`는 빈 목록이다.
 
-- `dva ci queue list [--all]`: 살아 있는 요청(`pending`·`running`)을 요청 순서로, 각 요청의
+- `dva ci queue list [--all]`: 살아 있는 요청(`pending`·`running`)을 최초 요청 순서로, 각 요청의
   마지막 drain 까닭과 함께 보인다. `--all`은 끝난 요청도 보인다. 종료 코드 0, 저장소 오류는 5.
 - `dva ci queue show <요청 ID>`: 한 요청의 상태, 까닭, receipt, 시도와 drain 기록(까닭과,
   있으면 512바이트까지의 `detail`)을 보인다.
   작업 트리가 회수된 요청도 ID로 찾는다. 요청 결과와 관계없이 0이고, 없는 ID는
   `unknown_request`(2), 저장소 오류는 5다.
+
+JSON 레코드의 `retry_queued_at`으로 [재시도 실행 순서](ci-queue-drain.md#재시도-순서)를 확인한다.
 
 `queue`는 `dva ci`의 하위 명령이므로 `status`·`logs`처럼 프로필 이름으로 쓸 수 없다.
 

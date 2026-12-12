@@ -13,7 +13,7 @@ import (
 )
 
 // `dva ci queue drain` (dva TASK-639) runs the host's pending asynchronous CI
-// requests once, in request order, under the CI schedule and a queue-pool
+// requests once, in queue order, under the CI schedule and a queue-pool
 // lease it holds itself, and stops with one document. The body is
 // cirun.DrainQueue; this file resolves the flags and prints the document.
 
@@ -61,7 +61,7 @@ func init() {
 	drainCmd := &cobra.Command{
 		Use:   "drain",
 		Short: "Run the host's pending queued CI requests once, under the CI schedule",
-		Long: "Take pending dva ci --queue requests in request order, give each a fresh work tree of its head under the host state directory, read its head config there, join a synchronous run of the same key when one finished, and otherwise run it under a queue-pool lease the drain holds itself. " +
+		Long: "Take pending dva ci --queue requests in order of entry into the queue, including the time of any retry, and give each a fresh work tree of its head under the host state directory. Read its head config there, join a synchronous run of the same key when one finished, and otherwise run it under a queue-pool lease the drain holds itself. " +
 			"It reads the CI schedule (--schedule or $" + cirun.ScheduleEnv + ") and the resource policy (--policy or $DVA_RESOURCE_POLICY), refuses DVA_FILE, DVA_DEADLINE, DVA_TIME_BUDGET_SECONDS, DVA_CI_SUPERVISOR, DVA_RESOURCE_SUPERVISED and DVA_CI_PARENT_RUN, and only one drain runs at a time. " +
 			"--dry-run shows each pending request's decision and changes nothing. Step output goes to standard error; standard output carries one stop document. " +
 			"Exit 0 for load_high, idle, deferred, contended, already_running, self_quarantined and ready (dry run); 3 for quarantine_blocked, join_check_error and worktree_retained; 4 for signaled; 2 for config_error; 5 for store_error. A request's own result is never the exit code.",
