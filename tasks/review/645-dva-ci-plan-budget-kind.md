@@ -4,7 +4,7 @@ title: "Show the effective budget kind in dva ci --plan"
 type: feature
 priority: P3
 effort: S
-status: todo
+status: review
 created: 2026-12-07
 ---
 
@@ -24,7 +24,11 @@ the same across versions.
 
 ## Completion Criteria
 
-- [ ] Kind inference has one owner | verify: `/usr/bin/grep -q "func EffectiveCIKind" internal/config/ci_budget.go`
-- [ ] Plan output carries budget_kind | verify: `/usr/bin/grep -q "json:\"budget_kind\"" internal/cli/ci_plan.go`
-- [ ] Kind sources are covered | verify: human — TestEffectiveCIKind and the plan test pass in branch CI
-- [ ] Budget doc explains budget_kind | verify: `/usr/bin/grep -q "reports .budget_kind." docs/ci-budget.md`
+- [x] Kind inference has one owner | verify: `/usr/bin/grep -q "func EffectiveCIKind" internal/config/ci_budget.go` (observed: 2026-12-13)
+- [x] Plan output carries budget_kind | verify: `/usr/bin/grep -q "json:\"budget_kind\"" internal/cli/ci_plan.go` (observed: 2026-12-13)
+- [x] Kind sources are covered | verify: human — TestEffectiveCIKind and the plan test pass in branch CI
+- [x] Budget doc explains budget_kind | verify: `/usr/bin/grep -q "reports .budget_kind." docs/ci-budget.md` (observed: 2026-12-13)
+
+## Verification evidence
+
+Implementation ee292ece. GitHub Actions run 48992415534, job 150691327799 on a473feba passed TestEffectiveCIKind and TestCIPlanDoesNotLoadEnvironmentOrExecuteCommands. The installed dev plan reported budget_kind.kind=dev and source=name.

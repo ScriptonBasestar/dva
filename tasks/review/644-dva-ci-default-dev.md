@@ -4,7 +4,7 @@ title: "Make dev the default dva ci profile"
 type: feature
 priority: P2
 effort: S
-status: todo
+status: review
 created: 2026-12-07
 ---
 
@@ -30,8 +30,12 @@ archiving at release.
 
 ## Completion Criteria
 
-- [ ] Default profile is dev | verify: `/usr/bin/grep -q "DefaultCIProfileName = .dev." internal/config/ci.go`
-- [ ] Commit caps stay on the commit name | verify: `/usr/bin/grep -q "name == commitCIProfileName && profileTimeout" internal/config/ci.go`
-- [ ] No hard-coded commit default remains in ci, queue or intake | verify: `! /usr/bin/grep -n -E "(profile|profileName|name) :?= .commit." internal/cli/ci.go internal/cli/ci_queue.go internal/cirun/request_intake.go`
-- [ ] Undeclared default names the declared profiles | verify: human — TestResolveCIProfileUndeclaredDefaultNamesDeclared passes in branch CI
-- [ ] Docs and skill describe the dev default | verify: `/usr/bin/grep -q "생략 기본값은 .dev.다" docs/ci-lifecycle.md`
+- [x] Default profile is dev | verify: `/usr/bin/grep -q "DefaultCIProfileName = .dev." internal/config/ci.go` (observed: 2026-12-13)
+- [x] Commit caps stay on the commit name | verify: `/usr/bin/grep -q "name == commitCIProfileName && profileTimeout" internal/config/ci.go` (observed: 2026-12-13)
+- [x] No hard-coded commit default remains in ci, queue or intake | verify: `! /usr/bin/grep -n -E "(profile|profileName|name) :?= .commit." internal/cli/ci.go internal/cli/ci_queue.go internal/cirun/request_intake.go` (observed: 2026-12-13)
+- [x] Undeclared default names the declared profiles | verify: human — TestResolveCIProfileUndeclaredDefaultNamesDeclared passes in branch CI
+- [x] Docs and skill describe the dev default | verify: `/usr/bin/grep -q "생략 기본값은 .dev.다" docs/ci-lifecycle.md` (observed: 2026-12-13)
+
+## Verification evidence
+
+Implementation 78d2ae90 and 4bf9ab76. The default is dev, commit caps remain name-bound, and the queue and intake do not set a commit default. GitHub Actions run 48992415534, job 150691327799 on a473feba passed TestResolveCIProfileUndeclaredDefaultNamesDeclared and TestCIPlanWithoutProfileUsesDevDefault.
