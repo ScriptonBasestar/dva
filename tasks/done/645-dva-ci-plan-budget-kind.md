@@ -4,7 +4,10 @@ title: "Show the effective budget kind in dva ci --plan"
 type: feature
 priority: P3
 effort: S
-status: review
+status: done
+delivered-by: ee292ece
+quality-review: pass
+quality-review-evidence: "Independent done-review by codex-subagent /root/dva_completion on e6f1f477, 2026-12-13, PASS. See Verification evidence."
 created: 2026-12-07
 ---
 

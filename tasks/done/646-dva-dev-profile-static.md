@@ -4,7 +4,10 @@ title: "Make DVA's dev profile static and move affected tests to affected"
 type: refactor
 priority: P2
 effort: S
-status: review
+status: done
+delivered-by: 710e96a2
+quality-review: pass
+quality-review-evidence: "Independent done-review by codex-subagent /root/dva_completion on e6f1f477, 2026-12-13, PASS. See Verification evidence."
 created: 2026-12-07
 ---
 
