@@ -57,16 +57,8 @@ ci:
 	if err := json.Unmarshal([]byte(data), &plan); err != nil {
 		t.Fatal(err)
 	}
-	resolved, err := c.ResolveCIProfile("commit")
-	if err != nil {
-		t.Fatal(err)
-	}
-	expectedDigest, err := profileSHA256(resolved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.ProfileSHA256 != expectedDigest {
-		t.Fatalf("plan profile digest %q, want %q", plan.ProfileSHA256, expectedDigest)
+	if plan.ProfileSHA256 != "" || strings.Contains(data, "\"profile_sha256\"") {
+		t.Fatalf("plan exposes digest of hidden environment: %s", data)
 	}
 	if plan.Dispatch.Owner != "pipechain" || strings.Contains(data, "private-build-id") {
 		t.Fatalf("unexpected queue ownership in plan %s", data)
@@ -89,6 +81,45 @@ ci:
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			t.Fatalf("plan executed %s: %v", name, err)
 		}
+	}
+}
+
+func TestCIPlanDigestRespectsRedactedEnvironment(t *testing.T) {
+	tests := []struct {
+		name    string
+		profile config.CIProfile
+		show    bool
+	}{
+		{name: "no environment", profile: config.CIProfile{Steps: []config.CIStep{{Name: "check"}}}, show: true},
+		{name: "step environment", profile: config.CIProfile{Steps: []config.CIStep{{Environment: map[string]string{"TOKEN": "weak"}}}}},
+		{name: "OCI environment", profile: config.CIProfile{Steps: []config.CIStep{{OCI: &config.CIOCI{Environment: map[string]string{"TOKEN": "weak"}}}}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var printErr error
+			data := captureStdout(t, func() { printErr = printCIPlan("commit", tc.profile) })
+			if printErr != nil {
+				t.Fatal(printErr)
+			}
+			var plan map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(data), &plan); err != nil {
+				t.Fatal(err)
+			}
+			raw, present := plan["profile_sha256"]
+			if present != tc.show {
+				t.Fatalf("digest presence = %v, want %v", present, tc.show)
+			}
+			if tc.show {
+				var got string
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatal(err)
+				}
+				want, err := profileSHA256(tc.profile)
+				if err != nil || got != want {
+					t.Fatalf("digest = %q, want %q, error %v", got, want, err)
+				}
+			}
+		})
 	}
 }
 

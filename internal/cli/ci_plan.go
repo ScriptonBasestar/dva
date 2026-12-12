@@ -8,9 +8,20 @@ import (
 
 // printCIPlan reports declarations only. The output does not authorize execution.
 func printCIPlan(name string, profile config.CIProfile) error {
-	digest, err := profileSHA256(profile)
-	if err != nil {
-		return err
+	var digest string
+	hidden := false
+	for _, step := range profile.Steps {
+		if len(step.Environment) > 0 || (step.OCI != nil && len(step.OCI.Environment) > 0) {
+			hidden = true
+			break
+		}
+	}
+	if !hidden {
+		var err error
+		digest, err = profileSHA256(profile)
+		if err != nil {
+			return err
+		}
 	}
 	profile.Steps = append([]config.CIStep(nil), profile.Steps...)
 	for i := range profile.Steps {
@@ -26,7 +37,7 @@ func printCIPlan(name string, profile config.CIProfile) error {
 	return output.PrintJSON(struct {
 		Schema        string             `json:"schema"`
 		Name          string             `json:"name"`
-		ProfileSHA256 string             `json:"profile_sha256"`
+		ProfileSHA256 string             `json:"profile_sha256,omitempty"`
 		BudgetKind    ciPlanBudgetKind   `json:"budget_kind"`
 		Profile       config.CIProfile   `json:"profile"`
 		Dispatch      cirun.DispatchPlan `json:"dispatch"`
