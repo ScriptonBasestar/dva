@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/output"
 )
@@ -19,11 +20,12 @@ func printCIPlan(name string, profile config.CIProfile) error {
 	}
 	kind, source := config.EffectiveCIKind(name, profile)
 	return output.PrintJSON(struct {
-		Schema     string           `json:"schema"`
-		Name       string           `json:"name"`
-		BudgetKind ciPlanBudgetKind `json:"budget_kind"`
-		Profile    config.CIProfile `json:"profile"`
-	}{"dva-ci-plan/1", name, ciPlanBudgetKind{kind, source}, profile})
+		Schema     string             `json:"schema"`
+		Name       string             `json:"name"`
+		BudgetKind ciPlanBudgetKind   `json:"budget_kind"`
+		Profile    config.CIProfile   `json:"profile"`
+		Dispatch   cirun.DispatchPlan `json:"dispatch"`
+	}{"dva-ci-plan/1", name, ciPlanBudgetKind{kind, source}, profile, cirun.DirectPlan(name, profile)})
 }
 
 // ciPlanBudgetKind shows the budget kind the profile resolves with, so a

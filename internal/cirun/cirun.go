@@ -165,6 +165,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				share = resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: resourceadmission.QueueCores(admission.Class, admission.DeclaredCores())}
 			}
 			waitCtx, cancelWait := context.WithTimeout(parent, wait)
+			if opts.deviceManaged || opts.QueueShare {
+				if err := waitDevice(waitCtx, opts); err != nil {
+					cancelWait()
+					return report, err
+				}
+			}
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
 			cancelWait()
 			admissionAttempt.Admission = observation
@@ -208,6 +214,19 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		}
 	}
 	ctx := parent
+	if opts.deviceManaged || opts.QueueShare || opts.HeldLease != nil {
+		if reason, _ := pressureProbe(ctx); reason != "" {
+			return report, fmt.Errorf("CI held after admission: %s", reason)
+		}
+		var stop context.CancelCauseFunc
+		ctx, stop = context.WithCancelCause(ctx)
+		done := make(chan struct{})
+		go monitorDevice(ctx, stop, done)
+		defer func() {
+			stop(nil)
+			<-done
+		}()
+	}
 	if bridge != nil {
 		ctx = context.WithValue(ctx, hostSlotBridgeKey{}, bridge)
 	}
@@ -385,6 +404,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		close(warnDone)
 	}
 	report.Attestation, retErr = fingerprint(ctx, root)
+	if retErr == nil && opts.deviceCheck != nil {
+		retErr = opts.deviceCheck(ctx, report.Attestation)
+	}
 	if retErr == nil {
 		parentInfo, marshalErr := json.Marshal(parentRun{ID: id, Root: root})
 		if marshalErr != nil {
@@ -436,6 +458,19 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	}
 	after, _, attestErr := fingerprintInputs(ctx, root)
 	retErr = errors.Join(retErr, attestErr)
+	if opts.deviceCheck != nil && retErr == nil {
+		// An index-only change or a moved comparison ref can leave file bytes intact.
+		current := report.Attestation
+		current.Before = after
+		current.Commit, current.Dirty, retErr = sourceCommit(ctx, root)
+		if retErr == nil {
+			retErr = opts.deviceCheck(ctx, current)
+		}
+		if err := retErr; err != nil {
+			report.Status = "stale"
+			retErr = fmt.Errorf("CI identity changed during execution: %v", err)
+		}
+	}
 	if report.Attestation.Available {
 		report.Attestation.After = after
 		if report.Attestation.Before != after && retErr == nil {

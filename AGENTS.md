@@ -198,6 +198,9 @@ plans:
 
 ## Build & Test
 
+검사 전에 [장비 공용 큐](docs/ci-queue.md)에서 직접 실행과 예약의 차이, 기존 실행 합류 조건을 확인한다.
+대기 중에는 중복 실행하지 않는다. 대체된 후보와 예약 등록은 통과 증거가 아니다.
+
 이벤트별 T1·T2와 `commit/core/full` 선택은 [commit 파일럿](docs/ci-commit-pilot.md)을 따른다.
 `make ci`는 staged fast 검사이며 이전 전체 core 범위는 `make ci-core`에 보존한다.
 

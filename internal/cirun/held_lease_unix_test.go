@@ -26,6 +26,7 @@ type heldFixture struct {
 
 func newHeldFixture(t *testing.T) heldFixture {
 	t.Helper()
+	idleDeviceFixture(t)
 	t.Setenv("DVA_RESOURCE_SUPERVISED", "")
 	t.Setenv("DVA_RESOURCE_POLICY", "")
 	t.Setenv(parentRunEnv, "")

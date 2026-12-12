@@ -175,6 +175,12 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 			return report, fmt.Errorf("heavy profile %q cannot start before its wait ends: its effective limit %s exceeds %s, the most time any start before %s leaves before a focus window", opts.ProfileName, limit, room, until.In(req.Schedule.location).Format("2006-01-02 15:04 MST"))
 		}
 	}
+	return runFlight(ctx, opts, req, heavy, limit)
+}
+
+// Only scheduled requests have a schedule. Direct callers use the same
+// flight and root serialization but retain interactive resource priority.
+func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, limit time.Duration) (report Report, retErr error) {
 	profileDigest, err := resolvedProfileDigest(opts)
 	if err != nil {
 		return report, err
@@ -207,10 +213,20 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 		}
 		return report, fmt.Errorf("measure ci inputs: %w", err)
 	}
-	if !attestation.Available {
+	if !attestation.Available || (req.Schedule == nil && attestation.Commit == "") {
+		if req.Schedule == nil {
+			return Run(ctx, opts) // non-Git projects have no shareable identity
+		}
 		return report, fmt.Errorf("--queue needs measurable Git inputs: %s", attestation.Reason)
 	}
-	key, err := requestKey(ctx, root, opts, req.Key, attestation)
+	rekey := func(a Attestation) (RequestKey, error) {
+		k, e := requestKey(ctx, root, opts, req.Key, a)
+		if e == nil && req.Schedule == nil {
+			k.direct, e = directIdentity(ctx, root, opts, profileDigest+":"+a.Before)
+		}
+		return k, e
+	}
+	key, err := rekey(attestation)
 	if err != nil {
 		if ctx.Err() != nil {
 			return report, context.Cause(ctx)
@@ -246,7 +262,6 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	}
 	defer releaseLock(flight)
 	if contended {
-		rekey := func(a Attestation) (RequestKey, error) { return requestKey(ctx, root, opts, req.Key, a) }
 		joined, ok, err := joinFlight(ctx, flight, root, opts, profileDigest, started, rekey, digest)
 		if err != nil {
 			return report, err
@@ -259,17 +274,39 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	if err := writeFlight(flight, flightRecord{State: "pending"}); err != nil {
 		return report, err
 	}
+	if req.Schedule == nil {
+		opts.deviceCheck = func(checkCtx context.Context, a Attestation) error {
+			current, e := requestKey(checkCtx, root, opts, req.Key, a)
+			if e != nil {
+				return e
+			}
+			current.direct, e = directIdentity(checkCtx, root, opts, profileDigest+":"+a.Before)
+			if e != nil {
+				return e
+			}
+			got, e := current.Digest()
+			if e != nil {
+				return e
+			}
+			if got != digest || a.Before != attestation.Before {
+				return changedCandidate(opts)
+			}
+			return nil
+		}
+	}
 	var waited time.Duration
 	for {
-		if reason, err := waitForGate(waitCtx, req.Schedule, heavy, limit); err != nil {
-			return report, waitErr(err, reason)
+		if req.Schedule != nil {
+			if reason, err := waitForGate(waitCtx, req.Schedule, heavy, limit); err != nil {
+				return report, waitErr(err, reason)
+			}
 		}
 		queue, _, err := waitLock(waitCtx, lockState, "queue", root)
 		if err != nil {
 			return report, waitErr(err, "")
 		}
 		// Time passed on the queue lock: the gate decides again at start.
-		if d := req.Schedule.Gate(queueNow(), heavy, limit, sampleHost()); !d.Start {
+		if req.Schedule != nil && !req.Schedule.Gate(queueNow(), heavy, limit, sampleHost()).Start {
 			releaseLock(queue)
 			continue
 		}
@@ -294,7 +331,7 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 	}
 	// A run whose HEAD moved after keying measured another commit, so only a
 	// run of the keyed commit is offered to waiters.
-	if report.ID != "" && joinableStatus(report.Status) && strings.EqualFold(report.Attestation.Commit, key.Head) {
+	if !errors.Is(retErr, ErrSuperseded) && report.ID != "" && joinableStatus(report.Status) && strings.EqualFold(report.Attestation.Commit, key.Head) {
 		record := flightRecord{State: "done", Receipt: filepath.Join(receipts, report.ID+".json"), Profile: profileDigest}
 		if err := writeFlight(flight, record); err != nil {
 			// The verdict stands; waiters only lose the chance to join it.
@@ -302,6 +339,9 @@ func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Repo
 		}
 	}
 	observe(&report, "leader", waited)
+	if errors.Is(retErr, ErrSuperseded) {
+		report.Queue.Role = "superseded"
+	}
 	return report, retErr
 }
 

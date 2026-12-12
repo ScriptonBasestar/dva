@@ -95,8 +95,16 @@ func (f queueFixture) key(t *testing.T, root string, opts Options) string {
 
 // newQueueFixture makes a committed Git root, so input attestation is available,
 // plus separate receipt, resource and counter locations outside the root.
+func idleDeviceFixture(t *testing.T) {
+	t.Helper()
+	oldProbe := pressureProbe
+	pressureProbe = func(context.Context) (string, bool) { return "", false }
+	t.Cleanup(func() { pressureProbe = oldProbe })
+}
+
 func newQueueFixture(t *testing.T) queueFixture {
 	t.Helper()
+	idleDeviceFixture(t)
 	t.Setenv("DVA_RESOURCE_SUPERVISED", "")
 	t.Setenv("DVA_RESOURCE_POLICY", "")
 	t.Setenv(parentRunEnv, "")

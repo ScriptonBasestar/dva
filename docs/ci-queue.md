@@ -1,10 +1,24 @@
 # CI 대기열 (`dva ci --queue --wait`)
 
+## 같은 장비에서 실행 방식 선택
+
+같은 장비와 사용자 계정의 세션은 자원 한도와 실행 잠금을 공유한다. 먼저
+`dva ci <profile> --plan --json`의 `dispatch`를 확인한다. 조회는 자원을 예약하지 않는다.
+
+| 필요 | 명령 | 확인할 결과 |
+|---|---|---|
+| 현재 작업본의 빠른 검사 | `dva ci dev`, `dva ci commit` | 직접 실행의 종료 코드와 후보 |
+| 고정 커밋 예약 | `dva ci <profile> --queue --head <SHA>` | 요청 ID로 [결과 조회](ci-queue-requests.md) |
+| 예약 시간대를 지키며 현재 작업본에서 대기 | `dva ci <profile> --queue --wait 30s` | 실행 결과 또는 예약 인계 ID |
+
+직접 요청의 합류 조건, 목적 선언, 전체 시간 예산, 압력 감시는 [장비 공용 실행](ci-device.md)을 따른다.
+
+## 명시적인 동기 예약
+
 `dva ci <profile> --queue --wait <max>`는 실행 창(window)이 열리고, 같은 root를 쓰는 다른
 실행이 끝날 때까지 최대 `<max>` 동안 기다렸다가 실행한다. 같은 요청이 동시에 여러 개 오면
 한 번만 실행하고 모든 요청이 그 결과를 받는다. 같은 저장소의 다른 worktree에서 온 요청도
-마찬가지다. 여러 에이전트 세션이 같은 검사를 요청하는 경우를 위한 명시적 opt-in이며, 플래그
-없는 `dva ci`는 [CI 프로필](53-ci-profiles.md)대로 기다리지 않는다.
+마찬가지다. 예약 실행의 시간대와 CPU 몫은 직접 실행과 구분한다.
 
 `--wait` 없는 `--queue`는 요청만 맡기고 요청 ID를 받아 끝난다. 실패한 결과를 다시 돌리려면
 `--rerun`, 맡긴 요청은 `dva ci queue list`와 `dva ci queue show <요청 ID>`로 본다.

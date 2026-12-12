@@ -5,6 +5,8 @@
 
 ## Documentation
 
+CI 작업은 [장비 공용 큐](docs/ci-queue.md)의 실행 선택과 결과 공유 조건을 먼저 확인한다.
+
 문서 또는 설계 작업 전 `AGENTS.md`의 **Documentation Ownership**을 따릅니다.
 
 - 철학과 판단 기준: `SOUL.yaml`

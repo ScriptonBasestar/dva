@@ -1,6 +1,7 @@
 package cirun
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,8 @@ func (e *BusyError) Error() string {
 func (e *BusyError) Unwrap() error { return ErrBusy }
 
 type Options struct {
+	deviceManaged               bool
+	deviceCheck                 func(context.Context, Attestation) error
 	Root, ProfileName, StateDir string
 	// Subproject is the declared child named by `dva ci --subproject`. Run is
 	// the only source of config.CISubprojectEnv for steps and records it in the

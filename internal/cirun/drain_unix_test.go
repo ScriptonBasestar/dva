@@ -34,6 +34,7 @@ func newDrainFixture(t *testing.T) *drainFixture {
 // is recorded.
 func newDrainFixtureWith(t *testing.T, files map[string]string) *drainFixture {
 	t.Helper()
+	idleDeviceFixture(t)
 	f := newIntakeFixture(t, files)
 	for _, name := range append([]string{ScheduleEnv}, drainDisqualifyingEnv...) {
 		t.Setenv(name, "")

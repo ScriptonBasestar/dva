@@ -17,7 +17,7 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 
 `make ci`는 `dva ci commit`으로 위임하는 호환 별칭이다. 전체 core 범위는
 `dva ci core`, 전체 검증은 `dva ci full`, 같은 전체 범위의 fresh 실행은 `dva ci audit`을 사용한다.
-개발 장비 에이전트의 검사는 정적·컴파일 범위로 제한한다. 테스트 실행 결과가 없으면
+개발 장비 에이전트는 허용된 dev·commit의 빠른 테스트를 실행할 수 있다. [공용 큐](ci-queue.md)를 참고한다. 테스트 실행 결과가 없으면
 해당 검사는 미검증으로 기록한다.
 
 ## staged 입력 계약

@@ -11,6 +11,8 @@
 [버전과 지원 범위](USAGE.md#버전과-지원-범위), 다음 릴리스의 완료 기준은
 [ROADMAP.md](ROADMAP.md)를 확인하세요.
 
+개발 소스의 CI 실행 방식과 같은 장비에서의 대기·결과 공유는 [CI 공용 큐](docs/ci-queue.md)를 참고하세요.
+
 ## Install
 
 DVA는 Go toolchain에서 버전을 고정해 설치하는 방법을 권장합니다. 아래 명령은 GitHub의

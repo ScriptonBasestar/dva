@@ -19,6 +19,7 @@ import (
 // asynchronous queue run them once. The request intake (dva TASK-637) builds
 // its key with this type as well.
 type RequestKey struct {
+	direct string // domain separation for live inputs, never persisted in async keys
 	// CommonDir is the absolute Git common directory.
 	CommonDir string
 	// RelPath is the CI root relative to the worktree top, slash-separated;
@@ -67,6 +68,9 @@ func (k RequestKey) Digest() (string, error) {
 	}
 	if k.DirtyDigest != "" {
 		fields = append(fields, "dirty:"+k.DirtyDigest)
+	}
+	if k.direct != "" {
+		fields = append(fields, "direct:"+k.direct)
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

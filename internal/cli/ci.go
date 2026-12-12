@@ -42,7 +42,7 @@ var ciCmd = &cobra.Command{
 	Short: "Run budgeted CI checks (default: dev), with scoped exclusion",
 	Long: "Run a declared ci.profiles entry (default: dev; a project without a dev profile must name one). Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
 		"Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. " +
-		"A conflicting owning directory or shared lock returns busy unless explicit queue waiting is requested. " +
+		"Managed native profiles share device admission and wait for matching checks. Other lock conflicts return busy. " +
 		"--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.",
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -211,6 +211,12 @@ var ciCmd = &cobra.Command{
 				// instead of discarding it (ADR-0013 §5).
 				return queueHandoff(ctx, cmd, name, runErr)
 			}
+		} else if cirun.ManagedDirect(opts) {
+			source, sourceErr := ciKeySource(c, owned.report)
+			if sourceErr != nil {
+				return sourceErr
+			}
+			report, runErr = cirun.RunDirect(ctx, opts, source)
 		} else {
 			report, runErr = runCI(ctx, opts)
 		}
@@ -368,12 +374,17 @@ func queueRequest(c *config.Config, env *config.EnvInputReport) (cirun.QueueRequ
 	if err != nil {
 		return cirun.QueueRequest{}, err
 	}
+	source, err := ciKeySource(c, env)
+	return cirun.QueueRequest{Wait: ciWait, Schedule: schedule, Key: source}, err
+}
+
+func ciKeySource(c *config.Config, env *config.EnvInputReport) (cirun.KeySource, error) {
 	source := cirun.KeySource{ConfigFile: c.FilePath()}
 	for _, e := range env.Entries {
 		if e.Resolved == "" {
-			return cirun.QueueRequest{}, fmt.Errorf("env_file %s did not resolve to a path", e.File)
+			return cirun.KeySource{}, fmt.Errorf("env_file %s did not resolve to a path", e.File)
 		}
 		source.EnvFiles = append(source.EnvFiles, cirun.EnvFileLocation{Path: e.Resolved, Present: e.Status == config.EnvInputLoaded})
 	}
-	return cirun.QueueRequest{Wait: ciWait, Schedule: schedule, Key: source}, nil
+	return source, nil
 }

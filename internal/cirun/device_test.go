@@ -1,0 +1,97 @@
+//go:build darwin || linux
+
+package cirun
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestDirectDeviceSharedRequests(t *testing.T) {
+	f := newQueueFixture(t)
+	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+	opts := f.options("true")
+	opts.ProfileName = "dev"
+	opts.Profile.Admission = nil
+	source := f.request(f.root, time.Second).Key
+	results := make([]queuedResult, 5)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() {
+			r, err := RunDirect(context.Background(), opts, source)
+			results[i] = queuedResult{r, err}
+		})
+	}
+	wg.Wait()
+	for _, got := range results {
+		if got.err != nil || got.report.Queue == nil || got.report.ID != results[0].report.ID || got.report.Status != "succeeded" {
+			t.Fatalf("direct result %v %+v", got.err, got.report)
+		}
+	}
+	if n := f.executions(t); n != 1 {
+		t.Fatalf("executions %d", n)
+	}
+}
+
+func TestDirectCandidateChangesBeforeAdmission(t *testing.T) {
+	for _, name := range []string{"dev", "commit"} {
+		t.Run(name, func(t *testing.T) {
+			f := newQueueFixture(t)
+			t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+			opts := f.options("true")
+			opts.ProfileName = name
+			var once sync.Once
+			pressureProbe = func(context.Context) (string, bool) {
+				once.Do(func() {
+					if err := os.WriteFile(filepath.Join(f.root, "input"), []byte("changed"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				})
+				return "", false
+			}
+			r, err := RunDirect(context.Background(), opts, f.request(f.root, time.Second).Key)
+			if err == nil || errors.Is(err, ErrSuperseded) != (name == "dev") || r.Status == "succeeded" {
+				t.Fatalf("changed candidate: %+v, %v", r, err)
+			}
+			if f.executions(t) != 0 {
+				t.Fatal("stale steps executed")
+			}
+		})
+	}
+}
+
+func TestDeviceIdentityAndPressure(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, err := directIdentity(ctx, f.root, opts, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Env = append(opts.Env, "DVA_BASE=HEAD")
+	b, err := directIdentity(ctx, f.root, opts, "one")
+	if err != nil || a == b {
+		t.Fatalf("base must affect identity: %v", err)
+	}
+	pressureProbe = func(context.Context) (string, bool) { cancel(); return "memory", true }
+	if !errors.Is(waitDevice(ctx, opts), context.Canceled) {
+		t.Fatal("wait ignored cancellation")
+	}
+}
+
+func TestDirectHeadMovesDuringRun(t *testing.T) {
+	f := newQueueFixture(t)
+	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+	opts := f.options("git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m moved")
+	opts.ProfileName = "commit"
+	r, err := RunDirect(context.Background(), opts, f.request(f.root, time.Second).Key)
+	if err == nil || r.Status != "stale" {
+		t.Fatalf("moved HEAD: %+v %v", r, err)
+	}
+}

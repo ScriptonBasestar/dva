@@ -22,6 +22,11 @@ gates until the project's acceptance contract adopts a split.
 
 ## Discover and execute
 
+Check `dva ci <profile> --plan --json` for `dispatch` and host policy before
+running. Managed direct calls can wait for device capacity and join an identical
+live request. See [device admission and queued runs](../../docs/ci-queue.md).
+Do not enqueue a second copy while waiting.
+
 For opt-in native step PASS reuse and fresh runs, follow
 [the reuse contract](../../docs/75-ci-result-reuse.md). `full` evaluates the complete
 declared scope and may reuse valid PASS evidence. Use `full --fresh` for the

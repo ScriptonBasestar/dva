@@ -1,0 +1,189 @@
+package cirun
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/deadline"
+)
+
+// DispatchPlan describes a direct invocation. It never grants permission.
+type DispatchPlan struct {
+	Purpose   string              `json:"purpose"`
+	Managed   bool                `json:"managed"`
+	Admission *config.CIAdmission `json:"admission,omitempty"`
+	Total     string              `json:"total_timeout,omitempty"`
+}
+
+func DirectPlan(name string, p config.CIProfile) DispatchPlan {
+	purpose := p.Purpose
+	if purpose == "" {
+		purpose = "verification"
+		if name == "dev" {
+			purpose = "feedback"
+		}
+		if name == "full" || name == "audit" || name == "timing" {
+			purpose = "release"
+		}
+	}
+	plan := DispatchPlan{Purpose: purpose, Admission: p.Admission}
+	if !pressureSupported() {
+		return plan
+	}
+	if _, configured := os.LookupEnv("DVA_RESOURCE_POLICY"); !configured {
+		return plan
+	}
+	for _, s := range p.Steps {
+		// These paths own a different lease protocol. Never acquire twice.
+		if s.ChildCI != "" || s.HostSlot || s.OCI != nil {
+			return plan
+		}
+	}
+	plan.Managed = true
+	plan.Total = p.Timeout
+	if plan.Admission == nil {
+		priority := "interactive"
+		if purpose == "release" {
+			priority = "background"
+		}
+		plan.Admission = &config.CIAdmission{Mode: "required", Class: "heavy", Priority: priority, WaitTimeout: p.Timeout}
+	}
+	return plan
+}
+
+func ManagedDirect(opts Options) bool {
+	if _, composing := compositionGrantValue(opts.Env); composing {
+		return false
+	}
+	for _, key := range []string{parentRunEnv, "DVA_RESOURCE_SUPERVISED"} {
+		if os.Getenv(key) != "" || environmentValue(opts.Env, key) != "" {
+			return false
+		}
+	}
+	return DirectPlan(opts.ProfileName, opts.Profile).Managed
+}
+
+var ErrSuperseded = errors.New("superseded: pending feedback inputs changed; only a new request may verify the current tree")
+
+func changedCandidate(opts Options) error {
+	if DirectPlan(opts.ProfileName, opts.Profile).Purpose == "feedback" && os.Getenv(deadline.Env) == "" && os.Getenv(deadline.BudgetEnv) == "" {
+		return ErrSuperseded
+	}
+	return errors.New("fixed CI candidate changed while waiting; verification refused")
+}
+
+// Include the effective environment without writing values to the shared record.
+// The Git input digest already covers files and the index. A comparison
+// ref can move independently of HEAD.
+func directIdentity(ctx context.Context, root string, opts Options, profile string) (string, error) {
+	hash := sha256.New()
+	_, _ = fmt.Fprintln(hash, profile)
+	env := append([]string(nil), opts.Env...)
+	if opts.Env == nil {
+		env = os.Environ()
+	}
+	sort.Strings(env)
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		switch key {
+		case "PWD", "OLDPWD", "SHLVL", "_":
+			continue
+		}
+		_, _ = fmt.Fprintf(hash, "%s\x00", entry)
+	}
+	if base, _ := lookupCIEnvironment(opts.Env, "DVA_BASE"); base != "" {
+		sha, err := gitOutput(ctx, root, "rev-parse", "--verify", "--end-of-options", base+"^{commit}")
+		if err != nil {
+			return "", fmt.Errorf("resolve DVA_BASE: %w", err)
+		}
+		hash.Write(sha)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+// RunDirect never hands off to the scheduled queue. A timeout cannot turn
+// the current working tree into an asynchronous request for a different tree.
+func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, error) {
+	plan := DirectPlan(opts.ProfileName, opts.Profile)
+	if !ManagedDirect(opts) {
+		return Report{}, errors.New("direct CI requires a managed top-level profile")
+	}
+	budget, err := time.ParseDuration(plan.Total)
+	if err != nil || budget <= 0 {
+		return Report{}, errors.New("direct CI requires a finite positive timeout")
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	external, err := deadline.Start(time.Now())
+	if err != nil {
+		return Report{}, err
+	}
+	ctx, stop := external.Bound(ctx)
+	defer stop()
+	opts.Profile.Admission = plan.Admission
+	opts.deviceManaged = true
+	// The host policy is launcher-owned, not an env_file input.
+	if opts.Env == nil {
+		opts.Env = os.Environ()
+	}
+	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY", os.Getenv("DVA_RESOURCE_POLICY"))
+	return runFlight(ctx, opts, QueueRequest{Key: source, Wait: budget}, false, 0)
+}
+
+func pressureSupported() bool { return runtime.GOOS == "darwin" || runtime.GOOS == "linux" }
+
+var pressureProbe = func(ctx context.Context) (string, bool) {
+	if !pressureSupported() {
+		return "", false
+	}
+	return devicePressure(ctx)
+}
+
+func waitDevice(ctx context.Context, opts Options) error {
+	last := ""
+	for {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		reason, _ := pressureProbe(ctx)
+		if reason == "" {
+			return nil
+		}
+		if reason != last {
+			_, _ = fmt.Fprintf(queueWarnings(opts), "ci device held: %s\n", reason)
+			last = reason
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("CI held (%s): %w", reason, context.Cause(ctx))
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// Cancel only work supervised by this run. The normal step cleanup owns
+// process groups and releases the lease after the children have stopped.
+func monitorDevice(ctx context.Context, cancel context.CancelCauseFunc, done chan struct{}) {
+	defer close(done)
+	poll := time.NewTicker(2 * time.Second)
+	defer poll.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-poll.C:
+			if reason, critical := pressureProbe(ctx); critical {
+				cancel(fmt.Errorf("critical device pressure: %s", reason))
+				return
+			}
+		}
+	}
+}

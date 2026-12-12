@@ -46,6 +46,7 @@ type CIConfig struct {
 
 // CIProfile declares the ordered gates and shared budget for a CI invocation.
 type CIProfile struct {
+	Purpose           string            `yaml:"purpose,omitempty" json:"purpose,omitempty"`
 	Kind              string            `yaml:"kind,omitempty" json:"kind,omitempty"`
 	BudgetSources     map[string]string `yaml:"-" json:"budget_sources,omitempty"`
 	Admission         *CIAdmission      `yaml:"admission,omitempty" json:"admission,omitempty"`
@@ -182,6 +183,11 @@ func (c *Config) validateCIProfiles() error {
 }
 
 func validateCIProfile(name string, profile CIProfile) error {
+	switch profile.Purpose {
+	case "", "feedback", "integration", "verification", "release":
+	default:
+		return fmt.Errorf("ci profile %q: invalid purpose %q", name, profile.Purpose)
+	}
 	if a := profile.Admission; a != nil {
 		if a.Mode != "" && a.Mode != "required" && a.Mode != "when-policy-configured" {
 			return fmt.Errorf("ci profile %q: invalid admission mode", name)
@@ -398,6 +404,9 @@ func hasCIStepCycle(steps map[string]CIStep) bool {
 }
 
 func mergeCIProfile(base, other CIProfile) CIProfile {
+	if other.Purpose != "" {
+		base.Purpose = other.Purpose
+	}
 	if other.Kind != "" {
 		base.Kind = other.Kind
 	}

@@ -10,10 +10,10 @@
   value and its source in the plan or manifest. The
   [budget contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-budget.md)
   explains project overrides and inherited defaults.
-- On development hosts, agents run build, compile, lint, format and static checks.
-  Inspect the actual commands through wrappers and child profiles. Send test
-  execution to the project's authorized CI or scheduled runner, or use evidence
-  from a user run. Report unrun tests as "not verified (test not run)".
+- Follow host policy. Where authorized, run bounded `dva ci dev` and
+  `dva ci commit` directly, including their declared fast tests. Use authorized
+  CI or scheduled runners for other tests. Report unrun tests as
+  "not verified (test not run)".
 - Apply the active task and host time limits to allowed commands. A short
   timeout does not authorize a test, and a profile name does not establish its
   scope. Use the project's required gates and authorized evidence.
@@ -35,9 +35,11 @@ therefore run independently.
 Use `ci.profiles.<name>.locks` for a resource shared across otherwise independent
 roots, such as a development database. Equal keys conflict for the same user and
 machine; names, product relationships, and directory ancestry never imply a
-shared resource. Contention returns `busy` immediately, with the conflict kind,
-key, and an occupant run ID only when that ID can be verified. There is no
-invisible queue or default retry.
+shared resource. An unmanaged lock conflict returns `busy`. Managed direct
+requests wait within the total budget and can join identical live work. A
+superseded request provides no passing evidence. For scheduled work, `--queue`
+submits a request and `--queue --wait <duration>` waits synchronously under
+the schedule. See [device admission](../../../docs/ci-device.md).
 
 Do not delete lock files or kill another session's processes. The files are
 durable lock locations, not evidence that a lock is held. By default a CI step cannot start
