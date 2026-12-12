@@ -3,7 +3,10 @@ id: TASK-642
 title: "Move the CE-declared readiness runner under .ce/readiness"
 type: refactor
 priority: P2
-status: review
+status: done
+delivered-by: 592fb8f7
+quality-review: pass
+quality-review-evidence: "Independent done-review by codex-subagent /root/dva_completion on fd3df413, 2026-12-13, PASS. See Verification evidence."
 created: 2026-12-07
 ---
 
