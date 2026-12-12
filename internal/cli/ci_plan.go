@@ -8,6 +8,10 @@ import (
 
 // printCIPlan reports declarations only. The output does not authorize execution.
 func printCIPlan(name string, profile config.CIProfile) error {
+	digest, err := profileSHA256(profile)
+	if err != nil {
+		return err
+	}
 	profile.Steps = append([]config.CIStep(nil), profile.Steps...)
 	for i := range profile.Steps {
 		step := &profile.Steps[i]
@@ -20,12 +24,13 @@ func printCIPlan(name string, profile config.CIProfile) error {
 	}
 	kind, source := config.EffectiveCIKind(name, profile)
 	return output.PrintJSON(struct {
-		Schema     string             `json:"schema"`
-		Name       string             `json:"name"`
-		BudgetKind ciPlanBudgetKind   `json:"budget_kind"`
-		Profile    config.CIProfile   `json:"profile"`
-		Dispatch   cirun.DispatchPlan `json:"dispatch"`
-	}{"dva-ci-plan/1", name, ciPlanBudgetKind{kind, source}, profile, cirun.DirectPlan(name, profile)})
+		Schema        string             `json:"schema"`
+		Name          string             `json:"name"`
+		ProfileSHA256 string             `json:"profile_sha256"`
+		BudgetKind    ciPlanBudgetKind   `json:"budget_kind"`
+		Profile       config.CIProfile   `json:"profile"`
+		Dispatch      cirun.DispatchPlan `json:"dispatch"`
+	}{"dva-ci-plan/1", name, digest, ciPlanBudgetKind{kind, source}, profile, cirun.DirectPlan(name, profile)})
 }
 
 // ciPlanBudgetKind shows the budget kind the profile resolves with, so a

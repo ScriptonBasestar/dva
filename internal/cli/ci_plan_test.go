@@ -49,12 +49,24 @@ ci:
 		Dispatch struct {
 			Owner string `json:"queue_owner"`
 		} `json:"dispatch"`
-		Schema     string           `json:"schema"`
-		BudgetKind ciPlanBudgetKind `json:"budget_kind"`
-		Profile    config.CIProfile `json:"profile"`
+		Schema        string           `json:"schema"`
+		ProfileSHA256 string           `json:"profile_sha256"`
+		BudgetKind    ciPlanBudgetKind `json:"budget_kind"`
+		Profile       config.CIProfile `json:"profile"`
 	}
 	if err := json.Unmarshal([]byte(data), &plan); err != nil {
 		t.Fatal(err)
+	}
+	resolved, err := c.ResolveCIProfile("commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedDigest, err := profileSHA256(resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.ProfileSHA256 != expectedDigest {
+		t.Fatalf("plan profile digest %q, want %q", plan.ProfileSHA256, expectedDigest)
 	}
 	if plan.Dispatch.Owner != "pipechain" || strings.Contains(data, "private-build-id") {
 		t.Fatalf("unexpected queue ownership in plan %s", data)

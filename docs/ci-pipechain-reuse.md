@@ -17,3 +17,5 @@ dva ci reuse --project PROJECT_UUID --branch BRANCH --ref-type branch \
 JSON은 `Root`, `Remote`, `TargetRef`, `Profile`, `ProfileSHA256`, `Scope`, `Project`, `Branch`, `RefType`, `Managed`, `Repository`, `Provider`, `Pipechain`, `Verifier`, `Plan`, `PublicKey`, `Envelope` 필드를 쓴다. 모든 경로는 절대 경로다. 설정, 계획, 공개 키, 영수증과 실행 파일은 체크아웃 밖에 둔다. `Root`는 Git 최상위 디렉터리이고 `Remote`는 origin의 정확한 URL이며 `TargetRef`는 로컬 원격 추적 ref다. `Scope`는 서명 계획의 범위와 같아야 한다. `ProfileSHA256`은 같은 실행 설정에서 `dva ci reuse-profile-digest PROFILE`로 얻는다. 해석된 프로필이 바뀌면 운영자가 정책을 다시 대조해야 한다.
 
 이 파일을 관리하는 운영자는 로컬 프로필과 원격 계획의 필수 검사, 도구 버전 및 실행 환경이 동등한지 확인한다. 해시는 프로필 정의의 변경을 감지하며 실행 환경의 동등성을 독립적으로 증명하지 않는다. 외부 Git 입력이 있는 프로필은 자동 재사용하지 않는다. 계획의 source, tree, target, base와 브랜치를 현재 깨끗한 체크아웃에 대조한다. 영수증 확인 후 Git 상태와 계획을 다시 확인한다. 원격에 동일 실행이 없으면 기존 로컬 경로로 실행한다. 대기·실패한 실행, 일치하지 않는 상태, 네트워크 또는 검증 오류는 오류를 반환하고 중복 실행을 시작하지 않는다.
+
+`dva ci PROFILE --plan --json`의 `profile_sha256`도 같은 값을 제공한다. 해시는 출력에서 가린 환경값을 포함한 해석된 프로필 기준이다. 계획 출력은 검사를 실행하거나 환경 동등성을 보증하지 않는다.
