@@ -42,25 +42,16 @@ check-component-delivery:
 	@set -eu; \
 	: "$${ENGINEERING_DEFINER:?set trusted engineering checkout}" "$${DEPLOYMENT_DEFINER:?set trusted delivery checkout}" "$${DELIVERY_RECORD:?set component delivery JSON}"; \
 	root=$$(pwd -P); \
-	check_checkout() { \
-		repo=$$1; pin=$$2; \
-		case "$$repo" in /*) ;; *) echo "Absolute checkout path required" >&2; exit 1;; esac; \
-		top=$$(git -C "$$repo" rev-parse --show-toplevel); \
-		head=$$(git -C "$$repo" rev-parse HEAD); \
-		dirty=$$(git -C "$$repo" status --porcelain --untracked-files=all); \
-		[ "$$top" = "$$repo" ] && [ "$$head" = "$$pin" ] && [ -z "$$dirty" ] || { echo "Expected clean checkout $$repo at $$pin" >&2; exit 1; }; \
-	}; \
-	engineering_pin=$$(jq -er '.contract.revision' engineering.json); \
-	check_checkout "$$ENGINEERING_DEFINER" "$$engineering_pin"; \
-	check_checkout "$$DEPLOYMENT_DEFINER" 41b27bfa507c9616b0cbd8e67565b509ccf52dbf; \
-	uv run --offline --no-project python "$$ENGINEERING_DEFINER/scripts/check.py" --consumer "$$root"; \
-	revision=$$(git rev-parse HEAD); \
-	case "$$DELIVERY_RECORD" in /*) record=$$DELIVERY_RECORD;; *) record="$$root/$$DELIVERY_RECORD";; esac; \
-	jq -e --arg rev "$$revision" --slurpfile eng engineering.json \
-		'.product == "dva" and .source.repository == "dva" and .source.revision == $$rev and .component == {"id":"dva","type":"cli"} and any($$eng[0].components[]; .id == "dva" and .type == "cli" and (.languages | index("go") != null))' \
-		"$$record" >/dev/null || { echo "Expected dva CLI evidence for $$revision" >&2; exit 1; }; \
+	case "$$DEPLOYMENT_DEFINER" in /*) ;; *) echo "Absolute deployment checkout required" >&2; exit 1;; esac; \
 	cd "$$DEPLOYMENT_DEFINER"; \
-	uv run --locked --no-sync --offline python -m scripts.check check-component-delivery "$$record"
+	top=$$(git rev-parse --show-toplevel); \
+	head=$$(git rev-parse HEAD); \
+	dirty=$$(git status --porcelain --untracked-files=all); \
+	[ "$$top" = "$$DEPLOYMENT_DEFINER" ] && [ "$$head" = "5766ea84892bd2ea430e5e7044f7ca07ef9b0a84" ] && [ -z "$$dirty" ] || \
+		{ echo "Expected a clean, pinned deployment-definer checkout at its absolute root" >&2; exit 1; }; \
+	uv run --locked --no-sync --offline python -m scripts.check check-consumer-delivery "$$DELIVERY_RECORD" \
+		--consumer "$$root" --engineering "$$ENGINEERING_DEFINER" \
+		--product dva --component dva --component-type cli --language go
 
 ## install: Atomically replace each dva destination with a verified binary
 install: build

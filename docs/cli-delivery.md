@@ -4,7 +4,7 @@
 설치 시에는 `dva version --json`의 커밋과 실제 설치 파일 해시를 기록한다.
 
 `make check-component-delivery` 또는 `dva ci component-delivery`로 명시적으로 검사한다.
-Git, jq, uv와 아래 입력이 필요하다. 기본 빌드와 일반 CI에는 추가 입력이 필요 없다.
+Git과 uv가 필요하며 아래 입력을 사용한다. 기본 빌드와 일반 CI에는 추가 입력이 필요 없다.
 
 - `ENGINEERING_DEFINER`는 선언에 고정한 `engineering-definer`의 깨끗한 절대 경로다.
 - `DEPLOYMENT_DEFINER`는 Make 대상에 고정한 `deployment-definer`의 깨끗한 절대 경로다.
@@ -13,5 +13,6 @@ Git, jq, uv와 아래 입력이 필요하다. 기본 빌드와 일반 CI에는 �
   제품과 소스 저장소는 `dva`, 컴포넌트는 `dva`, 소스 커밋은 현재 HEAD로 맞춘다.
   공개 유통은 `distribution`, 설치 대상까지 관측한 경우는 `managed`로 기록한다.
 
-검사는 제출한 기록의 일관성을 확인한다. 산출물 생성, 게시, 설치, 서명 확인은 별도 절차다.
+배포 계약의 `check-consumer-delivery`가 제품 선언과 전달 기록의 일치 여부를 확인한다.
+산출물 생성, 게시, 설치, 서명 확인은 별도 절차다.
 장비별 기록과 로컬 경로는 커밋하지 않는다.
