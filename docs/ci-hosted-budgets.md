@@ -2,7 +2,9 @@
 
 ## 적용과 소유권
 
-실행 값의 정본은 [.github/workflows/ci.yml](../.github/workflows/ci.yml)이다.
+실행 상한은 [전체 검사](../.github/workflows/ci.yml)와 [작업 브랜치 검사](../.github/workflows/develop.yml)에서 정의한다.
+작업 브랜치는 일반 변경의 원격 검사 120초, develop 통합까지 180초를 목표로 한다.
+공유 입력으로 전 패키지를 선택하면 초과 사유와 실행 시간을 기록한다. 아래 표는 전체 검사 기준이다.
 이 문서는 DVA 저장소의 GitHub Actions 예산 채택 근거를 소유한다.
 로컬 commit/dev/full 예산은 [이벤트별 계약](ci-lifecycle.md)을 따른다.
 2026-11-17 사용자 결정으로 macOS hosted 의존을 제거하고

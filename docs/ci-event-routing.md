@@ -2,9 +2,9 @@
 
 ## 실행 범위
 
-원격 CI 정본은 [.github/workflows/ci.yml](../.github/workflows/ci.yml)이다.
-GitHub Actions는 이벤트를 선택하고 DVA 자체의 native 복구 경로를 검증한다.
-이벤트 추가를 이유로 검사 범위를 줄이지 않는다. 사용자 결정에 따라 원격 플랫폼 검사는
+[작업 브랜치 검사](../.github/workflows/develop.yml)와
+[전체 검사](../.github/workflows/ci.yml)는 서로 다른 이름으로 결과를 남긴다.
+두 경로 모두 설치된 DVA에 의존하지 않는다. 사용자 결정에 따라 원격 플랫폼 검사는
 Linux의 SOPS 두 조합이며 macOS는 [명시적 로컬 검증](ci-macos-local.md)으로 수행한다.
 따라서 원격 PR 성공은 macOS 검사의 자동 실행을 뜻하지 않는다.
 PR merge ref와 queue SHA 의미는 GitHub의
@@ -14,7 +14,9 @@ PR merge ref와 queue SHA 의미는 GitHub의
 
 | 이벤트 | 실제로 검사할 입력 | 정책 |
 |---|---|---|
-| master·develop·dev/** push | push된 head SHA | 작업 브랜치와 CE로 통합된 develop을 검사하고 master도 계속 검사 |
+| `dev/**` push | 작업 head SHA | develop 필수 검사 세 개를 병렬 실행 |
+| master·develop push | 통합된 head SHA | 전체 검사, 실패한 SHA는 배포 승인 근거에서 제외 |
+| `ci/full/**` push | 명시적으로 전체 검사를 요청한 SHA | 통합 전 전체 CI 증거가 필요할 때 사용 |
 | master 대상 PR | GitHub가 준비한 merge ref와 SHA | 기존 기본 checkout 유지; PR head로 치환하지 않음 |
 | merge_group checks_requested | merge queue가 준비한 결합 SHA | 별도 이벤트를 연결해 required job 실행 가능하게 함 |
 | workflow_dispatch | 선택 ref의 GitHub SHA | 명시적 수동 실행 유지 |
@@ -26,6 +28,16 @@ PR merge ref와 queue SHA 의미는 GitHub의
 
 job별 실행 상한과 runner 확보 실패의 관찰·재시도 기록은
 [Hosted CI 실행 예산](ci-hosted-budgets.md)을 따른다.
+
+## develop 통합
+
+`develop-subjects`는 전체 이력의 커밋 제목을 검사하고 `develop-lint`는 포맷과
+golangci-lint를 검사한다. gopls, race, integration, 플랫폼 조합과 snapshot은 전체 검사에서 실행한다.
+`develop-test`는 checkout 시점의 origin/develop이 후보의 조상인지 확인하고 그 SHA를 기록한다.
+`tools/affectedtests --develop`은 현재 Linux 빌드의 Go 역의존 관계와 embed 입력을 읽는다.
+테스트만 바뀌면 해당 패키지, 문서만 바뀌면 문서 검사, 삭제·이동·공유 도구·미확인 입력이면
+전 패키지를 검사한다. 문서 검사는 항상 실행하고 입력 누락이나 빈 선택은 실패한다.
+원격 통합은 fast-forward만 허용한다. 기준 브랜치가 앞서면 갱신된 후보로 다시 검사한다.
 
 ## 중복과 취소
 
@@ -42,34 +54,30 @@ push의 head와 PR·queue의 결합 결과는 서로 다른 입력이다. 같은
 |---|---|---|
 | develop·master push | 끝까지 둔다 | 그동안 온 push는 가장 최근 하나만 대기한다. 그 SHA가 앞 commit을 모두 포함하므로 합친 상태로 한 번 더 돈다 |
 | `workflow_dispatch` | 같은 ref의 실행을 취소한다 | 강제 실행은 기존 실행을 멈추고 새로 돈다. develop·master push는 돌던 수동 실행을 취소하지 않고, 대기 중인 수동 실행은 더 최신 SHA를 담은 push가 대신한다 |
-| `dev/**` push | 같은 ref의 실행을 취소한다 | 작업 브랜치는 최신 head만 의미가 있다 |
+| `dev/**` 또는 `ci/full/**` push | 같은 경로와 ref의 실행을 취소한다 | 최신 head를 검사한다 |
 | PR·merge queue | 같은 이벤트·ref의 실행을 취소한다 | 결합 입력이 달라 push·수동 실행과 섞지 않는다 |
 
-develop의 중간 SHA는 자체 develop 실행 없이 지나갈 수 있다. 통합은 fast-forward라 각 SHA는
-작업 브랜치 push에서 이미 검사됐고, 합친 결과는 마지막 실행이 검사한다. 같은 SHA를
-develop에서 다시 도는 중복은 남긴다. skip을 성공 증거로 쓰지 않으므로 건너뛰지 않고
-합쳐서 줄인다.
+develop의 중간 SHA는 자체 전체 실행 없이 지나갈 수 있다. 최신 실행이 합친 상태를 검사한다.
+통합용 검사와 전체 검사는 별도 그룹이다. 실행되지 않은 전체 검사는 성공으로 기록하지 않는다.
 
 ## CI 성공 판정
 
-`ci-ok` job이 이 workflow의 성공을 하나로 정한다. 모든 다른 job을 `needs`로 받고
-`if: always()`로 돌아, 하나라도 `success`가 아니면 실패한다. skip도 실패다. GitHub는
-skip된 필수 검사를 통과로 세므로 `!cancelled()`를 쓰지 않는다. 그래서 실행이 취소되면
-`ci-ok`도 실패한다. 결과만 읽어 몇 초에 끝나고, 가장 긴 `test`가 이미 필수라 통합 대기
-시간을 늘리지 않는다. CE 통합 증거는 이 job을 요구한다. 서버 `require-ci` ruleset은
-`lint`·`test`·`commit-subjects`만 요구해, 다른 job이 실패한 b39ac0a0이 리뷰 경로로
-develop에 들어갔다(ISSUE-634). ruleset의 required context를 `ci-ok`로 바꾸는 일은 저장소
-관리 권한이 필요하고, 실제 설정은 [필수 검사 ruleset 관찰](ci-required-checks.md)에 날짜와
-함께 기록한다.
+develop 규칙은 세 `develop-*` 작업을 모두 요구한다. master의 `require-ci`는 기존
+`lint`·`test`·`commit-subjects`를 유지한다. [실제 설정 기록](ci-required-checks.md)을 참고한다.
+전체 검사에서 `ci-ok`는 모든 작업의 결과가 success일 때만 성공하며 skip과 취소도 거절한다.
 
 ## CE 통합 CI 증거
+
+검증기가 받는 두 SHA만으로는 같은 커밋을 가리키는 master와 develop을 구분할 수 없다.
+따라서 경량 검사 결과는 CE 전체 CI 증거로 사용하지 않는다. 작업 브랜치에서 빠르게 통합할 때는
+대상의 독립 리뷰 또는 사용자 승인 경로를 쓰며 GitHub 필수 검사도 통과해야 한다.
 
 2026-12-07부터 `.ce/task-runtime.yaml`이 `integration-ci-verifier:
 .ce/readiness/ci-evidence`를 선언한다(TASK-655). 기본 정책 `ci-or-review`에서
 `ce task run-finish --verification-evidence ID`는 이 검증기가 `ready`/`matched_pass`를
 돌려주면 리뷰나 사용자 승인 없이 통합한다. 둘 다 테스트나 CI job을 실행하지 않는다.
 
-- 생성: 작업 브랜치 push CI가 성공한 뒤 `go run ./tools/cievidence run --source-dir W
+- 생성: 동일 SHA의 전체 push CI가 성공한 뒤 `go run ./tools/cievidence run --source-dir W
   --source-sha S --target-sha T`. S에 대한 `ci.yml` push run 중 가장 최근 것과 그 최신
   attempt의 job을 GitHub API로 읽는다. 모든 job이 성공이고 `ci-ok`·`commit-subjects`·`lint`·`test`가
   있을 때만 v3 기록을 만들어 `ce task gate-evidence`로 저장하고 `evidenceId`를 출력한다.
