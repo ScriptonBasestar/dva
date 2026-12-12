@@ -1,7 +1,7 @@
 # DVA 필수 검사 ruleset 관찰
 
 서버가 요구하는 검사와 그 판정 기준은 [CI 이벤트 경로](ci-event-routing.md)의 "CI 성공
-판정"에 있다. 이 문서는 `require-ci` ruleset(25476604)의 실제 설정을 읽기 전용으로 조회한
+판정"에 있다. 이 문서는 브랜치별 ruleset의 실제 설정을 읽기 전용으로 조회한
 기록을 날짜순으로 둔다. 각 관찰은 그 시점의 사실이며 향후 설정을 보장하지 않는다. 새
 관찰은 이전 기록을 고치지 않고 아래에 더한다. 2026-12-06까지의 기록은 CI 이벤트 경로에서
 그대로 옮겼다.
@@ -50,3 +50,23 @@ API 관찰 원문을 보존한다.
   `non_fast_forward`, `deletion`을 돌려준다. 그래서 검사가 초록인 SHA라도
   force-push로 이력을 바꾸거나 브랜치를 지울 수 없다. CE 통합은 fast-forward라
   이 두 규칙에 걸리지 않는다.
+
+## 2026-12-13
+
+작업 브랜치의 [개발 검사](https://github.com/ScriptonBasestar/dva/actions/runs/48991879680)가
+통과한 뒤 develop 전용 규칙을 활성화했다. 두 규칙이 동시에 적용되는 것을 확인한 뒤
+기존 규칙의 대상을 기본 브랜치로 한정했다. 전환 후 두 브랜치의 적용 규칙을 API로 다시 조회했다.
+
+| 대상 | 활성 규칙 | GitHub Actions 필수 검사 |
+|---|---|---|
+| develop | require-develop-ci (29368259) | develop-lint, develop-test, develop-subjects |
+| master | require-ci (25476604) | lint, test, commit-subjects |
+
+두 규칙 모두 검사 제공자는 GitHub Actions(15368), strict는 false, bypass 목록은 비어 있다.
+두 브랜치 모두 non_fast_forward와 deletion 보호가 적용된다. 원복 시 기존 검사 세 개를
+생성하는 작업 브랜치 경로를 먼저 복원하고 기존 규칙을 다시 두 브랜치에 적용한 뒤
+적용 결과를 확인하고 develop 전용 규칙을 해제한다.
+
+`1023905b`의 작업 브랜치 검사 생성부터 성공까지 103초, 같은 SHA의
+[develop 전체 검사](https://github.com/ScriptonBasestar/dva/actions/runs/48992141326)
+생성까지 156초였다. CI 정의 변경으로 모든 Go 패키지를 선택한 단일 관측값이다.
