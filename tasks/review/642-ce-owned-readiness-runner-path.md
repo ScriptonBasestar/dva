@@ -3,7 +3,7 @@ id: TASK-642
 title: "Move the CE-declared readiness runner under .ce/readiness"
 type: refactor
 priority: P2
-status: todo
+status: review
 created: 2026-12-07
 ---
 
@@ -23,4 +23,12 @@ this repository's, so it is left alone.
 
 ## Completion Criteria
 
-- [ ] Live references use .ce/readiness/ | verify: human — old path only in dated records
+- [x] Live references use .ce/readiness/ | verify: human — old path only in dated records
+
+## Verification evidence
+
+On 2026-12-13, inspected implementation 592fb8f7 at a23e35a5.
+The tracked executable .ce/readiness/check is the declared judgment runner.
+The workspace configuration comment, lifecycle adoption guide and ignore
+exceptions agree. The previous path remains in historical records and in
+tools/familybook-readiness-landed.sh, which inspects Familybook, not DVA.
