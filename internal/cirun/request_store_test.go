@@ -81,7 +81,7 @@ func TestCancelPendingAndResubmit(t *testing.T) {
 
 func TestCancelPreservesCountedRetryBudget(t *testing.T) {
 	s := newTestStore(t)
-	for i := 0; i < maxRequestsPerKey; i++ {
+	for i := range maxRequestsPerKey {
 		req, err := s.submit(testRecord("retry"), i > 0)
 		if err != nil || req.Outcome != submitRecorded {
 			t.Fatalf("submit %d: %+v %v", i, req, err)
