@@ -41,17 +41,12 @@ build: generate
 check-component-delivery:
 	@set -eu; \
 	: "$${ENGINEERING_DEFINER:?set trusted engineering checkout}" "$${DEPLOYMENT_DEFINER:?set trusted delivery checkout}" "$${DELIVERY_RECORD:?set component delivery JSON}"; \
-	root=$$(pwd -P); \
-	case "$$DEPLOYMENT_DEFINER" in /*) ;; *) echo "Absolute deployment checkout required" >&2; exit 1;; esac; \
-	cd "$$DEPLOYMENT_DEFINER"; \
-	top=$$(git rev-parse --show-toplevel); \
-	head=$$(git rev-parse HEAD); \
-	dirty=$$(git status --porcelain --untracked-files=all); \
-	[ "$$top" = "$$DEPLOYMENT_DEFINER" ] && [ "$$head" = "5766ea84892bd2ea430e5e7044f7ca07ef9b0a84" ] && [ -z "$$dirty" ] || \
-		{ echo "Expected a clean, pinned deployment-definer checkout at its absolute root" >&2; exit 1; }; \
-	uv run --locked --no-sync --offline python -m scripts.check check-consumer-delivery "$$DELIVERY_RECORD" \
-		--consumer "$$root" --engineering "$$ENGINEERING_DEFINER" \
-		--product dva --component dva --component-type cli --language go
+	pin=5f078d0e044303096c15700eed018ab9acaf11db; \
+	launcher="$$DEPLOYMENT_DEFINER/scripts/consumer.py"; \
+	expected=$$(git --no-replace-objects -C "$$DEPLOYMENT_DEFINER" rev-parse --verify "$$pin:scripts/consumer.py"); \
+	actual=$$(git hash-object --no-filters "$$launcher"); \
+	[ "$$actual" = "$$expected" ] || { echo "Unpinned deployment launcher" >&2; exit 1; }; \
+	uv run --offline --no-project python -I "$$launcher" "$$pin" --product dva --component dva --language go --record "$$DELIVERY_RECORD"
 
 ## install: Atomically replace each dva destination with a verified binary
 install: build
