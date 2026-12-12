@@ -94,6 +94,9 @@ func (s RequestStore) update(id string, change func(*QueueRequestRecord) error) 
 	if err != nil {
 		return QueueRequestRecord{}, err
 	}
+	if rec.State == RequestCancelled {
+		return QueueRequestRecord{}, ErrRequestCancelled
+	}
 	if err := change(&rec); err != nil {
 		return QueueRequestRecord{}, err
 	}

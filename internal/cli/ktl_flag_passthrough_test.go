@@ -7,7 +7,7 @@
 //
 // This is TASK-092's defect at a fourth site, but it needs its own machinery. The compose
 // passthroughs honour the forceSubprocess global and so can be driven in-process; `ktl` calls
-// dvaexec.ExecReplace directly, which is syscall.Exec. A naive test would replace the *test
+// dvaexec.ExecReplace directly, which normally uses syscall.Exec. A naive test would replace the *test
 // binary* with kubectl — kubectl's exit status becomes the test's and the assertions never run
 // while `go test` prints ok. So each case runs in a child process and the parent asserts on
 // what the child's kubectl shim recorded.
@@ -191,8 +191,7 @@ func runKtlParent(t *testing.T, name, dir string) string {
 	return string(out)
 }
 
-// runKtlChild is the other side: it becomes kubectl. Nothing after ktlCmd.RunE runs on the
-// success path, because syscall.Exec has replaced this process with the shim.
+// runKtlChild becomes kubectl or supervises the shim under an inherited deadline.
 func runKtlChild(t *testing.T, name string) {
 	t.Helper()
 	dir := os.Getenv(ktlChildDirEnv)
@@ -233,7 +232,11 @@ func runKtlChild(t *testing.T, name string) {
 	if err := ktlCmd.RunE(ktlCmd, append([]string(nil), tc.args...)); err != nil {
 		t.Fatalf("ktl returned %v instead of exec'ing kubectl", err)
 	}
-	t.Fatal("ktl returned without exec'ing kubectl")
+	// Noninteractive ExecReplace returns after supervising the shim under DVA_DEADLINE.
+	// The parent requires the shim's output and checks every argument in both modes.
+	if os.Getenv("DVA_DEADLINE") == "" {
+		t.Fatal("ktl returned without exec'ing kubectl")
+	}
 }
 
 // ktlArgvFrom extracts the shim's line from the child's output. The child also prints Go's

@@ -43,6 +43,94 @@ func finishRequest(t *testing.T, s RequestStore, id, state string) {
 	}
 }
 
+func TestCancelPendingAndResubmit(t *testing.T) {
+	s := newTestStore(t)
+	first, err := s.submit(testRecord("key"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled, err := s.Cancel(first.Record.ID, "superseded")
+	if err != nil || cancelled.State != RequestCancelled || cancelled.Reason != "cancelled_by_owner" || cancelled.CancelDetail != "superseded" || cancelled.FinishedAt.IsZero() {
+		t.Fatalf("cancel: %+v %v", cancelled, err)
+	}
+	again, err := s.Cancel(first.Record.ID, "other")
+	if err != nil || again.CancelDetail != "superseded" || !again.FinishedAt.Equal(cancelled.FinishedAt) {
+		t.Fatalf("idempotence: %+v %v", again, err)
+	}
+	if _, err := s.markRunning(first.Record.ID, "claim", drainNote{}, time.Now()); !errors.Is(err, ErrRequestCancelled) {
+		t.Fatalf("stale claim: %v", err)
+	}
+	if _, err := s.recordResult(first.Record.ID, drainResult{State: RequestPass}, 1, time.Now()); !errors.Is(err, ErrRequestCancelled) {
+		t.Fatalf("stale result: %v", err)
+	}
+	if err := s.revertPending(first.Record.ID, "race", drainNote{}, time.Now()); !errors.Is(err, ErrRequestCancelled) {
+		t.Fatalf("stale revert: %v", err)
+	}
+	second, err := s.submit(testRecord("key"), false)
+	if err != nil || second.Outcome != submitRecorded || second.Record.ID == first.Record.ID {
+		t.Fatalf("resubmit: %+v %v", second, err)
+	}
+	running, err := s.markRunning(second.Record.ID, "lease", drainNote{}, time.Now())
+	if err != nil || running.State != RequestRunning {
+		t.Fatalf("claim: %+v %v", running, err)
+	}
+	if _, err := s.Cancel(second.Record.ID, ""); !errors.Is(err, ErrRequestNotCancellable) {
+		t.Fatalf("running cancellation: %v", err)
+	}
+}
+
+func TestCancelPreservesCountedRetryBudget(t *testing.T) {
+	s := newTestStore(t)
+	for i := 0; i < maxRequestsPerKey; i++ {
+		req, err := s.submit(testRecord("retry"), i > 0)
+		if err != nil || req.Outcome != submitRecorded {
+			t.Fatalf("submit %d: %+v %v", i, req, err)
+		}
+		id := req.Record.ID
+		if _, err := s.markRunning(id, "lease", drainNote{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.recordResult(id, drainResult{State: RequestUnknown, Counted: true}, 2, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if rec, err := s.Cancel(id, "obsolete"); err != nil || rec.Attempts != 1 {
+			t.Fatalf("cancel: %+v %v", rec, err)
+		}
+		got, err := s.submit(testRecord("retry"), false)
+		if err != nil || got.Outcome != submitFinished || got.Record.ID != id || RequestStateExit(got.Record.State) != 1 {
+			t.Fatalf("lost previous attempt: %+v %v", got, err)
+		}
+	}
+	got, err := s.submit(testRecord("retry"), true)
+	if err != nil || !got.RerunLimit || got.Outcome != submitFinished {
+		t.Fatalf("retry budget reset: %+v %v", got, err)
+	}
+}
+
+func TestCancelRefusesForeignAndFinished(t *testing.T) {
+	s := newTestStore(t)
+	foreign := testRecord("foreign")
+	foreign.UID = os.Getuid() + 1
+	r, err := s.submit(foreign, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Cancel(r.Record.ID, ""); !errors.Is(err, ErrRequestNotCancellable) {
+		t.Fatalf("foreign: %v", err)
+	}
+	f, err := s.submit(testRecord("finished"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishRequest(t, s, f.Record.ID, RequestPass)
+	if _, err := s.Cancel(f.Record.ID, ""); !errors.Is(err, ErrRequestNotCancellable) {
+		t.Fatalf("finished: %v", err)
+	}
+	if _, err := s.Cancel("../other", ""); !errors.Is(err, ErrUnknownRequest) {
+		t.Fatalf("invalid id: %v", err)
+	}
+}
+
 func TestValidRequestID(t *testing.T) {
 	for id, want := range map[string]bool{
 		"20261205T010203Z-0123abcd": true,

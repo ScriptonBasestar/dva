@@ -72,7 +72,13 @@ drain은 commit의 설정으로 실행하므로, 요청자가 읽은 설정 파�
 | `fail`·`unknown`·`skipped`, 요청 1개 | 그 결과 (`finished`) | 새 요청 (`recorded`) |
 | `fail`·`unknown`·`skipped`, 요청 2개 | 그 결과 (`finished`) | 그 결과, `reason: rerun_limit` |
 
-한 키의 요청은 둘까지다. 다시 돌린 요청도 실패하면 원인을 고친 새 commit으로 요청한다.
+첫 시도 전 취소만 제외하고 한 키에 두 번까지 요청할 수 있다.
+시도 이력이 있는 취소는 위 표의 `unknown`과 같은 재시도 제한을 적용한다.
+
+`dva ci queue cancel <요청 ID> [--reason 사유] [--json]`은 본인의 실행권 없는
+`pending` 요청만 `cancelled`로 종료한다. 사유는 UTF-8 한 줄 512바이트 이내로
+남긴다. 종료 0은 취소 확인(반복 가능), 2는 거부, 5는 저장소 오류다.
+취소는 검증 통과가 아니다. 기록은 `show`로 조회한다.
 
 ## 출력과 종료 코드
 

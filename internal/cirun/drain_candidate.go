@@ -54,6 +54,9 @@ func (d *drainer) removeTree(ctx context.Context, h string) {
 // hold records a decision that leaves the request pending.
 func (d *drainer) hold(rec QueueRequestRecord, reason string, note drainNote) candidateOutcome {
 	if err := d.paths.Store.noteAttempt(rec.ID, reason, note, queueNow()); err != nil {
+		if errors.Is(err, ErrRequestCancelled) {
+			return candidateOutcome{kind: outcomeDone}
+		}
 		return stopWith(DrainStoreError, err)
 	}
 	d.doc.Processed.Held++
@@ -65,6 +68,9 @@ func (d *drainer) hold(rec QueueRequestRecord, reason string, note drainNote) ca
 func (d *drainer) finish(rec QueueRequestRecord, res drainResult, kind outcomeKind) candidateOutcome {
 	updated, err := d.paths.Store.recordResult(rec.ID, res, d.sched.MaxAttempts, queueNow())
 	if err != nil {
+		if errors.Is(err, ErrRequestCancelled) {
+			return candidateOutcome{kind: outcomeDone}
+		}
 		return stopWith(DrainStoreError, err)
 	}
 	switch {
@@ -85,7 +91,13 @@ func (d *drainer) finish(rec QueueRequestRecord, res drainResult, kind outcomeKi
 // revert returns a request the drain took out without a result and stops the
 // drain with state.
 func (d *drainer) revert(rec QueueRequestRecord, reason string, note drainNote, state string, cause error) candidateOutcome {
+	if errors.Is(cause, ErrRequestCancelled) {
+		return candidateOutcome{kind: outcomeDone}
+	}
 	if err := d.paths.Store.revertPending(rec.ID, reason, note, queueNow()); err != nil {
+		if errors.Is(err, ErrRequestCancelled) {
+			return candidateOutcome{kind: outcomeDone}
+		}
 		return stopWith(DrainStoreError, errors.Join(cause, err))
 	}
 	return stopWith(state, cause)

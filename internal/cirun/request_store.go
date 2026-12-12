@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ScriptonBasestar/dva/internal/statedir"
 )
@@ -21,13 +22,17 @@ import (
 // Queued request states (dva TASK-637). pending and running are live; the rest
 // are finished results.
 const (
-	RequestPending = "pending"
-	RequestRunning = "running"
-	RequestPass    = "pass"
-	RequestFail    = "fail"
-	RequestUnknown = "unknown"
-	RequestSkipped = "skipped"
+	RequestPending   = "pending"
+	RequestRunning   = "running"
+	RequestPass      = "pass"
+	RequestFail      = "fail"
+	RequestUnknown   = "unknown"
+	RequestSkipped   = "skipped"
+	RequestCancelled = "cancelled"
 )
+
+var ErrRequestCancelled = errors.New("request is cancelled")
+var ErrRequestNotCancellable = errors.New("request is not pending")
 
 // requestRecordVersion is the layout version of a request record file.
 const requestRecordVersion = 2
@@ -83,7 +88,8 @@ type QueueRequestRecord struct {
 	State         string    `json:"state"`
 	Attempts      int       `json:"attempts"`
 	// Reason is the reason of the current state, empty for a new request.
-	Reason string `json:"reason,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	CancelDetail string `json:"cancel_detail,omitempty"`
 	// Receipt is the absolute path of the result's CI receipt.
 	Receipt string `json:"receipt,omitempty"`
 	// LeaseClaim is the resource lease claim ID of the current attempt.
@@ -254,6 +260,44 @@ func (s RequestStore) Get(id string) (QueueRequestRecord, error) {
 	return s.readRecord(id)
 }
 
+// Cancel atomically closes one pending request. A running request owns a lease
+// and must be allowed to finish; a cancellation never signals a process.
+func (s RequestStore) Cancel(id, detail string) (QueueRequestRecord, error) {
+	if !ValidRequestID(id) {
+		return QueueRequestRecord{}, fmt.Errorf("%w %q: not a request ID", ErrUnknownRequest, id)
+	}
+	if len(detail) > 512 || !utf8.ValidString(detail) || strings.ContainsAny(detail, "\r\n") {
+		return QueueRequestRecord{}, fmt.Errorf("%w: invalid cancellation reason", ErrRequestNotCancellable)
+	}
+	if _, err := s.Get(id); err != nil {
+		return QueueRequestRecord{}, err
+	}
+	lock, err := s.lock(true)
+	if err != nil {
+		return QueueRequestRecord{}, err
+	}
+	defer releaseStoreLock(lock)
+	rec, err := s.readRecord(id)
+	if err != nil {
+		return QueueRequestRecord{}, err
+	}
+	if rec.UID != os.Getuid() {
+		return QueueRequestRecord{}, fmt.Errorf("%w: request owner differs", ErrRequestNotCancellable)
+	}
+	if rec.State == RequestCancelled {
+		return rec, nil
+	}
+	if rec.State != RequestPending || rec.LeaseClaim != "" {
+		return QueueRequestRecord{}, fmt.Errorf("%w: request is %s", ErrRequestNotCancellable, rec.State)
+	}
+	rec.State, rec.Reason, rec.CancelDetail = RequestCancelled, "cancelled_by_owner", detail
+	rec.FinishedAt = time.Now().UTC()
+	if err := s.writeRecord(rec); err != nil {
+		return QueueRequestRecord{}, err
+	}
+	return rec, nil
+}
+
 // List reads the live requests, or with all every request the store keeps, in
 // request order. A missing store is an empty list; nothing is created.
 func (s RequestStore) List(all bool) ([]QueueRequestRecord, error) {
@@ -335,7 +379,9 @@ func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, 
 	ids := make(map[string]bool, len(records))
 	for _, r := range records {
 		ids[r.ID] = true
-		if r.Key == rec.Key {
+		// A request may be pending again after a counted unknown result.
+		// Cancelling it must preserve the key's retry budget.
+		if r.Key == rec.Key && (r.State != RequestCancelled || r.Attempts != 0) {
 			same = append(same, r)
 		}
 	}

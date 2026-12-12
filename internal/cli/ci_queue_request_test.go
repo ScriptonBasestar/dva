@@ -281,6 +281,27 @@ func writeStoreRecord(t *testing.T, dir string, rec cirun.QueueRequestRecord) {
 	}
 }
 
+func TestQueueCancelDocumentAndRefusal(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "requests")
+	stubQueue(t, func() (cirun.RequestStore, error) { return cirun.RequestStore{Dir: dir}, nil }, cirun.IntakeResult{})
+	writeStoreRecord(t, dir, cirun.QueueRequestRecord{
+		Version: 1, ID: testRequestID, UID: os.Getuid(), State: cirun.RequestPending,
+		RequestedAt: time.Now().UTC(),
+	})
+	cmd := &cobra.Command{Use: "queue"}
+	var err error
+	data := captureStdout(t, func() { err = runQueueCancel(cmd, testRequestID) })
+	doc := decodeDocument(t, data)
+	if err != nil || doc["state"] != "cancelled" || doc["request_id"] != testRequestID || doc["exit_code"] != 0.0 {
+		t.Fatalf("cancel %s, %v", data, err)
+	}
+	output.ResetStdoutDocument()
+	data = captureStdout(t, func() { err = runQueueCancel(cmd, "../bad") })
+	if exitCodeOf(t, err) != 2 || decodeDocument(t, data)["reason"] != "cancel_refused" {
+		t.Fatalf("invalid id %s, %v", data, err)
+	}
+}
+
 func TestQueueListAndShow(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "requests")
 	stubQueue(t, func() (cirun.RequestStore, error) { return cirun.RequestStore{Dir: dir}, nil }, cirun.IntakeResult{})

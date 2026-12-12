@@ -23,10 +23,11 @@ import (
 // `--queue --wait` that runs out of waiting hands its request to the queue.
 
 var (
-	ciHead     string
-	ciBase     string
-	ciRerun    bool
-	ciQueueAll bool
+	ciHead              string
+	ciBase              string
+	ciRerun             bool
+	ciQueueAll          bool
+	ciQueueCancelReason string
 )
 
 // Test seams: the store directory and the intake itself.
@@ -283,6 +284,24 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 	}
 }
 
+func runQueueCancel(cmd *cobra.Command, id string) error {
+	store, err := requestStore()
+	var rec cirun.QueueRequestRecord
+	if err == nil {
+		rec, err = store.Cancel(id, ciQueueCancelReason)
+	}
+	if err == nil {
+		fields := requestFields{RequestID: rec.ID, State: rec.State, Reason: rec.Reason}
+		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 0}, requestLine(fields), 0)
+	}
+	if errors.Is(err, cirun.ErrUnknownRequest) || errors.Is(err, cirun.ErrRequestNotCancellable) {
+		fields := requestFields{State: cirun.RequestRejected, Reason: "cancel_refused", Detail: err.Error()}
+		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 2}, requestLine(fields), 2)
+	}
+	fields := storeErrorFields(err)
+	return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
+}
+
 // ciQueueCmd groups the queue's commands. list and show read request records
 // only, and window reads only the schedule, the policy and the host load: no
 // project config, no lease, no worktree, no wait. drain (dva TASK-639) is the
@@ -291,7 +310,7 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 var ciQueueCmd = &cobra.Command{
 	Use:   "queue",
 	Short: "Inspect and drain asynchronous CI requests queued with dva ci --queue",
-	Long:  "Read the host's queued CI request records (list, show), ask the CI schedule whether a queued job may start now (window), or run the pending requests once (drain). list, show and window do not load project configuration, change request state or leases, or start checks.",
+	Long:  "Read queued CI requests (list, show), cancel one pending request (cancel), check the schedule (window), or run pending requests (drain). Cancel records a terminal non-success state and never stops a running process.",
 }
 
 func init() {
@@ -301,6 +320,13 @@ func init() {
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueList(cmd, ciQueueAll) },
 	}
 	listCmd.Flags().BoolVar(&ciQueueAll, "all", false, "Also list finished requests")
+	cancelCmd := &cobra.Command{
+		Use: "cancel <request-id>", Short: "Cancel one pending request owned by this user", Args: cobra.ExactArgs(1),
+		Long: "Cancel an exact pending request ID under the store lock. Running and completed requests are refused. Cancelling an already cancelled request succeeds without changing it. Exit 0 on cancellation, 2 on refusal, or 5 on store error.",
+		RunE: func(cmd *cobra.Command, args []string) error { return runQueueCancel(cmd, args[0]) },
+	}
+	cancelCmd.Flags().StringVar(&ciQueueCancelReason, "reason", "", "Optional single-line cancellation reason, at most 512 bytes")
+	ciQueueCmd.AddCommand(cancelCmd)
 	ciQueueCmd.AddCommand(listCmd, &cobra.Command{
 		Use: "show <request-id>", Short: "Show one queued CI request by ID", Args: cobra.ExactArgs(1),
 		Long: "Show a queued CI request's state, reason, receipt, attempts and drain attempts. It reads once and never waits. Exit 0 whatever the request's result, 2 (unknown_request) for an unknown ID, 5 when the request store cannot be read.",
