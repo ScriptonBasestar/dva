@@ -16,14 +16,16 @@ func devicePressure(ctx context.Context) (reason string, critical bool) {
 		return fmt.Sprintf("device pressure unavailable: %v", err), false
 	}
 	reason, critical = classifyDevicePressure(sample)
-	if reason != "" {
+	if reason != "" && reason != memoryWarning {
 		return reason, critical
 	}
 	if sample.swapKnown && swapGrowth.observe(time.Now(), sample.swapUsed) {
 		return "rapidly increasing swap use", false
 	}
-	return "", false
+	return reason, critical
 }
+
+const memoryWarning = "memory pressure warning"
 
 type devicePressureSample struct {
 	memoryLevel             int // 0 normal, 1 warning, 2 critical
@@ -76,14 +78,14 @@ func classifyDevicePressure(s devicePressureSample) (string, bool) {
 	if s.processLimit > 0 && s.processes >= s.processLimit-s.processLimit/20 {
 		return "less than 5% process headroom", true
 	}
-	if s.memoryLevel == 1 {
-		return "memory pressure warning", false
-	}
 	if s.diskFree < 5*gib {
 		return "less than 5 GiB disk space available", false
 	}
 	if s.processLimit > 0 && s.processes >= s.processLimit-s.processLimit/10 {
 		return "less than 10% process headroom", false
+	}
+	if s.memoryLevel == 1 {
+		return memoryWarning, false
 	}
 	return "", false
 }

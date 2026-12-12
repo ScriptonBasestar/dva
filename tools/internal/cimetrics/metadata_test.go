@@ -59,6 +59,13 @@ func TestMetricsOptionsAllowOnlyKnownFlagsAndPackages(t *testing.T) {
 		t.Fatalf("worker flag missing: %+v", valid)
 	}
 	secret := "private-token-for-fixture"
+	for _, args := range [][]string{{"go", "test", "-skip", secret}, {"go", "test", "-skip=" + secret}} {
+		o := safeOptions(args, allowed)
+		raw, err := json.Marshal(o)
+		if err != nil || !o.Filtered || o.Unclassified || strings.Contains(string(raw), secret) {
+			t.Fatalf("skip selector must be classified and withheld: %v %+v", err, o)
+		}
+	}
 	t.Setenv("GOFLAGS", "-p=2 -modfile=/"+secret)
 	unsafe := safeOptions([]string{"go", "test", "-run", secret, "-tags=" + secret, "./../" + secret, module + "/" + secret}, allowed)
 	if !unsafe.Unclassified || !unsafe.Filtered || len(unsafe.Packages) != 0 {

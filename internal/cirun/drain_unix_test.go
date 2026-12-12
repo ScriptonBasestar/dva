@@ -120,6 +120,9 @@ func TestDrainStateExit(t *testing.T) {
 // Environment, policy and schedule refusals change nothing: no drain
 // directory and the request untouched.
 func TestDrainRefusesBeforeChangingAnything(t *testing.T) {
+	// Every refusal must leave the request and drain directory unchanged, so
+	// one committed request can safely serve the sequential cases.
+	fixture := newDrainFixture(t)
 	cases := map[string]func(t *testing.T, d *drainFixture){
 		"no policy":   func(_ *testing.T, d *drainFixture) { d.opts.PolicyError = errors.New("no resource policy") },
 		"no schedule": func(_ *testing.T, d *drainFixture) { d.opts.SchedulePath = "" },
@@ -141,7 +144,9 @@ func TestDrainRefusesBeforeChangingAnything(t *testing.T) {
 	}
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
-			d := newDrainFixture(t)
+			copy := *fixture
+			d := &copy
+			t.Cleanup(func() { writeIntakeFile(t, d.opts.PolicyPath, drainTestPolicyJSON) })
 			setup(t, d)
 			doc := d.drain(t, context.Background())
 			if doc.State != DrainConfigError || doc.ExitCode != 2 || doc.Detail == "" {

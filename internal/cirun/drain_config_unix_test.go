@@ -57,6 +57,12 @@ func wantDrainSkip(t *testing.T, skip *drainSkip, reason string) {
 func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 	admission := "      admission:\n        class: heavy\n        priority: normal\n        wait_timeout: 10s\n"
 	step := "          run: \"true\"\n"
+	// Each case reads the same recorded commit and replaces only the config in
+	// the disposable drain tree. Keeping that immutable fixture avoids seven
+	// independent Git repositories and worktree setups.
+	f := newIntakeFixture(t, nil)
+	rec := f.recorded(t, IntakeRequest{})
+	tree := drainTree(t, rec)
 	childCI := step + "          child_ci: independent-root\n"
 	hostSlot := step + "          host_slot: true\n"
 	oci := "          oci:\n            image: example.invalid/app@sha256:" + strings.Repeat("0", 64) + "\n            argv: [\"true\"]\n"
@@ -80,9 +86,6 @@ func TestReadDrainConfigClassifiesTheHeadProfile(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newIntakeFixture(t, nil)
-			rec := f.recorded(t, IntakeRequest{})
-			tree := drainTree(t, rec)
 			writeIntakeFile(t, filepath.Join(tree, config.FileName), tc.edit(intakeConfig))
 			_, _, skip := readDrainConfig(context.Background(), rec, tree, drainTestPolicy())
 			wantDrainSkip(t, skip, tc.reason)

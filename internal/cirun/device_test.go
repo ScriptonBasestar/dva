@@ -10,7 +10,65 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
+
+func TestMemoryWarningAdmitsOnlyOneLightWorker(t *testing.T) {
+	f := newQueueFixture(t)
+	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+	data := `{"capacity":4,"max_running":3,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"5m","worker_limits":{"heavy":4,"light":2}}`
+	if err := os.WriteFile(f.policy, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, digest, err := resourceadmission.ReadPolicy(f.policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	lease, err := resourceadmission.Acquire(ctx, f.resource, p, digest, "light", "interactive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pressureProbe = func(context.Context) (string, bool) { return memoryWarning, false }
+	opts := f.options(`test "$DVA_RESOURCE_WORKER_LIMIT" = 1`)
+	opts.ProfileName = "dev"
+	opts.Profile.Admission.Class = "light"
+	opts.Profile.Admission.WaitTimeout = "200ms"
+	source := f.request(f.root, time.Second).Key
+	_, blocked := RunDirect(ctx, opts, source)
+	if err := lease.Complete(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(blocked, context.DeadlineExceeded) || f.executions(t) != 0 {
+		t.Fatalf("second light request must wait: %v", blocked)
+	}
+	opts.Profile.Admission.WaitTimeout = "3s"
+	r, err := RunDirect(ctx, opts, source)
+	if err != nil || r.Status != "succeeded" || f.executions(t) != 1 {
+		t.Fatalf("idle light request: %+v %v", r, err)
+	}
+}
+
+func TestWarningStillHoldsHeavyAndScheduled(t *testing.T) {
+	f := newQueueFixture(t)
+	pressureProbe = func(context.Context) (string, bool) { return memoryWarning, false }
+	for _, direct := range []bool{true, false} {
+		opts := f.options("true")
+		opts.deviceManaged = direct
+		if !direct {
+			opts.Profile.Admission.Class = "light"
+			opts.QueueShare = true
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		limited, err := waitDevice(ctx, opts)
+		cancel()
+		if limited || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("direct=%v: %v", direct, err)
+		}
+	}
+}
 
 func TestDirectDeviceSharedRequests(t *testing.T) {
 	f := newQueueFixture(t)
@@ -80,7 +138,7 @@ func TestDeviceIdentityAndPressure(t *testing.T) {
 		t.Fatalf("base must affect identity: %v", err)
 	}
 	pressureProbe = func(context.Context) (string, bool) { cancel(); return "memory", true }
-	if !errors.Is(waitDevice(ctx, opts), context.Canceled) {
+	if _, err := waitDevice(ctx, opts); !errors.Is(err, context.Canceled) {
 		t.Fatal("wait ignored cancellation")
 	}
 }

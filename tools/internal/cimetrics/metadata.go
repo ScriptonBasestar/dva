@@ -309,7 +309,7 @@ func safeOptions(argv []string, allowed map[string]map[string]bool) Options {
 			o.Flags = append(o.Flags, a)
 			continue
 		}
-		if a == "-run" || a == "-bench" || a == "-fuzz" {
+		if a == "-run" || a == "-skip" || a == "-bench" || a == "-fuzz" {
 			o.Filtered = true
 			if i+1 < len(argv) {
 				i++
@@ -318,7 +318,7 @@ func safeOptions(argv []string, allowed map[string]map[string]bool) Options {
 			}
 			continue
 		}
-		if strings.HasPrefix(a, "-run=") || strings.HasPrefix(a, "-bench=") || strings.HasPrefix(a, "-fuzz=") {
+		if strings.HasPrefix(a, "-run=") || strings.HasPrefix(a, "-skip=") || strings.HasPrefix(a, "-bench=") || strings.HasPrefix(a, "-fuzz=") {
 			o.Filtered = true
 			continue
 		}

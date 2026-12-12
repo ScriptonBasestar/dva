@@ -17,6 +17,8 @@ func TestClassifyDevicePressure(t *testing.T) {
 		{"memory warning", devicePressureSample{memoryLevel: 1, diskFree: 10 * gib}, "memory pressure warning", false},
 		{"memory critical", devicePressureSample{memoryLevel: 2, diskFree: 10 * gib}, "critical memory pressure", true},
 		{"low disk", devicePressureSample{diskFree: 3 * gib}, "less than 5 GiB disk space available", false},
+		{"memory and disk", devicePressureSample{memoryLevel: 1, diskFree: 3 * gib}, "less than 5 GiB disk space available", false},
+		{"memory and processes", devicePressureSample{memoryLevel: 1, diskFree: 10 * gib, processes: 90, processLimit: 100}, "less than 10% process headroom", false},
 		{"critical disk", devicePressureSample{diskFree: gib}, "less than 2 GiB disk space available", true},
 		{"process warning", devicePressureSample{diskFree: 10 * gib, processes: 90, processLimit: 100}, "less than 10% process headroom", false},
 		{"process critical", devicePressureSample{diskFree: 10 * gib, processes: 95, processLimit: 100}, "less than 5% process headroom", true},

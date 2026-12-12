@@ -93,6 +93,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	var finishAdmission func() error
 	var unconfiguredAdmission *AdmissionObservation
 	var heldObservation *AdmissionObservation
+	var limitedLight bool
 	if held := opts.HeldLease; held != nil {
 		heldObservation, err = applyHeldLease(&opts, held)
 		if err != nil {
@@ -166,9 +167,15 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			}
 			waitCtx, cancelWait := context.WithTimeout(parent, wait)
 			if opts.deviceManaged || opts.QueueShare {
-				if err := waitDevice(waitCtx, opts); err != nil {
+				limitedLight, err = waitDevice(waitCtx, opts)
+				if err != nil {
 					cancelWait()
 					return report, err
+				}
+				if limitedLight {
+					// Restrict this request's fit against all live claims under the
+					// existing state lock. Never create a second policy or pool.
+					p.MaxRunning = 1
 				}
 			}
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
@@ -207,6 +214,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			}
 			opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_SUPERVISED", "1")
 			total := p.WorkerLimits[admission.Class]
+			if limitedLight {
+				total = 1
+			}
 			if share.Pool == resourceadmission.QueuePool {
 				total = resourceadmission.QueueWorkerLimit(p, admission.Class, share.Cores)
 			}
@@ -215,7 +225,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	}
 	ctx := parent
 	if opts.deviceManaged || opts.QueueShare || opts.HeldLease != nil {
-		if reason, _ := pressureProbe(ctx); reason != "" {
+		if reason, critical := pressureProbe(ctx); reason != "" && (critical || !limitedLight || reason != memoryWarning) {
 			return report, fmt.Errorf("CI held after admission: %s", reason)
 		}
 		var stop context.CancelCauseFunc

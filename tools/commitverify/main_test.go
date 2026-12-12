@@ -6,15 +6,135 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+func TestCirunPartitionsCoverEveryDeclaredTestOnce(t *testing.T) {
+	entries, err := filepath.Glob("../../internal/cirun/*_test.go")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("cirun test files: %v", err)
+	}
+	commands := testPartitions([]string{"go", "test", "-json", "-timeout", "75s", "-count=1"}, []string{cirunPackage, "example/other"})
+	if len(commands) != 4 {
+		t.Fatalf("commands = %v", commands)
+	}
+	patterns := make([]*regexp.Regexp, 3)
+	for i, command := range commands[:3] {
+		flag := "-run"
+		if i == 2 {
+			flag = "-skip"
+		}
+		at := slices.Index(command, flag)
+		if at < 0 || at+1 >= len(command) {
+			t.Fatalf("missing selector %s in %v", flag, command)
+		}
+		patterns[i] = regexp.MustCompile(command[at+1])
+	}
+	names := []string{"TestFuture", "Test_underscore", "ExampleFuture", "FuzzFuture"}
+	for _, path := range entries {
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if ok && fn.Recv == nil && fn.Name.Name != "TestMain" &&
+				(strings.HasPrefix(fn.Name.Name, "Test") || strings.HasPrefix(fn.Name.Name, "Example") || strings.HasPrefix(fn.Name.Name, "Fuzz")) {
+				names = append(names, fn.Name.Name)
+			}
+		}
+	}
+	for _, name := range names {
+		n := 0
+		for _, matched := range []bool{patterns[0].MatchString(name), patterns[1].MatchString(name), !patterns[2].MatchString(name)} {
+			if matched {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s occurs in %d partitions", name, n)
+		}
+	}
+	for _, cmd := range commands {
+		if !slices.Contains(cmd, "-p=1") || !slices.Contains(cmd, "-count=1") || !slices.Contains(cmd, "75s") {
+			t.Errorf("missing budget or flags: %v", cmd)
+		}
+	}
+	if !reflect.DeepEqual(commands[3][len(commands[3])-1:], []string{"example/other"}) {
+		t.Errorf("other packages: %v", commands[3])
+	}
+}
+
+func TestPartitionFailurePropagatesAfterAllComplete(t *testing.T) {
+	var mu sync.Mutex
+	var calls int
+	failure := errors.New("partition failed")
+	run := func(ctx context.Context, args ...string) ([]byte, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		if slices.Contains(args, "^Test["+cirunSecondLetters+"]") {
+			return nil, failure
+		}
+		return []byte("finished\n"), nil
+	}
+	var out bytes.Buffer
+	err := runTestPartitions(context.Background(), run, &out, []string{"go", "test"}, []string{cirunPackage, "example/other"})
+	if !errors.Is(err, failure) || calls != 4 || strings.Count(out.String(), "finished") != 3 {
+		t.Fatalf("error=%v calls=%d output=%q", err, calls, out.String())
+	}
+}
+
+func TestVerifyPartitionsOnlyWithinWorkerBudget(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := json.Marshal(goPackage{ImportPath: cirunPackage, Dir: filepath.Join(root, "internal", "cirun")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		jobs string
+		want int
+	}{{"3", 1}, {"4", 3}, {"invalid", 1}} {
+		t.Run(tc.jobs, func(t *testing.T) {
+			t.Setenv("DVA_CI_JOBS", tc.jobs)
+			var mu sync.Mutex
+			var calls int
+			run := func(_ context.Context, args ...string) ([]byte, error) {
+				if reflect.DeepEqual(args, []string{"git", "diff", "--cached", "--name-status", "-z", "--"}) {
+					return []byte("M\x00internal/cirun/file_test.go\x00"), nil
+				}
+				if reflect.DeepEqual(args, []string{"go", "list", "-json", "./..."}) {
+					return listed, nil
+				}
+				if len(args) >= 2 && args[0] == "go" && args[1] == "test" {
+					mu.Lock()
+					calls++
+					mu.Unlock()
+				}
+				return nil, nil
+			}
+			if err := verify(context.Background(), "test", run, &bytes.Buffer{}); err != nil || calls != tc.want {
+				t.Fatalf("verify: %v, got %d test calls, want %d", err, calls, tc.want)
+			}
+		})
+	}
+}
 
 func gitFixture(t *testing.T) (string, runner) {
 	t.Helper()

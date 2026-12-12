@@ -14,7 +14,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -134,6 +136,10 @@ func verify(ctx context.Context, phase string, run runner, out io.Writer) error 
 		if os.Getenv("DVA_CI_FRESH") == "1" {
 			args = append(args, "-count=1")
 		}
+		jobs, _ := strconv.Atoi(os.Getenv("DVA_CI_JOBS"))
+		if jobs >= 4 && slices.Contains(packages, cirunPackage) {
+			return runTestPartitions(ctx, run, out, args, packages)
+		}
 	}
 	args = append(args, packages...)
 	output, err := run(ctx, args...)
@@ -142,6 +148,66 @@ func verify(ctx context.Context, phase string, run runner, out io.Writer) error 
 		return fmt.Errorf("%s: %w", phase, err)
 	}
 	return nil
+}
+
+const cirunPackage = "github.com/ScriptonBasestar/dva/internal/cirun"
+const cirunFirstLetters = "A-D"
+const cirunSecondLetters = "R"
+
+// The last partition is the complement of the first two, so newly added tests,
+// examples and fuzz seeds also run exactly once.
+func testPartitions(args, packages []string) [][]string {
+	other := make([]string, 0, len(packages))
+	for _, pkg := range packages {
+		if pkg != cirunPackage {
+			other = append(other, pkg)
+		}
+	}
+	var result [][]string
+	for _, selector := range [][]string{
+		{"-run", "^Test[" + cirunFirstLetters + "]"},
+		{"-run", "^Test[" + cirunSecondLetters + "]"},
+		{"-skip", "^Test[" + cirunFirstLetters + cirunSecondLetters + "]"},
+	} {
+		cmd := append(slices.Clone(args), "-p=1")
+		cmd = append(cmd, selector...)
+		result = append(result, append(cmd, cirunPackage))
+	}
+	if len(other) != 0 {
+		cmd := append(slices.Clone(args), "-p=1")
+		result = append(result, append(cmd, other...))
+	}
+	return result
+}
+
+type synchronizedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (w *synchronizedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.w.Write(p)
+}
+
+func runTestPartitions(ctx context.Context, run runner, out io.Writer, args, packages []string) error {
+	commands := testPartitions(args, packages)
+	output := &synchronizedWriter{w: out}
+	ctx = context.WithValue(ctx, streamOutputKey{}, io.Writer(output))
+	errs := make([]error, len(commands))
+	var wg sync.WaitGroup
+	for i, command := range commands {
+		wg.Go(func() {
+			data, err := run(ctx, command...)
+			_, _ = output.Write(data)
+			if err != nil {
+				errs[i] = fmt.Errorf("test partition %d: %w", i+1, err)
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 func staged(ctx context.Context, run runner) ([]change, error) {

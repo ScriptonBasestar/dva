@@ -147,15 +147,21 @@ var pressureProbe = func(ctx context.Context) (string, bool) {
 	return devicePressure(ctx)
 }
 
-func waitDevice(ctx context.Context, opts Options) error {
+// Only a light request acquiring its own shared lease can narrow admission.
+// Scheduled jobs retain their existing window and pressure restrictions.
+func waitDevice(ctx context.Context, opts Options) (bool, error) {
 	last := ""
 	for {
 		if err := context.Cause(ctx); err != nil {
-			return err
+			return false, err
 		}
-		reason, _ := pressureProbe(ctx)
+		reason, critical := pressureProbe(ctx)
 		if reason == "" {
-			return nil
+			return false, nil
+		}
+		if !critical && reason == memoryWarning && opts.deviceManaged && opts.Profile.Admission.Class == "light" {
+			_, _ = fmt.Fprintln(queueWarnings(opts), "ci device memory warning: light admission limited to one run and one worker")
+			return true, nil
 		}
 		if reason != last {
 			_, _ = fmt.Fprintf(queueWarnings(opts), "ci device held: %s\n", reason)
@@ -163,7 +169,7 @@ func waitDevice(ctx context.Context, opts Options) error {
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("CI held (%s): %w", reason, context.Cause(ctx))
+			return false, fmt.Errorf("CI held (%s): %w", reason, context.Cause(ctx))
 		case <-time.After(2 * time.Second):
 		}
 	}
