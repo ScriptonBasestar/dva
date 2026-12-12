@@ -65,7 +65,7 @@ func readReuseFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, reuseLimit+1))
 	if err != nil {
 		return nil, err
@@ -140,7 +140,7 @@ func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	for name, data := range map[string][]byte{"plan": planBytes, "key": keyBytes, "envelope": envelopeBytes} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			return err
@@ -164,10 +164,10 @@ func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
 		return errors.New("invalid Pipechain build response")
 	}
 	if b.ID != plan.Plan.Owner.BuildID || b.ProjectID != o.project || b.Branch != o.branch || b.CommitSHA != input.Source || b.TargetSHA != input.Target || b.CheckScope != plan.Scope || b.PolicySHA256 != "sha256:"+input.PolicyDigest || b.InputEvidenceVersion != 1 || b.SupersededBy != nil {
-		return errors.New("Pipechain build does not match the pinned plan")
+		return errors.New("remote Pipechain build does not match the pinned plan")
 	}
 	if b.Status != "success" {
-		return fmt.Errorf("Pipechain build is %q and cannot be reused", b.Status)
+		return fmt.Errorf("remote Pipechain build is %q and cannot be reused", b.Status)
 	}
 	receipt, err := reuseRun(ctx, o.verifier, "verify", filepath.Join(dir, "plan"), filepath.Join(dir, "key"), filepath.Join(dir, "envelope"))
 	if err != nil {
@@ -181,7 +181,7 @@ func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
 	}
 	var after reuseBuild
 	if json.Unmarshal(current, &after) != nil || after != b {
-		return errors.New("Pipechain build changed during verification")
+		return errors.New("remote Pipechain build changed during verification")
 	}
 	// A successful process exit alone is not proof of a matching receipt.
 	var verified reusePlan
