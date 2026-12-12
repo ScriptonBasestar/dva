@@ -88,6 +88,22 @@ func TestLightAdmissionRechecksPressureBeforeLaunch(t *testing.T) {
 	}
 }
 
+func TestLightAdmissionHoldsWhenDiskWarningCoincides(t *testing.T) {
+	f := newQueueFixture(t)
+	opts := f.options("true")
+	opts.deviceManaged = true
+	opts.Profile.Admission.Class = "light"
+	pressureProbe = func(context.Context) (string, bool) {
+		return classifyDevicePressure(devicePressureSample{memoryLevel: 1, diskFree: 3 << 30})
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	limited, err := waitDevice(ctx, opts)
+	if limited || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("low disk must hold even a light request: %v", err)
+	}
+}
+
 func TestWarningStillHoldsHeavyAndScheduled(t *testing.T) {
 	f := newQueueFixture(t)
 	pressureProbe = func(context.Context) (string, bool) { return memoryWarning, false }
