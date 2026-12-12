@@ -60,7 +60,10 @@ func TestDevelopChecks(t *testing.T) {
 			if step.Continue || step.If != "" {
 				t.Fatalf("%s permits a skipped or failed step", name)
 			}
-			body.WriteString(step.Run + "\n" + step.Uses + "\n")
+			body.WriteString(step.Run)
+			body.WriteByte('\n')
+			body.WriteString(step.Uses)
+			body.WriteByte('\n')
 		}
 		for _, check := range checks {
 			if !strings.Contains(body.String(), check) {
