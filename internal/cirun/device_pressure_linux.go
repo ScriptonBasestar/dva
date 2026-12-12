@@ -70,7 +70,7 @@ func linuxThreadHeadroom(load, limit string) (uint64, uint64) {
 
 func linuxMemoryAvailable(data string) (uint64, uint64, error) {
 	values := map[string]uint64{}
-	for _, line := range strings.Split(data, "\n") {
+	for line := range strings.SplitSeq(data, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) != 3 || (fields[0] != "MemTotal:" && fields[0] != "MemAvailable:") {
 			continue
