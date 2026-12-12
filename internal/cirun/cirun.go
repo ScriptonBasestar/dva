@@ -426,6 +426,11 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			return report, marshalErr
 		}
 		env := append(subprojectEnv(opts.Env, opts.Subproject), parentRunEnv+"="+string(parentInfo))
+		externalGitVerified := ""
+		if len(opts.Profile.ExternalGitInputs) > 0 {
+			externalGitVerified = "1"
+		}
+		env = setCIEnvironment(env, config.CIExternalGitVerifiedEnv, externalGitVerified)
 		env = setCIEnvironment(env, "DVA_CI_RUN_ID", id)
 		env = setCIEnvironment(env, "DVA_CI_EVENTS_DIR", report.Observability.EventsDir)
 		freshValue := "0"

@@ -76,3 +76,27 @@ func TestUnmanagedExternalGitFailsClosed(t *testing.T) {
 		t.Fatal("lookup accepted external inputs")
 	}
 }
+
+func TestExternalGitVerifiedEnvironment(t *testing.T) {
+	f := newQueueFixture(t)
+	external := newQueueFixture(t)
+	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+	opts := f.options(`test "$DVA_CI_EXTERNAL_GIT_VERIFIED" = 1`)
+	opts.ProfileName = "dev"
+	opts.Profile.Fresh = true
+	opts.Profile.Admission = nil
+	opts.Profile.ExternalGitInputs = []config.CIExternalGitInput{{Path: external.root, Base: "HEAD"}}
+	opts.Env = append(opts.Env, "DVA_CI_EXTERNAL_GIT_VERIFIED=forged")
+	if _, err := RunDirect(context.Background(), opts, f.request(f.root, 0).Key); err != nil {
+		t.Fatalf("verified external input: %v", err)
+	}
+	opts.Profile.ExternalGitInputs = nil
+	opts.Profile.Steps[0].Run = `test -z "$DVA_CI_EXTERNAL_GIT_VERIFIED"`
+	if _, err := RunDirect(context.Background(), opts, f.request(f.root, 0).Key); err != nil {
+		t.Fatalf("inherited verification must be cleared: %v", err)
+	}
+	opts.Profile.Steps[0].Environment = map[string]string{config.CIExternalGitVerifiedEnv: "1"}
+	if _, err := RunDirect(context.Background(), opts, f.request(f.root, 0).Key); err == nil {
+		t.Fatal("step must not set reserved verification environment")
+	}
+}
