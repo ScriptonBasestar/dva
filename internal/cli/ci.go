@@ -53,6 +53,7 @@ var ciCmd = &cobra.Command{
 		"--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.",
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		autoReuseFile := os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE")
 		if ciPlan || ciStaticOnly {
 			for _, name := range []string{"plan", "static-only", "json"} {
 				count := 0
@@ -206,6 +207,15 @@ var ciCmd = &cobra.Command{
 				return err
 			}
 			return output.PrintJSON(report)
+		}
+		if autoReuseFile != "" && !opts.Fresh && !ciQueue && ciProject == "" && ciSubproject == "" && os.Getenv("PIPECHAIN_BUILD_ID") == "" {
+			reused, err := automaticPipechainReuse(ctx, cmd, autoReuseFile, c.FileDir(), name, profile)
+			if err != nil {
+				return err
+			}
+			if reused {
+				return nil
+			}
 		}
 		writer := cmd.OutOrStdout()
 		if jsonOutput {

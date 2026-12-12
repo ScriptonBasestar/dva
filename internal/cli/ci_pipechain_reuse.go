@@ -20,6 +20,8 @@ import (
 
 const reuseLimit = 1 << 20
 
+var errPipechainMissing = errors.New("no matching Pipechain build")
+
 var reuseUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var reuseSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var reuseDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -131,17 +133,13 @@ func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
 	if err != nil {
 		return err
 	}
-	envelopeBytes, err := readReuseFile(o.envelope)
-	if err != nil {
-		return err
-	}
 	// Freeze the same bytes for the entire operation. Files are private and removed on return.
 	dir, err := os.MkdirTemp("", "dva-pipechain-reuse-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	for name, data := range map[string][]byte{"plan": planBytes, "key": keyBytes, "envelope": envelopeBytes} {
+	for name, data := range map[string][]byte{"plan": planBytes, "key": keyBytes} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			return err
 		}
@@ -157,7 +155,7 @@ func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
 		return err
 	}
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return errors.New("no matching Pipechain build")
+		return errPipechainMissing
 	}
 	var b reuseBuild
 	if err := json.Unmarshal(raw, &b); err != nil {
@@ -168,6 +166,13 @@ func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
 	}
 	if b.Status != "success" {
 		return fmt.Errorf("remote Pipechain build is %q and cannot be reused", b.Status)
+	}
+	envelopeBytes, err := readReuseFile(o.envelope)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "envelope"), envelopeBytes, 0600); err != nil {
+		return err
 	}
 	receipt, err := reuseRun(ctx, o.verifier, "verify", filepath.Join(dir, "plan"), filepath.Join(dir, "key"), filepath.Join(dir, "envelope"))
 	if err != nil {

@@ -70,6 +70,15 @@ func TestPipechainReuseOnlyMatchingVerifiedResult(t *testing.T) {
 	if err := run([]string{good, good}, nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(dir, "envelope")); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"null"}, nil); !errors.Is(err, errPipechainMissing) {
+		t.Fatalf("missing build with no envelope: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "envelope"), []byte("envelope"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := run([]string{"null"}, nil); err == nil {
 		t.Fatal("accepted missing build")
 	}
