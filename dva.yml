@@ -97,6 +97,12 @@ provision:
 # hosted CI and recovery without invoking DVA.
 ci:
   profiles:
+    component-delivery:
+      description: Check the dva CLI declaration and supplied delivery record offline
+      timeout: 2m
+      steps:
+        - name: component-delivery
+          run: make check-component-delivery
     dev:
       admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
       description: Static edit-loop checks (no tests); affected runs the changed-package tests

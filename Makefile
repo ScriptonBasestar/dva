@@ -36,6 +36,32 @@ build: generate
 	$(eval BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ))
 	go build $(BUILD_FLAGS) -ldflags '-s -w -X $(MODULE)/internal/config.Version=$(VERSION) -X $(MODULE)/internal/config.Commit=$(COMMIT) -X $(MODULE)/internal/config.BuildDate=$(BUILD_DATE)' -o $(BUILD_DIR)/$(BINARY) ./cmd/dva
 
+# Optional offline conformance only. No release, install or cluster access.
+.PHONY: check-component-delivery
+check-component-delivery:
+	@set -eu; \
+	: "$${ENGINEERING_DEFINER:?set trusted engineering checkout}" "$${DEPLOYMENT_DEFINER:?set trusted delivery checkout}" "$${DELIVERY_RECORD:?set component delivery JSON}"; \
+	root=$$(pwd -P); \
+	check_checkout() { \
+		repo=$$1; pin=$$2; \
+		case "$$repo" in /*) ;; *) echo "Absolute checkout path required" >&2; exit 1;; esac; \
+		top=$$(git -C "$$repo" rev-parse --show-toplevel); \
+		head=$$(git -C "$$repo" rev-parse HEAD); \
+		dirty=$$(git -C "$$repo" status --porcelain --untracked-files=all); \
+		[ "$$top" = "$$repo" ] && [ "$$head" = "$$pin" ] && [ -z "$$dirty" ] || { echo "Expected clean checkout $$repo at $$pin" >&2; exit 1; }; \
+	}; \
+	engineering_pin=$$(jq -er '.contract.revision' engineering.json); \
+	check_checkout "$$ENGINEERING_DEFINER" "$$engineering_pin"; \
+	check_checkout "$$DEPLOYMENT_DEFINER" 41b27bfa507c9616b0cbd8e67565b509ccf52dbf; \
+	uv run --offline --no-project python "$$ENGINEERING_DEFINER/scripts/check.py" --consumer "$$root"; \
+	revision=$$(git rev-parse HEAD); \
+	case "$$DELIVERY_RECORD" in /*) record=$$DELIVERY_RECORD;; *) record="$$root/$$DELIVERY_RECORD";; esac; \
+	jq -e --arg rev "$$revision" --slurpfile eng engineering.json \
+		'.product == "dva" and .source.repository == "dva" and .source.revision == $$rev and .component == {"id":"dva","type":"cli"} and any($$eng[0].components[]; .id == "dva" and .type == "cli" and (.languages | index("go") != null))' \
+		"$$record" >/dev/null || { echo "Expected dva CLI evidence for $$revision" >&2; exit 1; }; \
+	cd "$$DEPLOYMENT_DEFINER"; \
+	uv run --locked --no-sync --offline python -m scripts.check check-component-delivery "$$record"
+
 ## install: Atomically replace each dva destination with a verified binary
 install: build
 	@$(MAKE) --no-print-directory install-binary INSTALL_SOURCE="$(abspath $(BUILD_DIR)/$(BINARY))"

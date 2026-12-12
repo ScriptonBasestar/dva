@@ -1,5 +1,7 @@
 # CI 프로필과 실행 규약
 
+[CLI 전달 계약 확인](cli-delivery.md)은 유통·설치 기록이 있을 때만 선택한다.
+
 [OCI 단계](ci-oci-steps.md)는 별도 격리·정리 계약을 따른다.
 
 이벤트는 [계약](ci-lifecycle.md), 자체 검사는 [파일럿](ci-commit-pilot.md)을 따른다.

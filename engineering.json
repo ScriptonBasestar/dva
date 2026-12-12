@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "contract": {
+    "repository": "engineering-definer",
+    "revision": "ac560317720401f3851fe99a02e1fa004f3511c2"
+  },
+  "modules": [
+    "applications",
+    "go"
+  ],
+  "components": [
+    {
+      "id": "dva",
+      "type": "cli",
+      "languages": [
+        "go"
+      ]
+    }
+  ],
+  "verification": {
+    "go": {
+      "build": {
+        "command": "make build"
+      },
+      "static": {
+        "command": "make lint"
+      },
+      "structure": {
+        "command": "make build"
+      },
+      "test": {
+        "command": "make test"
+      }
+    }
+  }
+}
