@@ -61,6 +61,17 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	var admissionAttempt *Report
 	var admissionState string
 	var admissionFinalWritten bool
+	var waitingLock *os.File
+	defer func() {
+		if waitingLock != nil {
+			path := waitingLock.Name()
+			_ = unlock(waitingLock)
+			_ = waitingLock.Close()
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				_, _ = fmt.Fprintf(queueWarnings(opts), "ci warning: remove waiting receipt lock: %v\n", err)
+			}
+		}
+	}()
 	defer func() {
 		if admissionAttempt == nil || admissionFinalWritten {
 			return
@@ -138,7 +149,11 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			if rootErr != nil {
 				return report, rootErr
 			}
-			admissionAttempt = &Report{ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting"}}
+			waitingLock, rootErr = holdWaitingLock(admissionState, attemptID)
+			if rootErr != nil {
+				return report, fmt.Errorf("acquire waiting receipt lock: %w", rootErr)
+			}
+			admissionAttempt = &Report{ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting", WaitingLock: true}}
 			report = *admissionAttempt
 			if rootErr = writeReport(admissionState, report); rootErr != nil {
 				return report, fmt.Errorf("record waiting admission: %w", rootErr)
@@ -183,6 +198,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			}
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
 			cancelWait()
+			observation.WaitingLock = true
 			admissionAttempt.Admission = observation
 			report = *admissionAttempt
 			if err != nil {
@@ -362,6 +378,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		}
 		return report, err
 	}
+	opts.WaitReporter.end()
 	if grant != nil && grant.Fresh {
 		fresh, report.Fresh = true, true
 	}
@@ -590,6 +607,34 @@ func Status(dir string) ([]Report, error) {
 		var r Report
 		if e = json.Unmarshal(b, &r); e != nil {
 			return nil, e
+		}
+		if r.Status == "waiting" && r.Admission != nil && r.Admission.WaitingLock {
+			owner, err := lockOwner(state, "waiting", r.ID)
+			if err != nil {
+				return nil, fmt.Errorf("inspect waiting CI receipt %s: %w", r.ID, err)
+			}
+			if owner == r.ID {
+				r.Admission.Liveness = "active"
+			} else {
+				// Re-read after the owner exits so a completed receipt wins over a
+				// waiting snapshot read just before the lock was released.
+				latest, err := os.ReadFile(filepath.Join(state, x.Name()))
+				if err != nil {
+					return nil, err
+				}
+				var refreshed Report
+				if err = json.Unmarshal(latest, &refreshed); err != nil {
+					return nil, err
+				}
+				r = refreshed
+				if r.Status == "waiting" && r.Admission != nil && r.Admission.WaitingLock {
+					r.Status, r.Error = "stale", "waiting receipt has no active lock"
+					r.Admission.Liveness = "stale"
+					r.Duration = time.Since(r.StartedAt)
+				}
+			}
+		} else if r.Status == "waiting" && r.Admission != nil {
+			r.Admission.Liveness = "unknown"
 		}
 		if r.Status == "running" {
 			active, err := receiptActive(state, r.Root, r.ID)

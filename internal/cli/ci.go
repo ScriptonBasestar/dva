@@ -132,6 +132,8 @@ var ciCmd = &cobra.Command{
 			}
 			return replaceCIProcess(append([]string{supervisor, self}, os.Args[1:]...), environ)
 		}
+		waitReporter := cirun.PrepareWaitReporter()
+		defer waitReporter.Close()
 		if intake {
 			return runQueueIntake(cmd, args)
 		}
@@ -224,6 +226,7 @@ var ciCmd = &cobra.Command{
 				return queueHandoff(ctx, cmd, name, runErr)
 			}
 		} else if cirun.ManagedDirect(opts) {
+			opts.WaitReporter = waitReporter
 			source, sourceErr := ciKeySource(c, owned.report)
 			if sourceErr != nil {
 				return sourceErr

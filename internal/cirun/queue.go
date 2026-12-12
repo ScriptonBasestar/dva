@@ -215,6 +215,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 	}
 	if !attestation.Available || (req.Schedule == nil && attestation.Commit == "") {
 		if req.Schedule == nil {
+			opts.WaitReporter.begin()
 			return Run(ctx, opts) // non-Git projects have no shareable identity
 		}
 		return report, fmt.Errorf("--queue needs measurable Git inputs: %s", attestation.Reason)
@@ -240,6 +241,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 	// The wait budget starts once the request is keyed: measuring the inputs
 	// is not queueing.
 	started := time.Now()
+	opts.WaitReporter.begin()
 	waitCtx, cancel := queueBudget(ctx, req.Wait)
 	defer cancel()
 	waitErr := func(cause error, gate string) error {

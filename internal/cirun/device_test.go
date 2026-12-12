@@ -196,6 +196,26 @@ func TestDeviceIdentityAndPressure(t *testing.T) {
 	}
 }
 
+func TestPressureRecoveryRequiresTwoClearSamples(t *testing.T) {
+	oldProbe, oldPoll := pressureProbe, devicePressurePoll
+	t.Cleanup(func() { pressureProbe, devicePressurePoll = oldProbe, oldPoll })
+	devicePressurePoll = time.Millisecond
+	samples := 0
+	pressureProbe = func(context.Context) (string, bool) {
+		samples++
+		if samples == 1 {
+			return "low disk", false
+		}
+		return "", false
+	}
+	if _, err := waitDevice(t.Context(), Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if samples != 3 {
+		t.Fatalf("expected two clear samples after pressure, got %d", samples)
+	}
+}
+
 func TestDirectHeadMovesDuringRun(t *testing.T) {
 	f := newQueueFixture(t)
 	t.Setenv("DVA_RESOURCE_POLICY", f.policy)

@@ -11,6 +11,8 @@ import (
 )
 
 type AdmissionObservation struct {
+	WaitingLock       bool    `json:"waiting_lock,omitempty"`
+	Liveness          string  `json:"liveness,omitempty"`
 	Class             string  `json:"class"`
 	Priority          string  `json:"priority"`
 	PolicyFingerprint string  `json:"policy_fingerprint,omitempty"`

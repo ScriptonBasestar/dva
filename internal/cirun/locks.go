@@ -29,6 +29,32 @@ func lockPath(state, kind, key string) string {
 	return filepath.Join(state, "locks", kind+"-"+hex.EncodeToString(hash[:])+".lock")
 }
 
+// holdWaitingLock keeps a uniquely keyed liveness lock until the receipt has
+// reached a terminal state. A crashed owner leaves an unlocked file.
+func holdWaitingLock(state, id string) (*os.File, error) {
+	p := lockPath(state, "waiting", id)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err = tryLock(f); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if err = f.Truncate(0); err == nil {
+		_, err = f.WriteAt([]byte(id+"\n"), 0)
+	}
+	if err != nil {
+		_ = unlock(f)
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 func acquire(state, root, id string, resources ...string) (heldLocks, error) {
 	h := heldLocks{}
 	keys := []Conflict{{Kind: "root", Key: root}}

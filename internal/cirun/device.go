@@ -125,6 +125,20 @@ func directIdentity(ctx context.Context, root string, opts Options, profile stri
 // RunDirect never hands off to the scheduled queue. A timeout cannot turn
 // the current working tree into an asynchronous request for a different tree.
 func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, error) {
+	if opts.ProfileName == "dev" || opts.ProfileName == "commit" || opts.ProfileName == "push" {
+		defer opts.WaitReporter.end()
+		if opts.Env != nil {
+			env := make([]string, 0, len(opts.Env))
+			for _, entry := range opts.Env {
+				if !strings.HasPrefix(entry, "DVA_CI_WAIT_FD=") {
+					env = append(env, entry)
+				}
+			}
+			opts.Env = env
+		}
+	} else {
+		opts.WaitReporter = nil
+	}
 	plan := DirectPlan(opts.ProfileName, opts.Profile)
 	if !ManagedDirect(opts) {
 		return Report{}, errors.New("direct CI requires a managed top-level profile")
@@ -160,30 +174,42 @@ var pressureProbe = func(ctx context.Context) (string, bool) {
 	return devicePressure(ctx)
 }
 
+var devicePressurePoll = 2 * time.Second
+
 // Only a light request acquiring its own shared lease can narrow admission.
 // Scheduled jobs retain their existing window and pressure restrictions.
 func waitDevice(ctx context.Context, opts Options) (bool, error) {
 	last := ""
+	blocked := false
+	clear := false
 	for {
 		if err := context.Cause(ctx); err != nil {
 			return false, err
 		}
 		reason, critical := pressureProbe(ctx)
 		if reason == "" {
-			return false, nil
+			if !blocked || clear {
+				return false, nil
+			}
+			clear = true
+		} else {
+			clear = false
 		}
 		if !critical && reason == memoryWarning && opts.deviceManaged && opts.Profile.Admission.Class == "light" {
 			_, _ = fmt.Fprintln(queueWarnings(opts), "ci device memory warning: light admission limited to one run and one worker")
 			return true, nil
 		}
-		if reason != last {
+		if reason != "" && reason != last {
 			_, _ = fmt.Fprintf(queueWarnings(opts), "ci device held: %s\n", reason)
 			last = reason
 		}
+		if reason != "" {
+			blocked = true
+		}
 		select {
 		case <-ctx.Done():
-			return false, fmt.Errorf("CI held (%s): %w", reason, context.Cause(ctx))
-		case <-time.After(2 * time.Second):
+			return false, fmt.Errorf("CI held (%s): %w", last, context.Cause(ctx))
+		case <-time.After(devicePressurePoll):
 		}
 	}
 }
