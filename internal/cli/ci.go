@@ -33,7 +33,7 @@ var runQueuedCI = cirun.RunQueued
 
 func requireLocalQueueOwner() error {
 	if cirun.QueueOwner() != "dva" {
-		return errors.New("Pipechain owns this step (PIPECHAIN_BUILD_ID): run dva ci <profile> directly without the local queue")
+		return errors.New("this step is managed by Pipechain (PIPECHAIN_BUILD_ID): run dva ci <profile> directly without the local queue")
 	}
 	return nil
 }
