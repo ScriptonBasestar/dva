@@ -47,6 +47,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		return report, resolveErr
 	}
 	opts.Profile = resolved
+	if len(opts.Profile.ExternalGitInputs) > 0 && (!opts.deviceManaged || opts.deviceCheck == nil) {
+		return report, errors.New("external_git_inputs requires a measurable managed direct CI run")
+	}
 	if err := refuseHeldHostSlot(opts); err != nil {
 		return report, err
 	}

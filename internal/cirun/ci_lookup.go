@@ -47,6 +47,9 @@ func lookup(parent context.Context, opts Options, observed func(int)) (LookupRep
 	if err != nil {
 		return result, err
 	}
+	if len(profile.ExternalGitInputs) > 0 {
+		return result, errors.New("external_git_inputs does not support step result lookup")
+	}
 	root, err := filepath.EvalSymlinks(opts.Root)
 	if err != nil {
 		return result, err

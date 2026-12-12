@@ -46,20 +46,27 @@ type CIConfig struct {
 
 // CIProfile declares the ordered gates and shared budget for a CI invocation.
 type CIProfile struct {
-	Purpose           string            `yaml:"purpose,omitempty" json:"purpose,omitempty"`
-	Kind              string            `yaml:"kind,omitempty" json:"kind,omitempty"`
-	BudgetSources     map[string]string `yaml:"-" json:"budget_sources,omitempty"`
-	Admission         *CIAdmission      `yaml:"admission,omitempty" json:"admission,omitempty"`
-	Fresh             bool              `yaml:"fresh,omitempty" json:"fresh,omitempty"`
-	QueueBaseRequired bool              `yaml:"queue_base_required,omitempty" json:"queue_base_required,omitempty"`
-	Description       string            `yaml:"description" json:"description"`
-	Timeout           string            `yaml:"timeout" json:"timeout"`
-	WarnAfter         string            `yaml:"warn_after" json:"warn_after"`
-	MaxParallel       int               `yaml:"max_parallel" json:"max_parallel"`
-	FailFast          *bool             `yaml:"fail_fast,omitempty" json:"fail_fast,omitempty"`
-	ToolJobs          *int              `yaml:"tool_jobs,omitempty" json:"tool_jobs,omitempty"`
-	Locks             []string          `yaml:"locks" json:"locks"`
-	Steps             []CIStep          `yaml:"steps" json:"steps"`
+	ExternalGitInputs []CIExternalGitInput `yaml:"external_git_inputs,omitempty" json:"external_git_inputs,omitempty"`
+	Purpose           string               `yaml:"purpose,omitempty" json:"purpose,omitempty"`
+	Kind              string               `yaml:"kind,omitempty" json:"kind,omitempty"`
+	BudgetSources     map[string]string    `yaml:"-" json:"budget_sources,omitempty"`
+	Admission         *CIAdmission         `yaml:"admission,omitempty" json:"admission,omitempty"`
+	Fresh             bool                 `yaml:"fresh,omitempty" json:"fresh,omitempty"`
+	QueueBaseRequired bool                 `yaml:"queue_base_required,omitempty" json:"queue_base_required,omitempty"`
+	Description       string               `yaml:"description" json:"description"`
+	Timeout           string               `yaml:"timeout" json:"timeout"`
+	WarnAfter         string               `yaml:"warn_after" json:"warn_after"`
+	MaxParallel       int                  `yaml:"max_parallel" json:"max_parallel"`
+	FailFast          *bool                `yaml:"fail_fast,omitempty" json:"fail_fast,omitempty"`
+	ToolJobs          *int                 `yaml:"tool_jobs,omitempty" json:"tool_jobs,omitempty"`
+	Locks             []string             `yaml:"locks" json:"locks"`
+	Steps             []CIStep             `yaml:"steps" json:"steps"`
+}
+
+// CIExternalGitInput declares a separate clean checkout used by a managed run.
+type CIExternalGitInput struct {
+	Path string `yaml:"path" json:"path"`
+	Base string `yaml:"base" json:"base"`
 }
 
 // CIAdmission opts a profile into the host-wide cooperative resource budget.
@@ -254,6 +261,21 @@ func validateCIProfile(name string, profile CIProfile) error {
 	if len(profile.Steps) == 0 {
 		return fmt.Errorf("ci profile %q: steps must not be empty", name)
 	}
+	if len(profile.ExternalGitInputs) > 0 {
+		if !profile.Fresh {
+			return fmt.Errorf("ci profile %q: external_git_inputs requires fresh: true", name)
+		}
+		for _, input := range profile.ExternalGitInputs {
+			if strings.TrimSpace(input.Path) == "" || strings.TrimSpace(input.Base) == "" {
+				return fmt.Errorf("ci profile %q: each external_git_inputs entry needs path and base", name)
+			}
+		}
+		for _, step := range profile.Steps {
+			if step.OCI != nil || step.HostSlot || step.ChildCI != "" {
+				return fmt.Errorf("ci profile %q: external_git_inputs requires managed native steps", name)
+			}
+		}
+	}
 
 	steps := make(map[string]CIStep, len(profile.Steps))
 	for _, step := range profile.Steps {
@@ -404,6 +426,9 @@ func hasCIStepCycle(steps map[string]CIStep) bool {
 }
 
 func mergeCIProfile(base, other CIProfile) CIProfile {
+	if other.ExternalGitInputs != nil {
+		base.ExternalGitInputs = other.ExternalGitInputs
+	}
 	if other.Purpose != "" {
 		base.Purpose = other.Purpose
 	}

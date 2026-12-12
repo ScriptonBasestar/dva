@@ -106,6 +106,9 @@ func directIdentity(ctx context.Context, root string, opts Options, profile stri
 		}
 		hash.Write(sha)
 	}
+	if err := hashExternalGitInputs(ctx, hash, root, opts.Profile.ExternalGitInputs); err != nil {
+		return "", err
+	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 

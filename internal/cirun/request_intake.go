@@ -358,6 +358,9 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	if err != nil {
 		return fail(rejected(ReasonConfigError, err))
 	}
+	if len(profile.ExternalGitInputs) > 0 {
+		return fail(rejected(ReasonInvalidRequest, errors.New("external_git_inputs does not support asynchronous queue requests")))
+	}
 	if profile.QueueBaseRequired && in.Base == "" {
 		return fail(rejected(ReasonInvalidRequest, fmt.Errorf("ci profile %q requires --base with a full comparison commit", profileName)))
 	}
