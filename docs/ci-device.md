@@ -7,9 +7,22 @@ macOS와 Linux의 CLI가 `DVA_RESOURCE_POLICY`를 받은 경우 최상위 네이
 OCI, host_slot, 독립 child_ci를 포함한 프로필과 중첩 실행은 기존 실행 계약을 따른다.
 관리되지 않는 환경에서도 명시한 필수 admission은 유효하다.
 
-관리 실행은 예약 시간대를 적용하지 않는다. `dispatch.total_timeout`은 프로필 제한으로,
-직접 요청을 접수한 뒤 입력 측정·잠금 대기·입장·실행에 함께 쓴다. 외부 `DVA_DEADLINE`은
-이를 더 줄일 수 있다. 시간 초과 시 자동 예약하지 않는다. 대기 중에는 중복 호출하지 않는다.
+관리되는 `dva ci dev`와 `dva ci commit`은 `--queue` 없이도 장비가 바쁘면 기다린다.
+빈자리가 있으면 즉시 시작한다. 예약 시간대를 적용하지 않으며 시간 초과 시 자동 예약하지 않는다.
+대기 중에는 중복 호출하지 않는다. `--plan --json`의 `dispatch`에서 다음 한도를 확인한다.
+
+| 필드 | 적용 범위 |
+| --- | --- |
+| `wait_timeout` | 입력 측정 후 동일 요청 합류, 잠금, 장비 압력 및 자원 입장에 공통으로 쓰는 시간. `admission.wait_timeout`을 따르며 admission 생략 시 5분 |
+| `execution_timeout` | 잠금과 입장 완료 후부터 적용하는 프로필 `timeout` |
+| `total_timeout` | 최초 입력 측정부터 대기와 실행을 합친 전체 한도. 두 제한의 합과 10분 중 작은 값 |
+
+예를 들어 대기 5분, 실행 2분인 commit은 3분을 기다려도 실행에 최대 2분을 쓴다.
+외부 `DVA_DEADLINE` 또는 `DVA_TIME_BUDGET_SECONDS`가 더 짧으면 그만큼 전체 한도가 줄어든다.
+대기 10초에 사유와 남은 시간을, 30초부터 30초마다 자원 현황도 표시한다.
+`wait_timeout`은 실행 전 대기 만료, `execution_timeout`은 실행 제한 만료,
+`total_timeout`은 전체 한도 만료다. 다른 관리 프로필은 기존 프로필 시간에 대기를 포함한다.
+명시적 `--queue --wait`는 [예약 대기 규칙](ci-queue.md)을 따른다.
 
 입력을 측정할 수 있는 Git 작업본은 [동기 요청 공유 절차](ci-queue.md)를 직접 실행끼리도 적용한다.
 별도 Git 체크아웃을 읽는 프로필은 `external_git_inputs: [{path: gitrump-ce, base: refs/remotes/origin/develop}]`와

@@ -21,6 +21,8 @@ type DispatchPlan struct {
 	Purpose    string              `json:"purpose"`
 	Managed    bool                `json:"managed"`
 	Admission  *config.CIAdmission `json:"admission,omitempty"`
+	Wait       string              `json:"wait_timeout,omitempty"`
+	Execution  string              `json:"execution_timeout,omitempty"`
 	Total      string              `json:"total_timeout,omitempty"`
 }
 
@@ -65,6 +67,13 @@ func DirectPlan(name string, p config.CIProfile) DispatchPlan {
 			priority = "background"
 		}
 		plan.Admission = &config.CIAdmission{Mode: "required", Class: "heavy", Priority: priority, WaitTimeout: p.Timeout}
+		if name == "dev" || name == "commit" {
+			plan.Admission.WaitTimeout = "5m"
+		}
+	}
+	if name == "dev" || name == "commit" {
+		plan.Wait, plan.Execution = plan.Admission.WaitTimeout, p.Timeout
+		plan.Total = directTotal(plan.Wait, plan.Execution)
 	}
 	return plan
 }
@@ -147,14 +156,25 @@ func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, err
 	if err != nil || budget <= 0 {
 		return Report{}, errors.New("direct CI requires a finite positive timeout")
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
 	external, err := deadline.Start(time.Now())
 	if err != nil {
 		return Report{}, err
 	}
 	ctx, stop := external.Bound(ctx)
 	defer stop()
+	ctx, cancel := context.WithTimeoutCause(ctx, budget, errDirectTotal)
+	defer cancel()
+	wait := budget
+	if plan.Wait != "" {
+		wait, err = time.ParseDuration(plan.Wait)
+		if err != nil || wait <= 0 {
+			return Report{}, errors.New("direct CI requires a finite positive wait timeout")
+		}
+		opts.directWait = &directWait{}
+		if opts.Output != nil {
+			opts.Output = &lockedWriter{w: opts.Output}
+		}
+	}
 	opts.Profile.Admission = plan.Admission
 	opts.deviceManaged = true
 	// The host policy is launcher-owned, not an env_file input.
@@ -162,7 +182,11 @@ func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, err
 		opts.Env = os.Environ()
 	}
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY", os.Getenv("DVA_RESOURCE_POLICY"))
-	return runFlight(ctx, opts, QueueRequest{Key: source, Wait: budget}, false, 0)
+	report, runErr := runFlight(ctx, opts, QueueRequest{Key: source, Wait: wait}, false, 0)
+	if runErr != nil && opts.directWait != nil {
+		opts.directWait.classify(ctx, &report, &runErr)
+	}
+	return report, runErr
 }
 
 func pressureSupported() bool { return runtime.GOOS == "darwin" || runtime.GOOS == "linux" }
@@ -200,6 +224,7 @@ func waitDevice(ctx context.Context, opts Options) (bool, error) {
 			return true, nil
 		}
 		if reason != "" && reason != last {
+			opts.directWait.phase("device_pressure")
 			_, _ = fmt.Fprintf(queueWarnings(opts), "ci device held: %s\n", reason)
 			last = reason
 		}

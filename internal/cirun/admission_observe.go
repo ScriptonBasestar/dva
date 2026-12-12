@@ -31,6 +31,9 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		if ctx.Value(directObserverKey{}) != nil {
+			return // the flight reports across all wait phases
+		}
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for {

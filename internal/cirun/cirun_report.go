@@ -41,6 +41,7 @@ func (e *BusyError) Unwrap() error { return ErrBusy }
 type Options struct {
 	deviceManaged               bool
 	WaitReporter                *WaitReporter
+	directWait                  *directWait
 	deviceCheck                 func(context.Context, Attestation) error
 	Root, ProfileName, StateDir string
 	// Subproject is the declared child named by `dva ci --subproject`. Run is

@@ -86,6 +86,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		}
 		attempt.FinishedAt = time.Now()
 		attempt.Duration = attempt.FinishedAt.Sub(attempt.StartedAt)
+		if opts.directWait != nil && retErr != nil {
+			opts.directWait.classify(parent, &attempt, &retErr)
+		}
 		switch {
 		case errors.Is(retErr, context.DeadlineExceeded):
 			attempt.Status = "timed_out"
@@ -187,7 +190,14 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			if opts.QueueShare {
 				share = resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: resourceadmission.QueueCores(admission.Class, admission.DeclaredCores())}
 			}
-			waitCtx, cancelWait := context.WithTimeout(parent, wait)
+			waitParent := parent
+			if w := opts.directWait; w != nil {
+				waitParent = w.ctx
+				if waitParent.Err() != nil {
+					return report, context.Cause(waitParent)
+				}
+			}
+			waitCtx, cancelWait := context.WithTimeout(waitParent, wait)
 			if opts.deviceManaged || opts.QueueShare {
 				deviceStart := time.Now()
 				limitedLight, err = waitDevice(waitCtx, opts)
@@ -203,6 +213,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 					p.MaxRunning = 1
 				}
 			}
+			opts.directWait.phase("admission")
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
 			cancelWait()
 			observation.WaitingLock = true
@@ -270,7 +281,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if cleanupTracker != nil {
 		ctx = context.WithValue(ctx, resourceCleanupKey{}, cleanupTracker)
 	}
-	if opts.Profile.Timeout != "" {
+	if opts.Profile.Timeout != "" && opts.directWait == nil {
 		d, err := time.ParseDuration(opts.Profile.Timeout)
 		if err != nil {
 			return report, fmt.Errorf("profile timeout: %w", err)
@@ -412,6 +423,19 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			retErr = finishCompositionChild(scope, state, report, retErr)
 		}
 	}()
+	if w := opts.directWait; w != nil {
+		w.stop()
+		if cause := context.Cause(w.ctx); cause != context.Canceled {
+			return report, cause
+		}
+		d, err := time.ParseDuration(opts.Profile.Timeout)
+		if err != nil {
+			return report, err
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
 	log, err := os.OpenFile(report.LogPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return report, err
@@ -553,6 +577,13 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		report.Status = "failed"
 	}
 	closed = true
+	if opts.directWait != nil && report.Status == "timed_out" && retErr != nil {
+		if cause := context.Cause(ctx); cause == context.DeadlineExceeded {
+			retErr = fmt.Errorf("execution_timeout: %w", retErr)
+		} else if cause != nil && !errors.Is(retErr, cause) {
+			retErr = errors.Join(cause, retErr)
+		}
+	}
 	if retErr != nil {
 		report.Error = retErr.Error()
 	}

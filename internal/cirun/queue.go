@@ -216,14 +216,19 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 	if !attestation.Available || (req.Schedule == nil && attestation.Commit == "") {
 		if req.Schedule == nil {
 			opts.WaitReporter.begin()
+			if w := opts.directWait; w != nil {
+				w.start(ctx, req.Wait, opts)
+				defer w.stop()
+			}
 			return Run(ctx, opts) // non-Git projects have no shareable identity
 		}
 		return report, fmt.Errorf("--queue needs measurable Git inputs: %s", attestation.Reason)
 	}
+	keyCtx := ctx
 	rekey := func(a Attestation) (RequestKey, error) {
-		k, e := requestKey(ctx, root, opts, req.Key, a)
+		k, e := requestKey(keyCtx, root, opts, req.Key, a)
 		if e == nil && req.Schedule == nil {
-			k.direct, e = directIdentity(ctx, root, opts, profileDigest+":"+a.Before)
+			k.direct, e = directIdentity(keyCtx, root, opts, profileDigest+":"+a.Before)
 		}
 		return k, e
 	}
@@ -242,12 +247,24 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 	// is not queueing.
 	started := time.Now()
 	opts.WaitReporter.begin()
-	waitCtx, cancel := queueBudget(ctx, req.Wait)
-	defer cancel()
+	var waitCtx context.Context
+	if w := opts.directWait; w != nil {
+		w.start(ctx, req.Wait, opts)
+		defer w.stop()
+		waitCtx = w.ctx
+		keyCtx = waitCtx
+	} else {
+		var cancel context.CancelFunc
+		waitCtx, cancel = queueBudget(ctx, req.Wait)
+		defer cancel()
+	}
 	waitErr := func(cause error, gate string) error {
 		if ctx.Err() != nil {
 			// DVA_DEADLINE or the caller ended the request, not --wait.
 			return context.Cause(ctx)
+		}
+		if opts.directWait != nil && waitCtx.Err() != nil {
+			return context.Cause(waitCtx)
 		}
 		if errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled) {
 			return &QueueWaitError{Head: key.Head, Gate: gate}
@@ -264,7 +281,10 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 	}
 	defer releaseLock(flight)
 	if contended {
-		joined, ok, err := joinFlight(ctx, flight, root, opts, profileDigest, started, rekey, digest)
+		joined, ok, err := joinFlight(keyCtx, flight, root, opts, profileDigest, started, rekey, digest)
+		if opts.directWait != nil && waitCtx.Err() != nil {
+			return report, context.Cause(waitCtx)
+		}
 		if err != nil {
 			return report, err
 		}
@@ -303,6 +323,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 				return report, waitErr(err, reason)
 			}
 		}
+		opts.directWait.phase("root")
 		queue, _, err := waitLock(waitCtx, lockState, "queue", root)
 		if err != nil {
 			return report, waitErr(err, "")
@@ -324,6 +345,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 		// names the other run and this request ran nothing, so it is dropped:
 		// a budget that ends at any later wait must not return it either.
 		report = Report{}
+		opts.directWait.phase(busy.Conflict.Kind)
 		select {
 		case <-waitCtx.Done():
 			return report, errors.Join(retErr, waitErr(waitCtx.Err(), ""))
@@ -339,6 +361,10 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 			// The verdict stands; waiters only lose the chance to join it.
 			_, _ = fmt.Fprintf(queueWarnings(opts), "dva ci: warning: %v; waiting requests will run the profile themselves\n", err)
 		}
+	}
+	if w := opts.directWait; w != nil {
+		w.stop()
+		waited = w.elapsed
 	}
 	observe(&report, "leader", waited)
 	if errors.Is(retErr, ErrSuperseded) {
