@@ -17,10 +17,20 @@ import (
 
 // DispatchPlan describes a direct invocation. It never grants permission.
 type DispatchPlan struct {
-	Purpose   string              `json:"purpose"`
-	Managed   bool                `json:"managed"`
-	Admission *config.CIAdmission `json:"admission,omitempty"`
-	Total     string              `json:"total_timeout,omitempty"`
+	QueueOwner string              `json:"queue_owner"`
+	Purpose    string              `json:"purpose"`
+	Managed    bool                `json:"managed"`
+	Admission  *config.CIAdmission `json:"admission,omitempty"`
+	Total      string              `json:"total_timeout,omitempty"`
+}
+
+// QueueOwner identifies the enclosing scheduler, independent of host admission.
+// Both the Pipechain agent and local runner supply a nonempty build ID.
+func QueueOwner() string {
+	if os.Getenv("PIPECHAIN_BUILD_ID") != "" {
+		return "pipechain"
+	}
+	return "dva"
 }
 
 func DirectPlan(name string, p config.CIProfile) DispatchPlan {
@@ -34,7 +44,7 @@ func DirectPlan(name string, p config.CIProfile) DispatchPlan {
 			purpose = "release"
 		}
 	}
-	plan := DispatchPlan{Purpose: purpose, Admission: p.Admission}
+	plan := DispatchPlan{QueueOwner: QueueOwner(), Purpose: purpose, Admission: p.Admission}
 	if !pressureSupported() {
 		return plan
 	}

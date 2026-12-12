@@ -66,7 +66,14 @@ func init() {
 			"--dry-run shows each pending request's decision and changes nothing. Step output goes to standard error; standard output carries one stop document. " +
 			"Exit 0 for load_high, idle, deferred, contended, already_running, self_quarantined and ready (dry run); 3 for quarantine_blocked, join_check_error and worktree_retained; 4 for signaled; 2 for config_error; 5 for store_error. A request's own result is never the exit code.",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return runQueueDrain(cmd) },
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !dryRun {
+				if err := requireLocalQueueOwner(); err != nil {
+					return err
+				}
+			}
+			return runQueueDrain(cmd)
+		},
 	}
 	drainCmd.Flags().StringVar(&queueDrainSchedule, "schedule", "", "Absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
 	drainCmd.Flags().StringVar(&queueDrainPolicy, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")

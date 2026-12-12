@@ -158,6 +158,7 @@ func clearChangedFlags(t *testing.T, cmd *cobra.Command) {
 // TestCIQueueIntakeSkipsSupervisor drives ciCmd: the intake starts no step,
 // so DVA_CI_SUPERVISOR does not take the process.
 func TestCIQueueIntakeSkipsSupervisor(t *testing.T) {
+	t.Setenv("PIPECHAIN_BUILD_ID", "")
 	queueFlags(t) // saves and clears the queue globals
 	clearChangedFlags(t, ciCmd)
 	seen := stubQueue(t, nil, cirun.IntakeResult{Intake: cirun.IntakeRecorded, Record: &cirun.QueueRequestRecord{ID: testRequestID, State: cirun.RequestPending}, State: cirun.RequestPending})
@@ -177,6 +178,30 @@ func TestCIQueueIntakeSkipsSupervisor(t *testing.T) {
 	}
 	if doc := decodeDocument(t, data); doc["request_id"] != testRequestID || len(*seen) != 1 {
 		t.Fatalf("document %s, intake calls %d", data, len(*seen))
+	}
+}
+
+func TestPipechainStepCannotQueueAgain(t *testing.T) {
+	for _, id := range []string{"local", "remote-build"} {
+		t.Run(id, func(t *testing.T) {
+			t.Setenv("PIPECHAIN_BUILD_ID", id)
+			t.Setenv(ciSupervisorEnv, "invalid-path")
+			seen := stubQueue(t, nil, cirun.IntakeResult{})
+			for _, flags := range [][]string{{"--queue"}, {"--queue", "--wait", "1m"}} {
+				cmd := queueFlags(t, flags...)
+				err := ciCmd.RunE(cmd, []string{"full"})
+				if err == nil || !strings.Contains(err.Error(), "PIPECHAIN_BUILD_ID") || len(*seen) != 0 {
+					t.Fatalf("%v: err=%v, intake calls=%d", flags, err, len(*seen))
+				}
+			}
+			drain, _, err := ciCmd.Find([]string{"queue", "drain"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := drain.RunE(drain, nil); err == nil || !strings.Contains(err.Error(), "PIPECHAIN_BUILD_ID") {
+				t.Fatalf("drain: %v", err)
+			}
+		})
 	}
 }
 

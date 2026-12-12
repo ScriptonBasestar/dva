@@ -31,6 +31,13 @@ var (
 var runCI = cirun.Run
 var runQueuedCI = cirun.RunQueued
 
+func requireLocalQueueOwner() error {
+	if cirun.QueueOwner() != "dva" {
+		return errors.New("Pipechain owns this step (PIPECHAIN_BUILD_ID): run dva ci <profile> directly without the local queue")
+	}
+	return nil
+}
+
 // The supervisor runs this same DVA binary, which honours DVA_DEADLINE itself, so the hand-off
 // replaces the process even under DVA_DEADLINE (after refusing an invalid or expired value).
 var replaceCIProcess = dvaexec.ReplaceProcessArgv
@@ -86,6 +93,11 @@ var ciCmd = &cobra.Command{
 		}
 		if err := checkQueueFlags(cmd); err != nil {
 			return err
+		}
+		if ciQueue {
+			if err := requireLocalQueueOwner(); err != nil {
+				return err
+			}
 		}
 		if ciStaticOnly && (ciLookup || dryRun || ciFresh || ciProject != "" || ciSubproject != "") {
 			return errors.New("--static-only cannot be combined with CI execution or preview options")

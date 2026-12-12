@@ -6,6 +6,9 @@
 필요하면 [`--queue --wait`](ci-queue.md)를 쓴다. 맡긴 요청은
 [`dva ci queue drain`](ci-queue-drain.md)이 꺼내 실행한다. drain이 돌기 전까지 요청은 `pending`으로 남는다.
 
+[실행 주체](ci-queue.md)는 `dispatch.queue_owner`로 확인한다.
+Pipechain이 실행 중인 단계는 로컬 큐에 다시 접수할 수 없다.
+
 ## root와 commit
 
 - root는 현재 디렉터리(symlink를 푼 경로)에서 위로 찾은 `dva.yml`의 디렉터리다. `DVA_FILE`은

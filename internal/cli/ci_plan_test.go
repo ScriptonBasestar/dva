@@ -11,6 +11,7 @@ import (
 )
 
 func TestCIPlanDoesNotLoadEnvironmentOrExecuteCommands(t *testing.T) {
+	t.Setenv("PIPECHAIN_BUILD_ID", "private-build-id")
 	dir := t.TempDir()
 	manifest := `env_file: [missing.env]
 ci:
@@ -45,12 +46,18 @@ ci:
 		t.Fatal(runErr)
 	}
 	var plan struct {
+		Dispatch struct {
+			Owner string `json:"queue_owner"`
+		} `json:"dispatch"`
 		Schema     string           `json:"schema"`
 		BudgetKind ciPlanBudgetKind `json:"budget_kind"`
 		Profile    config.CIProfile `json:"profile"`
 	}
 	if err := json.Unmarshal([]byte(data), &plan); err != nil {
 		t.Fatal(err)
+	}
+	if plan.Dispatch.Owner != "pipechain" || strings.Contains(data, "private-build-id") {
+		t.Fatalf("unexpected queue ownership in plan %s", data)
 	}
 	if plan.Schema != "dva-ci-plan/1" || len(plan.Profile.Steps) != 1 || plan.Profile.Steps[0].Environment["TOKEN"] != "[redacted]" || strings.Contains(data, "confidential") {
 		t.Fatalf("unexpected plan %s", data)

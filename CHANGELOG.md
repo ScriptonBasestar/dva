@@ -59,6 +59,9 @@ All notable changes to DVA are documented here.
 
 ### Changed
 
+- Pipechain 실행 단계에서 DVA 로컬 큐에 다시 접수하거나 대기 중인 요청을 실행하는 동작을
+  거절합니다. [직접 실행과 조회 범위](docs/ci-queue.md)를 참고하세요.
+
 - **Breaking.** 프로필 이름 없는 `dva ci`(`--plan`·`--dry-run`·`--lookup`·`--queue` 포함)의 기본
   프로필이 `commit`에서 `dev`로 바뀝니다. 빠른 편집 루프 검사가 기본이라는 이식 계약과 맞춥니다.
   `dev`를 선언하지 않은 프로젝트에서는 실패하고, 오류가 선언된 프로필 이름을 보입니다.
