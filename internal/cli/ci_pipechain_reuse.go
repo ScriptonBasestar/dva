@@ -208,7 +208,18 @@ func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
 
 func newCIPipechainReuseCommand() *cobra.Command {
 	var o reuseOptions
-	cmd := &cobra.Command{Use: "reuse", Short: "Reuse a verified existing Pipechain result", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return runPipechainReuse(cmd, o) }}
+	cmd := &cobra.Command{
+		Use: "reuse", Short: "Reuse a verified existing Pipechain result",
+		Long: `Look up the latest Pipechain build for the project, branch and pinned plan.
+Supply trusted absolute paths for --pipechain and --verifier, the independent
+--plan and --public-key, and the signed --envelope. Managed checkouts also
+require --managed, --repository-url and --provider.
+
+Only a matching, successful build with a valid receipt returns reused JSON.
+Missing, pending, failed or changed builds return an error without submitting
+work to either queue.`,
+		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return runPipechainReuse(cmd, o) },
+	}
 	f := cmd.Flags()
 	f.StringVar(&o.project, "project", "", "Pipechain project UUID")
 	f.StringVar(&o.branch, "branch", "", "Exact source branch")
