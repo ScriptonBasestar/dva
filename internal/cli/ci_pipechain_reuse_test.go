@@ -99,3 +99,44 @@ func TestPipechainReuseOnlyMatchingVerifiedResult(t *testing.T) {
 		t.Fatal("accepted changing build")
 	}
 }
+
+func TestPipechainReuseUsesPinnedPlanBytes(t *testing.T) {
+	dir := t.TempDir()
+	var plan reusePlan
+	plan.Scope = "commit"
+	plan.Plan.Owner.BuildID = "22222222-2222-4222-8222-222222222222"
+	plan.Plan.Inputs.Source = strings.Repeat("a", 40)
+	plan.Plan.Inputs.Target = strings.Repeat("b", 40)
+	plan.Plan.Inputs.PolicyDigest = strings.Repeat("c", 64)
+	pinned, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Plan.Inputs.Source = strings.Repeat("d", 40)
+	changed, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plan"), changed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "key"), []byte("key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := reuseRun
+	t.Cleanup(func() { reuseRun = old })
+	reuseRun = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		for i, arg := range args {
+			if arg == "--commit-sha" && i+1 < len(args) && args[i+1] == strings.Repeat("a", 40) {
+				return []byte("null"), nil
+			}
+		}
+		return nil, errors.New("lookup did not use pinned source")
+	}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	o := reuseOptions{project: "11111111-1111-4111-8111-111111111111", branch: "feature", refType: "branch", pipechain: "/trusted/pipechain", verifier: "/trusted/verifier", plan: filepath.Join(dir, "plan"), publicKey: filepath.Join(dir, "key"), envelope: filepath.Join(dir, "envelope"), timeout: time.Second}
+	if err := runPipechainReuseWithPlan(cmd, o, pinned); !errors.Is(err, errPipechainMissing) {
+		t.Fatalf("pinned lookup: %v", err)
+	}
+}

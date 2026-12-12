@@ -182,7 +182,7 @@ func automaticPipechainReuse(ctx context.Context, cmd *cobra.Command, path, root
 	child.SetContext(ctx)
 	child.SetOut(&output)
 	opts := reuseOptions{project: cfg.Project, branch: cfg.Branch, refType: cfg.RefType, repository: cfg.Repository, provider: cfg.Provider, managed: cfg.Managed, pipechain: cfg.Pipechain, verifier: cfg.Verifier, plan: cfg.Plan, publicKey: cfg.PublicKey, envelope: cfg.Envelope, timeout: 30 * time.Second}
-	err = runPipechainReuse(child, opts)
+	err = runPipechainReuseWithPlan(child, opts, planData)
 	if errors.Is(err, errPipechainMissing) {
 		return false, nil
 	}

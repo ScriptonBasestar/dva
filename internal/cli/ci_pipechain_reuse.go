@@ -108,6 +108,16 @@ var reuseRun = func(ctx context.Context, binary string, args ...string) ([]byte,
 }
 
 func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
+	planBytes, err := readReuseFile(o.plan)
+	if err != nil {
+		return err
+	}
+	return runPipechainReuseWithPlan(cmd, o, planBytes)
+}
+
+// runPipechainReuseWithPlan uses the caller's pinned bytes for both lookup and
+// verification. It never reloads the plan from its mutable original path.
+func runPipechainReuseWithPlan(cmd *cobra.Command, o reuseOptions, planBytes []byte) error {
 	if !filepath.IsAbs(o.pipechain) || !filepath.IsAbs(o.verifier) {
 		return errors.New("--pipechain and --verifier must be absolute trusted executable paths")
 	}
@@ -116,10 +126,6 @@ func runPipechainReuse(cmd *cobra.Command, o reuseOptions) error {
 	}
 	if o.managed != (o.repository != "" && o.provider != "") || (!o.managed && (o.repository != "" || o.provider != "")) {
 		return errors.New("managed lookup requires repository URL and provider together")
-	}
-	planBytes, err := readReuseFile(o.plan)
-	if err != nil {
-		return err
 	}
 	var plan reusePlan
 	if err := json.Unmarshal(planBytes, &plan); err != nil {
