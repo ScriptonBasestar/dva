@@ -42,6 +42,35 @@ func writeSchedule(t *testing.T, data string) string {
 	return p
 }
 
+func TestLightPressureRecovery(t *testing.T) {
+	s := mustSchedule(t, strings.Replace(adrSchedule, `"max_swap_used_bytes"`, `"allow_light_pressure_recovery":true,"max_swap_used_bytes"`, 1))
+	host := HostSample{CPUs: 8, SwapUsed: s.Load.MaxSwapUsedBytes}
+	gate := func(at string, heavy bool) GateDecision {
+		return s.Gate(kst(t, at), heavy, time.Minute, host)
+	}
+	if gate("03:00", false).Start {
+		t.Fatal("missing probe admitted light work")
+	}
+	for _, reason := range []string{memoryWarning, "critical memory pressure", "rapidly increasing swap use", "device pressure unavailable"} {
+		host.pressureReason = func() string { return reason }
+		if d := gate("03:00", false); d.Start || !strings.Contains(d.Reason, reason) {
+			t.Fatalf("expected hold for %s, got %+v", reason, d)
+		}
+	}
+	host.pressureReason = func() string { return "" }
+	if !gate("03:00", false).Start || !gate("10:00", false).Start || gate("03:00", true).Start {
+		t.Fatal("only light work may recover")
+	}
+	host.Load5 = 8
+	if d := gate("20:00", false); d.Start || !strings.Contains(d.Reason, "CPU") {
+		t.Fatalf("load ceiling must still apply: %+v", d)
+	}
+	s.Load.AllowLightPressureRecovery = false
+	if gate("03:00", false).Start {
+		t.Fatal("legacy policy must retain the swap ceiling")
+	}
+}
+
 func mustSchedule(t *testing.T, data string) *Schedule {
 	t.Helper()
 	s, err := ReadSchedule(writeSchedule(t, data))

@@ -17,7 +17,7 @@
 후보는 둘 다 맞아야 꺼낸다.
 
 1. 창 질의와 같은 `Gate(지금, heavy, L, 호스트)`가 시작을 허락한다. heavy는 그래서 지금 + L ≤ B다.
-   `focus` 창의 heavy, `load` 창의 부하 초과, 모든 창의 스왑 초과는 여기서 보류되고, 그 이유가 시도
+   `focus` 창의 heavy, `load` 창의 부하 초과, [light 예외](ci-queue-schedule.md) 밖의 스왑 초과는 여기서 보류되고, 그 이유가 시도
    기록의 이유다. heavy가 아닌 요청은 B를 보지 않는다.
 2. heavy면 지금 + W + R ≤ B다. `min_wait`이 `wait_timeout`보다 길면 1만으로는 보장되지 않으므로
    따로 본다. 맞지 않으면 이유 `window_boundary`로 보류한다.

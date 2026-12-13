@@ -2,6 +2,7 @@ package cirun
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"sync"
 	"time"
 	_ "time/tzdata" // window times must not depend on the host's zoneinfo.
 
@@ -80,11 +82,12 @@ type ScheduleWindow struct {
 }
 
 // ScheduleLoad holds the start conditions. MaxLoad5PerCPU applies in load
-// windows only; MaxSwapUsedBytes applies in every window. Both are strict upper
-// bounds.
+// windows only. The swap ceiling applies in every window unless a light
+// request qualifies for explicitly enabled pressure recovery.
 type ScheduleLoad struct {
-	MaxLoad5PerCPU   float64 `json:"max_load5_per_cpu"`
-	MaxSwapUsedBytes int64   `json:"max_swap_used_bytes"`
+	MaxLoad5PerCPU             float64 `json:"max_load5_per_cpu"`
+	MaxSwapUsedBytes           int64   `json:"max_swap_used_bytes"`
+	AllowLightPressureRecovery bool    `json:"allow_light_pressure_recovery,omitempty"`
 }
 
 // Window modes. focus holds heavy work only; other work still starts there.
@@ -247,16 +250,24 @@ func wallInstant(day time.Time, minute int, loc *time.Location) time.Time {
 // HostSample is the host state a start condition reads. Err set means the
 // state could not be read, which never satisfies a condition.
 type HostSample struct {
-	Load5    float64
-	CPUs     int
-	SwapUsed int64
-	Err      error
+	Load5          float64
+	CPUs           int
+	SwapUsed       int64
+	pressureReason func() string
+	Err            error
 }
 
 // SampleHost reads the 5-minute load average and swap use.
 func SampleHost() HostSample {
 	load5, swap, err := readHostLoad()
-	return HostSample{Load5: load5, CPUs: runtime.NumCPU(), SwapUsed: swap, Err: err}
+	// Only probe for opted-in light requests above the ceiling. All candidates
+	// evaluated against this snapshot see the same pressure decision.
+	return HostSample{Load5: load5, CPUs: runtime.NumCPU(), SwapUsed: swap, Err: err,
+		pressureReason: sync.OnceValue(func() string {
+			reason, _ := devicePressure(context.Background())
+			return reason
+		}),
+	}
 }
 
 // GateDecision says whether a queued request may start now. When it may not,
@@ -291,8 +302,14 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 		return d
 	}
 	if host.SwapUsed >= s.Load.MaxSwapUsedBytes {
-		d.Reason = fmt.Sprintf("swap used %d bytes is not below %d", host.SwapUsed, s.Load.MaxSwapUsedBytes)
-		return d
+		if heavy || !s.Load.AllowLightPressureRecovery || host.pressureReason == nil {
+			d.Reason = fmt.Sprintf("swap used %d bytes is not below %d", host.SwapUsed, s.Load.MaxSwapUsedBytes)
+			return d
+		}
+		if reason := host.pressureReason(); reason != "" {
+			d.Reason = "swap at or above limit: " + reason
+			return d
+		}
 	}
 	if mode == modeLoad {
 		if host.CPUs < 1 {

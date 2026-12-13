@@ -37,6 +37,11 @@
   시작하지 않고 light는 시작한다.
 - `load`: `max_load5_per_cpu`는 `load` 창에서만, `max_swap_used_bytes`는 모든 창에서 본다. 둘 다
   미만이어야 시작한다.
+- `load.allow_light_pressure_recovery`의 기본값은 `false`다. 켜면 스왑 한도에 걸린 light만
+  현재 장치 압박을 확인한다. 메모리 경고, 디스크·프로세스 여유 부족, 관측된 스왑 급증이나
+  필수 측정 실패가 있으면 보류한다. 증가율은 같은 프로세스에 비교할 표본이 있을 때만
+  판단한다. 첫 표본에서는 현재 상태를 사용한다. CPU 한도와 heavy 조건은 그대로다.
+  이전 DVA는 모르는 키를 거부하므로 실행 파일을 먼저 갱신한다.
 - 기간 값은 모두 양수 Go duration이다.
   - `grace`: 중단 유예. 2.75s 이상이며 유효 한도에만 들어간다.
   - `try_wait`: 열린 창 밖 입장 시도 한 번의 대기. 자원 정책 `aging_interval`보다 2s 이상 짧아야 한다.
@@ -53,7 +58,7 @@
 | heavy 요청이 `focus` 창 안 | 보류 |
 | heavy 요청의 지금 + 유효 한도가 다음 `focus` 시작을 넘음 | 보류 |
 | 호스트 부하를 읽을 수 없음 | 보류 |
-| swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류 |
+| swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류. 위 옵션을 켰고 장치 압박이 없는 light만 다음 조건으로 진행 |
 | `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` (모든 class) | 보류 |
 | 그 밖 | 시작 |
 

@@ -26,7 +26,8 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
 1. 죽은 drain이 `running`으로 남긴 요청을 되돌리고, 이전 drain의 작업 트리를 짝 파일
    (`<h>.claim`)과 lease claim 상태에 따라 지우거나 남긴다. 보존 기간이 지난 끝난 레코드를 지운다.
 2. 대기열에 들어간 시각 순으로 `pending` 요청을 하나씩 본다. 시작 전마다 호스트 swap·부하를 다시 재고, 한도에
-   걸리면 `load_high`로 멈춘다.
+   걸리면 `load_high`로 멈춘다. [light 압박 확인](ci-queue-schedule.md)을 켜면 현재 압박이
+   없는 경우 스왑 한도에 걸린 heavy를 보류하고 다음 light를 찾는다.
 3. 요청마다 공통 디렉터리로 정한 `HostRoot()/drain/worktrees/<h>`에 head의 작업 트리를 새로
    만든다. 같은 경로에 지우지 못한 트리가 있으면 요청은 `pending`으로 두고 `worktree_retained`를
    기록한다. 그 시도 기록의 `detail`에는 트리를 남긴 까닭(읽지 못한 복구 영수증의 오류 등)이 512바이트
