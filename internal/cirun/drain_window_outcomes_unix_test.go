@@ -272,8 +272,9 @@ func TestHostOverloadedIsGate(t *testing.T) {
 		{"03:00", HostSample{CPUs: 8, Load5: 4}, false},
 		{"03:00", HostSample{Err: errors.New("no sample")}, true},
 	} {
-		if got := hostOverloaded(s, kst(t, tc.at), tc.host); got != tc.want {
-			t.Errorf("%s %+v: overloaded = %v, want %v", tc.at, tc.host, got, tc.want)
+		gate := hostGate(s, kst(t, tc.at), tc.host)
+		if !gate.Start != tc.want || (gate.Reason != "") != tc.want {
+			t.Errorf("%s %+v: host gate = %+v, want overloaded %v", tc.at, tc.host, gate, tc.want)
 		}
 	}
 }

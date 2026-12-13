@@ -27,6 +27,7 @@ var (
 	ciBase              string
 	ciRerun             bool
 	ciQueueAll          bool
+	ciQueueReview       bool
 	ciQueueCancelReason string
 )
 
@@ -204,19 +205,20 @@ func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitE
 
 // queueListEntry is one request in `dva ci queue list`.
 type queueListEntry struct {
-	RequestID        string    `json:"request_id"`
-	State            string    `json:"state"`
-	Profile          string    `json:"profile"`
-	Subproject       string    `json:"subproject,omitempty"`
-	Head             string    `json:"head"`
-	Top              string    `json:"top"`
-	RelPath          string    `json:"rel_path"`
-	RequestedAt      time.Time `json:"requested_at"`
-	Attempts         int       `json:"attempts"`
-	Reason           string    `json:"reason,omitempty"`
-	LastDrainReason  string    `json:"last_drain_reason,omitempty"`
-	LiveJoins        *uint64   `json:"live_joins,omitempty"`
-	FirstClaimWaitMS *int64    `json:"first_claim_wait_ms,omitempty"`
+	Review           *cirun.QueueReview `json:"review,omitempty"`
+	RequestID        string             `json:"request_id"`
+	State            string             `json:"state"`
+	Profile          string             `json:"profile"`
+	Subproject       string             `json:"subproject,omitempty"`
+	Head             string             `json:"head"`
+	Top              string             `json:"top"`
+	RelPath          string             `json:"rel_path"`
+	RequestedAt      time.Time          `json:"requested_at"`
+	Attempts         int                `json:"attempts"`
+	Reason           string             `json:"reason,omitempty"`
+	LastDrainReason  string             `json:"last_drain_reason,omitempty"`
+	LiveJoins        *uint64            `json:"live_joins,omitempty"`
+	FirstClaimWaitMS *int64             `json:"first_claim_wait_ms,omitempty"`
 }
 
 type queueListDocument struct {
@@ -235,6 +237,10 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 		var records []cirun.QueueRequestRecord
 		if records, err = store.List(all); err == nil {
 			doc := queueListDocument{Requests: []queueListEntry{}}
+			var reviews map[string]cirun.QueueReview
+			if ciQueueReview {
+				reviews = cirun.ReviewQueue(cmd.Context(), records)
+			}
 			lines := make([]string, 0, len(records))
 			for _, r := range records {
 				var wait *int64
@@ -249,6 +255,15 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 					Attempts: r.Attempts, Reason: r.Reason, LastDrainReason: r.LastDrainReason(),
 				})
 				line := fmt.Sprintf("%s %s %s %s %s:%s attempts %d", r.ID, r.State, r.Profile, r.Head, r.Top, r.RelPath, r.Attempts)
+				if review, ok := reviews[r.ID]; ok {
+					doc.Requests[len(doc.Requests)-1].Review = &review
+					if review.Class != "" {
+						line += " estimated_class " + review.Class
+					}
+					if review.NewerID != "" {
+						line += " " + review.Relation + " to " + review.NewerID
+					}
+				}
 				if last := r.LastDrainReason(); last != "" {
 					line += " last " + last
 				}
@@ -310,8 +325,8 @@ func runQueueCancel(cmd *cobra.Command, id string) error {
 	return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 }
 
-// ciQueueCmd groups the queue's commands. list and show read request records
-// only, and window reads only the schedule, the policy and the host load: no
+// ciQueueCmd groups the queue's commands. list and show read request records;
+// list --review also checks local Git ancestry. window reads the schedule, policy and host load: no
 // project config, no lease, no worktree, no wait. drain (dva TASK-639) is the
 // one that runs requests. There is no command that waits for a request ID; an
 // unknown subcommand is an error.
@@ -328,6 +343,7 @@ func init() {
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueList(cmd, ciQueueAll) },
 	}
 	listCmd.Flags().BoolVar(&ciQueueAll, "all", false, "Also list finished requests")
+	listCmd.Flags().BoolVar(&ciQueueReview, "review", false, "Show estimated classes and compare unattempted pending heads with the latest in scope using local Git; never cancel")
 	cancelCmd := &cobra.Command{
 		Use: "cancel <request-id>", Short: "Cancel one pending request owned by this user", Args: cobra.ExactArgs(1),
 		Long: "Cancel an exact pending request ID under the store lock. Running and completed requests are refused. Cancelling an already cancelled request succeeds without changing it. Exit 0 on cancellation, 2 on refusal, or 5 on store error.",

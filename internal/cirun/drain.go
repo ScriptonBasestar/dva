@@ -334,12 +334,12 @@ func (d *drainer) warnf(format string, args ...any) {
 	_, _ = fmt.Fprintf(w, "dva ci queue drain: "+format+"\n", args...)
 }
 
-// hostOverloaded is the loop's stop condition: no candidate can start while
+// hostGate is the loop's stop condition: no candidate can start while
 // swap is at its limit, the sample failed, or a load window is over its load.
 // It is Gate for work that is not heavy, which checks exactly those: a focus
 // window holds only heavy work, so it does not stop the drain.
-func hostOverloaded(s *Schedule, now time.Time, host HostSample) bool {
-	return !s.Gate(now, false, 0, host).Start
+func hostGate(s *Schedule, now time.Time, host HostSample) GateDecision {
+	return s.Gate(now, false, 0, host)
 }
 
 // run is «drain 한 번» 3 and 4.
@@ -376,8 +376,8 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			return d.stop(DrainSignaled, context.Cause(ctx))
 		}
 		d.host = sampleHost()
-		if hostOverloaded(d.sched, queueNow(), d.host) {
-			return d.stop(DrainLoadHigh, errors.New("host swap or load is at the schedule limit"))
+		if gate := hostGate(d.sched, queueNow(), d.host); !gate.Start {
+			return d.stop(DrainLoadHigh, errors.New(gate.Reason))
 		}
 		records, err := d.paths.Store.List(false)
 		if err != nil {
@@ -436,10 +436,7 @@ func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
 		if rec.State != RequestPending {
 			continue
 		}
-		est := rec.Estimate
-		if rec.DrainEstimate != nil {
-			est = *rec.DrainEstimate
-		}
+		est := estimateOf(rec)
 		c := DrainCandidate{RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt, RetryQueuedAt: rec.RetryQueuedAt}
 		c.Decision = d.recordDecision(rec, est, now, host)
 		d.doc.Candidates = append(d.doc.Candidates, c)
@@ -447,9 +444,9 @@ func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
 			ready = true
 		}
 	}
-	switch {
-	case hostOverloaded(d.sched, now, host):
-		return d.stop(DrainLoadHigh, errors.New("host swap or load is at the schedule limit"))
+	switch gate := hostGate(d.sched, now, host); {
+	case !gate.Start:
+		return d.stop(DrainLoadHigh, errors.New(gate.Reason))
 	case len(d.doc.Candidates) == 0:
 		return d.stop(DrainIdle, nil)
 	case ready:
