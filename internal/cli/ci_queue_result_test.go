@@ -1,0 +1,77 @@
+//go:build darwin || linux
+
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/output"
+)
+
+func TestQueueResultDocument(t *testing.T) {
+	dir := t.TempDir()
+	store := cirun.RequestStore{Dir: filepath.Join(dir, "requests")}
+	stubQueue(t, func() (cirun.RequestStore, error) { return store, nil }, cirun.IntakeResult{})
+	state := filepath.Join(dir, "ci")
+	if err := os.Mkdir(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	run := strings.Repeat("1", 32)
+	rec := cirun.QueueRequestRecord{Version: 1, ID: testRequestID, UID: os.Getuid(), Top: "/private-work", Root: "/private-work", RelPath: ".", Head: strings.Repeat("a", 40), Profile: "full", Attempts: 1, State: cirun.RequestPass, Receipt: filepath.Join(state, run+".json")}
+	writeStoreRecord(t, store.Dir, rec)
+	data, err := json.Marshal(cirun.Report{ID: run, Profile: rec.Profile, Status: "succeeded", Request: &cirun.RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Attempt: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(rec.Receipt, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &cobra.Command{Use: "show"}
+	cmd.Flags().Bool("with-binding", false, "")
+	read := func(show bool) map[string]any {
+		t.Helper()
+		output.ResetStdoutDocument()
+		b := captureStdout(t, func() {
+			if show {
+				err = runQueueShow(cmd, rec.ID)
+			} else {
+				err = runQueueResult(cmd, rec.ID)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decodeDocument(t, b)
+	}
+	if _, ok := read(true)["binding"]; ok {
+		t.Fatal("changed default show output")
+	}
+	if err = cmd.Flags().Set("with-binding", "true"); err != nil {
+		t.Fatal(err)
+	}
+	binding := read(true)["binding"]
+	got := read(false)
+	if len(got) != 6 || got["version"] != 1.0 || got["request_id"] != rec.ID || got["binding"] != binding || binding == nil || got["outcome"] != "succeeded" || got["attempt_id"] != run || got["attempt"] != 1.0 {
+		t.Fatalf("result: %v", got)
+	}
+	rec.State = cirun.RequestPending
+	writeStoreRecord(t, store.Dir, rec)
+	for _, code := range []int{2, 5} {
+		if code == 5 {
+			requestStore = func() (cirun.RequestStore, error) { return cirun.RequestStore{}, errors.New("/private-work") }
+		}
+		output.ResetStdoutDocument()
+		b := captureStdout(t, func() { err = runQueueResult(cmd, rec.ID) })
+		if exitCodeOf(t, err) != code || len(decodeDocument(t, b)) != 2 || strings.Contains(b, "private-work") {
+			t.Fatalf("error: %s %v", b, err)
+		}
+	}
+}

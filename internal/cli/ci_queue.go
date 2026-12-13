@@ -19,7 +19,7 @@ import (
 )
 
 // The asynchronous queue (dva TASK-637): `dva ci [profile] --queue` records a
-// request and ends, `dva ci queue list|show` read the records, and a
+// request and ends, `dva ci queue list|show|result` read the records, and a
 // `--queue --wait` that runs out of waiting hands its request to the queue.
 
 var (
@@ -227,6 +227,7 @@ type queueListDocument struct {
 }
 
 type queueShowDocument struct {
+	Binding string `json:"binding,omitempty"`
 	cirun.QueueRequestRecord
 	ExitCode int `json:"exit_code"`
 }
@@ -281,10 +282,16 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 }
 
 func runQueueShow(cmd *cobra.Command, id string) error {
+	var binding string
+	bound := cmd.Flags().Changed("with-binding") && cmd.Flags().Lookup("with-binding").Value.String() == "true"
 	store, err := requestStore()
 	var rec cirun.QueueRequestRecord
 	if err == nil {
-		rec, err = store.Get(id)
+		if bound {
+			rec, binding, err = store.GetBound(id)
+		} else {
+			rec, err = store.Get(id)
+		}
 	}
 	switch {
 	case err == nil:
@@ -297,7 +304,9 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 				fmt.Fprintf(&text, ": %s", a.Detail)
 			}
 		}
-		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{rec, 0}, text.String(), 0)
+		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{QueueRequestRecord: rec, Binding: binding}, text.String(), 0)
+	case errors.Is(err, cirun.ErrResultUnavailable):
+		return printRequestDocument(cmd.OutOrStdout(), requestDocument{requestFields{State: cirun.RequestRejected, Reason: "result_unavailable"}, 2}, "result_unavailable", 2)
 	case errors.Is(err, cirun.ErrUnknownRequest):
 		fields := requestFields{State: cirun.RequestRejected, Reason: cirun.ReasonUnknownRequest, Detail: err.Error()}
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 2}, requestLine(fields), 2)
@@ -333,7 +342,7 @@ func runQueueCancel(cmd *cobra.Command, id string) error {
 var ciQueueCmd = &cobra.Command{
 	Use:   "queue",
 	Short: "Inspect and drain asynchronous CI requests queued with dva ci --queue",
-	Long:  "Read queued CI requests (list, show), cancel one pending request (cancel), check the schedule (window), or run pending requests (drain). Cancel records a terminal non-success state and never stops a running process.",
+	Long:  "Read queued CI requests (list, show, result), cancel one pending request (cancel), check the schedule (window), or run pending requests (drain). Cancel records a terminal non-success state and never stops a running process.",
 }
 
 func init() {
@@ -351,11 +360,13 @@ func init() {
 	}
 	cancelCmd.Flags().StringVar(&ciQueueCancelReason, "reason", "", "Optional single-line cancellation reason, at most 512 bytes")
 	ciQueueCmd.AddCommand(cancelCmd)
-	ciQueueCmd.AddCommand(listCmd, &cobra.Command{
+	showCmd := &cobra.Command{
 		Use: "show <request-id>", Short: "Show one queued CI request by ID", Args: cobra.ExactArgs(1),
 		Long: "Show a queued CI request's state, reason, receipt, attempts and drain attempts. It reads once and never waits. Exit 0 whatever the request's result, 2 (unknown_request) for an unknown ID, 5 when the request store cannot be read.",
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueShow(cmd, args[0]) },
-	})
+	}
+	showCmd.Flags().Bool("with-binding", false, "Include a record binding in JSON for comparison with queue result")
+	ciQueueCmd.AddCommand(listCmd, showCmd, queueResultCommand())
 	ciCmd.AddCommand(ciQueueCmd)
 	setGroupParentBehavior(ciQueueCmd)
 }

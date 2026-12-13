@@ -608,6 +608,10 @@ func (s RequestStore) readAll() ([]QueueRequestRecord, error) {
 // readRecord opens <id>.json without following a symlink and accepts only a
 // current-user-owned regular file with mode 0600.
 func (s RequestStore) readRecord(id string) (QueueRequestRecord, error) {
+	return s.readRecordBound(id, nil)
+}
+
+func (s RequestStore) readRecordBound(id string, binding *string) (QueueRequestRecord, error) {
 	path := filepath.Join(s.Dir, id+".json")
 	f, err := openPrivateFile(path, os.O_RDONLY)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -637,6 +641,11 @@ func (s RequestStore) readRecord(id string) (QueueRequestRecord, error) {
 		return QueueRequestRecord{}, recordError(path, errors.New("request base does not match the record version"))
 	case r.ID != id:
 		return QueueRequestRecord{}, recordError(path, fmt.Errorf("record ID %q does not match the file name", r.ID))
+	}
+	if binding != nil {
+		if err := bindRequest(data, r, binding); err != nil {
+			return QueueRequestRecord{}, err
+		}
 	}
 	return r, nil
 }

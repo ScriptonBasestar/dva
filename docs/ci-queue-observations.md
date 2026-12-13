@@ -26,6 +26,31 @@ JSON 레코드의 `retry_queued_at`으로 [재시도 실행 순서](ci-queue-dra
   조회하므로 비교할 때 같은 기간과 프로필을 선택하고 아직 대기 중인 수도 함께 본다.
 
 
+## 한 요청의 종료 결과 확인
+
+`dva ci queue result <요청 ID> --json`은 현재 계정이 제출한 비동기 요청의 단독 실행 결과만 읽는다.
+작업을 실행하거나 기다리지 않는다. 성공 응답은 다음 여섯 필드만 제공한다.
+
+| 필드 | 의미 |
+|---|---|
+| version | 결과 형식 버전 1 |
+| request_id, binding | 요청 ID와 저장된 요청 레코드 바이트의 SHA-256 비교값 |
+| outcome | succeeded 또는 failed |
+| attempt, attempt_id | 완료한 시도 번호와 해당 실행의 영수증 ID |
+
+조회 성공은 종료 코드 0이다. 실패한 실행도 결과를 검증했으면 0이므로 outcome을 확인한다.
+알 수 없는 ID는 2(unknown_request), 증거 부족은 2(result_unavailable), 요청 저장소 오류는 5(store_error)다.
+결과 조회 실패 시 JSON에는 reason과 exit_code만 남긴다.
+
+상세와 함께 쓰려면 `dva ci queue show <요청 ID> --with-binding --json`의 request_id와 binding을
+결과와 대조한다. 동일 레코드를 확인하는 값이며 접근 권한을 부여하지 않는다. 기본 show 출력은 유지한다.
+상세에는 계정과 경로 등 로컬 정보가 있으므로 그대로 중계하지 않는다.
+
+macOS와 Linux에서 소유자 전용 디렉터리와 일반 영수증 파일 하나를 확인한다. 요청의 root와
+실행 기록의 request.root, head·base, 프로필·하위 프로젝트, 시도 번호와 종료 판정이 일치해야 한다.
+대기·실행 중·재대기·합류·건너뜀, 영수증 누락이나 불일치, 시작 전 실패는 확정 결과에서 제외한다.
+안전한 영수증 읽기를 제공하지 않는 플랫폼에서도 결과를 반환하지 않는다.
+
 ## 대기 중인 커밋 비교
 
 `dva ci queue list --review --json`은 대기 요청의 `review.estimated_class`에
