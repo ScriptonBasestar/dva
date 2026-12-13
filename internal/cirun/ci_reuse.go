@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
@@ -47,11 +48,12 @@ type reuseRecord struct {
 // measurement prevents a successful command which changed its own declared
 // inputs from becoming a false cache hit for a later run.
 type reusePlan struct {
-	key      string
-	cache    string
-	outputs  []string
-	stepName string
-	oci      *ociexec.ReuseIdentity
+	key        string
+	categories map[string]string
+	cache      string
+	outputs    []string
+	stepName   string
+	oci        *ociexec.ReuseIdentity
 }
 
 // A cache integrity failure means the command's own declared contract could
@@ -92,20 +94,27 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 		pathEntries = entries
 	}
 	h := sha256.New()
-	writeReuseField(h, "schema", fmt.Sprint(reuseSchema))
+	categoryHashes := map[string]hash.Hash{}
+	write := func(category, key, value string) {
+		if categoryHashes[category] == nil {
+			categoryHashes[category] = sha256.New()
+		}
+		writeReuseField(io.MultiWriter(h, categoryHashes[category]), key, value)
+	}
+	write("definition", "schema", fmt.Sprint(reuseSchema))
 	if repository {
-		writeReuseField(h, "scope", "repository-v2")
+		write("definition", "scope", "repository-v2")
 		for _, entry := range pathEntries {
-			writeReuseField(h, "path_entry", entry)
+			write("path", "path_entry", entry)
 		}
 	}
-	writeReuseField(h, "step", step.Name)
-	writeReuseField(h, "run", step.Run)
-	writeReuseField(h, "workdir", step.Workdir)
-	writeReuseField(h, "goos", runtime.GOOS)
-	writeReuseField(h, "goarch", runtime.GOARCH)
-	writeReuseField(h, "dva_version", config.Version)
-	writeReuseField(h, "dva_commit", config.ResolvedCommit().String())
+	write("definition", "step", step.Name)
+	write("definition", "run", step.Run)
+	write("definition", "workdir", step.Workdir)
+	write("runtime", "goos", runtime.GOOS)
+	write("runtime", "goarch", runtime.GOARCH)
+	write("runtime", "dva_version", config.Version)
+	write("runtime", "dva_commit", config.ResolvedCommit().String())
 	engine, err := os.Executable()
 	if err != nil {
 		return reusePlan{}, fmt.Errorf("locate DVA executable: %w", err)
@@ -118,18 +127,18 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	if err != nil {
 		return reusePlan{}, fmt.Errorf("hash DVA executable: %w", err)
 	}
-	writeReuseField(h, "dva_engine", engineHash)
+	write("runtime", "dva_engine", engineHash)
 	shellHash, err := hashPath("/bin/sh")
 	if err != nil {
 		return reusePlan{}, fmt.Errorf("hash shell: %w", err)
 	}
-	writeReuseField(h, "shell", shellHash)
+	write("runtime", "shell", shellHash)
 	inputs, err := reuseInputs(ctx, root, step.Reuse.Inputs)
 	if err != nil {
 		return reusePlan{}, fmt.Errorf("ci step %q reuse inputs: %w", step.Name, err)
 	}
 	for _, input := range inputs {
-		writeReuseField(h, "input", input)
+		write("inputs", "input", input)
 	}
 	workdir := root
 	if step.Workdir != "" {
@@ -156,7 +165,7 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 				return reusePlan{}, err
 			}
 		}
-		writeReuseField(h, "tool", name+"\x00"+resolved)
+		write("tools", "tool", name+"\x00"+resolved)
 	}
 	values := environmentMap(env)
 	// DVA_CI_JOBS is deliberately absent: a step sees only DVA's own computed
@@ -192,14 +201,14 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 		if present {
 			presence = "present"
 		}
-		writeReuseField(h, "env", key+"\x00"+presence+"\x00"+value)
+		write("environment", "env", key+"\x00"+presence+"\x00"+value)
 	}
 	for _, command := range step.Reuse.Probes {
 		digest, err := reuseProbeDigest(ctx, root, workdir, command, env)
 		if err != nil {
 			return reusePlan{}, fmt.Errorf("reuse probe failed: %w", err)
 		}
-		writeReuseField(h, "probe", command+"\x00"+digest)
+		write("probes", "probe", command+"\x00"+digest)
 	}
 	outputs, err := canonicalReusePaths(step.Reuse.Outputs)
 	if err != nil {
@@ -207,7 +216,7 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	}
 	if repository {
 		for _, output := range outputs {
-			writeReuseField(h, "output", output)
+			write("outputs", "output", output)
 		}
 	}
 	commonDir, err := gitCommonDirectory(ctx, root)
@@ -220,7 +229,33 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	if repository {
 		cacheDir = filepath.Join(commonDir, "dva-ci-cache", "v2", "repository")
 	}
-	return reusePlan{key: key, cache: filepath.Join(cacheDir, key+".json"), outputs: outputs, stepName: step.Name}, nil
+	categories := make(map[string]string, len(categoryHashes))
+	for name, digest := range categoryHashes {
+		categories[name] = hex.EncodeToString(digest.Sum(nil))
+	}
+	return reusePlan{key: key, categories: categories, cache: filepath.Join(cacheDir, key+".json"), outputs: outputs, stepName: step.Name}, nil
+}
+
+// changedReuseCategories compares in-memory hashes only. Neither environment
+// values nor filenames, probe output, tool paths or category hashes are logged.
+func changedReuseCategories(before, after reusePlan) []string {
+	changed := make(map[string]bool)
+	for name, value := range before.categories {
+		if after.categories[name] != value {
+			changed[name] = true
+		}
+	}
+	for name, value := range after.categories {
+		if before.categories[name] != value {
+			changed[name] = true
+		}
+	}
+	names := make([]string, 0, len(changed))
+	for name := range changed {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func writeReuseField(w io.Writer, key, value string) {

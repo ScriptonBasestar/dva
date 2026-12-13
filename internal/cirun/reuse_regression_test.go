@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -77,7 +78,32 @@ func TestReuseKeyMutationMatrix(t *testing.T) {
 			if before.key == after.key {
 				t.Fatal("mutation reused identical key")
 			}
+			category := "inputs"
+			if kind == "empty-environment" {
+				category = "environment"
+			} else if kind == "probe" {
+				category = "probes"
+			}
+			if got := changedReuseCategories(before, after); !slices.Contains(got, category) {
+				t.Fatalf("changed categories %v do not include %q", got, category)
+			}
 		})
+	}
+}
+
+func TestChangedReuseCategoriesDoesNotRevealValues(t *testing.T) {
+	root, step := reuseFixture(t)
+	step.Reuse.Environment = []string{"DVA_PRIVATE_TEST"}
+	before, err := reuseFor(context.Background(), root, step, append(withoutEnv(os.Environ(), "DVA_PRIVATE_TEST"), "DVA_PRIVATE_TEST=first-secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := reuseFor(context.Background(), root, step, append(withoutEnv(os.Environ(), "DVA_PRIVATE_TEST"), "DVA_PRIVATE_TEST=second-secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := changedReuseCategories(before, after); !slices.Equal(got, []string{"environment"}) {
+		t.Fatalf("unexpected categories: %v", got)
 	}
 }
 

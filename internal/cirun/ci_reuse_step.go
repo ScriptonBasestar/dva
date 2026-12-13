@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -91,6 +92,9 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		return reuseVerifyFailure(ctx, r, fmt.Errorf("ci step %q verify reuse inputs: %w", step.Name, err))
 	}
 	if after.key != plan.key {
+		if categories := changedReuseCategories(plan, after); len(categories) != 0 {
+			return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q changed declared reuse inputs during execution (categories: %s)", step.Name, strings.Join(categories, ", "))})
+		}
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q changed declared reuse inputs during execution", step.Name)})
 	}
 	if err := saveReuse(plan, root, runtime.runID, time.Now()); err != nil {
