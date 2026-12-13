@@ -79,9 +79,10 @@ func TestReuseKeyMutationMatrix(t *testing.T) {
 				t.Fatal("mutation reused identical key")
 			}
 			category := "inputs"
-			if kind == "empty-environment" {
+			switch kind {
+			case "empty-environment":
 				category = "environment"
-			} else if kind == "probe" {
+			case "probe":
 				category = "probes"
 			}
 			if got := changedReuseCategories(before, after); !slices.Contains(got, category) {
