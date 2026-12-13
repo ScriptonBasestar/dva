@@ -211,6 +211,62 @@ func TestRequestStoreSubmitWritesPrivateRecord(t *testing.T) {
 	}
 }
 
+func TestLegacyRequestDoesNotInventObservations(t *testing.T) {
+	s := newTestStore(t)
+	first, err := s.submit(testRecord("legacy"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.update(first.Record.ID, func(r *QueueRequestRecord) error {
+		r.LiveJoins = nil
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.submit(testRecord("legacy"), false)
+	if err != nil || again.Outcome != submitLive {
+		t.Fatalf("legacy join: %+v, %v", again, err)
+	}
+	r, err := s.markRunning(first.Record.ID, "lease", drainNote{}, time.Now())
+	if err != nil || r.LiveJoins != nil || !r.FirstClaimedAt.IsZero() {
+		t.Fatalf("legacy observations: %+v, %v", r, err)
+	}
+}
+
+func TestQueueObservationsSurviveRequeue(t *testing.T) {
+	s := newTestStore(t)
+	first, err := s.submit(testRecord("observed"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := first.Record
+	if r.LiveJoins == nil || *r.LiveJoins != 0 || !r.FirstClaimedAt.IsZero() {
+		t.Fatalf("new request: %+v", r)
+	}
+	at := r.RequestedAt.Add(time.Second)
+	for i := 0; i < 2; i++ {
+		claim := at.Add(time.Duration(i) * time.Minute)
+		if _, err := s.markRunning(r.ID, "lease", drainNote{}, claim); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.submit(testRecord("observed"), false); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.revertPending(r.ID, "busy", drainNote{}, claim); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.submit(testRecord("observed"), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finishRequest(t, s, r.ID, RequestPass)
+	got, err := s.submit(testRecord("observed"), false)
+	if err != nil || got.Outcome != submitFinished || got.Record.LiveJoins == nil || *got.Record.LiveJoins != 4 || !got.Record.FirstClaimedAt.Equal(at) {
+		t.Fatalf("completed lookup changed observations: %+v, %v", got, err)
+	}
+}
+
 func TestRequestStoreDedupAndRerunLimit(t *testing.T) {
 	s := newTestStore(t)
 	first, err := s.submit(testRecord("k"), false)

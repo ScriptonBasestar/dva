@@ -146,6 +146,9 @@ func (s RequestStore) markRunning(id, claim string, note drainNote, at time.Time
 			return storeError(fmt.Errorf("request %s is %s, not pending", id, r.State))
 		}
 		r.State, r.LeaseClaim, r.Reason = RequestRunning, claim, ""
+		if r.LiveJoins != nil && r.FirstClaimedAt.IsZero() {
+			r.FirstClaimedAt = at
+		}
 		note.apply(r, at, RequestRunning)
 		return nil
 	})

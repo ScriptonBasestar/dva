@@ -81,6 +81,10 @@ type QueueRequestRecord struct {
 	Base         string    `json:"base,omitempty"`
 	ObjectFormat string    `json:"object_format"`
 	RequestedAt  time.Time `json:"requested_at"`
+	// LiveJoins counts subsequent submissions folded into this live request.
+	// Nil means observation did not start at intake (legacy record).
+	LiveJoins      *uint64   `json:"live_joins,omitempty"`
+	FirstClaimedAt time.Time `json:"first_claimed_at,omitzero"`
 	// RetryQueuedAt records when a counted unknown result returned to pending.
 	// Older records and requests without a retry use RequestedAt for ordering.
 	RetryQueuedAt time.Time `json:"retry_queued_at,omitzero"`
@@ -387,6 +391,12 @@ func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, 
 	}
 	for _, r := range same {
 		if r.Live() {
+			if r.LiveJoins != nil {
+				*r.LiveJoins++
+				if err := s.writeRecord(r); err != nil {
+					return submitResult{}, err
+				}
+			}
 			return submitResult{Record: r, Outcome: submitLive}, nil
 		}
 	}
@@ -420,6 +430,8 @@ func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, 
 		rec.Version = requestRecordVersion
 	}
 	rec.RequestedAt = now
+	rec.LiveJoins = new(uint64)
+	rec.FirstClaimedAt = time.Time{}
 	rec.State = RequestPending
 	rec.Attempts = 0
 	rec.Reason = ""

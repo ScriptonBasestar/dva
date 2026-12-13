@@ -204,17 +204,19 @@ func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitE
 
 // queueListEntry is one request in `dva ci queue list`.
 type queueListEntry struct {
-	RequestID       string    `json:"request_id"`
-	State           string    `json:"state"`
-	Profile         string    `json:"profile"`
-	Subproject      string    `json:"subproject,omitempty"`
-	Head            string    `json:"head"`
-	Top             string    `json:"top"`
-	RelPath         string    `json:"rel_path"`
-	RequestedAt     time.Time `json:"requested_at"`
-	Attempts        int       `json:"attempts"`
-	Reason          string    `json:"reason,omitempty"`
-	LastDrainReason string    `json:"last_drain_reason,omitempty"`
+	RequestID        string    `json:"request_id"`
+	State            string    `json:"state"`
+	Profile          string    `json:"profile"`
+	Subproject       string    `json:"subproject,omitempty"`
+	Head             string    `json:"head"`
+	Top              string    `json:"top"`
+	RelPath          string    `json:"rel_path"`
+	RequestedAt      time.Time `json:"requested_at"`
+	Attempts         int       `json:"attempts"`
+	Reason           string    `json:"reason,omitempty"`
+	LastDrainReason  string    `json:"last_drain_reason,omitempty"`
+	LiveJoins        *uint64   `json:"live_joins,omitempty"`
+	FirstClaimWaitMS *int64    `json:"first_claim_wait_ms,omitempty"`
 }
 
 type queueListDocument struct {
@@ -235,7 +237,13 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 			doc := queueListDocument{Requests: []queueListEntry{}}
 			lines := make([]string, 0, len(records))
 			for _, r := range records {
+				var wait *int64
+				if !r.FirstClaimedAt.IsZero() && !r.RequestedAt.IsZero() && !r.FirstClaimedAt.Before(r.RequestedAt) {
+					ms := r.FirstClaimedAt.Sub(r.RequestedAt).Milliseconds()
+					wait = &ms
+				}
 				doc.Requests = append(doc.Requests, queueListEntry{
+					LiveJoins: r.LiveJoins, FirstClaimWaitMS: wait,
 					RequestID: r.ID, State: r.State, Profile: r.Profile, Subproject: r.Subproject,
 					Head: r.Head, Top: r.Top, RelPath: r.RelPath, RequestedAt: r.RequestedAt,
 					Attempts: r.Attempts, Reason: r.Reason, LastDrainReason: r.LastDrainReason(),
