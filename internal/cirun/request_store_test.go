@@ -245,7 +245,7 @@ func TestQueueObservationsSurviveRequeue(t *testing.T) {
 		t.Fatalf("new request: %+v", r)
 	}
 	at := r.RequestedAt.Add(time.Second)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		claim := at.Add(time.Duration(i) * time.Minute)
 		if _, err := s.markRunning(r.ID, "lease", drainNote{}, claim); err != nil {
 			t.Fatal(err)
