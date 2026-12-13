@@ -487,6 +487,17 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 	switch report.Status {
 	case "succeeded":
 		res.State = RequestPass
+	case "timed_out":
+		res.Reason = report.Status
+		var steps []string
+		for _, step := range report.Steps {
+			if step.Status == "timed_out" {
+				steps = append(steps, fmt.Sprintf("%q (%s)", step.Name, step.Duration.Round(time.Millisecond)))
+			}
+		}
+		if len(steps) > 0 {
+			res.Note.Detail = "profile deadline; timed-out steps: " + strings.Join(steps, ", ")
+		}
 	case "failed":
 		verdict, launchOnly := failedVerdict(report.Steps)
 		switch {

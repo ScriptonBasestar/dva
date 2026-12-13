@@ -230,6 +230,12 @@ func TestDrainRunResult(t *testing.T) {
 		{"skipped", Report{ID: id, Status: "skipped", SkipReason: "no_changes"}, nil, RequestSkipped, "no_changes", false, true, ""},
 		{"skipped without a reason", Report{ID: id, Status: "skipped"}, nil, RequestSkipped, "skipped", false, true, ""},
 		{"timed out", Report{ID: id, Status: "timed_out"}, nil, RequestUnknown, "timed_out", true, true, ""},
+		{"parallel timeout", Report{ID: id, Status: "timed_out", Steps: []StepReport{
+			{Name: "lint", Status: "succeeded"},
+			{Name: "affected", Status: "timed_out", Duration: 4 * time.Minute, Error: "private output"},
+			{Name: "tools", Status: "timed_out", Duration: 3*time.Minute + time.Second},
+			{Name: "later", Status: "skipped"},
+		}}, nil, RequestUnknown, "timed_out", true, true, `profile deadline; timed-out steps: "affected" (4m0s), "tools" (3m1s)`},
 		{"stale", Report{ID: id, Status: "stale"}, nil, RequestUnknown, "stale", true, true, ""},
 		{"canceled", Report{ID: id, Status: "canceled"}, context.Canceled, RequestUnknown, "canceled", true, true, ""},
 		{"no receipt", Report{}, runErr, RequestUnknown, runErr.Error(), true, false, ""},

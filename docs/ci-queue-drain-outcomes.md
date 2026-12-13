@@ -61,6 +61,10 @@ heavy 실행만 감시한다. `watchdog_interval`마다 벽시계를 읽어, 실
 - 첫 단계가 시작한 뒤 끊기면 금지 창에 걸친 실행으로 센다: `unknown`, 이유 `window_boundary`, 시도에
   넣는다.
 - 첫 단계 전에 끊기면 `pending`으로 되돌리고 `contended`로 멈춘다.
+프로필 제한에 걸리면 `dva ci queue show <요청 ID> --json`의 `drain_attempts[].detail`에
+`timed_out` 단계의 이름과 각 단계가 실행된 시간을 기록한다. 병렬 단계의 시간은 겹칠 수 있다.
+단계 기록이 없으면 이름을 추정하지 않는다. 기존 시도에는 소급하지 않는다.
+
 - 영수증이 `succeeded`·`skipped`·`stale`·`timed_out`이나 취소된 단계 없는 `failed`면 감시가 실행이
   끝난 뒤에 발동했어도 영수증대로 기록한다. `timed_out`은 프로필 실행 제한으로만 생긴다. 감시가 끊은
   실행은 `canceled`다. 예외로, 단계 사이에 끊겨 취소된 단계가 남지 않은 실행은 로그 닫기에 실패하면
