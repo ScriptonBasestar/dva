@@ -32,6 +32,9 @@ func TestStepReuseUsesDeclaredInputAndFreshBypasses(t *testing.T) {
 	if err != nil || r.Steps[0].Reuse == nil || r.Steps[0].Reuse.Disposition != "executed" {
 		t.Fatalf("first run report=%+v err=%v", r.Steps, err)
 	}
+	if got := r.Steps[0].Reuse.Reason; got != "miss" {
+		t.Fatalf("cache miss not recorded: %q", got)
+	}
 	r, err = Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(step)})
 	if err != nil || r.Steps[0].Reuse == nil || r.Steps[0].Reuse.Disposition != "reused" {
 		t.Fatalf("second run report=%+v err=%v", r.Steps, err)

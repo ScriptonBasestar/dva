@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -54,29 +55,53 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		return reusePreparationFailure(ctx, r, err)
 	}
 	maxAge, _ := time.ParseDuration(step.Reuse.MaxAge) // config validation guarantees this.
-	if ctx.Err() == nil {
-		if record, reason := loadReuse(plan, maxAge, time.Now(), root); record != nil {
-			if step.OCI != nil {
-				again, err := reuseFor(ctx, root, step, actualEnv)
-				if err != nil || again.key != plan.key {
-					_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=oci-identity-changed\n", step.Name)
-					r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
-					r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "oci-identity-changed"}
-					return r, ret
-				}
+	if err := ctx.Err(); err != nil {
+		return reusePreparationFailure(ctx, r, err)
+	}
+	record, reason := loadReuse(plan, maxAge, time.Now(), root)
+	if record == nil && step.OCI == nil && step.Reuse.Scope == "repository" && len(plan.outputs) == 0 {
+		flight, waited, err := waitLock(ctx, filepath.Dir(plan.cache), "reuse", plan.key)
+		if err != nil {
+			return reusePreparationFailure(ctx, r, err)
+		}
+		defer releaseLock(flight)
+		if waited {
+			_, _ = fmt.Fprintf(out, "ci step %s checked shared result after waiting for another worktree\n", step.Name)
+		}
+		// A previous writer may have published between lookup and lock acquisition.
+		record, reason = loadReuse(plan, maxAge, time.Now(), root)
+		if waited || record != nil {
+			current, err := reuseFor(ctx, root, step, actualEnv)
+			if err != nil {
+				return reuseVerifyFailure(ctx, r, err)
 			}
-			_, _ = fmt.Fprintf(out, "ci step %s reuse=REUSED original_run=%s\n", step.Name, record.RunID)
-			finishedAt := time.Now()
-			return StepReport{Name: step.Name, Status: "succeeded", StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt), Reuse: &ReuseReport{Key: plan.key, Disposition: "reused", OriginalRunID: record.RunID, FinishedAt: record.FinishedAt}}, nil
-		} else {
-			_, _ = fmt.Fprintf(out, "ci step %s reuse=EXECUTED reason=%s\n", step.Name, reason)
+			if current.key != plan.key {
+				return reuseVerifyFailure(ctx, r, fmt.Errorf("ci step %q reuse inputs changed while waiting for a shared result", step.Name))
+			}
+			record, reason = loadReuse(current, maxAge, time.Now(), root)
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return reusePreparationFailure(ctx, r, err)
+	}
+	if record != nil {
+		if step.OCI != nil {
+			again, err := reuseFor(ctx, root, step, actualEnv)
+			if err != nil || again.key != plan.key {
+				_, _ = fmt.Fprintf(out, "ci step %s reuse=BYPASSED reason=oci-identity-changed\n", step.Name)
+				r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
+				r.Reuse = &ReuseReport{Disposition: "bypassed", Reason: "oci-identity-changed"}
+				return r, ret
+			}
+		}
+		_, _ = fmt.Fprintf(out, "ci step %s reuse=REUSED original_run=%s\n", step.Name, record.RunID)
+		finishedAt := time.Now()
+		return StepReport{Name: step.Name, Status: "succeeded", StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt), Reuse: &ReuseReport{Key: plan.key, Disposition: "reused", OriginalRunID: record.RunID, FinishedAt: record.FinishedAt}}, nil
+	}
+	_, _ = fmt.Fprintf(out, "ci step %s reuse=EXECUTED reason=%s\n", step.Name, reason)
 	r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
 	if r.Reuse == nil {
-		disposition := "executed"
-		reason := ""
-		r.Reuse = &ReuseReport{Key: plan.key, Disposition: disposition, Reason: reason}
+		r.Reuse = &ReuseReport{Key: plan.key, Disposition: "executed", Reason: reason}
 	}
 	if ret != nil {
 		return r, ret
