@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -30,7 +31,7 @@ func TestCapacityAndCanceledWait(t *testing.T) {
 	}
 	wait, cancelWait := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancelWait()
-	if _, err := Acquire(wait, dir, p, "fingerprint", "light", "normal"); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := Acquire(wait, dir, p, "fingerprint", "light", "normal"); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "resource capacity") {
 		t.Fatalf("expected timeout, got %v", err)
 	}
 	if err = one.Complete(ctx); err != nil {
@@ -45,6 +46,29 @@ func TestCapacityAndCanceledWait(t *testing.T) {
 	entries, err := readEntries(dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("left entries: %+v %v", entries, err)
+	}
+}
+
+func TestAdmissionWaitReason(t *testing.T) {
+	p := Policy{Capacity: 4, MaxRunning: 3, MaxHeavy: 1, Weights: map[string]int{"heavy": 2, "light": 1}}
+	for _, tc := range []struct {
+		name          string
+		entries       []entry
+		request       entry
+		cores, points int
+		want          string
+	}{
+		{"capacity", []entry{{State: "running", Class: "heavy"}, {State: "running", Class: "heavy"}}, entry{Class: "light"}, 4, 4, "resource capacity"},
+		{"running", []entry{{State: "running", Class: "light"}, {State: "running", Class: "light"}, {State: "running", Class: "light"}}, entry{Class: "light"}, 4, 4, "running task limit"},
+		{"heavy", []entry{{State: "running", Class: "heavy"}}, entry{Class: "heavy"}, 4, 4, "heavy task limit"},
+		{"share", []entry{{State: "running", Class: "light", Pool: QueuePool, Cores: 1}}, entry{Class: "light", Pool: QueuePool, Cores: 1}, 1, 4, "queue resource share"},
+		{"fairness", nil, entry{Class: "light"}, 4, 4, "another waiting task or reserved capacity"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := admissionWaitReason(tc.entries, p, tc.request, tc.cores, tc.points); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

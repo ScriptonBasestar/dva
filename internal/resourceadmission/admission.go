@@ -263,6 +263,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		}
 	}()
 	request := entry{ID: id, Policy: digest, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
+	lastWaitReason := "resource state lock"
 	for {
 		admitted := false
 		err = locked(ctx, filepath.Join(dir, "state.lock"), func() error {
@@ -428,10 +429,15 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 					return err
 				}
 				admitted = true
+			} else {
+				lastWaitReason = admissionWaitReason(entries, p, request, coreShare, pointShare)
 			}
 			return nil
 		})
 		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return nil, fmt.Errorf("resource admission timed out waiting for resource state lock: %w", err)
+			}
 			return nil, err
 		}
 		if admitted {
@@ -440,9 +446,46 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		}
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, fmt.Errorf("resource admission timed out waiting for %s: %w", lastWaitReason, ctx.Err())
+			}
 			return nil, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
+	}
+}
+
+// admissionWaitReason describes the request's last observed obstacle. It does
+// not select a winner or change admission, and reports no claim identities.
+func admissionWaitReason(entries []entry, p Policy, request entry, coreShare, pointShare int) string {
+	used, running, heavy, queueCores, queuePoints := 0, 0, 0, 0, 0
+	for _, e := range entries {
+		if e.State != "running" {
+			continue
+		}
+		weight := p.Weights[e.Class]
+		used += weight
+		running++
+		if e.Class == "heavy" {
+			heavy++
+		}
+		if e.Pool == QueuePool {
+			queueCores += e.Cores
+			queuePoints += weight
+		}
+	}
+	weight := p.Weights[request.Class]
+	switch {
+	case request.Pool == QueuePool && (queueCores+request.Cores > coreShare || queuePoints+weight > pointShare):
+		return "queue resource share"
+	case used+weight > p.Capacity:
+		return "resource capacity"
+	case running >= p.MaxRunning:
+		return "running task limit"
+	case request.Class == "heavy" && heavy >= p.MaxHeavy:
+		return "heavy task limit"
+	default:
+		return "another waiting task or reserved capacity"
 	}
 }
 
