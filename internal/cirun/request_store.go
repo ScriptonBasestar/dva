@@ -85,6 +85,8 @@ type QueueRequestRecord struct {
 	// Nil means observation did not start at intake (legacy record).
 	LiveJoins      *uint64   `json:"live_joins,omitempty"`
 	FirstClaimedAt time.Time `json:"first_claimed_at,omitzero"`
+	// Only implicit, opt-in branch submissions may replace one another.
+	SupersedeBranch string `json:"supersede_branch,omitempty"`
 	// RetryQueuedAt records when a counted unknown result returned to pending.
 	// Older records and requests without a retry use RequestedAt for ordering.
 	RetryQueuedAt time.Time `json:"retry_queued_at,omitzero"`

@@ -158,7 +158,14 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		}
 		return IntakeResult{}, err
 	}
-	return intakeResult(submitted), nil
+	out := intakeResult(submitted)
+	if submitted.Outcome == submitRecorded && submitted.Record.SupersedeBranch != "" {
+		// The new request is durable. Never report it as rejected on cleanup failure.
+		if err := store.supersedePending(ctx, submitted.Record); err != nil {
+			out.Detail = "request recorded; pending review incomplete: " + err.Error()
+		}
+	}
+	return out, nil
 }
 
 func derefResult(r *IntakeResult) IntakeResult {
@@ -448,6 +455,16 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		Head: loc.head, Base: in.Base, ObjectFormat: loc.objectFormat, UID: os.Getuid(),
 		ConfigPath: configRel, KeyConfigPath: keyConfigRel, EnvFiles: envFiles,
 		Estimate: RequestEstimate{Class: profile.Admission.Class, WaitTimeout: profile.Admission.WaitTimeout, Timeout: profile.Timeout, Cores: profile.Admission.DeclaredCores()},
+	}
+	if profile.QueueSupersedePending != nil && *profile.QueueSupersedePending && in.CheckDirty &&
+		in.Head == "" && !in.Rerun && !rec.Fresh {
+		branch, err := requestGitOutput(ctx, loc.top, "symbolic-ref", "--quiet", "HEAD")
+		if err == nil && strings.HasPrefix(branch, "refs/heads/") {
+			ref := strings.TrimSpace(branch)
+			if tip, err := requestGitOutput(ctx, loc.top, "rev-parse", "--verify", ref); err == nil && strings.TrimSpace(tip) == rec.Head {
+				rec.SupersedeBranch = ref
+			}
+		}
 	}
 	return rec, nil, nil
 }

@@ -3,8 +3,11 @@ package cirun
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 )
@@ -17,17 +20,27 @@ type QueueReview struct {
 	Relation string `json:"relation,omitempty"`
 }
 
+type reviewScope struct {
+	common, top, rel, config, keyConfig, profile, subproject, base, format string
+	uid                                                                    int
+}
+
+func (r QueueRequestRecord) reviewScope() reviewScope {
+	return reviewScope{r.CommonDir, r.Top, r.RelPath, r.ConfigPath, r.KeyConfigPath, r.Profile, r.Subproject, r.Base, r.ObjectFormat, r.UID}
+}
+
+func (r QueueRequestRecord) unattempted() bool {
+	return r.State == RequestPending && !r.Fresh && r.Attempts == 0 && r.RetryQueuedAt.IsZero() &&
+		r.FirstClaimedAt.IsZero() && len(r.DrainAttempts) == 0 && !r.RequestedAt.IsZero() && r.LeaseClaim == ""
+}
+
 // ReviewQueue takes a request-ordered snapshot after List has released its lock.
 // Compare only the latest pending head in each worktree and scope, in linear
 // time and with a shared deadline for all local Git lookups.
 func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]QueueReview {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	type scope struct {
-		common, top, rel, config, keyConfig, profile, subproject, base, format string
-		uid                                                                    int
-	}
-	latest := make(map[scope]*QueueRequestRecord)
+	latest := make(map[reviewScope]*QueueRequestRecord)
 	out := make(map[string]QueueReview)
 	for i := len(records) - 1; i >= 0; i-- {
 		r := &records[i]
@@ -36,10 +49,10 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 		}
 		review := QueueReview{Class: estimateOf(*r).Class}
 		out[r.ID] = review
-		if r.Fresh || r.Attempts != 0 || !r.RetryQueuedAt.IsZero() || !r.FirstClaimedAt.IsZero() || len(r.DrainAttempts) > 0 || r.RequestedAt.IsZero() {
+		if !r.unattempted() {
 			continue
 		}
-		k := scope{r.CommonDir, r.Top, r.RelPath, r.ConfigPath, r.KeyConfigPath, r.Profile, r.Subproject, r.Base, r.ObjectFormat, r.UID}
+		k := r.reviewScope()
 		newer := latest[k]
 		if newer == nil {
 			latest[k] = r
@@ -53,6 +66,73 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 		out[r.ID] = review
 	}
 	return out
+}
+
+// supersedePending runs only after the replacement is durable. Git runs
+// outside the lock. A concurrent join, claim or cancellation invalidates the
+// snapshot and preserves the old request.
+func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRecord) error {
+	if next.SupersedeBranch == "" || next.UID != os.Getuid() || !next.unattempted() {
+		return nil
+	}
+	records, err := s.List(false)
+	if err != nil {
+		return err
+	}
+	var candidates []QueueRequestRecord
+	for _, r := range records {
+		if r.SupersedeBranch == next.SupersedeBranch && r.reviewScope() == next.reviewScope() && r.unattempted() &&
+			r.LiveJoins != nil && *r.LiveJoins == 0 && r.RequestedAt.Before(next.RequestedAt) && r.Head != next.Head &&
+			slices.Equal(r.EnvFiles, next.EnvFiles) {
+			candidates = append(candidates, r)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	proven := candidates[:0]
+	for i := range candidates {
+		if queueAncestry(ctx, &candidates[i], next.Head) == "ancestor" {
+			proven = append(proven, candidates[i])
+		}
+	}
+	if ctx.Err() != nil || len(proven) == 0 {
+		return ctx.Err()
+	}
+	return s.cancelAncestors(next, proven)
+}
+
+func (s RequestStore) cancelAncestors(next QueueRequestRecord, proven []QueueRequestRecord) error {
+	lock, err := s.lock(true)
+	if err != nil {
+		return err
+	}
+	defer releaseStoreLock(lock)
+	current, err := s.readRecord(next.ID)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(current, next) {
+		return nil
+	}
+	for _, prior := range proven {
+		r, err := s.readRecord(prior.ID)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(prior, r) {
+			continue
+		}
+		r.State, r.Reason = RequestCancelled, "superseded"
+		r.CancelDetail = fmt.Sprintf("replaced by %s", next.ID)
+		r.FinishedAt = time.Now().UTC()
+		if err := s.writeRecord(r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func queueAncestry(ctx context.Context, older *QueueRequestRecord, head string) string {

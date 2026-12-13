@@ -9,6 +9,61 @@ import (
 	"time"
 )
 
+func TestQueueSupersedePending(t *testing.T) {
+	for _, mode := range []string{"opt-in", "default", "pinned", "joined", "other-branch", "rerun", "claimed", "new-pinned"} {
+		t.Run(mode, func(t *testing.T) {
+			spec := intakeConfig
+			if mode != "default" {
+				spec = strings.Replace(spec, "    full:\n", "    full:\n      queue_supersede_pending: true\n", 1)
+			}
+			f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
+			first := IntakeRequest{CheckDirty: true, Rerun: mode == "rerun"}
+			if mode == "pinned" {
+				first.Head = headOf(t, f.root)
+			}
+			old := f.submit(t, first)
+			if old.Intake != IntakeRecorded {
+				t.Fatalf("initial intake: %+v", old)
+			}
+			switch mode {
+			case "joined":
+				if joined := f.submit(t, IntakeRequest{Head: old.Record.Head}); joined.Intake != IntakeLive {
+					t.Fatalf("join: %+v", joined)
+				}
+			case "claimed":
+				if _, err := f.store.markRunning(old.Record.ID, "lease", drainNote{}, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			case "other-branch":
+				if err := runGit(f.root, "checkout", "-q", "-b", "another-branch"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeTreeFile(t, filepath.Join(f.root, "src/input"), "two\n")
+			commitIntakeFixture(t, f.root, "newer")
+			second := IntakeRequest{CheckDirty: true}
+			if mode == "new-pinned" {
+				second.Head = headOf(t, f.root)
+			}
+			next := f.submit(t, second)
+			if next.Intake != IntakeRecorded || next.Detail != "" {
+				t.Fatalf("second intake: %+v", next)
+			}
+			got, err := f.store.Get(old.Record.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "opt-in" {
+				if got.State != RequestCancelled || got.Reason != "superseded" || !strings.Contains(got.CancelDetail, next.Record.ID) || got.FinishedAt.IsZero() {
+					t.Fatalf("not superseded: %+v", got)
+				}
+			} else if got.State == RequestCancelled {
+				t.Fatalf("protected request cancelled: %+v", got)
+			}
+		})
+	}
+}
+
 func TestQueueReviewLocalHistory(t *testing.T) {
 	f := newIntakeFixture(t, nil)
 	older := testRecord("old")
