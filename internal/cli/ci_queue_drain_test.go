@@ -13,7 +13,7 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 )
 
-// The queue has list, show, result, cancel, window and drain, and none waits for a request
+// No queue subcommand waits for a request
 // ID (dva TASK-639 «둘째 기다림 명령이 없다»).
 func TestQueueSubcommandsWithoutAWait(t *testing.T) {
 	var names []string
@@ -21,7 +21,7 @@ func TestQueueSubcommandsWithoutAWait(t *testing.T) {
 		names = append(names, c.Name())
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"cancel", "drain", "list", "result", "show", "window"}) {
+	if !slices.Equal(names, []string{"cancel", "drain", "explain", "list", "result", "show", "summary", "window"}) {
 		t.Fatalf("dva ci queue subcommands = %v", names)
 	}
 	drain, _, err := ciCmd.Find([]string{"queue", "drain"})

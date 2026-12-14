@@ -3,7 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,7 +59,7 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 			}
 		}
 	}
-	sort.Slice(ages, func(i, j int) bool { return ages[i] < ages[j] })
+	slices.Sort(ages)
 	doc.PendingAgeSamples = len(ages)
 	if len(ages) > 0 {
 		p50, p95, oldest := ages[(len(ages)*50+99)/100-1], ages[(len(ages)*95+99)/100-1], ages[len(ages)-1]
@@ -137,6 +137,22 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 }
 
 func init() {
-	ciQueueCmd.AddCommand(&cobra.Command{Use: "summary", Short: "Summarize retained CI queue records", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return runQueueSummary(cmd) }})
-	ciQueueCmd.AddCommand(&cobra.Command{Use: "explain <request-id>", Short: "Explain a request using its recorded drain decisions", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error { return runQueueExplain(cmd, args[0]) }})
+	ciQueueCmd.AddCommand(&cobra.Command{
+		Use:   "summary",
+		Short: "Summarize retained CI queue records",
+		Long: `Read the local queue without waiting or starting work. Show pending ages,
+estimated classes, profiles, last drain reasons and retained request and finish
+counts for the last 24 hours. Use --json for machine-readable output.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return runQueueSummary(cmd) },
+	})
+	ciQueueCmd.AddCommand(&cobra.Command{
+		Use:   "explain <request-id>",
+		Short: "Explain a request using its recorded drain decisions",
+		Long: `Read one retained request and its last drain decision without waiting.
+The recorded reason is historical. Use queue window to check current scheduling
+conditions and queue show to inspect the complete record. Supports --json.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error { return runQueueExplain(cmd, args[0]) },
+	})
 }
