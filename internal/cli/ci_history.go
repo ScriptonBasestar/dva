@@ -5,7 +5,6 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/output"
@@ -37,11 +36,11 @@ func newCIHistoryCommand(parent *cobra.Command, readStatus func(string) ([]cirun
 				return errors.New("repository local ID must be current or 64 lowercase hexadecimal characters")
 			}
 			if summary {
-				r, excluded, err := cirun.ReadSummaryReceipts("")
+				result, err := cirun.ReadHistorySummary(cmd.Context(), "", root, repositoryID, profile)
 				if err != nil {
 					return err
 				}
-				return output.PrintJSON(cirun.SummarizeHistory(r, root, repositoryID, profile, time.Now(), excluded))
+				return output.PrintJSON(result)
 			}
 			r, err := readStatus("")
 			if err != nil {

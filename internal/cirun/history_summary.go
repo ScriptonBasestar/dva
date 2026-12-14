@@ -1,6 +1,7 @@
 package cirun
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ type HistorySummary struct {
 	RepositoryLocalID   string               `json:"repository_local_id,omitempty"`
 	Profile             string               `json:"profile"`
 	SelectionCount      int                  `json:"selection_count"`
+	RequestRuns         map[string][]string  `json:"request_runs,omitempty"`
 	StatusCounts        map[string]int       `json:"status_counts"`
 	DispositionCounts   map[string]int       `json:"disposition_counts"`
 	ExcludedByReason    map[string]int       `json:"excluded_by_reason"`
@@ -58,9 +60,45 @@ type SummaryRun struct {
 	Steps  []HistoryStep `json:"steps"`
 }
 
-// ReadSummaryReceipts bounds untrusted individual receipts and directory size.
-// It never follows symlinks or reads logs/events, and reports skipped inputs.
+// ReadHistorySummary retains only the requested selection. The directory is
+// shared by all projects and includes logs, locks and other non-receipt files.
+func ReadHistorySummary(ctx context.Context, dir, root, repositoryID, profile string) (HistorySummary, error) {
+	selector := &summarySelector{root: root, repositoryID: repositoryID, profile: profile}
+	reports, excluded, err := readSummaryReceipts(ctx, dir, selector)
+	if err != nil {
+		return HistorySummary{}, err
+	}
+	return selector.summarize(reports, time.Now(), excluded), nil
+}
+
+type summarySelector struct {
+	root, repositoryID, profile string
+	missingRepositoryID         int
+}
+
+func (s *summarySelector) matches(r *Report) bool {
+	if s == nil {
+		return true // Unfiltered receipt reader.
+	}
+	if r.Profile != s.profile {
+		return false
+	}
+	if s.repositoryID == "" {
+		return r.Root == s.root
+	}
+	if r.Observability == nil || r.Observability.RepositoryLocalID == "" {
+		s.missingRepositoryID++
+		return false
+	}
+	return r.Observability.RepositoryLocalID == s.repositoryID
+}
+
+// ReadSummaryReceipts applies the selection limits to all valid receipts.
 func ReadSummaryReceipts(dir string) ([]Report, map[string]int, error) {
+	return readSummaryReceipts(context.Background(), dir, nil)
+}
+
+func readSummaryReceipts(ctx context.Context, dir string, selector *summarySelector) ([]Report, map[string]int, error) {
 	state, err := stateDirectory(dir)
 	if err != nil {
 		return nil, nil, err
@@ -75,93 +113,108 @@ func ReadSummaryReceipts(dir string) ([]Report, map[string]int, error) {
 		}
 		return nil, map[string]int{"state_directory_unavailable": 1}, nil
 	}
-	reports, excluded, readErr := readSummaryFromOpenedDir(f)
+	reports, excluded, readErr := readSummaryFromOpenedDir(ctx, f, selector)
 	if closeErr := f.Close(); closeErr != nil {
 		return nil, nil, errors.Join(readErr, fmt.Errorf("%w: %w", errSummaryClose, closeErr))
 	}
 	return reports, excluded, readErr
 }
 
-func readSummaryFromOpenedDir(f *os.File) ([]Report, map[string]int, error) {
-	entries, err := f.ReadDir(10001)
-	if err != nil && err != io.EOF {
-		return nil, nil, err
-	}
-	if len(entries) > 10000 {
-		return nil, nil, fmt.Errorf("CI history exceeds 10000 directory entries")
-	}
+func readSummaryFromOpenedDir(ctx context.Context, f *os.File, selector *summarySelector) ([]Report, map[string]int, error) {
 	var reports []Report
 	excluded := map[string]int{}
 	totalBytes := 0
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".json") || !safeID(strings.TrimSuffix(name, ".json")) {
-			continue
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
 		}
-		file, reason, e := openSummaryReceipt(f, name)
-		if e != nil {
-			excluded[reason]++
-			if errors.Is(e, errSummaryClose) {
-				excluded["close_failed"]++
+		entries, err := f.ReadDir(256)
+		if err != nil && err != io.EOF {
+			return nil, nil, err
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !strings.HasSuffix(name, ".json") || !safeID(strings.TrimSuffix(name, ".json")) {
+				continue
 			}
-			continue
-		}
-		data, e := io.ReadAll(io.LimitReader(file, (4<<20)+1))
-		closeErr := file.Close()
-		if e != nil || closeErr != nil {
-			excluded["unreadable"]++
-			if closeErr != nil {
-				excluded["close_failed"]++
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
 			}
-			continue
+			file, reason, e := openSummaryReceipt(f, name)
+			if e != nil {
+				excluded[reason]++
+				if errors.Is(e, errSummaryClose) {
+					excluded["close_failed"]++
+				}
+				continue
+			}
+			data, e := io.ReadAll(io.LimitReader(file, (4<<20)+1))
+			closeErr := file.Close()
+			if e != nil || closeErr != nil {
+				excluded["unreadable"]++
+				if closeErr != nil {
+					excluded["close_failed"]++
+				}
+				continue
+			}
+			if len(data) > 4<<20 {
+				excluded["oversized"]++
+				continue
+			}
+			var report Report
+			if json.Unmarshal(data, &report) != nil || report.ID != strings.TrimSuffix(name, ".json") {
+				excluded["invalid_receipt"]++
+				continue
+			}
+			if !selector.matches(&report) {
+				continue
+			}
+			if len(reports) >= 10000 {
+				return nil, nil, errors.New("CI history selection exceeds 10000 receipts")
+			}
+			totalBytes += len(data)
+			if totalBytes > 64<<20 {
+				return nil, nil, errors.New("CI history selection exceeds 64 MiB")
+			}
+			reports = append(reports, report)
 		}
-		if len(data) > 4<<20 {
-			excluded["oversized"]++
-			continue
+		if err == io.EOF {
+			return reports, excluded, nil
 		}
-		totalBytes += len(data)
-		if totalBytes > 64<<20 {
-			return nil, nil, fmt.Errorf("CI history receipt data exceeds 64 MiB")
-		}
-		var report Report
-		if json.Unmarshal(data, &report) != nil || report.ID != strings.TrimSuffix(name, ".json") {
-			excluded["invalid_receipt"]++
-			continue
-		}
-		reports = append(reports, report)
 	}
-	return reports, excluded, nil
 }
 
 func SummarizeHistory(reports []Report, root, repositoryID, profile string, now time.Time, readExclusions map[string]int) HistorySummary {
-	s := HistorySummary{Schema: "dva-ci-history-summary/1", Root: root, RepositoryLocalID: repositoryID, Profile: profile,
+	selector := summarySelector{root: root, repositoryID: repositoryID, profile: profile}
+	var selected []Report
+	for i := range reports {
+		if selector.matches(&reports[i]) {
+			selected = append(selected, reports[i])
+		}
+	}
+	return selector.summarize(selected, now, readExclusions)
+}
+
+func (q *summarySelector) summarize(selected []Report, now time.Time, readExclusions map[string]int) HistorySummary {
+	s := HistorySummary{Schema: "dva-ci-history-summary/1", Root: q.root, RepositoryLocalID: q.repositoryID, Profile: q.profile,
 		StatusCounts: map[string]int{}, DispositionCounts: map[string]int{"executed": 0, "reused": 0, "unknown": 0},
 		ExcludedByReason: map[string]int{}, ReadExclusions: readExclusions, Conditions: []SummaryCondition{},
 		CurrentLongestSteps: []SummaryRun{}, Observations: []HistoryObservation{}, Cohorts: []any{}, Sparse: true}
 	if s.ReadExclusions == nil {
 		s.ReadExclusions = map[string]int{}
 	}
-	var selected []Report
-	for _, r := range reports {
-		if r.Profile != profile {
-			continue
-		}
-		if repositoryID != "" {
-			if r.Observability == nil || r.Observability.RepositoryLocalID == "" {
-				s.ExcludedByReason["repository_id_missing"]++
-				continue
-			}
-			if r.Observability.RepositoryLocalID != repositoryID {
-				continue
-			}
-		} else if r.Root != root {
-			continue
-		}
-		selected = append(selected, r)
+	if q.missingRepositoryID > 0 {
+		s.ExcludedByReason["repository_id_missing"] = q.missingRepositoryID
 	}
 	sort.SliceStable(selected, func(i, j int) bool { return selected[i].StartedAt.After(selected[j].StartedAt) })
 	remaining := maxHistoryStepObservations
 	for _, r := range selected {
+		if r.Request != nil && ValidRequestID(r.Request.ID) {
+			if s.RequestRuns == nil {
+				s.RequestRuns = make(map[string][]string)
+			}
+			s.RequestRuns[r.Request.ID] = append(s.RequestRuns[r.Request.ID], r.ID)
+		}
 		s.Observations = append(s.Observations, projectHistoryObservation(r, &remaining))
 		s.SelectionCount++
 		s.StatusCounts[r.Status]++
