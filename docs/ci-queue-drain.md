@@ -105,6 +105,11 @@ drain은 멈출 때 문서 하나를 표준 출력에 낸다(`--json`이면 JSON
 `held`), `retained`(경로와 이유), `candidates`(`--dry-run`), `queue_core_share`,
 `queue_point_share`, `cpus`, `exit_code`이다. `exit_code`는 종료 코드와 같다.
 
+보류가 발생하면 `hold_reasons`가 사유별 발생 횟수를 표시한다. 합은 `processed.held`와 같다.
+한 요청을 여러 번 보류할 수 있으므로 고유 요청 수와 다를 수 있다. `swap_limit`은 스왑
+한도, `device_pressure`는 회복 조건 미충족, `focus`는 집중 시간대, `window_boundary`는 남은
+시간 부족이다. 후보 순회 전에 중단된 경우에는 `state`와 `detail`을 확인한다.
+
 남은 트리와 `join_check_error`의 운영자 절차는 [운영자 자원 claim 복구](ci-resource-recovery.md#drain이-남긴-작업-트리)를 본다.
 
 ## `--dry-run`

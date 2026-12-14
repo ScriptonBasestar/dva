@@ -60,6 +60,10 @@ func (d *drainer) hold(rec QueueRequestRecord, reason string, note drainNote) ca
 		return stopWith(DrainStoreError, err)
 	}
 	d.doc.Processed.Held++
+	if d.doc.HoldReasons == nil {
+		d.doc.HoldReasons = make(map[string]int)
+	}
+	d.doc.HoldReasons[QueueReasonGroup(reason)]++
 	return candidateOutcome{kind: outcomeHeld}
 }
 
@@ -103,9 +107,8 @@ func (d *drainer) revert(rec QueueRequestRecord, reason string, note drainNote, 
 	return stopWith(state, cause)
 }
 
-// estimateOf is the record's values the filter reads: the last drain's head
-// values before the request's own.
-func estimateOf(rec QueueRequestRecord) RequestEstimate {
+// EffectiveEstimate prefers the pinned checkout observed by drain over intake.
+func (rec QueueRequestRecord) EffectiveEstimate() RequestEstimate {
 	if rec.DrainEstimate != nil {
 		return *rec.DrainEstimate
 	}
@@ -133,7 +136,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	}
 	// The filter: the record's values decide without a tree, except a heavy
 	// exceeds_window, which 4.3 decides from the head.
-	est := estimateOf(rec)
+	est := rec.EffectiveEstimate()
 	if limits, err := estimateLimits(est); err == nil && est.Timeout != "" && est.WaitTimeout != "" {
 		heavy := est.Class == "heavy"
 		if now := queueNow(); !drainExceedsWindow(d.sched, now, heavy, limits) {
@@ -593,4 +596,29 @@ func admissionFailure(ctx context.Context, err error) (string, bool) {
 		return DrainContended, true
 	}
 	return DrainConfigError, false
+}
+
+// QueueReasonGroup buckets historical free-text gate observations without
+// exposing host measurements or timestamps as unbounded metric keys.
+func QueueReasonGroup(reason string) string {
+	switch reason {
+	case "":
+		return "unobserved"
+	case focusHoldReason:
+		return "focus"
+	case ReasonFlightBusy, ReasonWorktreeRetained, ReasonWindowBoundary, ReasonContended, ReasonSignaled, ReasonDrainLost, ReasonWorktreeAddFailed, ReasonLaunchFailed, ReasonCleanupUnconfirmed, ReasonQuarantineBlocked:
+		return reason
+	}
+	switch {
+	case strings.HasPrefix(reason, "swap used "):
+		return "swap_limit"
+	case strings.HasPrefix(reason, "swap at or above limit:"):
+		return "device_pressure"
+	case strings.HasPrefix(reason, "now + effective limit "):
+		return ReasonWindowBoundary
+	case strings.HasPrefix(reason, "5-minute load per CPU "):
+		return "load"
+	default:
+		return "other"
+	}
 }

@@ -107,13 +107,14 @@ type DrainCandidate struct {
 
 // DrainDocument is the drain's one stop document.
 type DrainDocument struct {
-	State      string           `json:"state"`
-	StopReason string           `json:"stop_reason,omitempty"`
-	Detail     string           `json:"detail,omitempty"`
-	DryRun     bool             `json:"dry_run,omitempty"`
-	Processed  DrainCounts      `json:"processed"`
-	Retained   []DrainRetained  `json:"retained,omitempty"`
-	Candidates []DrainCandidate `json:"candidates,omitempty"`
+	State       string           `json:"state"`
+	StopReason  string           `json:"stop_reason,omitempty"`
+	Detail      string           `json:"detail,omitempty"`
+	DryRun      bool             `json:"dry_run,omitempty"`
+	Processed   DrainCounts      `json:"processed"`
+	HoldReasons map[string]int   `json:"hold_reasons,omitempty"`
+	Retained    []DrainRetained  `json:"retained,omitempty"`
+	Candidates  []DrainCandidate `json:"candidates,omitempty"`
 	// The queue shares and the CPU count they come from (MON-007).
 	QueueCoreShare  int `json:"queue_core_share"`
 	QueuePointShare int `json:"queue_point_share"`
@@ -432,7 +433,7 @@ func (d *drainer) dryRun(lost []QueueRequestRecord, started time.Time) DrainDocu
 		}
 	}
 	for _, rec := range orderPending(records, started.Add(-d.sched.RetentionPeriod())) {
-		est := estimateOf(rec)
+		est := rec.EffectiveEstimate()
 		c := DrainCandidate{RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt, RetryQueuedAt: rec.RetryQueuedAt}
 		c.Decision = d.recordDecision(rec, est, now, host)
 		d.doc.Candidates = append(d.doc.Candidates, c)

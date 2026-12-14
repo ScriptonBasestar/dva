@@ -31,6 +31,15 @@ Pipechain 에이전트와 로컬 `pipechain run`이 제공하는 `PIPECHAIN_BUIL
 `--rerun`, 맡긴 요청은 `dva ci queue list`와 `dva ci queue show <요청 ID>`로 본다.
 [비동기 CI 요청](ci-queue-requests.md)을 본다.
 
+`dva ci queue summary`는 보존 중인 요청을 기준으로 대기·실행 수, 대기 프로필과
+추정 등급, 마지막 drain 사유, 대기 연령의 중앙값·95백분위·최댓값을 보여 준다.
+시간을 알 수 없거나 미래인 요청은 연령 표본에서 제외하고 별도로 센다. 최근 24시간
+접수·종료 수는 삭제되거나 보존 기간이 지난 기록을 포함하지 않는다.
+`dva ci queue explain <요청 ID>`는 한 요청의 마지막 drain 결정을 요약한다.
+이 사유는 기록된 과거의 판단이다. 현재 실행 가능 여부는 별도로 평가하지 않으며,
+시간대 확인은 `dva ci queue window`, 전체 기록은 `dva ci queue show`를 사용한다.
+두 명령은 `--json`을 지원하며 요청을 변경하거나 실행하지 않는다.
+
 ## 전제
 
 - 프로필이 `admission`과 그 `wait_timeout`을 선언하고 `DVA_RESOURCE_POLICY`가 설정되어

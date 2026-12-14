@@ -1,0 +1,69 @@
+//go:build darwin || linux || freebsd || netbsd || openbsd
+
+package cli
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/output"
+)
+
+func TestQueueSummaryRetainedCountsAndAge(t *testing.T) {
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	records := []cirun.QueueRequestRecord{
+		{State: cirun.RequestPending, Profile: "dev", RequestedAt: now.Add(-time.Hour), Estimate: cirun.RequestEstimate{Class: "light"}},
+		{State: cirun.RequestPending, Profile: "dev", RequestedAt: now.Add(-3 * time.Hour), Estimate: cirun.RequestEstimate{Class: "light"}, DrainEstimate: &cirun.RequestEstimate{Class: "heavy"}, DrainAttempts: []cirun.DrainAttempt{{Reason: "swap used 13600000000 bytes is not below 12000000000"}}},
+		{State: cirun.RequestPending, Profile: "full", RequestedAt: now.Add(time.Minute)},
+		{State: cirun.RequestRunning, RequestedAt: now.Add(-25 * time.Hour)},
+		{State: cirun.RequestFail, RequestedAt: now.Add(-25 * time.Hour), FinishedAt: now.Add(-time.Hour)},
+	}
+	d := queueSummary(records, now)
+	if d.Pending != 3 || d.Running != 1 || d.RetainedRequested24h != 2 || d.RetainedFinished24h != 1 {
+		t.Fatalf("counts: %+v", d)
+	}
+	if d.PendingClasses["light"] != 1 || d.PendingClasses["heavy"] != 1 || d.PendingClasses["unknown"] != 1 || d.PendingLastReasons["unobserved"] != 2 || d.PendingLastReasons["swap_limit"] != 1 {
+		t.Fatalf("class/reason: %+v", d)
+	}
+	if d.PendingAgeSamples != 2 || d.PendingAgeUnknown != 1 || *d.PendingAgeP50Seconds != 3600 || *d.PendingAgeP95Seconds != 10800 || *d.OldestAgeSeconds != 10800 {
+		t.Fatalf("age: %+v", d)
+	}
+	empty := queueSummary(nil, now)
+	if empty.OldestAgeSeconds != nil || empty.PendingAgeP50Seconds != nil || empty.PendingAgeP95Seconds != nil {
+		t.Fatalf("empty age must be unknown: %+v", empty)
+	}
+}
+
+func TestQueueSummaryAndExplainReadOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "requests")
+	stubQueue(t, func() (cirun.RequestStore, error) { return cirun.RequestStore{Dir: dir}, nil }, cirun.IntakeResult{})
+	cmd := &cobra.Command{Use: "queue"}
+	var err error
+	data := captureStdout(t, func() { err = runQueueSummary(cmd) })
+	if err != nil || decodeDocument(t, data)["pending"] != 0.0 {
+		t.Fatalf("empty summary %s: %v", data, err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("summary created a store: %v", err)
+	}
+	output.ResetStdoutDocument()
+	data = captureStdout(t, func() { err = runQueueExplain(cmd, testRequestID) })
+	if exitCodeOf(t, err) != 2 || decodeDocument(t, data)["reason"] != "unknown_request" {
+		t.Fatalf("unknown request %s: %v", data, err)
+	}
+	at := time.Date(2026, 12, 5, 1, 2, 3, 0, time.UTC)
+	writeStoreRecord(t, dir, cirun.QueueRequestRecord{Version: 1, ID: testRequestID, Key: "k", Profile: "dev", Head: strings.Repeat("a", 40), Top: "/r", RelPath: ".", RequestedAt: at, State: cirun.RequestPending, DrainAttempts: []cirun.DrainAttempt{{At: at, Reason: "held", Env: map[string]string{"HOME": "/private"}}}})
+	output.ResetStdoutDocument()
+	data = captureStdout(t, func() { err = runQueueExplain(cmd, testRequestID) })
+	doc := decodeDocument(t, data)
+	if err != nil || doc["current_eligibility"] != "not evaluated" || doc["last_drain"].(map[string]any)["reason"] != "held" || strings.Contains(data, "/private") {
+		t.Fatalf("explain %s: %v", data, err)
+	}
+}

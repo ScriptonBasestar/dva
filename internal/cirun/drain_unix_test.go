@@ -352,7 +352,7 @@ func TestDrainHoldsAKeyASynchronousLeaderHolds(t *testing.T) {
 	}
 	defer releaseLock(held)
 	doc := d.drain(t, context.Background())
-	if doc.State != DrainDeferred || doc.Processed.Held != 1 || d.runCalls != 0 {
+	if doc.State != DrainDeferred || doc.Processed.Held != 1 || doc.HoldReasons[ReasonFlightBusy] != 1 || d.runCalls != 0 {
 		t.Fatalf("document = %+v, runs %d", doc, d.runCalls)
 	}
 	if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 {

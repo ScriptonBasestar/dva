@@ -47,7 +47,7 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 		if r.State != RequestPending {
 			continue
 		}
-		review := QueueReview{Class: estimateOf(*r).Class}
+		review := QueueReview{Class: r.EffectiveEstimate().Class}
 		out[r.ID] = review
 		if !r.unattempted() {
 			continue
