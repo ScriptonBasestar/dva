@@ -612,7 +612,7 @@ func QueueReasonGroup(reason string) string {
 	switch {
 	case strings.HasPrefix(reason, "swap used "):
 		return "swap_limit"
-	case strings.HasPrefix(reason, "swap at or above limit:"):
+	case strings.HasPrefix(reason, "swap at or above limit:"), strings.HasPrefix(reason, "heavy device pressure:"):
 		return "device_pressure"
 	case strings.HasPrefix(reason, "now + effective limit "):
 		return ReasonWindowBoundary

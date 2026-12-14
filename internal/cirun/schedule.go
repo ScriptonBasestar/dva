@@ -260,7 +260,7 @@ type HostSample struct {
 // SampleHost reads the 5-minute load average and swap use.
 func SampleHost() HostSample {
 	load5, swap, err := readHostLoad()
-	// Only probe for opted-in light requests above the ceiling. All candidates
+	// Probe heavy work and opted-in light recovery on demand. All candidates
 	// evaluated against this snapshot see the same pressure decision.
 	return HostSample{Load5: load5, CPUs: runtime.NumCPU(), SwapUsed: swap, Err: err,
 		pressureReason: sync.OnceValue(func() string {
@@ -282,7 +282,8 @@ type GateDecision struct {
 // heavy request never starts in a focus window, and starts elsewhere only when
 // now + limit does not reach the next focus window. Load windows require the
 // 5-minute load per CPU below the limit, for every class, at start only. Swap
-// use must be below the limit in every window.
+// use must be below the limit for heavy work. A live pressure warning also
+// holds heavy work below that ceiling on platforms with a pressure probe.
 func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host HostSample) GateDecision {
 	mode := s.ModeAt(now)
 	d := GateDecision{Mode: mode}
@@ -308,6 +309,12 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 		}
 		if reason := host.pressureReason(); reason != "" {
 			d.Reason = "swap at or above limit: " + reason
+			return d
+		}
+	}
+	if heavy && host.pressureReason != nil && pressureSupported() {
+		if reason := host.pressureReason(); reason != "" {
+			d.Reason = "heavy device pressure: " + reason
 			return d
 		}
 	}

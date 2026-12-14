@@ -13,24 +13,33 @@ import (
 )
 
 type queueSummaryDocument struct {
-	AsOf                 time.Time      `json:"as_of"`
-	Pending              int            `json:"pending"`
-	Running              int            `json:"running"`
-	PendingClasses       map[string]int `json:"pending_estimated_classes"`
-	PendingProfiles      map[string]int `json:"pending_profiles"`
-	PendingLastReasons   map[string]int `json:"pending_last_drain_reasons"`
-	PendingAgeSamples    int            `json:"pending_age_samples"`
-	PendingAgeUnknown    int            `json:"pending_age_unknown"`
-	PendingAgeP50Seconds *int64         `json:"pending_age_p50_seconds"`
-	PendingAgeP95Seconds *int64         `json:"pending_age_p95_seconds"`
-	OldestAgeSeconds     *int64         `json:"oldest_pending_age_seconds"`
-	RetainedRequested24h int            `json:"retained_requested_24h"`
-	RetainedFinished24h  int            `json:"retained_finished_24h"`
-	ExitCode             int            `json:"exit_code"`
+	AsOf                 time.Time                      `json:"as_of"`
+	Pending              int                            `json:"pending"`
+	Running              int                            `json:"running"`
+	PendingClasses       map[string]int                 `json:"pending_estimated_classes"`
+	PendingProfiles      map[string]int                 `json:"pending_profiles"`
+	PendingLastReasons   map[string]int                 `json:"pending_last_drain_reasons"`
+	PendingAgeSamples    int                            `json:"pending_age_samples"`
+	PendingAgeUnknown    int                            `json:"pending_age_unknown"`
+	PendingAgeP50Seconds *int64                         `json:"pending_age_p50_seconds"`
+	PendingAgeP95Seconds *int64                         `json:"pending_age_p95_seconds"`
+	OldestAgeSeconds     *int64                         `json:"oldest_pending_age_seconds"`
+	RetainedRequested24h int                            `json:"retained_requested_24h"`
+	RetainedFinished24h  int                            `json:"retained_finished_24h"`
+	RecentActivity       string                         `json:"retained_24h_activity"`
+	PendingAgeBuckets    map[string]int                 `json:"pending_age_buckets"`
+	DelayedProfiles      map[string]queueDelayedProfile `json:"pending_24h_profiles"`
+	Warnings             []string                       `json:"warnings"`
+	ExitCode             int                            `json:"exit_code"`
+}
+
+type queueDelayedProfile struct {
+	Count            int            `json:"count"`
+	LastDrainReasons map[string]int `json:"last_drain_reasons"`
 }
 
 func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummaryDocument {
-	doc := queueSummaryDocument{AsOf: now, PendingClasses: map[string]int{}, PendingProfiles: map[string]int{}, PendingLastReasons: map[string]int{}}
+	doc := queueSummaryDocument{AsOf: now, PendingClasses: map[string]int{}, PendingProfiles: map[string]int{}, PendingLastReasons: map[string]int{}, PendingAgeBuckets: map[string]int{"under_1h": 0, "1h_to_under_24h": 0, "24h_or_more": 0, "unknown": 0}, DelayedProfiles: map[string]queueDelayedProfile{}, Warnings: []string{}}
 	ages := make([]int64, 0, len(records))
 	cutoff := now.Add(-24 * time.Hour)
 	for _, r := range records {
@@ -54,8 +63,25 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 			doc.PendingLastReasons[cirun.QueueReasonGroup(r.LastDrainReason())]++
 			if r.RequestedAt.IsZero() || r.RequestedAt.After(now) {
 				doc.PendingAgeUnknown++
+				doc.PendingAgeBuckets["unknown"]++
 			} else {
-				ages = append(ages, int64(now.Sub(r.RequestedAt).Seconds()))
+				age := now.Sub(r.RequestedAt)
+				ages = append(ages, int64(age.Seconds()))
+				switch {
+				case age < time.Hour:
+					doc.PendingAgeBuckets["under_1h"]++
+				case age < 24*time.Hour:
+					doc.PendingAgeBuckets["1h_to_under_24h"]++
+				default:
+					doc.PendingAgeBuckets["24h_or_more"]++
+					profile := doc.DelayedProfiles[r.Profile]
+					if profile.LastDrainReasons == nil {
+						profile.LastDrainReasons = map[string]int{}
+					}
+					profile.Count++
+					profile.LastDrainReasons[cirun.QueueReasonGroup(r.LastDrainReason())]++
+					doc.DelayedProfiles[r.Profile] = profile
+				}
 			}
 		}
 	}
@@ -64,6 +90,20 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 	if len(ages) > 0 {
 		p50, p95, oldest := ages[(len(ages)*50+99)/100-1], ages[(len(ages)*95+99)/100-1], ages[len(ages)-1]
 		doc.PendingAgeP50Seconds, doc.PendingAgeP95Seconds, doc.OldestAgeSeconds = &p50, &p95, &oldest
+	}
+	doc.RecentActivity = "observed"
+	if doc.RetainedRequested24h == 0 && doc.RetainedFinished24h == 0 {
+		doc.RecentActivity = "none_observed"
+	}
+	if doc.Pending > 0 {
+		if doc.PendingAgeBuckets["24h_or_more"] > 0 {
+			doc.Warnings = append(doc.Warnings, "pending_24h_or_more")
+		}
+		if doc.RecentActivity == "none_observed" {
+			doc.Warnings = append(doc.Warnings, "no_retained_activity_24h")
+		} else if doc.RetainedRequested24h > doc.RetainedFinished24h {
+			doc.Warnings = append(doc.Warnings, "retained_requests_exceed_finishes_24h")
+		}
 	}
 	return doc
 }
@@ -82,8 +122,12 @@ func runQueueSummary(cmd *cobra.Command) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "pending %d running %d; retained last 24h requested %d finished %d", doc.Pending, doc.Running, doc.RetainedRequested24h, doc.RetainedFinished24h)
 	fmt.Fprintf(&b, "\npending estimated classes %v\npending profiles %v\npending last drain reasons %v", doc.PendingClasses, doc.PendingProfiles, doc.PendingLastReasons)
+	fmt.Fprintf(&b, "\npending age buckets %v\npending 24h or more by profile %v\nretained 24h activity %s", doc.PendingAgeBuckets, doc.DelayedProfiles, doc.RecentActivity)
 	if doc.OldestAgeSeconds != nil {
 		fmt.Fprintf(&b, "\npending age seconds p50 %d p95 %d oldest %d (samples %d, unknown %d)", *doc.PendingAgeP50Seconds, *doc.PendingAgeP95Seconds, *doc.OldestAgeSeconds, doc.PendingAgeSamples, doc.PendingAgeUnknown)
+	}
+	if len(doc.Warnings) > 0 {
+		fmt.Fprintf(&b, "\nwarnings %s", strings.Join(doc.Warnings, ", "))
 	}
 	b.WriteString("\nCounts cover retained records only. Last drain reasons are historical, not current eligibility.")
 	return printRequestDocument(cmd.OutOrStdout(), doc, b.String(), 0)

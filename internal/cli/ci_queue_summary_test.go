@@ -41,6 +41,33 @@ func TestQueueSummaryRetainedCountsAndAge(t *testing.T) {
 	}
 }
 
+func TestQueueSummaryBacklogWarnings(t *testing.T) {
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	old := cirun.QueueRequestRecord{State: cirun.RequestPending, Profile: "full", RequestedAt: now.Add(-24 * time.Hour), DrainAttempts: []cirun.DrainAttempt{{Reason: "heavy work is held in the focus window"}}}
+	unknown := cirun.QueueRequestRecord{State: cirun.RequestPending, Profile: "dev"}
+	newRequest := cirun.QueueRequestRecord{State: cirun.RequestPending, Profile: "dev", RequestedAt: now.Add(-time.Minute)}
+	finished := cirun.QueueRequestRecord{State: cirun.RequestFail, RequestedAt: now.Add(-48 * time.Hour), FinishedAt: now.Add(-time.Hour)}
+	d := queueSummary([]cirun.QueueRequestRecord{old, unknown, newRequest, finished}, now)
+	if d.PendingAgeBuckets["24h_or_more"] != 1 || d.PendingAgeBuckets["under_1h"] != 1 || d.PendingAgeBuckets["unknown"] != 1 || d.DelayedProfiles["full"].Count != 1 {
+		t.Fatalf("buckets and profiles: %+v", d)
+	}
+	if d.RecentActivity != "observed" || len(d.Warnings) != 2 || d.Warnings[0] != "pending_24h_or_more" || d.Warnings[1] != "retained_requests_exceed_finishes_24h" {
+		t.Fatalf("warnings: %+v", d)
+	}
+	noActivity := queueSummary([]cirun.QueueRequestRecord{{State: cirun.RequestPending, Profile: "full", RequestedAt: now.Add(-25 * time.Hour)}}, now)
+	if noActivity.RecentActivity != "none_observed" || len(noActivity.Warnings) != 2 || noActivity.Warnings[1] != "no_retained_activity_24h" {
+		t.Fatalf("no activity: %+v", noActivity)
+	}
+	empty := queueSummary(nil, now)
+	if empty.RecentActivity != "none_observed" || len(empty.Warnings) != 0 {
+		t.Fatalf("empty queue must not warn: %+v", empty)
+	}
+	noBacklog := queueSummary([]cirun.QueueRequestRecord{{State: cirun.RequestRunning, RequestedAt: now.Add(-time.Minute)}}, now)
+	if len(noBacklog.Warnings) != 0 {
+		t.Fatalf("no backlog must not warn: %+v", noBacklog)
+	}
+}
+
 func TestQueueSummaryAndExplainReadOnly(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "requests")
 	stubQueue(t, func() (cirun.RequestStore, error) { return cirun.RequestStore{Dir: dir}, nil }, cirun.IntakeResult{})

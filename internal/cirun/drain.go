@@ -371,6 +371,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 	if !apply {
 		return d.dryRun(lost, now)
 	}
+	rechecked := false
 	for {
 		if err := d.paths.Store.expirePending(queueNow()); err != nil {
 			return d.stop(DrainStoreError, err)
@@ -386,6 +387,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if err != nil {
 			return d.stop(DrainStoreError, err)
 		}
+		priorHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
 		ran, waiting := false, 0
 		for _, rec := range orderPending(records, now.Add(-d.sched.RetentionPeriod())) {
 			if d.excluded[rec.ID] {
@@ -408,6 +410,16 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			continue
 		}
 		if waiting > 0 {
+			pressureHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
+			if !rechecked && pressureHolds > priorHolds && d.host.pressureReason != nil && pressureSupported() {
+				rechecked = true
+				if d.recoverPressure(ctx) {
+					continue
+				}
+				if ctx.Err() != nil {
+					return d.stop(DrainSignaled, context.Cause(ctx))
+				}
+			}
 			return d.stop(DrainDeferred, nil)
 		}
 		return d.stop(DrainIdle, nil)

@@ -72,7 +72,9 @@ lease 없이 실행하고 admission 결과를 `not_configured`로 기록한다. 
 선언한 프로필의 fingerprint는 이전 기록과 달라지며, 선언이 없는 기존 shape는 유지한다.
 이는 불완전한 진단 정보이며 결과 재사용이나 같은 전체 실행의 증거가 아니다.
 
-DVA 자체 프로필은 모두 heavy로 분류한다. dev·commit은 interactive, core·full·audit·
+DVA 자체 dev는 정적 단계만 직렬로 실행하는 light다. tool_jobs, Go 실행·빌드 병렬도와
+Make 작업 수를 1로 고정한다. 테스트를 추가하려면 등급과 한도를 다시 검토한다.
+나머지는 heavy다. dev·affected·commit은 interactive, core·full·audit·
 macos-platform은 background 우선순위를 사용한다. class는 자원량의 협력적 분류이고
 priority는 대기 순서다. host 정책을 지정한 경우에만 참가하므로 공개 CLI와 hosted CI는
 정책 없이도 실행된다. 5분은 측정된 최적값이 아닌 초기 입장 대기 예산이며 긴 gate 뒤에서

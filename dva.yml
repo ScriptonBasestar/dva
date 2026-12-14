@@ -107,10 +107,11 @@ ci:
       purpose: feedback
       queue_expire_after: 24h
       queue_supersede_pending: true
-      admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
+      admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 5m}
       description: Static edit-loop checks (no tests); affected runs the changed-package tests
       timeout: 5m
       max_parallel: 1
+      tool_jobs: 1
       steps:
         # Reuse keys (docs/75-ci-result-reuse.md). A key must name everything that can change the
         # verdict, because a stale hit is a skipped check. Every Go package and every file a
@@ -120,6 +121,7 @@ ci:
         # declared (DVA resolves it as a shim and asks `mise which mise`, which fails); .mise.toml
         # stands in for its selection. Check a key change with `dva ci <profile> --lookup`.
         - name: format
+          environment: &dev-static-env {GOMAXPROCS: "1", GOFLAGS: "-p=1", MAKEFLAGS: "-j1"}
           run: 'bad=$(gofmt -s -l .); test -z "$bad" || { printf "%s\n" "$bad"; exit 1; }'
           reuse: &reuse-format
             inputs: ["*.go"]
@@ -129,12 +131,15 @@ ci:
         # The validators below each take under about two seconds warm, so the edit loop runs
         # them too; core/full keep their own copies.
         - name: check-generate
+          environment: *dev-static-env
           run: make check-generate
           depends_on: [format]
         - name: docs
+          environment: *dev-static-env
           run: make doc-check
           depends_on: [check-generate]
         - name: vet
+          environment: *dev-static-env
           run: go vet ./...
           depends_on: [docs]
           reuse: &reuse-vet
@@ -143,15 +148,19 @@ ci:
             environment: &go-env [GOFLAGS, GOTOOLCHAIN, GOROOT, GOOS, GOARCH, CGO_ENABLED, GOEXPERIMENT, GOWORK, GOPROXY, GOSUMDB]
             max_age: 12h
         - name: archcheck
+          environment: *dev-static-env
           run: go run ./tools/archcheck
           depends_on: [vet]
         - name: lint-preflight
+          environment: *dev-static-env
           run: sh scripts/ci-lint.sh preflight
           depends_on: [vet, archcheck]
         - name: commit-subjects
+          environment: *dev-static-env
           run: go run ./tools/commitcheck
           depends_on: [lint-preflight]
         - name: build
+          environment: *dev-static-env
           run: go build -trimpath -o bin/dva ./cmd/dva
           depends_on: [commit-subjects]
     affected:
