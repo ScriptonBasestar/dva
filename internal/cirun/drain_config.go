@@ -134,8 +134,14 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 	if err != nil {
 		return dc, estimate, skipWith(ReasonConfigError, err)
 	}
-	if err := sameEnvFiles(rec.EnvFiles, files); err != nil {
-		return dc, estimate, skipWith(ReasonEnvFileDrift, err)
+	if drift := sameEnvFiles(rec.EnvFiles, files); drift != nil {
+		if _, statErr := os.Lstat(rec.Top); !errors.Is(statErr, fs.ErrNotExist) {
+			return dc, estimate, skipWith(ReasonEnvFileDrift, drift)
+		}
+		if err := verifyReclaimedEnv(ctx, c, rec, top); err != nil {
+			return dc, estimate, skipWith(ReasonEnvFileDrift, fmt.Errorf("%w: %w", drift, err))
+		}
+		reqDir, files = c.FileDir(), rec.EnvFiles
 	}
 	cores := resourceadmission.QueueCores(admission.Class, admission.DeclaredCores())
 	if err := resourceadmission.CheckQueueShare(policy, admission.Class, cores); err != nil {
@@ -144,8 +150,7 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 		}
 		return dc, estimate, skipWith(ReasonConfigError, err)
 	}
-	// The run reads env files where the request measured them, after the
-	// drift check, so a required file that went away is env_file_drift.
+	// Apply from the same directory that passed the drift check.
 	env := c.EnvFileScope()
 	if err := config.ApplyEnvFiles(c.EnvFile, reqDir, env).Err(); err != nil {
 		return dc, estimate, skipWith(ReasonConfigError, err)

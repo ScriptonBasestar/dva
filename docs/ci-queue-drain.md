@@ -39,7 +39,10 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dr
    트리 밖 조상의 `dva.yml` 포함. 파일을 읽기 전에 본다), `config_error`(읽기 오류. `admission`과
    OCI·`child_ci`·`host_slot` 단계를 함께 쓴 프로필도 설정이 읽히지 않아 여기다),
    `admission_required`(`admission` 블록 없음), `config_outside_head`, `submodules`,
-   `env_file_drift`(요청자 작업 트리의 env 파일이 요청 때와 다름), `exceeds_queue_share`.
+   `env_file_drift`(예약한 env 입력과 불일치), `exceeds_queue_share`.
+   요청자 작업 트리 자체가 사라진 경우에만 고정 커밋의 상대 경로를 다시 대조한다.
+   모든 파일의 위치·존재 여부·내용 해시가 일치해야 하며, 심볼릭 링크와 커밋에 없는
+   로컬 파일은 복구하지 않는다. 남아 있는 작업 트리의 변경은 계속 거부한다.
 5. 같은 열쇠의 flight 잠금을 기다리지 않고 잡는다. 동기 `--queue --wait` leader가 잡고 있으면
    `flight_busy`로 두고 다음 요청으로 간다. 그 leader가 끝낸 `done` 기록을 받을 수 있으면 실행하지
    않고 그 결과(`joined`)를 기록한다. 받는 판정이 오류면 `join_check_error`(3)로 멈춘다. flight
