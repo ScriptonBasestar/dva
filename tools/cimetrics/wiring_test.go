@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -78,7 +79,9 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 	var d struct {
 		CI struct {
 			Profiles map[string]struct {
-				Steps []struct {
+				Timeout time.Duration
+				Steps   []struct {
+					Timeout time.Duration
 					Name    string
 					Run     string
 					Depends []string `yaml:"depends_on"`
@@ -88,6 +91,22 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 	}
 	if err := yaml.Unmarshal(b, &d); err != nil {
 		t.Fatal(err)
+	}
+	// Count even parallel steps serially. A slow analyzer must not consume the
+	// race suite's time on a saturated host where nothing overlaps.
+	core := d.CI.Profiles["core"]
+	var total time.Duration
+	for _, step := range core.Steps {
+		if step.Timeout <= 0 {
+			t.Errorf("core/%s has no time limit", step.Name)
+		}
+		if step.Name == "test" && step.Timeout < 6*time.Minute {
+			t.Error("core/test needs the 5m package timeout plus build overhead")
+		}
+		total += step.Timeout
+	}
+	if total+time.Minute > core.Timeout || core.Timeout > 30*time.Minute {
+		t.Errorf("core steps %s need orchestration headroom within profile %s (max 30m)", total, core.Timeout)
 	}
 	for _, profile := range []string{"core", "full", "audit"} {
 		steps := d.CI.Profiles[profile].Steps
