@@ -290,8 +290,10 @@ type drainer struct {
 	// indexes it by path.
 	retained   []DrainRetained
 	retainedAt map[string]int
-	// excluded are requests this drain returned to pending as unknown; the
-	// next drain tries them again.
+	// A failed host probe applies to this drain only. Do not spend another
+	// probe timeout per pending request when the daemon is down.
+	dockerUnavailable bool
+	// Unknown results and unavailable prerequisites wait for the next drain.
 	excluded map[string]bool
 }
 

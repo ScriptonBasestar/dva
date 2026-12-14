@@ -56,6 +56,7 @@ type CIProfile struct {
 	Admission             *CIAdmission         `yaml:"admission,omitempty" json:"admission,omitempty"`
 	Fresh                 bool                 `yaml:"fresh,omitempty" json:"fresh,omitempty"`
 	QueueBaseRequired     bool                 `yaml:"queue_base_required,omitempty" json:"queue_base_required,omitempty"`
+	QueueRequiresDocker   bool                 `yaml:"queue_requires_docker,omitempty" json:"queue_requires_docker,omitempty"`
 	QueueSupersedePending *bool                `yaml:"queue_supersede_pending,omitempty" json:"queue_supersede_pending,omitempty"`
 	QueueExpireAfter      *string              `yaml:"queue_expire_after,omitempty" json:"queue_expire_after,omitempty"`
 	Description           string               `yaml:"description" json:"description"`
@@ -458,6 +459,7 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	// A fresh profile cannot accidentally regain cached execution in an overlay.
 	base.Fresh = base.Fresh || other.Fresh
 	base.QueueBaseRequired = base.QueueBaseRequired || other.QueueBaseRequired
+	base.QueueRequiresDocker = base.QueueRequiresDocker || other.QueueRequiresDocker
 	if other.QueueSupersedePending != nil {
 		base.QueueSupersedePending = other.QueueSupersedePending
 	}

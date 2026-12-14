@@ -11,8 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/lifecycle"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
+
+const reasonDockerUnavailable = "docker_unavailable"
 
 type outcomeKind int
 
@@ -260,6 +263,17 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	if ok {
 		d.removeTree(ctx, h)
 		return d.finish(rec, drainResult{State: resultState(joined.Status), Reason: ReasonJoined, Receipt: filepath.Join(d.receipts, joined.ID+".json"), Note: note}, outcomeDone)
+	}
+	// An existing receipt needs no daemon. Only probe the host when about to
+	// start new work, before writing a flight or reserving any capacity.
+	if dc.opts.Profile.QueueRequiresDocker && (d.dockerUnavailable || !lifecycle.DockerDaemonReachableContext(ctx, nil)) {
+		d.removeTree(ctx, h)
+		if ctx.Err() != nil {
+			return stopWith(DrainSignaled, context.Cause(ctx))
+		}
+		d.dockerUnavailable = true
+		d.excluded[rec.ID] = true
+		return d.hold(rec, reasonDockerUnavailable, note)
 	}
 	if err := drainWriteFlight(flight, flightRecord{State: "pending"}); err != nil {
 		d.removeTree(ctx, h)
@@ -606,6 +620,8 @@ func QueueReasonGroup(reason string) string {
 		return "unobserved"
 	case focusHoldReason:
 		return "focus"
+	case reasonDockerUnavailable:
+		return reasonDockerUnavailable
 	case ReasonFlightBusy, ReasonWorktreeRetained, ReasonWindowBoundary, ReasonContended, ReasonSignaled, ReasonDrainLost, ReasonWorktreeAddFailed, ReasonLaunchFailed, ReasonCleanupUnconfirmed, ReasonQuarantineBlocked:
 		return reason
 	}

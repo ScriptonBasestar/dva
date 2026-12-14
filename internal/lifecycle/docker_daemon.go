@@ -15,7 +15,7 @@ const dockerDaemonProbeTimeout = 5 * time.Second
 
 // DockerDaemonReachable reports whether the Docker daemon answers `docker info`.
 //
-// One implementation, two callers: `dva doctor` reports it as a check, and the compose
+// The queue, doctor and compose share this probe. Doctor reports it as a check, and the compose
 // lifecycle path consults it after a failed command to say whether the daemon was the
 // reason. The point of consulting it at the failure point is that the answer is the same
 // one doctor would give, so a second copy — free to drift on timeout, on argv, on what
@@ -27,7 +27,12 @@ const dockerDaemonProbeTimeout = 5 * time.Second
 // callers so both get the same bound. Output is discarded: callers need the verdict, not
 // docker's inventory.
 func DockerDaemonReachable(env *config.Environment) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), dockerDaemonProbeTimeout)
+	return DockerDaemonReachableContext(context.Background(), env)
+}
+
+// DockerDaemonReachableContext also stops the probe when the caller is interrupted.
+func DockerDaemonReachableContext(parent context.Context, env *config.Environment) bool {
+	ctx, cancel := context.WithTimeout(parent, dockerDaemonProbeTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "docker", "info")

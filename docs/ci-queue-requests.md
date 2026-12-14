@@ -9,6 +9,12 @@
 [실행 주체](ci-queue.md)는 `dispatch.queue_owner`로 확인한다.
 Pipechain이 실행 중인 단계는 로컬 큐에 다시 접수할 수 없다.
 
+Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 비동기 drain은
+기존 결과에 합류하지 못한 경우 자원 확보 전에 호스트 환경의 `docker info`를 최대 5초간 확인한다.
+실패하면 해당 drain에서 Docker 요청을 `docker_unavailable`로 보류하고 다른 후보를 계속 본다.
+실행 횟수는 차감하지 않으며 다음 drain에서 다시 확인한다. 직접 실행·동기 대기·dry-run에는 적용하지 않는다.
+단계별 환경 설정, 이미지나 컨테이너 기동까지 검증하지는 않는다.
+
 ## root와 commit
 
 - root는 현재 디렉터리(symlink를 푼 경로)에서 위로 찾은 `dva.yml`의 디렉터리다. `DVA_FILE`은
