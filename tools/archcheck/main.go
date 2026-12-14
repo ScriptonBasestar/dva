@@ -22,7 +22,7 @@ const modulePath = "github.com/ScriptonBasestar/dva/"
 var allowedImports = map[string][]string{
 	"cmd/dva":                {"internal/cli"},
 	"internal/agentdeny":     {"internal/config", "internal/runner", "internal/skillinstall", "internal/statedir"},
-	"internal/cirun":         {"internal/cirun/ociexec", "internal/config", "internal/deadline", "internal/procgroup", "internal/resourceadmission", "internal/statedir"},
+	"internal/cirun":         {"internal/cirun/ociexec", "internal/config", "internal/deadline", "internal/dockerprobe", "internal/procgroup", "internal/resourceadmission", "internal/statedir"},
 	"internal/ciretry":       {"internal/procgroup", "internal/statedir"},
 	"internal/cirun/ociexec": {"internal/config"},
 	"internal/cli": {
@@ -33,9 +33,10 @@ var allowedImports = map[string][]string{
 	"internal/compare":           {"internal/config", "internal/lifecycle", "internal/worktarget"},
 	"internal/config":            {},
 	"internal/deadline":          {},
+	"internal/dockerprobe":       {},
 	"internal/exec":              {"internal/config", "internal/deadline", "internal/procgroup"},
 	"internal/jobrun":            {"internal/ociverify", "internal/remotetarget", "internal/statedir"},
-	"internal/lifecycle":         {"internal/config", "internal/deadline", "internal/exec"},
+	"internal/lifecycle":         {"internal/config", "internal/deadline", "internal/dockerprobe", "internal/exec"},
 	"internal/logger":            {},
 	"internal/ociverify":         {},
 	"internal/output":            {},

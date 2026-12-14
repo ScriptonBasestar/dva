@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ScriptonBasestar/dva/internal/lifecycle"
+	"github.com/ScriptonBasestar/dva/internal/dockerprobe"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
@@ -266,7 +266,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	}
 	// An existing receipt needs no daemon. Only probe the host when about to
 	// start new work, before writing a flight or reserving any capacity.
-	if dc.opts.Profile.QueueRequiresDocker && (d.dockerUnavailable || !lifecycle.DockerDaemonReachableContext(ctx, nil)) {
+	if dc.opts.Profile.QueueRequiresDocker && (d.dockerUnavailable || !dockerprobe.Reachable(ctx, nil)) {
 		d.removeTree(ctx, h)
 		if ctx.Err() != nil {
 			return stopWith(DrainSignaled, context.Cause(ctx))
