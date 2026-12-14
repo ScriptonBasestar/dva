@@ -38,23 +38,32 @@ export RELEASE_NOTES_SHA256=$(shasum -a 256 "$RELEASE_NOTES" | awk '{print $1}')
 
 ## 실행 순서
 
-전용 Keychain 항목을 사용하는 경우 token 값은 shell 변수로 영구 export하지 않고 각 명령에
-직접 전달합니다. 서비스 이름은 로컬 운영 환경의 전용 릴리스 항목으로 바꿀 수 있습니다.
+운영자는 `RELEASE_BROKER_DIR`을 승인된 GitHub App 발급기의 Makefile이 있는
+절대 경로로 지정합니다. `release-exec`가 `dva` 소비자 선언과 작업 트리의 origin을
+대조하고, 등록된 SOPS 원본으로 ScriptonBasestar/dva 전용 단기 토큰을 발급합니다.
+각 단계의 자식 명령에만 `GITHUB_TOKEN`을 주입하고 종료 시 회수합니다.
+발급이나 회수가 실패하면 그 단계에서 중단하고, 게시를 시도했다면 원격 상태부터 확인합니다.
+개인 토큰으로 재시도하지 않습니다.
+
+아래 블록은 **공개 승인 후** 준비한 detached 작업 트리 루트에서 Bash로 실행합니다.
+notes 경로는 발급기가 한 인자로 읽도록 인용하고 Make가 달러 기호를 확장하지 않도록 처리합니다.
 
 ```bash
-GITHUB_TOKEN="$(security find-generic-password \
-  -s github-token-scriptonbasestar-dva-release -w)" \
-  make release-preflight
-
-GITHUB_TOKEN="$(security find-generic-password \
-  -s github-token-scriptonbasestar-dva-release -w)" \
-  goreleaser release --clean --release-notes "$RELEASE_NOTES" --verbose
-
-make release-clean
-
-GITHUB_TOKEN="$(security find-generic-password \
-  -s github-token-scriptonbasestar-dva-release -w)" \
-  make release-postflight
+(
+  set -eu
+  : "${RELEASE_BROKER_DIR:?set the absolute broker directory}"
+  : "${RELEASE_NOTES:?set the reviewed notes path}"
+  [[ "$RELEASE_BROKER_DIR" = /* && "$RELEASE_NOTES" = /* ]] || exit 2
+  notes_arg=$(uv run --offline --no-project python -I -c 'import os, shlex; print(shlex.quote(os.environ["RELEASE_NOTES"]).replace("$", "$$"))')
+  release_step() {
+    make -C "$RELEASE_BROKER_DIR" release-exec APP_SOURCE=sops CONSUMER=dva \
+      WORKDIR="$(pwd -P)" RUN="$1"
+  }
+  release_step 'make release-preflight'
+  release_step "goreleaser release --clean --release-notes $notes_arg"
+  make release-clean
+  release_step 'make release-postflight'
+)
 ```
 
 `release-preflight`는 detached/clean 상태, origin, local tag·HEAD·version·notes digest,
@@ -80,4 +89,4 @@ postflight가 통과하면 [버전 기준](versions.md)의 최신 안정 공개�
   release commit과 다르면 postflight가 거부합니다.
 - Release가 생겼다면 같은 immutable identity에서 기존 draft/artifact 복구 정책을 사용하고
   postflight가 통과할 때까지 상태를 확인합니다.
-- token 값이나 `security ... -w` 결과를 로그, task 문서, commit에 기록하지 않습니다.
+- 토큰과 App 개인키를 로그, task 문서, commit에 기록하지 않습니다.
