@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -623,76 +622,55 @@ func writeReport(state string, r Report) error {
 }
 
 func Status(dir string) ([]Report, error) {
-	state, e := stateDirectory(dir)
-	if e != nil {
-		return nil, e
-	}
-	entries, e := os.ReadDir(state)
-	if os.IsNotExist(e) {
-		return nil, nil
-	}
-	if e != nil {
-		return nil, e
-	}
-	out := []Report{}
-	for _, x := range entries {
-		if x.IsDir() || !strings.HasSuffix(x.Name(), ".json") {
-			continue
-		}
-		b, e := os.ReadFile(filepath.Join(state, x.Name()))
-		if e != nil {
-			return nil, e
-		}
-		var r Report
-		if e = json.Unmarshal(b, &r); e != nil {
-			return nil, e
-		}
-		if r.Status == "waiting" && r.Admission != nil && r.Admission.WaitingLock {
-			owner, err := lockOwner(state, "waiting", r.ID)
-			if err != nil {
-				return nil, fmt.Errorf("inspect waiting CI receipt %s: %w", r.ID, err)
-			}
-			if owner == r.ID {
-				r.Admission.Liveness = "active"
-			} else {
-				// Re-read after the owner exits so a completed receipt wins over a
-				// waiting snapshot read just before the lock was released.
-				latest, err := os.ReadFile(filepath.Join(state, x.Name()))
-				if err != nil {
-					return nil, err
-				}
-				var refreshed Report
-				if err = json.Unmarshal(latest, &refreshed); err != nil {
-					return nil, err
-				}
-				r = refreshed
-				if r.Status == "waiting" && r.Admission != nil && r.Admission.WaitingLock {
-					r.Status, r.Error = "stale", "waiting receipt has no active lock"
-					r.Admission.Liveness = "stale"
-					r.Duration = time.Since(r.StartedAt)
-				}
-			}
-		} else if r.Status == "waiting" && r.Admission != nil {
-			r.Admission.Liveness = "unknown"
-		}
-		if r.Status == "running" {
-			active, err := receiptActive(state, r.Root, r.ID)
-			if err != nil {
-				return nil, fmt.Errorf("inspect CI receipt %s: %w", r.ID, err)
-			}
-			if !active {
-				r.Status = "stale"
-				r.Error = "running receipt has no active lock"
-			}
-		}
-		if r.Status == "running" {
-			r.Duration = time.Since(r.StartedAt)
-		}
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.After(out[j].StartedAt) })
-	return out, nil
+	result, err := StatusForRoots(dir, nil, nil)
+	return result.Reports, err
 }
+
+func liveReport(state, path string, r Report) (Report, error) {
+	if r.Status == "waiting" && r.Admission != nil && r.Admission.WaitingLock {
+		owner, err := lockOwner(state, "waiting", r.ID)
+		if err != nil {
+			return Report{}, fmt.Errorf("inspect waiting CI receipt %s: %w", r.ID, err)
+		}
+		if owner == r.ID {
+			r.Admission.Liveness = "active"
+		} else {
+			// Re-read after the owner exits so a completed receipt wins over a
+			// waiting snapshot read just before the lock was released.
+			latest, err := os.ReadFile(path)
+			if err != nil {
+				return Report{}, err
+			}
+			var refreshed Report
+			if err = json.Unmarshal(latest, &refreshed); err != nil {
+				return Report{}, err
+			}
+			r = refreshed
+			if r.Status == "waiting" && r.Admission != nil && r.Admission.WaitingLock {
+				r.Status, r.Error = "stale", "waiting receipt has no active lock"
+				r.Admission.Liveness = "stale"
+				r.Duration = time.Since(r.StartedAt)
+			}
+		}
+	} else if r.Status == "waiting" && r.Admission != nil {
+		r.Admission.Liveness = "unknown"
+	}
+	if r.Status == "running" {
+		active, err := receiptActive(state, r.Root, r.ID)
+		if err != nil {
+			return Report{}, fmt.Errorf("inspect CI receipt %s: %w", r.ID, err)
+		}
+		if !active {
+			r.Status = "stale"
+			r.Error = "running receipt has no active lock"
+		}
+	}
+	if r.Status == "running" {
+		r.Duration = time.Since(r.StartedAt)
+	}
+	return r, nil
+}
+
 func receiptActive(state, root, id string) (bool, error) {
 	dirs := []string{state}
 	shared, err := stateDirectory("")

@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -308,17 +310,41 @@ func init() {
 	ciCmd.Flags().BoolVar(&ciRerun, "rerun", false, "With --queue (no --wait), queue once more when the last identical request did not pass")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
-	ciCmd.AddCommand(&cobra.Command{
+	var roots []string
+	var delta bool
+	status := &cobra.Command{
 		Use: "status", Short: "List CI run receipts on this machine", Args: cobra.NoArgs,
-		Long: "List local CI receipts, including the active execution. This read-only query does not load the current project's configuration or start checks. An interrupted running receipt is reported as stale when its owning lock is no longer held.",
+		Long: "List local CI receipts, including active executions. Interrupted runs without a lock are stale. With --delta pass the accumulated versions JSON object on stdin ({} initially).",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			reports, err := cirun.Status("")
+			if !delta {
+				result, err := cirun.StatusForRoots("", roots, nil)
+				if err != nil {
+					return err
+				}
+				return output.PrintJSON(result.Reports)
+			}
+			if len(roots) == 0 {
+				return errors.New("--delta requires --root")
+			}
+			const maxInput = 16 << 20
+			raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxInput+1))
 			if err != nil {
 				return err
 			}
-			return output.PrintJSON(reports)
+			var known map[string]string
+			if len(raw) > maxInput || json.Unmarshal(raw, &known) != nil || known == nil {
+				return errors.New("expected versions JSON object up to 16 MiB on stdin")
+			}
+			result, err := cirun.StatusForRoots("", roots, known)
+			if err != nil {
+				return err
+			}
+			return output.PrintJSON(result)
 		},
-	}, &cobra.Command{
+	}
+	status.Flags().StringArrayVar(&roots, "root", nil, "Absolute request or execution root (repeatable)")
+	status.Flags().BoolVar(&delta, "delta", false, "Read prior versions from stdin and emit changed receipts and added and removed versions")
+	ciCmd.AddCommand(status, &cobra.Command{
 		Use: "logs <run-id>", Short: "Read an existing CI log without starting checks", Args: cobra.ExactArgs(1),
 		Long: "Read the local log for an existing CI run ID. This read-only query does not load project configuration or execute checks. Use --json for a structured run_id and log document.",
 		RunE: func(cmd *cobra.Command, args []string) error {
