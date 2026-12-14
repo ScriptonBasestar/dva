@@ -121,6 +121,30 @@ func writeComposeFile(t *testing.T, dir string) {
 	}
 }
 
+func TestDoctorComposeConfigPassesResolvedEnvironment(t *testing.T) {
+	resetDoctorGlobals(t)
+	dir := t.TempDir()
+	writeComposeFile(t, dir)
+	c := writeDoctorComposeFixture(t, dir, "docker", testComposeFileName)
+	c.EnvFile = "defaults.env"
+	if err := os.WriteFile(filepath.Join(dir, "defaults.env"), []byte("DVA_TEST_FILE_ONLY=loaded\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	const shim = `#!/bin/sh
+[ "$DVA_TEST_FILE_ONLY" = loaded ] && [ "$DVA_TEST_STAGE" = dev ] && [ "$DVA_TEST_INHERITED" = inherited ]
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("DVA_TEST_INHERITED", "inherited")
+
+	if results := checkComposeConfigResolves(c); len(results) != 1 || !results[0].Passed || results[0].Name != "Compose config resolves" {
+		t.Fatalf("expected Compose to receive the resolved environment, got %+v", results)
+	}
+}
+
 // TestDoctorComposeConfigRunsTheConfiguredCommand covers TASK-119's first and third defects
 // together, because one invocation shows both: the binary that ran, and the file name it was
 // handed. The check used to hardcode docker and to pass cc.Files through unexpanded, so a

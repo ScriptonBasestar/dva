@@ -631,6 +631,7 @@ func checkComposeConfigResolves(c *config.Config) []DoctorResult {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, composeCmd, args...)
+	cmd.Env = e.EnvSlice()
 	cmd.Dir = c.FileDir()
 	out, err := cmd.CombinedOutput()
 	if err == nil {
