@@ -94,24 +94,25 @@ type RequestObservation struct {
 }
 
 type StepReport struct {
-	OutputObservation *OutputObservation    `json:"output_observation,omitempty"`
-	Admission         *AdmissionObservation `json:"admission,omitempty"`
-	OSWaitResources   *OSWaitResources      `json:"os_wait_resources,omitempty"`
-	Workdir           string                `json:"workdir,omitempty"`
-	Condition         *ConditionReport      `json:"condition,omitempty"`
-	Reuse             *ReuseReport          `json:"reuse,omitempty"`
-	CompositionBudget *CompositionBudget    `json:"composition_budget,omitempty"`
-	ExternalDeadline  string                `json:"external_deadline,omitempty"`
-	OCI               *ociexec.Report       `json:"oci,omitempty"`
-	Name              string                `json:"name"`
-	Status            string                `json:"status"`
-	Error             string                `json:"error,omitempty"`
-	SkipReason        string                `json:"skip_reason,omitempty"`
-	StartedAt         time.Time             `json:"started_at"`
-	FinishedAt        time.Time             `json:"finished_at"`
-	Duration          time.Duration         `json:"duration"`
-	HostSlotWait      time.Duration         `json:"host_slot_wait,omitempty"`
-	WorkerBudget      *WorkerBudget         `json:"worker_budget,omitempty"`
+	UnverifiedExitCode int                   `json:"unverified_exit_code,omitempty"`
+	OutputObservation  *OutputObservation    `json:"output_observation,omitempty"`
+	Admission          *AdmissionObservation `json:"admission,omitempty"`
+	OSWaitResources    *OSWaitResources      `json:"os_wait_resources,omitempty"`
+	Workdir            string                `json:"workdir,omitempty"`
+	Condition          *ConditionReport      `json:"condition,omitempty"`
+	Reuse              *ReuseReport          `json:"reuse,omitempty"`
+	CompositionBudget  *CompositionBudget    `json:"composition_budget,omitempty"`
+	ExternalDeadline   string                `json:"external_deadline,omitempty"`
+	OCI                *ociexec.Report       `json:"oci,omitempty"`
+	Name               string                `json:"name"`
+	Status             string                `json:"status"`
+	Error              string                `json:"error,omitempty"`
+	SkipReason         string                `json:"skip_reason,omitempty"`
+	StartedAt          time.Time             `json:"started_at"`
+	FinishedAt         time.Time             `json:"finished_at"`
+	Duration           time.Duration         `json:"duration"`
+	HostSlotWait       time.Duration         `json:"host_slot_wait,omitempty"`
+	WorkerBudget       *WorkerBudget         `json:"worker_budget,omitempty"`
 	// LaunchFailed marks a step that failed before its process started
 	// (the launch record on the resource lease, or the start itself).
 	LaunchFailed bool `json:"launch_failed,omitempty"`

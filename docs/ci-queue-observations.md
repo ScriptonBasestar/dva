@@ -42,28 +42,22 @@ JSON 레코드의 `retry_queued_at`으로 [재시도 실행 순서](ci-queue-dra
 
 ## 한 요청의 종료 결과 확인
 
-`dva ci queue result <요청 ID> --json`은 현재 계정이 제출한 비동기 요청의 단독 실행 결과만 읽는다.
-작업을 실행하거나 기다리지 않는다. 성공 응답은 다음 여섯 필드만 제공한다.
+`dva ci queue result <요청 ID> --json`은 현재 계정의 단독 실행 결과만 읽는다.
+기본 응답은 version(1), request_id, binding(저장된 요청 바이트의 SHA-256), outcome(succeeded/failed),
+attempt(시도 번호), attempt_id(영수증 ID) 여섯 필드다. `queue show <요청 ID> --with-binding --json`의
+request_id·binding과 대조한다. 비교값은 권한을 부여하지 않는다. 기본 show는 그대로이며 상세의 계정·경로는 중계하지 않는다.
 
-| 필드 | 의미 |
-|---|---|
-| version | 결과 형식 버전 1 |
-| request_id, binding | 요청 ID와 저장된 요청 레코드 바이트의 SHA-256 비교값 |
-| outcome | succeeded 또는 failed |
-| attempt, attempt_id | 완료한 시도 번호와 해당 실행의 영수증 ID |
+`--diagnostics`는 버전 2로 미검증 단계 수(`unverified_steps`)와 그 외 실패·시간 초과 수(`other_failed_steps`)를
+추가한다. 두 수 모두 양수일 수 있다. 네이티브 단계에 `unverified_exit_codes: [3, 4]`처럼 1~123의
+서로 다른 정수를 선언한다(OCI·`child_ci` 제외). 해당 종료만 영수증에 `unverified_exit_code`를 남기며
+실패 판정은 유지한다. 과거 기록에서 추정하지 않는다.
 
-조회 성공은 종료 코드 0이다. 실패한 실행도 결과를 검증했으면 0이므로 outcome을 확인한다.
-알 수 없는 ID는 2(unknown_request), 증거 부족은 2(result_unavailable), 요청 저장소 오류는 5(store_error)다.
-결과 조회 실패 시 JSON에는 reason과 exit_code만 남긴다.
+조회 성공은 0이며 실행 판정은 outcome으로 확인한다. 오류는 reason·exit_code만 반환한다.
+알 수 없는 ID(unknown_request)와 증거 부족(result_unavailable)은 2, 저장소 오류(store_error)는 5다.
 
-상세와 함께 쓰려면 `dva ci queue show <요청 ID> --with-binding --json`의 request_id와 binding을
-결과와 대조한다. 동일 레코드를 확인하는 값이며 접근 권한을 부여하지 않는다. 기본 show 출력은 유지한다.
-상세에는 계정과 경로 등 로컬 정보가 있으므로 그대로 중계하지 않는다.
-
-macOS와 Linux에서 소유자 전용 디렉터리와 일반 영수증 파일 하나를 확인한다. 요청의 root와
-실행 기록의 request.root, head·base, 프로필·하위 프로젝트, 시도 번호와 종료 판정이 일치해야 한다.
-대기·실행 중·재대기·합류·건너뜀, 영수증 누락이나 불일치, 시작 전 실패는 확정 결과에서 제외한다.
-안전한 영수증 읽기를 제공하지 않는 플랫폼에서도 결과를 반환하지 않는다.
+macOS·Linux에서 소유자 전용 디렉터리의 일반 영수증 하나와 요청의 ID·root·head·base·프로필·하위 프로젝트·
+시도 번호·판정이 일치해야 한다. 대기·실행 중·재대기·합류·건너뜀·시작 전 실패, 영수증 누락·불일치,
+안전한 읽기를 지원하지 않는 플랫폼은 제외한다.
 
 ## 대기 중인 커밋 비교
 

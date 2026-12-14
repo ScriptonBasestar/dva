@@ -10,21 +10,35 @@ import (
 )
 
 func queueResultCommand() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use: "result <request-id>", Short: "Verify the terminal receipt for one queued request", Args: cobra.ExactArgs(1),
 		Long: "Read one verified pass or fail result. Exit 0 for a verified outcome, 2 for an unknown request or unavailable proof, 5 for a store error. Compare binding with show --with-binding --json.",
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueResult(cmd, args[0]) },
 	}
+	cmd.Flags().Bool("diagnostics", false, "Include unverified and other failed step counts (version 2)")
+	return cmd
 }
 
 func runQueueResult(cmd *cobra.Command, id string) error {
 	var result cirun.QueueResult
+	var detail cirun.QueueDiagnostics
+	diagnostics, err := cmd.Flags().GetBool("diagnostics")
+	if err != nil {
+		return err
+	}
 	store, err := requestStore()
-	if err == nil {
+	if err == nil && diagnostics {
+		detail, err = store.ResultDiagnostics(id)
+		result = detail.QueueResult
+	} else if err == nil {
 		result, err = store.Result(id)
 	}
 	if err == nil {
 		text := fmt.Sprintf("request %s: %s attempt %d (%s)", id, result.Outcome, result.Attempt, result.AttemptID)
+		if diagnostics {
+			text += fmt.Sprintf(" unverified_steps=%d other_failed_steps=%d", detail.UnverifiedSteps, detail.OtherFailedSteps)
+			return printRequestDocument(cmd.OutOrStdout(), detail, text, 0)
+		}
 		return printRequestDocument(cmd.OutOrStdout(), result, text, 0)
 	}
 	// Store errors can include private paths. Never print the wrapped error.

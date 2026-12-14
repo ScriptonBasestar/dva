@@ -8,6 +8,25 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Only native command exits can provide this diagnostic. Reserve shell
+// invocation errors, timeouts and signal statuses for execution failures.
+func (s CIStep) validateUnverifiedCodes() error {
+	if s.UnverifiedExitCodes == nil {
+		return nil
+	}
+	if len(s.UnverifiedExitCodes) == 0 || s.OCI != nil || s.ChildCI != "" {
+		return fmt.Errorf("unverified_exit_codes requires a nonempty list on a native step without child_ci")
+	}
+	var seen [124]bool
+	for _, code := range s.UnverifiedExitCodes {
+		if code < 1 || code >= len(seen) || seen[code] {
+			return fmt.Errorf("unverified_exit_codes must be distinct integers from 1 to 123")
+		}
+		seen[code] = true
+	}
+	return nil
+}
+
 // Validate presence before decoding to a string: null/empty must not become omission.
 func (s *CIStep) UnmarshalYAML(node *yaml.Node) error {
 	var fields map[string]any
@@ -30,12 +49,23 @@ func (s *CIStep) UnmarshalYAML(node *yaml.Node) error {
 			return fmt.Errorf("condition requires nonempty run and timeout strings")
 		}
 	}
+	if value, present := fields["unverified_exit_codes"]; present {
+		codes, ok := value.([]any)
+		if !ok {
+			return fmt.Errorf("unverified_exit_codes requires a list of integers")
+		}
+		for _, code := range codes {
+			if _, ok := code.(int); !ok {
+				return fmt.Errorf("unverified_exit_codes requires integer values")
+			}
+		}
+	}
 	var decoded ciStepAlias
 	if err := node.Decode(&decoded); err != nil {
 		return err
 	}
 	*s = CIStep(decoded)
-	return nil
+	return s.validateUnverifiedCodes()
 }
 
 func (s *CIStep) UnmarshalJSON(data []byte) error {
@@ -62,10 +92,13 @@ func (s *CIStep) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("condition.timeout must be a nonempty string")
 		}
 	}
+	if value, present := fields["unverified_exit_codes"]; present && string(value) == "null" {
+		return fmt.Errorf("unverified_exit_codes may not be null")
+	}
 	var decoded ciStepAlias
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
 	*s = CIStep(decoded)
-	return nil
+	return s.validateUnverifiedCodes()
 }

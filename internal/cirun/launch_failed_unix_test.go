@@ -89,3 +89,22 @@ func TestRunStepMarksALaunchFailureUnderALease(t *testing.T) {
 		t.Fatalf("claim after a refused start = %+v, want no launch and no process group", claim)
 	}
 }
+
+func TestUnverifiedNativeExitStillFails(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		run  string
+		want int
+	}{
+		{"exit 3", 3}, {"exit 4", 4}, {"exit 1", 0}, {"exit 124", 0},
+	} {
+		step := config.CIStep{Name: "verify", Run: tc.run, UnverifiedExitCodes: []int{3, 4}}
+		r, err := runStep(context.Background(), root, step, nil, 1, "test", io.Discard, time.Now())
+		if err == nil || r.Status != "failed" || r.UnverifiedExitCode != tc.want {
+			t.Fatalf("%s: %+v %v", tc.run, r, err)
+		}
+	}
+}

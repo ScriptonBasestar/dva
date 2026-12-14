@@ -16,6 +16,9 @@ type ciOCIStepWire struct {
 }
 
 func (s CIStep) MarshalJSON() ([]byte, error) {
+	if err := s.validateUnverifiedCodes(); err != nil {
+		return nil, err
+	}
 	if s.OCI != nil && s.Condition != nil {
 		return nil, fmt.Errorf("condition is only supported by native run steps")
 	}
@@ -32,6 +35,9 @@ func (s CIStep) MarshalJSON() ([]byte, error) {
 }
 
 func (s CIStep) MarshalYAML() (any, error) {
+	if err := s.validateUnverifiedCodes(); err != nil {
+		return nil, err
+	}
 	if s.OCI != nil && s.Condition != nil {
 		return nil, fmt.Errorf("condition is only supported by native run steps")
 	}

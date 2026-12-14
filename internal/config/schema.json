@@ -1877,6 +1877,7 @@
                       "run": { "type": "string" },
                       "condition": { "type": "object", "additionalProperties": false, "required": ["run", "timeout"], "properties": { "run": { "type": "string", "minLength": 1 }, "timeout": { "type": "string", "minLength": 1 } } },
                       "reuse": {"type": "object", "additionalProperties": false, "required": ["inputs", "tools", "max_age"], "properties": {"scope": {"type": "string", "enum": ["checkout", "repository"], "description": "Explicit path-independent same-repository worktree sharing; default checkout"}, "inputs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "tools": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "environment": {"type": "array", "items": {"type": "string"}}, "outputs": {"type": "array", "items": {"type": "string", "minLength": 1}}, "unless_environment": {"type": "array", "items": {"type": "string", "minLength": 1}}, "max_age": {"type": "string", "minLength": 1}, "probes": {"type": "array", "items": {"type": "string", "minLength": 1}}}},
+                      "unverified_exit_codes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 123 }, "description": "Native exits that leave verification incomplete. The gate still fails." },
                       "child_ci": { "type": "string", "enum": ["independent-root"], "description": "Opt in this native step to supervised independent-root child CI" },
                       "depends_on": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" } },
                       "workdir": { "type": "string" },
@@ -1905,7 +1906,7 @@
                       { "required": ["run"], "not": { "required": ["oci"] } },
                       { "required": ["oci", "timeout"], "not": { "anyOf": [{ "required": ["run"] }, { "required": ["workdir"] }, { "required": ["environment"] }, { "required": ["child_ci"] }, { "required": ["condition"] }] } }
                     ],
-                    "not": { "anyOf": [{ "required": ["condition", "child_ci"] }, { "required": ["host_slot", "oci"] }] }
+                    "not": { "anyOf": [{ "required": ["condition", "child_ci"] }, { "required": ["host_slot", "oci"] }, { "required": ["unverified_exit_codes", "child_ci"] }, { "required": ["unverified_exit_codes", "oci"] }] }
                   }
                 }
               }

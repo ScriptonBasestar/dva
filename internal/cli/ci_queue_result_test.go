@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/output"
 )
@@ -34,7 +32,7 @@ func TestQueueResultDocument(t *testing.T) {
 	if err = os.WriteFile(rec.Receipt, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := &cobra.Command{Use: "show"}
+	cmd := queueResultCommand()
 	cmd.Flags().Bool("with-binding", false, "")
 	read := func(show bool) map[string]any {
 		t.Helper()
@@ -61,6 +59,26 @@ func TestQueueResultDocument(t *testing.T) {
 	got := read(false)
 	if len(got) != 6 || got["version"] != 1.0 || got["request_id"] != rec.ID || got["binding"] != binding || binding == nil || got["outcome"] != "succeeded" || got["attempt_id"] != run || got["attempt"] != 1.0 {
 		t.Fatalf("result: %v", got)
+	}
+	rec.State = cirun.RequestFail
+	writeStoreRecord(t, store.Dir, rec)
+	failure := cirun.Report{ID: run, Profile: rec.Profile, Status: "failed", Request: &cirun.RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Attempt: 1},
+		Steps: []cirun.StepReport{{Status: "failed", UnverifiedExitCode: 3}, {Status: "failed"}, {Status: "timed_out"}}}
+	data, err = json.Marshal(failure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(rec.Receipt, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(false); len(got) != 6 || got["outcome"] != "failed" {
+		t.Fatalf("default: %v", got)
+	}
+	if err = cmd.Flags().Set("diagnostics", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(false); len(got) != 8 || got["version"] != 2.0 || got["outcome"] != "failed" || got["unverified_steps"] != 1.0 || got["other_failed_steps"] != 2.0 {
+		t.Fatalf("diagnostics: %v", got)
 	}
 	rec.State = cirun.RequestPending
 	writeStoreRecord(t, store.Dir, rec)

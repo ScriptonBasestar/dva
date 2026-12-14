@@ -105,17 +105,18 @@ func (p CIProfile) FailFastEnabled() bool {
 
 // CIStep is one named CI gate.
 type CIStep struct {
-	Condition   *CICondition      `yaml:"condition,omitempty" json:"condition,omitempty"`
-	Reuse       *CIReuse          `yaml:"reuse,omitempty" json:"reuse,omitempty"`
-	ChildCI     string            `yaml:"child_ci,omitempty" json:"child_ci,omitempty"`
-	Name        string            `yaml:"name" json:"name"`
-	Run         string            `yaml:"run" json:"run"`
-	DependsOn   []string          `yaml:"depends_on" json:"depends_on"`
-	Workdir     string            `yaml:"workdir" json:"workdir"`
-	Environment map[string]string `yaml:"environment" json:"environment"`
-	Timeout     string            `yaml:"timeout" json:"timeout"`
-	HostSlot    bool              `yaml:"host_slot,omitempty" json:"host_slot,omitempty"`
-	OCI         *CIOCI            `yaml:"oci,omitempty" json:"oci,omitempty"`
+	UnverifiedExitCodes []int             `yaml:"unverified_exit_codes,omitempty" json:"unverified_exit_codes,omitempty"`
+	Condition           *CICondition      `yaml:"condition,omitempty" json:"condition,omitempty"`
+	Reuse               *CIReuse          `yaml:"reuse,omitempty" json:"reuse,omitempty"`
+	ChildCI             string            `yaml:"child_ci,omitempty" json:"child_ci,omitempty"`
+	Name                string            `yaml:"name" json:"name"`
+	Run                 string            `yaml:"run" json:"run"`
+	DependsOn           []string          `yaml:"depends_on" json:"depends_on"`
+	Workdir             string            `yaml:"workdir" json:"workdir"`
+	Environment         map[string]string `yaml:"environment" json:"environment"`
+	Timeout             string            `yaml:"timeout" json:"timeout"`
+	HostSlot            bool              `yaml:"host_slot,omitempty" json:"host_slot,omitempty"`
+	OCI                 *CIOCI            `yaml:"oci,omitempty" json:"oci,omitempty"`
 }
 
 // undefinedCIProfileError names the declared profiles so a caller can pick one,
@@ -305,6 +306,9 @@ func validateCIProfile(name string, profile CIProfile) error {
 		}
 		if step.OCI == nil && strings.TrimSpace(step.Run) == "" {
 			return fmt.Errorf("ci profile %q step %q: run must not be empty", name, step.Name)
+		}
+		if err := step.validateUnverifiedCodes(); err != nil {
+			return fmt.Errorf("ci profile %q step %q: %w", name, step.Name, err)
 		}
 		if step.ChildCI != "" && step.ChildCI != CIChildIndependentRoot {
 			return fmt.Errorf("ci profile %q step %q: child_ci must be independent-root", name, step.Name)

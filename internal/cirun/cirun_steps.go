@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -243,6 +244,9 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 		running--
 		complete++
 		reports[r.i] = r.r
+		if r.r.UnverifiedExitCode != 0 {
+			_, _ = fmt.Fprintf(out, "ci step %s verification=unverified exit_code=%d\n", r.r.Name, r.r.UnverifiedExitCode)
+		}
 		_, _ = fmt.Fprintf(out, "ci completed step=%s status=%s elapsed=%s completed=%d/%d\n", r.r.Name, r.r.Status, r.r.Duration.Round(time.Millisecond), complete, n)
 		if err := checkpoint(reports); err != nil {
 			stepErr = errors.Join(stepErr, fmt.Errorf("checkpoint completed step %q: %w", p.Steps[r.i].Name, err))
@@ -436,6 +440,9 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 	select {
 	case err := <-waited:
 		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() > 0 && exit.ExitCode() < 124 && stepCtx.Err() == nil && childScope == nil {
+			if slices.Contains(step.UnverifiedExitCodes, exit.ExitCode()) {
+				r.UnverifiedExitCode = exit.ExitCode()
+			}
 			err = checkExit{err}
 		}
 		if childScope != nil {

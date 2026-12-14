@@ -45,20 +45,38 @@ func (s RequestStore) GetBound(id string) (QueueRequestRecord, string, error) {
 	return r, binding, err
 }
 
+// QueueDiagnostics counts step outcomes without exposing project names or output.
+// Counts describe the receipt; they never replace its terminal outcome.
+type QueueDiagnostics struct {
+	QueueResult
+	UnverifiedSteps  int `json:"unverified_steps"`
+	OtherFailedSteps int `json:"other_failed_steps"`
+}
+
 // Result checks a single request without scanning the receipt directory.
 func (s RequestStore) Result(id string) (QueueResult, error) {
-	var result QueueResult
+	detail, err := s.ResultDiagnostics(id)
+	result := detail.QueueResult
+	if err == nil {
+		result.Version = 1
+	}
+	return result, err
+}
+
+// ResultDiagnostics returns version 2 from the same locked receipt snapshot.
+func (s RequestStore) ResultDiagnostics(id string) (QueueDiagnostics, error) {
+	var result QueueDiagnostics
 	var binding string
 	_, err := s.bound(id, &binding, &result)
 	if err != nil {
-		return QueueResult{}, err
+		return QueueDiagnostics{}, err
 	}
 	return result, nil
 }
 
 // Hold the shared store lock through receipt validation. Updates and retention
 // take the exclusive lock, so the request cannot change during the comparison.
-func (s RequestStore) bound(id string, binding *string, result *QueueResult) (QueueRequestRecord, error) {
+func (s RequestStore) bound(id string, binding *string, result *QueueDiagnostics) (QueueRequestRecord, error) {
 	if !ValidRequestID(id) {
 		return QueueRequestRecord{}, ErrUnknownRequest
 	}
@@ -83,7 +101,14 @@ func (s RequestStore) bound(id string, binding *string, result *QueueResult) (Qu
 	if err != nil || !matchesResult(rec, report) {
 		return QueueRequestRecord{}, ErrResultUnavailable
 	}
-	*result = QueueResult{Version: 1, RequestID: id, Binding: *binding, Outcome: report.Status, Attempt: rec.Attempts, AttemptID: report.ID}
+	result.QueueResult = QueueResult{Version: 2, RequestID: id, Binding: *binding, Outcome: report.Status, Attempt: rec.Attempts, AttemptID: report.ID}
+	for _, step := range report.Steps {
+		if step.Status == "failed" && !step.LaunchFailed && step.OCI == nil && step.UnverifiedExitCode > 0 && step.UnverifiedExitCode < 124 {
+			result.UnverifiedSteps++
+		} else if step.Status == "failed" || step.Status == "timed_out" {
+			result.OtherFailedSteps++
+		}
+	}
 	return rec, nil
 }
 
