@@ -287,7 +287,7 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 	mode := s.ModeAt(now)
 	d := GateDecision{Mode: mode}
 	if heavy && mode == modeFocus {
-		d.Reason = "heavy work is held in the focus window"
+		d.Reason = focusHoldReason
 		return d
 	}
 	if heavy {

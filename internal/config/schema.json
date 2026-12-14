@@ -1852,6 +1852,7 @@
                 "external_git_inputs": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["path", "base"], "properties": { "path": { "type": "string", "minLength": 1 }, "base": { "type": "string", "minLength": 1 } } } },
                 "queue_base_required": { "type": "boolean", "description": "Require an explicit comparison commit on asynchronous CI requests" },
                 "queue_supersede_pending": { "type": "boolean", "description": "Allow a newer implicit branch head to cancel unclaimed, unshared pending ancestors of this profile (default false)" },
+                "queue_expire_after": { "type": "string", "minLength": 1, "description": "Opt-in pending feedback request expiry duration, at most 720h" },
                 "timeout": { "type": "string", "description": "Positive Go duration for the whole profile" },
                 "warn_after": { "type": "string", "description": "Positive Go duration after which the profile warns" },
                 "fail_fast": {

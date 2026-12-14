@@ -456,13 +456,20 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		ConfigPath: configRel, KeyConfigPath: keyConfigRel, EnvFiles: envFiles,
 		Estimate: RequestEstimate{Class: profile.Admission.Class, WaitTimeout: profile.Admission.WaitTimeout, Timeout: profile.Timeout, Cores: profile.Admission.DeclaredCores()},
 	}
-	if profile.QueueSupersedePending != nil && *profile.QueueSupersedePending && in.CheckDirty &&
+	wantsExpiry := profile.QueueExpireAfter != nil && profile.Purpose == "feedback"
+	wantsSupersede := profile.QueueSupersedePending != nil && *profile.QueueSupersedePending
+	if (wantsSupersede || wantsExpiry) && in.CheckDirty &&
 		in.Head == "" && !in.Rerun && !rec.Fresh {
 		branch, err := requestGitOutput(ctx, loc.top, "symbolic-ref", "--quiet", "HEAD")
 		if err == nil && strings.HasPrefix(branch, "refs/heads/") {
 			ref := strings.TrimSpace(branch)
 			if tip, err := requestGitOutput(ctx, loc.top, "rev-parse", "--verify", ref); err == nil && strings.TrimSpace(tip) == rec.Head {
-				rec.SupersedeBranch = ref
+				if wantsSupersede {
+					rec.SupersedeBranch = ref
+				}
+				if wantsExpiry {
+					rec.QueueExpireAfter = *profile.QueueExpireAfter
+				}
 			}
 		}
 	}

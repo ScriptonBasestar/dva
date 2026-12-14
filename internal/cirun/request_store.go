@@ -64,10 +64,11 @@ type QueueRequestRecord struct {
 	Version int    `json:"version"`
 	ID      string `json:"request_id"`
 	// Key is the RequestKey digest identical requests share.
-	Key        string `json:"key"`
-	Profile    string `json:"profile"`
-	Subproject string `json:"subproject,omitempty"`
-	Fresh      bool   `json:"fresh"`
+	Key              string `json:"key"`
+	Profile          string `json:"profile"`
+	Subproject       string `json:"subproject,omitempty"`
+	Fresh            bool   `json:"fresh"`
+	QueueExpireAfter string `json:"queue_expire_after,omitempty"`
 	// Root is the directory of the discovered config file, symlink-resolved.
 	Root string `json:"root"`
 	// Top is the symlink-resolved worktree top.

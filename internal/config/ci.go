@@ -57,6 +57,7 @@ type CIProfile struct {
 	Fresh                 bool                 `yaml:"fresh,omitempty" json:"fresh,omitempty"`
 	QueueBaseRequired     bool                 `yaml:"queue_base_required,omitempty" json:"queue_base_required,omitempty"`
 	QueueSupersedePending *bool                `yaml:"queue_supersede_pending,omitempty" json:"queue_supersede_pending,omitempty"`
+	QueueExpireAfter      *string              `yaml:"queue_expire_after,omitempty" json:"queue_expire_after,omitempty"`
 	Description           string               `yaml:"description" json:"description"`
 	Timeout               string               `yaml:"timeout" json:"timeout"`
 	WarnAfter             string               `yaml:"warn_after" json:"warn_after"`
@@ -242,6 +243,18 @@ func validateCIProfile(name string, profile CIProfile) error {
 	}
 	if profile.ToolJobs != nil && *profile.ToolJobs < 1 {
 		return fmt.Errorf("ci profile %q: tool_jobs must be a positive integer", name)
+	}
+	if profile.QueueExpireAfter != nil {
+		duration, err := parsePositiveCIDuration(name, "queue_expire_after", *profile.QueueExpireAfter)
+		if err != nil {
+			return err
+		}
+		if duration > 30*24*time.Hour {
+			return fmt.Errorf("ci profile %q: queue_expire_after must not exceed 720h", name)
+		}
+		if profile.Purpose != "feedback" || profile.Fresh {
+			return fmt.Errorf("ci profile %q: queue_expire_after requires purpose feedback and fresh false", name)
+		}
 	}
 	profileTimeout, err := parsePositiveCIDuration(name, "timeout", profile.Timeout)
 	if err != nil {
@@ -447,6 +460,9 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	base.QueueBaseRequired = base.QueueBaseRequired || other.QueueBaseRequired
 	if other.QueueSupersedePending != nil {
 		base.QueueSupersedePending = other.QueueSupersedePending
+	}
+	if other.QueueExpireAfter != nil {
+		base.QueueExpireAfter = other.QueueExpireAfter
 	}
 	if other.Description != "" {
 		base.Description = other.Description

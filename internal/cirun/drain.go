@@ -372,6 +372,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		return d.dryRun(lost)
 	}
 	for {
+		if err := d.paths.Store.expirePending(queueNow()); err != nil {
+			return d.stop(DrainStoreError, err)
+		}
 		if ctx.Err() != nil {
 			return d.stop(DrainSignaled, context.Cause(ctx))
 		}

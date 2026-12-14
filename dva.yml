@@ -104,6 +104,8 @@ ci:
         - name: component-delivery
           run: make check-component-delivery
     dev:
+      purpose: feedback
+      queue_expire_after: 24h
       queue_supersede_pending: true
       admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
       description: Static edit-loop checks (no tests); affected runs the changed-package tests
