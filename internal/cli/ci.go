@@ -177,7 +177,7 @@ var ciCmd = &cobra.Command{
 		}
 		// The preview prints the Options Run would receive, so the dry-run test
 		// also covers the flag-to-Options wiring.
-		opts := cirun.Options{Root: c.FileDir(), ProfileName: name, Subproject: ciSubproject, Profile: profile, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh}
+		opts := cirun.Options{ConfigPath: filepath.Base(c.FilePath()), Root: c.FileDir(), ProfileName: name, Subproject: ciSubproject, Profile: profile, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh}
 		opts.WorkerEnvironment = map[string]bool{}
 		for _, key := range []string{"CARGO_BUILD_JOBS", "RUST_TEST_THREADS"} {
 			_, opts.WorkerEnvironment[key] = owned.env.Vars[key]

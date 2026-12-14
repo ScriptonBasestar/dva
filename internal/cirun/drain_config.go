@@ -150,7 +150,7 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 	if err := config.ApplyEnvFiles(c.EnvFile, reqDir, env).Err(); err != nil {
 		return dc, estimate, skipWith(ReasonConfigError, err)
 	}
-	dc.opts = Options{Root: c.FileDir(), ProfileName: rec.Profile, Subproject: rec.Subproject, Profile: profile, Env: env.EnvSlice(), Fresh: rec.Fresh || profile.Fresh}
+	dc.opts = Options{ConfigPath: filepath.Base(c.FilePath()), Root: c.FileDir(), ProfileName: rec.Profile, Subproject: rec.Subproject, Profile: profile, Env: env.EnvSlice(), Fresh: rec.Fresh || profile.Fresh}
 	if rec.Base != "" {
 		dc.opts.Env = setCIEnvironment(dc.opts.Env, "DVA_BASE", rec.Base)
 	}

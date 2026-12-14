@@ -47,6 +47,10 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		return report, resolveErr
 	}
 	opts.Profile = resolved
+	provenance, err := receiptProvenance(opts)
+	if err != nil {
+		return report, err
+	}
 	if len(opts.Profile.ExternalGitInputs) > 0 && (!opts.deviceManaged || opts.deviceCheck == nil) {
 		return report, errors.New("external_git_inputs requires a measurable managed direct CI run")
 	}
@@ -153,7 +157,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			if rootErr != nil {
 				return report, fmt.Errorf("acquire waiting receipt lock: %w", rootErr)
 			}
-			admissionAttempt = &Report{ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting", WaitingLock: true}}
+			admissionAttempt = &Report{Provenance: provenance, Request: opts.Request, ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting", WaitingLock: true}}
 			report = *admissionAttempt
 			if rootErr = writeReport(admissionState, report); rootErr != nil {
 				return report, fmt.Errorf("record waiting admission: %w", rootErr)
@@ -185,7 +189,10 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			}
 			waitCtx, cancelWait := context.WithTimeout(parent, wait)
 			if opts.deviceManaged || opts.QueueShare {
+				deviceStart := time.Now()
 				limitedLight, err = waitDevice(waitCtx, opts)
+				deviceWait := time.Since(deviceStart).String()
+				admissionAttempt.Admission.DeviceWaitDuration = &deviceWait
 				if err != nil {
 					cancelWait()
 					return report, err
@@ -199,6 +206,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
 			cancelWait()
 			observation.WaitingLock = true
+			observation.DeviceWaitDuration = admissionAttempt.Admission.DeviceWaitDuration
 			admissionAttempt.Admission = observation
 			report = *admissionAttempt
 			if err != nil {
@@ -318,7 +326,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if admissionAttempt != nil {
 		startedAt, observation = admissionAttempt.StartedAt, admissionAttempt.Admission
 	}
-	report = Report{ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, Admission: observation, Request: opts.Request}
+	report = Report{Provenance: provenance, ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, Admission: observation, Request: opts.Request}
 	report.ExternalDeadline = externalDeadlineReport(ctx, nil)
 	if err := os.MkdirAll(filepath.Dir(report.LogPath), 0o700); err != nil {
 		return report, err

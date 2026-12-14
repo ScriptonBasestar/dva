@@ -47,6 +47,8 @@ type Options struct {
 	// the only source of config.CISubprojectEnv for steps and records it in the
 	// receipt, so the receipt names the scope the steps actually received.
 	Subproject string
+	// ConfigPath is relative to Root and identifies the primary loaded config.
+	ConfigPath string
 	Profile    config.CIProfile
 	// Fresh bypasses declared step result caches. The profile may also require it.
 	Fresh bool
@@ -201,6 +203,7 @@ type Attestation struct {
 }
 
 type Report struct {
+	Provenance                         *ReceiptProvenance
 	Admission                          *AdmissionObservation
 	Observability                      *Observability
 	NativeStages                       *NativeStageObservation
@@ -230,6 +233,7 @@ type Report struct {
 
 func (r Report) MarshalJSON() ([]byte, error) {
 	type wire struct {
+		Provenance       *ReceiptProvenance      `json:"provenance,omitempty"`
 		Admission        *AdmissionObservation   `json:"admission,omitempty"`
 		Observability    *Observability          `json:"observability,omitempty"`
 		NativeStages     *NativeStageObservation `json:"native_stages,omitempty"`
@@ -259,11 +263,12 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		value := r.Duration.String()
 		duration = &value
 	}
-	return json.Marshal(wire{r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline, r.Queue, r.Request})
+	return json.Marshal(wire{r.Provenance, r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline, r.Queue, r.Request})
 }
 
 func (r *Report) UnmarshalJSON(data []byte) error {
 	type wire struct {
+		Provenance       *ReceiptProvenance      `json:"provenance,omitempty"`
 		Admission        *AdmissionObservation   `json:"admission,omitempty"`
 		Observability    *Observability          `json:"observability,omitempty"`
 		NativeStages     *NativeStageObservation `json:"native_stages,omitempty"`
@@ -304,7 +309,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*r = Report{Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline, Queue: in.Queue, Request: in.Request}
+	*r = Report{Provenance: in.Provenance, Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline, Queue: in.Queue, Request: in.Request}
 	return nil
 }
 

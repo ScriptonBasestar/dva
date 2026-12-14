@@ -11,15 +11,16 @@ import (
 )
 
 type AdmissionObservation struct {
-	WaitingLock       bool    `json:"waiting_lock,omitempty"`
-	Liveness          string  `json:"liveness,omitempty"`
-	Class             string  `json:"class"`
-	Priority          string  `json:"priority"`
-	PolicyFingerprint string  `json:"policy_fingerprint,omitempty"`
-	Outcome           string  `json:"outcome"`
-	WaitDuration      *string `json:"wait_duration"`
-	ExecutionDuration *string `json:"execution_duration"`
-	ClaimID           string  `json:"claim_id,omitempty"`
+	WaitingLock        bool    `json:"waiting_lock,omitempty"`
+	Liveness           string  `json:"liveness,omitempty"`
+	Class              string  `json:"class"`
+	Priority           string  `json:"priority"`
+	PolicyFingerprint  string  `json:"policy_fingerprint,omitempty"`
+	Outcome            string  `json:"outcome"`
+	DeviceWaitDuration *string `json:"device_wait_duration,omitempty"`
+	WaitDuration       *string `json:"wait_duration"`
+	ExecutionDuration  *string `json:"execution_duration"`
+	ClaimID            string  `json:"claim_id,omitempty"`
 }
 
 func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, digest, class, priority string, share resourceadmission.Share, label string, out io.Writer) (*resourceadmission.Lease, *AdmissionObservation, error) {
