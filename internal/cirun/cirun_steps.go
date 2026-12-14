@@ -270,7 +270,7 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 		if ctx.Err() != nil {
 			return reports, errors.Join(stepErr, ctx.Err())
 		}
-		return reports, errors.Join(stepErr, errors.New("ci step failed"))
+		return reports, errors.Join(stepErr, errCIStepFailed)
 	}
 	return reports, nil
 }
@@ -435,6 +435,9 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 	go func() { waited <- cmd.Wait() }()
 	select {
 	case err := <-waited:
+		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() > 0 && exit.ExitCode() < 124 && stepCtx.Err() == nil && childScope == nil {
+			err = checkExit{err}
+		}
 		if childScope != nil {
 			err = errors.Join(err, childScope.drain(stepCtx, lockState, err != nil || stepCtx.Err() != nil, signalWork))
 		}

@@ -128,7 +128,7 @@ func TestRetryQueueOrderPersistsAcrossStoreReopen(t *testing.T) {
 	if err := json.Unmarshal(updatedBytes, &legacyReader); err != nil || legacyReader.ID != a.ID {
 		t.Fatalf("legacy JSON decoding = %+v, %v", legacyReader, err)
 	}
-	ordered := drainCandidates(records)
+	ordered := orderPending(records, time.Time{})
 	if ordered[0].ID != b.ID || ordered[1].ID != a.ID {
 		t.Fatalf("retry queue order = %+v", ordered)
 	}

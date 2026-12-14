@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -369,7 +368,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		return d.stop(DrainStoreError, err)
 	}
 	if !apply {
-		return d.dryRun(lost)
+		return d.dryRun(lost, now)
 	}
 	for {
 		if err := d.paths.Store.expirePending(queueNow()); err != nil {
@@ -382,15 +381,12 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if gate := hostGate(d.sched, queueNow(), d.host); !gate.Start {
 			return d.stop(DrainLoadHigh, errors.New(gate.Reason))
 		}
-		records, err := d.paths.Store.List(false)
+		records, err := d.paths.Store.List(true)
 		if err != nil {
 			return d.stop(DrainStoreError, err)
 		}
 		ran, waiting := false, 0
-		for _, rec := range drainCandidates(records) {
-			if rec.State != RequestPending {
-				continue
-			}
+		for _, rec := range orderPending(records, now.Add(-d.sched.RetentionPeriod())) {
 			if d.excluded[rec.ID] {
 				waiting++
 				continue
@@ -419,8 +415,8 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 
 // dryRun shows what a drain would decide from the records alone: nothing is
 // written, no work tree is made and no lease or flight lock is taken.
-func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
-	records, err := d.paths.Store.List(false)
+func (d *drainer) dryRun(lost []QueueRequestRecord, started time.Time) DrainDocument {
+	records, err := d.paths.Store.List(true)
 	if err != nil {
 		return d.stop(DrainStoreError, err)
 	}
@@ -435,10 +431,7 @@ func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
 			records[i] = r
 		}
 	}
-	for _, rec := range drainCandidates(records) {
-		if rec.State != RequestPending {
-			continue
-		}
+	for _, rec := range orderPending(records, started.Add(-d.sched.RetentionPeriod())) {
 		est := estimateOf(rec)
 		c := DrainCandidate{RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt, RetryQueuedAt: rec.RetryQueuedAt}
 		c.Decision = d.recordDecision(rec, est, now, host)
@@ -457,29 +450,6 @@ func (d *drainer) dryRun(lost []QueueRequestRecord) DrainDocument {
 	default:
 		return d.stop(DrainDeferred, nil)
 	}
-}
-
-// drainCandidates orders the pending queue independently of the inventory
-// order exposed by RequestStore.List.
-func drainCandidates(records []QueueRequestRecord) []QueueRequestRecord {
-	sort.SliceStable(records, func(i, j int) bool {
-		a, b := records[i], records[j]
-		at, bt := a.RetryQueuedAt, b.RetryQueuedAt
-		if at.IsZero() {
-			at = a.RequestedAt
-		}
-		if bt.IsZero() {
-			bt = b.RequestedAt
-		}
-		if !at.Equal(bt) {
-			return at.Before(bt)
-		}
-		if !a.RequestedAt.Equal(b.RequestedAt) {
-			return a.RequestedAt.Before(b.RequestedAt)
-		}
-		return a.ID < b.ID
-	})
-	return records
 }
 
 // recordDecision is the dry-run decision of one candidate. A tree the real

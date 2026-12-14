@@ -135,6 +135,10 @@ var ciCmd = &cobra.Command{
 			}
 			return replaceCIProcess(append([]string{supervisor, self}, os.Args[1:]...), environ)
 		}
+		repair := cirun.PrepareRepairReporter()
+		if repair != nil {
+			defer func() { _ = repair.Close() }()
+		}
 		waitReporter := cirun.PrepareWaitReporter()
 		defer waitReporter.Close()
 		if intake {
@@ -244,6 +248,9 @@ var ciCmd = &cobra.Command{
 				return sourceErr
 			}
 			report, runErr = cirun.RunDirect(ctx, opts, source)
+			if repair != nil && ctx.Err() == nil {
+				cirun.ReportCheckFailure(repair, report, runErr)
+			}
 		} else {
 			report, runErr = runCI(ctx, opts)
 		}
