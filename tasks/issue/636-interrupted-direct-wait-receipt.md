@@ -5,6 +5,7 @@ type: bug
 priority: P1
 origin-key: "dva:direct-wait:abandoned-receipt"
 status: todo
+ownership: local
 severity: medium
 discovered-in: "split-ci-budgets: supervised dva ci dev before installation"
 discovered-at: 2026-12-12
@@ -25,3 +26,10 @@ DVA 0.5.3 managed dev on macOS waited under memory and swap pressure. The superv
 
 - Expected: A terminated request is distinguishable from a live waiter.
 - Actual: Both the receipt and its admission outcome still said waiting.
+
+## 소유권 — 이 저장소다
+
+DVA가 장비 입장 대기 기록을 쓰고 조회 시 실행 상태를 판정한다.
+`01027cc1`부터 대기 잠금이 있는 기록은 잠금 보유 여부에 따라
+`active`와 `stale`로 구분한다. 잠금 정보가 없는 구형 기록은 `unknown`이다.
+원래 관찰한 감독 프로세스 종료 경로의 재현 여부와 이 구분을 대조해야 한다.
