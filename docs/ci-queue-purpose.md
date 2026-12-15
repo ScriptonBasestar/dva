@@ -43,6 +43,15 @@
 
 ## 요청 출처와 실행 장비
 
+작업 중 빠른 검사는 저장소가 허용하는 `dva ci dev` 또는 `dva ci commit`을
+직접 실행한다. 커밋마다 자동으로 예약하지 않는다. 비동기 예약이 필요한 필수·사용자
+지정·선택 검사는 실제 의무에 따라 `--queue-purpose`를 명시한다.
+
+새 제출 기록의 `intake_path`는 `explicit_head`(명시 커밋),
+`checkout`(현재 작업본), `wait_handoff`(동기 대기 만료 후 인계)를 구별한다.
+기록이 없는 이전 요청은 추정하지 않는다. 이 값은 출처 관찰용이며 의무·합류·취소
+자격을 판정하지 않는다. 대기 인계는 검사가 통과했다는 뜻이 아니다.
+
 `dva ci queue list --sources --json`은 보존 중인 제출과 중복을 제거한 요청 수를
 따로 집계한다. 기본은 대기·실행 중인 요청이고 `--all`은 보존 중인 종료 기록도 포함한다.
 `--repository dva`, `--runtime codex`, `--host mst`, `--task <작업 ID>`, `--profile commit`을 조합해

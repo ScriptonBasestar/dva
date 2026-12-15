@@ -25,6 +25,7 @@ type QueueSubmission struct {
 	SessionID         string    `json:"session_hash,omitempty"`
 	TaskID            string    `json:"task_id,omitempty"`
 	Trigger           string    `json:"trigger"`
+	IntakePath        string    `json:"intake_path,omitempty"`
 	Branch            string    `json:"branch,omitempty"`
 	RepositoryID      string    `json:"repository_id,omitempty"`
 	RepositoryLocalID string    `json:"repository_local_id,omitempty"`
@@ -36,6 +37,23 @@ type QueueSubmission struct {
 }
 
 const maxQueueSubmissions = 32
+
+// Intake paths describe how the CLI submitted work. They are advisory and
+// do not identify the user's reason for requesting a check.
+const (
+	IntakePathExplicitHead = "explicit_head"
+	IntakePathCheckout     = "checkout"
+	IntakePathWaitHandoff  = "wait_handoff"
+)
+
+func validIntakePath(path string) string {
+	switch path {
+	case IntakePathExplicitHead, IntakePathCheckout, IntakePathWaitHandoff:
+		return path
+	default:
+		return ""
+	}
+}
 
 func (r *QueueRequestRecord) observeSubmission(sub QueueSubmission) {
 	r.Submissions = append(r.Submissions, sub)

@@ -56,6 +56,8 @@ var requestDisqualifyingEnv = []string{config.EnvFileKey, "DVA_CI_PARENT_RUN", "
 // of a `--queue --wait` that ran out of waiting.
 type IntakeRequest struct {
 	QueueIntent
+	// IntakePath is advisory provenance, never part of the request key.
+	IntakePath string
 	// Dir is the requester's working directory; the config is discovered from
 	// it with symlinks resolved, never from DVA_FILE.
 	Dir        string
@@ -152,7 +154,9 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	if err != nil || result != nil {
 		return derefResult(result), err
 	}
-	submitted, err := store.submitObserved(rec, in.Rerun, queueSubmission(ctx, rec))
+	source := queueSubmission(ctx, rec)
+	source.IntakePath = validIntakePath(in.IntakePath)
+	submitted, err := store.submitObserved(rec, in.Rerun, source)
 	if err != nil {
 		if _, ok := errors.AsType[*RequestStoreError](err); ok {
 			return storeFailure(err), nil

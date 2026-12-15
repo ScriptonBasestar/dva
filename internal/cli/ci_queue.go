@@ -170,8 +170,13 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 	if len(args) != 0 {
 		profile = args[0]
 	}
+	path := cirun.IntakePathCheckout
+	if cmd.Flags().Changed("head") {
+		path = cirun.IntakePathExplicitHead
+	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
 		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
+		IntakePath:  path,
 		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
 		Head:        ciHead, Base: ciBase, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})
@@ -192,7 +197,8 @@ func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitE
 	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
 		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
-		Head: wait.Head, CheckDirty: true,
+		IntakePath: cirun.IntakePathWaitHandoff,
+		Head:       wait.Head, CheckDirty: true,
 	})
 	if err != nil {
 		return errors.Join(waitErr, err)

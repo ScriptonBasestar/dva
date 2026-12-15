@@ -106,6 +106,13 @@ func TestRunQueueIntakeDocumentAndExit(t *testing.T) {
 			in := (*seen)[0]
 			wd, _ := os.Getwd()
 			headSet := cmd.Flags().Changed("head")
+			wantPath := cirun.IntakePathCheckout
+			if headSet {
+				wantPath = cirun.IntakePathExplicitHead
+			}
+			if in.IntakePath != wantPath {
+				t.Fatalf("intake path = %q, want %q", in.IntakePath, wantPath)
+			}
 			if in.Profile != "full" || in.Dir != wd || in.CheckDirty == headSet || in.Rerun != ciRerun || in.Head != ciHead {
 				t.Fatalf("intake request = %+v", in)
 			}
@@ -224,7 +231,7 @@ func TestQueueHandoffQueuesTheWaitedCommit(t *testing.T) {
 	if doc["reason"] != queueWaitEnded || doc["exit_code"] != 1.0 || doc["detail"] == "" || handoff["request_id"] != testRequestID || handoff["intake"] != "recorded" {
 		t.Fatalf("handoff document %s", data)
 	}
-	want := cirun.IntakeRequest{Profile: "full", Subproject: "api", Fresh: true, Head: head, CheckDirty: true}
+	want := cirun.IntakeRequest{Profile: "full", Subproject: "api", Fresh: true, Head: head, CheckDirty: true, IntakePath: cirun.IntakePathWaitHandoff}
 	if len(*seen) != 1 {
 		t.Fatalf("intake calls %d", len(*seen))
 	}

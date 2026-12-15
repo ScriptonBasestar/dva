@@ -47,13 +47,13 @@ func TestSubmissionSourcesShareKey(t *testing.T) {
 	}
 	t.Setenv("DVA_CI_RUNTIME", "codex")
 	t.Setenv("CE_TASK_ID", "first")
-	first := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "optional"}})
+	first := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "optional"}, IntakePath: IntakePathCheckout})
 	if first.Intake != IntakeRecorded || len(first.Record.Submissions) != 1 {
 		t.Fatalf("first: %+v", first)
 	}
 	t.Setenv("DVA_CI_RUNTIME", "terminal")
 	t.Setenv("CE_TASK_ID", "second")
-	joined := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "user"}})
+	joined := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "user"}, IntakePath: IntakePathWaitHandoff})
 	if joined.Intake != IntakeLive || joined.Record.ID != first.Record.ID {
 		t.Fatalf("join: %+v", joined)
 	}
@@ -66,7 +66,7 @@ func TestSubmissionSourcesShareKey(t *testing.T) {
 	if err != nil || a.RepositoryLocalID != local || a.Branch == "" || a.Outcome != "recorded" || a.Runtime != "codex" || a.TaskID != "first" || a.QueuePurpose != "optional" || !a.At.Equal(got.RequestedAt) {
 		t.Fatalf("origin: %+v %v", a, err)
 	}
-	if b.Outcome != "joined" || b.Runtime != "terminal" || b.TaskID != "second" || b.QueuePurpose != "user" || got.QueuePurpose != "optional" {
+	if a.IntakePath != IntakePathCheckout || b.IntakePath != IntakePathWaitHandoff || b.Outcome != "joined" || b.Runtime != "terminal" || b.TaskID != "second" || b.QueuePurpose != "user" || got.QueuePurpose != "optional" {
 		t.Fatalf("join: %+v", b)
 	}
 }
