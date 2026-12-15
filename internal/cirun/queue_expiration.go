@@ -8,8 +8,8 @@ import (
 
 const focusHoldReason = "heavy work is held in the focus window"
 
-// A focus hold precedes any claim. Keep review and supersession stricter.
-func (r QueueRequestRecord) eligibleForExpiry() bool {
+// A focus hold precedes any claim. Ordinary branch review remains stricter.
+func (r QueueRequestRecord) unjoinedBeforeClaim() bool {
 	for _, attempt := range r.DrainAttempts {
 		if attempt.Reason != focusHoldReason {
 			return false
@@ -33,7 +33,7 @@ func (s RequestStore) drainSnapshot(now time.Time) ([]QueueRequestRecord, error)
 		return nil, err
 	}
 	for i, r := range records {
-		if r.QueueExpireAfter == "" || r.UID != os.Getuid() || !r.eligibleForExpiry() {
+		if r.protected() || r.QueueExpireAfter == "" || r.UID != os.Getuid() || !r.unjoinedBeforeClaim() {
 			continue
 		}
 		duration, err := time.ParseDuration(r.QueueExpireAfter)

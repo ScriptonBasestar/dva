@@ -72,7 +72,7 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 // outside the lock. A concurrent join, claim or cancellation invalidates the
 // snapshot and preserves the old request.
 func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRecord) error {
-	if next.SupersedeBranch == "" || next.UID != os.Getuid() || !next.unattempted() {
+	if !next.replacementEnabled() || next.UID != os.Getuid() || !next.unattempted() {
 		return nil
 	}
 	records, err := s.List(false)
@@ -81,8 +81,8 @@ func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRec
 	}
 	var candidates []QueueRequestRecord
 	for _, r := range records {
-		if r.SupersedeBranch == next.SupersedeBranch && r.reviewScope() == next.reviewScope() && r.unattempted() &&
-			r.LiveJoins != nil && *r.LiveJoins == 0 && r.RequestedAt.Before(next.RequestedAt) && r.Head != next.Head &&
+		if r.sameReplacementScope(next) && r.unjoinedBeforeClaim() &&
+			(r.QueueSeries != "" || len(r.DrainAttempts) == 0) && r.RequestedAt.Before(next.RequestedAt) && r.Head != next.Head &&
 			slices.Equal(r.EnvFiles, next.EnvFiles) {
 			candidates = append(candidates, r)
 		}

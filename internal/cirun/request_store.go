@@ -70,6 +70,7 @@ type QueueRequestRecord struct {
 	Subproject       string `json:"subproject,omitempty"`
 	Fresh            bool   `json:"fresh"`
 	QueueExpireAfter string `json:"queue_expire_after,omitempty"`
+	QueueIntent
 	// Root is the directory of the discovered config file, symlink-resolved.
 	Root string `json:"root"`
 	// Top is the symlink-resolved worktree top.

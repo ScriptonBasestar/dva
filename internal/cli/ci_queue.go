@@ -23,12 +23,13 @@ import (
 // `--queue --wait` that runs out of waiting hands its request to the queue.
 
 var (
-	ciHead              string
-	ciBase              string
-	ciRerun             bool
-	ciQueueAll          bool
-	ciQueueReview       bool
-	ciQueueCancelReason string
+	ciQueuePurpose, ciQueueSeries string
+	ciHead                        string
+	ciBase                        string
+	ciRerun                       bool
+	ciQueueAll                    bool
+	ciQueueReview                 bool
+	ciQueueCancelReason           string
 )
 
 // Test seams: the store directory and the intake itself.
@@ -59,6 +60,7 @@ func (e *requestExit) Unwrap() error { return e.cause }
 // requestFields is what an intake reports about one request: the request ID
 // and receipt only when a record exists, the input paths of ignored_input.
 type requestFields struct {
+	cirun.QueueIntent
 	RequestID string   `json:"request_id,omitempty"`
 	Intake    string   `json:"intake,omitempty"`
 	State     string   `json:"state"`
@@ -83,6 +85,7 @@ type handoffDocument struct {
 func requestFieldsFor(r cirun.IntakeResult) requestFields {
 	f := requestFields{Intake: r.Intake, State: r.State, Reason: r.Reason, Paths: r.Paths, Detail: r.Detail}
 	if r.Record != nil {
+		f.QueueIntent = r.Record.QueueIntent
 		f.RequestID, f.Receipt = r.Record.ID, r.Record.Receipt
 	}
 	return f
@@ -169,7 +172,8 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
 		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
-		Head: ciHead, Base: ciBase, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
+		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
+		Head:        ciHead, Base: ciBase, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})
 	if err != nil {
 		return err
@@ -205,6 +209,7 @@ func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitE
 
 // queueListEntry is one request in `dva ci queue list`.
 type queueListEntry struct {
+	cirun.QueueIntent
 	Review           *cirun.QueueReview `json:"review,omitempty"`
 	RequestID        string             `json:"request_id"`
 	State            string             `json:"state"`
@@ -250,7 +255,8 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 					wait = &ms
 				}
 				doc.Requests = append(doc.Requests, queueListEntry{
-					LiveJoins: r.LiveJoins, FirstClaimWaitMS: wait,
+					QueueIntent: r.QueueIntent,
+					LiveJoins:   r.LiveJoins, FirstClaimWaitMS: wait,
 					RequestID: r.ID, State: r.State, Profile: r.Profile, Subproject: r.Subproject,
 					Head: r.Head, Top: r.Top, RelPath: r.RelPath, RequestedAt: r.RequestedAt,
 					Attempts: r.Attempts, Reason: r.Reason, LastDrainReason: r.LastDrainReason(),

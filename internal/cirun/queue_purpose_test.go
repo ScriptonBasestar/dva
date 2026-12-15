@@ -1,0 +1,95 @@
+//go:build darwin || linux || freebsd || netbsd || openbsd
+
+package cirun
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestQueuePurpose(t *testing.T) {
+	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: feedback\n      queue_supersede_pending: true\n      queue_expire_after: 1h\n", 1)
+	for _, purpose := range []string{"required", "user"} {
+		t.Run(purpose, func(t *testing.T) {
+			f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
+			got := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: purpose}, CheckDirty: true})
+			if got.Record == nil || got.Record.QueuePurpose != purpose || got.Record.SupersedeBranch != "" || got.Record.QueueExpireAfter != "" {
+				t.Fatalf("protected request: %+v", got)
+			}
+		})
+	}
+	for _, mode := range []string{"replace", "focus", "held", "different", "joined", "pinned", "dirty"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
+			in := IntakeRequest{Head: headOf(t, f.root), QueueIntent: QueueIntent{QueuePurpose: "optional", QueueSeries: "web.1"}}
+			if mode == "pinned" {
+				in.QueueSeries = ""
+			}
+			old := f.submit(t, in)
+			if old.Intake != IntakeRecorded {
+				t.Fatalf("initial: %+v", old)
+			}
+			if mode == "focus" || mode == "held" {
+				reason := "held"
+				if mode == "focus" {
+					reason = focusHoldReason
+				}
+				if err := f.store.noteAttempt(old.Record.ID, reason, drainNote{}, old.Record.RequestedAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "joined" {
+				joined := f.submit(t, IntakeRequest{Head: in.Head, QueueIntent: QueueIntent{QueuePurpose: "required"}})
+				if joined.Intake != IntakeLive {
+					t.Fatalf("join: %+v", joined)
+				}
+			}
+			other := filepath.Join(t.TempDir(), "linked")
+			if err := runGit(f.root, "worktree", "add", "--detach", other, "HEAD"); err != nil {
+				t.Fatal(err)
+			}
+			writeTreeFile(t, filepath.Join(other, "src/input"), "two\n")
+			commitIntakeFixture(t, other, "second")
+			in.Dir, in.Head, in.QueueSeries = other, headOf(t, other), "web.1"
+			if mode == "different" {
+				in.QueueSeries = "web.2"
+			}
+			if mode == "dirty" {
+				writeTreeFile(t, filepath.Join(other, "src/input"), "three\n")
+			}
+			next := f.submit(t, in)
+			if mode == "dirty" {
+				if next.Reason != ReasonDirtyWorktree {
+					t.Fatalf("dirty: %+v", next)
+				}
+			} else if next.Intake != IntakeRecorded || next.Detail != "" {
+				t.Fatalf("next: %+v", next)
+			}
+			got, err := f.store.Get(old.Record.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "replace" || mode == "focus" {
+				if got.State != RequestCancelled || got.Reason != "superseded" {
+					t.Fatalf("not replaced: %+v", got)
+				}
+			} else if got.State != RequestPending {
+				t.Fatalf("not protected: %+v", got)
+			}
+		})
+	}
+}
+
+func TestInvalidQueueSeries(t *testing.T) {
+	q := QueueIntent{QueuePurpose: "optional", QueueSeries: "web"}
+	if q.validate(false, false, false, true) == nil || q.validate(true, true, false, true) == nil ||
+		q.validate(true, false, true, true) == nil || q.validate(true, false, false, false) == nil {
+		t.Fatal("unsafe series accepted")
+	}
+	for _, bad := range []QueueIntent{{QueuePurpose: "typo"}, {QueuePurpose: "required", QueueSeries: "web"}, {QueuePurpose: "optional", QueueSeries: "../bad"}} {
+		if bad.validate(true, false, false, true) == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}

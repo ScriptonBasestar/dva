@@ -17,9 +17,11 @@ import (
 // alone.
 func queueFlags(t *testing.T, args ...string) *cobra.Command {
 	t.Helper()
+	oldPurpose, oldSeries := ciQueuePurpose, ciQueueSeries
 	oldQueue, oldWait, oldSchedule, oldHead, oldBase, oldRerun := ciQueue, ciWait, ciSchedule, ciHead, ciBase, ciRerun
 	oldLookup, oldDry, oldPlan, oldStatic, oldProject := ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject
 	t.Cleanup(func() {
+		ciQueuePurpose, ciQueueSeries = oldPurpose, oldSeries
 		ciQueue, ciWait, ciSchedule, ciHead, ciBase, ciRerun = oldQueue, oldWait, oldSchedule, oldHead, oldBase, oldRerun
 		ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject = oldLookup, oldDry, oldPlan, oldStatic, oldProject
 	})
@@ -29,6 +31,8 @@ func queueFlags(t *testing.T, args ...string) *cobra.Command {
 	cmd.Flags().BoolVar(&ciQueue, "queue", false, "")
 	cmd.Flags().DurationVar(&ciWait, "wait", 0, "")
 	cmd.Flags().StringVar(&ciSchedule, "schedule", "", "")
+	cmd.Flags().StringVar(&ciQueuePurpose, "queue-purpose", "", "")
+	cmd.Flags().StringVar(&ciQueueSeries, "queue-series", "", "")
 	cmd.Flags().StringVar(&ciHead, "head", "", "")
 	cmd.Flags().StringVar(&ciBase, "base", "", "")
 	cmd.Flags().BoolVar(&ciRerun, "rerun", false, "")
@@ -49,6 +53,11 @@ func TestCheckQueueFlags(t *testing.T) {
 		want string // empty: accepted
 	}{
 		{nil, ""},
+		{[]string{"--queue-purpose", "user"}, "--queue-purpose applies only"},
+		{[]string{"--queue", "--queue-purpose", ""}, "--queue-purpose requires"},
+		{[]string{"--queue", "--queue-series", ""}, "--queue-series requires"},
+		{[]string{"--queue", "--wait", "1m", "--queue-series", "sample"}, "--wait cannot"},
+		{[]string{"--queue", "--queue-purpose", "required"}, ""},
 		{[]string{"--queue", "--wait", "30m"}, ""},
 		{[]string{"--queue", "--wait", "30m", "--schedule", "/etc/s.json"}, ""},
 		// The asynchronous intake (dva TASK-637).

@@ -55,6 +55,7 @@ var requestDisqualifyingEnv = []string{config.EnvFileKey, "DVA_CI_PARENT_RUN", "
 // IntakeRequest is one `dva ci [profile] --queue` submission, or the handoff
 // of a `--queue --wait` that ran out of waiting.
 type IntakeRequest struct {
+	QueueIntent
 	// Dir is the requester's working directory; the config is discovered from
 	// it with symlinks resolved, never from DVA_FILE.
 	Dir        string
@@ -138,13 +139,13 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 			return rejected(ReasonInvalidRequest, err), nil
 		}
 	}
-	if in.CheckDirty {
+	if in.CheckDirty || in.QueueSeries != "" {
 		dirty, err := worktreeDiffers(ctx, loc.top, loc.head)
 		if err != nil {
 			return IntakeResult{}, err
 		}
 		if dirty {
-			return rejected(ReasonDirtyWorktree, fmt.Errorf("tracked files in %s differ from %s; commit them or name a commit with --head", loc.top, loc.head)), nil
+			return rejected(ReasonDirtyWorktree, fmt.Errorf("tracked files in %s differ from %s; commit them or name a commit with --head without a series", loc.top, loc.head)), nil
 		}
 	}
 	rec, result, err := inspectRequestInputs(ctx, loc, configFile, in)
@@ -159,7 +160,7 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		return IntakeResult{}, err
 	}
 	out := intakeResult(submitted)
-	if submitted.Outcome == submitRecorded && submitted.Record.SupersedeBranch != "" {
+	if submitted.Outcome == submitRecorded && submitted.Record.replacementEnabled() {
 		// The new request is durable. Never report it as rejected on cleanup failure.
 		if err := store.supersedePending(ctx, submitted.Record); err != nil {
 			out.Detail = "request recorded; pending review incomplete: " + err.Error()
@@ -458,7 +459,11 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	}
 	wantsExpiry := profile.QueueExpireAfter != nil && profile.Purpose == "feedback"
 	wantsSupersede := profile.QueueSupersedePending != nil && *profile.QueueSupersedePending
-	if (wantsSupersede || wantsExpiry) && in.CheckDirty &&
+	if err := in.QueueIntent.validate(in.Head != "", in.Rerun, rec.Fresh, wantsSupersede && profile.Purpose == "feedback"); err != nil {
+		return fail(rejected(ReasonInvalidRequest, err))
+	}
+	rec.QueueIntent = in.QueueIntent
+	if !in.protected() && (wantsSupersede || wantsExpiry) && in.CheckDirty &&
 		in.Head == "" && !in.Rerun && !rec.Fresh {
 		branch, err := requestGitOutput(ctx, loc.top, "symbolic-ref", "--quiet", "HEAD")
 		if err == nil && strings.HasPrefix(branch, "refs/heads/") {

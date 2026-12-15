@@ -312,6 +312,8 @@ func init() {
 	ciCmd.Flags().BoolVar(&ciQueue, "queue", false, "Queue the run: alone, record an asynchronous request of the committed head and exit; with --wait, wait for the window gate, the root and an identical run instead of failing busy. Requires a profile with admission")
 	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m; when it ends first the request is queued asynchronously")
 	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue --wait, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
+	ciCmd.Flags().StringVar(&ciQueuePurpose, "queue-purpose", "", "Asynchronous queue intent: required, user, or optional. Required and user disable automatic expiry and replacement")
+	ciCmd.Flags().StringVar(&ciQueueSeries, "queue-series", "", "Explicit optional feedback series across worktrees; requires --head and profile opt-in")
 	ciCmd.Flags().StringVar(&ciHead, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")
 	ciCmd.Flags().StringVar(&ciBase, "base", "", "With --queue (no --wait), the full object name of the comparison commit")
 	ciCmd.Flags().BoolVar(&ciRerun, "rerun", false, "With --queue (no --wait), queue once more when the last identical request did not pass")
@@ -380,7 +382,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		return errors.New("--queue=false is not supported")
 	}
 	if !ciQueue {
-		for _, name := range []string{"wait", "schedule", "head", "base", "rerun"} {
+		for _, name := range []string{"wait", "schedule", "head", "base", "rerun", "queue-purpose", "queue-series"} {
 			if changed(name) {
 				return fmt.Errorf("--%s applies only with --queue", name)
 			}
@@ -396,6 +398,12 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		if changed("schedule") {
 			return errors.New("--schedule applies only with --queue --wait")
 		}
+		if changed("queue-purpose") && ciQueuePurpose == "" {
+			return errors.New("--queue-purpose requires a value")
+		}
+		if changed("queue-series") && ciQueueSeries == "" {
+			return errors.New("--queue-series requires a value")
+		}
 		if changed("head") && ciHead == "" {
 			return errors.New("--head requires a commit")
 		}
@@ -404,7 +412,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		}
 		return nil
 	}
-	for _, name := range []string{"head", "base", "rerun"} {
+	for _, name := range []string{"head", "base", "rerun", "queue-purpose", "queue-series"} {
 		if changed(name) {
 			return fmt.Errorf("--wait cannot be combined with --%s: --queue --wait runs the working copy", name)
 		}
