@@ -1,9 +1,11 @@
 package cirun
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestReceiptDeltaScopeAndLiveness(t *testing.T) {
@@ -44,5 +46,39 @@ func TestReceiptDeltaScopeAndLiveness(t *testing.T) {
 	}
 	if _, err := StatusForRoots(state, []string{"."}, nil); err == nil {
 		t.Fatal("relative root accepted")
+	}
+}
+
+func TestStatusBatchScopeAndErrors(t *testing.T) {
+	t.Parallel()
+	state, root, other := t.TempDir(), t.TempDir(), t.TempDir()
+	const total = 2*statusBatchSize + 1
+	for i := range total {
+		r := Report{ID: fmt.Sprintf("%03d", i), Root: other, Status: "succeeded", StartedAt: time.Unix(int64(i), 0)}
+		if i%statusBatchSize == 0 {
+			r.Request = &RequestObservation{ID: "queued", Root: root}
+		}
+		if err := writeReport(state, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := StatusForRoots(state, []string{root}, map[string]string{})
+	if err != nil || len(first.Reports) != 3 || len(first.Versions) != total {
+		t.Fatalf("reports=%d versions=%d err=%v", len(first.Reports), len(first.Versions), err)
+	}
+	for i, r := range first.Reports {
+		if r.ID != fmt.Sprintf("%03d", (2-i)*statusBatchSize) {
+			t.Fatalf("unexpected order at %d: %s", i, r.ID)
+		}
+	}
+	delta, err := StatusForRoots(state, []string{root}, first.Versions)
+	if err != nil || len(delta.Reports)+len(delta.Removed)+len(delta.Versions) != 0 {
+		t.Fatalf("unexpected delta: %+v, %v", delta, err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "zzz.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := StatusForRoots(state, []string{root}, nil); err == nil || len(result.Reports) != 0 {
+		t.Fatal("corrupt receipt must fail the entire read")
 	}
 }

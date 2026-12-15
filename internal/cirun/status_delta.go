@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 type StatusResult struct {
@@ -65,56 +68,63 @@ func StatusForRoots(dir string, roots []string, known map[string]string) (Status
 	sort.Strings(keys)
 	prefix := sha256.Sum256([]byte("status-v1\x00" + state + "\x00" + strings.Join(keys, "\x00")))
 	matches := map[string]bool{}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
+	// Bound decoded reports in memory even when almost all receipts belong
+	// to other worktrees. Keep lock probes, delta bookkeeping and errors in
+	// directory order, independent of worker completion order.
+	for chunk := range slices.Chunk(entries, statusBatchSize) {
+		batch := make([]statusReceipt, 0, len(chunk))
+		for _, entry := range chunk {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			var version string
+			if known != nil && entry.Type().IsRegular() {
+				info, err := entry.Info()
+				if err != nil {
+					return StatusResult{}, err
+				}
+				version = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%x:%s:%d:%d", prefix, entry.Name(), info.Size(), info.ModTime().UnixNano())))
+				if missing[version] {
+					delete(missing, version)
+					continue
+				}
+			}
+			batch = append(batch, statusReceipt{path: filepath.Join(state, entry.Name()), version: version})
 		}
-		var version string
-		if known != nil && entry.Type().IsRegular() {
-			info, err := entry.Info()
+		readStatusBatch(batch)
+		for i := range batch {
+			item := &batch[i]
+			if item.err != nil {
+				return StatusResult{}, item.err
+			}
+			r, version := *item.report, item.version
+			item.report = nil
+			root := r.Root
+			if r.Request != nil && r.Request.ID != "" && r.Request.Root != "" {
+				root = r.Request.Root
+			}
+			if len(scope) > 0 {
+				match, ok := matches[root]
+				if !ok {
+					match = filepath.IsAbs(root) && scope[statusRoot(root)]
+					matches[root] = match
+				}
+				if !match {
+					if version != "" {
+						result.Versions[version] = ""
+					}
+					continue
+				}
+			}
+			if version != "" && r.Status != "running" && r.Status != "waiting" {
+				result.Versions[version] = r.ID
+			}
+			r, err = liveReport(state, item.path, r)
 			if err != nil {
 				return StatusResult{}, err
 			}
-			version = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%x:%s:%d:%d", prefix, entry.Name(), info.Size(), info.ModTime().UnixNano())))
-			if missing[version] {
-				delete(missing, version)
-				continue
-			}
+			result.Reports = append(result.Reports, r)
 		}
-		path := filepath.Join(state, entry.Name())
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return StatusResult{}, err
-		}
-		var r Report
-		if err = json.Unmarshal(raw, &r); err != nil {
-			return StatusResult{}, err
-		}
-		root := r.Root
-		if r.Request != nil && r.Request.ID != "" && r.Request.Root != "" {
-			root = r.Request.Root
-		}
-		if len(scope) > 0 {
-			match, ok := matches[root]
-			if !ok {
-				match = filepath.IsAbs(root) && scope[statusRoot(root)]
-				matches[root] = match
-			}
-			if !match {
-				if version != "" {
-					result.Versions[version] = ""
-				}
-				continue
-			}
-		}
-		if version != "" && r.Status != "running" && r.Status != "waiting" {
-			result.Versions[version] = r.ID
-		}
-		r, err = liveReport(state, path, r)
-		if err != nil {
-			return StatusResult{}, err
-		}
-		result.Reports = append(result.Reports, r)
 	}
 	for version := range missing {
 		result.Removed = append(result.Removed, version)
@@ -122,4 +132,32 @@ func StatusForRoots(dir string, roots []string, known map[string]string) (Status
 	sort.Strings(result.Removed)
 	sort.Slice(result.Reports, func(i, j int) bool { return result.Reports[i].StartedAt.After(result.Reports[j].StartedAt) })
 	return result, nil
+}
+
+const statusBatchSize = 64
+
+type statusReceipt struct {
+	path, version string
+	report        *Report
+	err           error
+}
+
+func readStatusBatch(batch []statusReceipt) {
+	workers := min(4, runtime.GOMAXPROCS(0), len(batch))
+	var wg sync.WaitGroup
+	for worker := range workers {
+		wg.Go(func() {
+			for i := worker; i < len(batch); i += workers {
+				item := &batch[i]
+				raw, err := os.ReadFile(item.path)
+				if err != nil {
+					item.err = err
+					continue
+				}
+				item.report = new(Report)
+				item.err = json.Unmarshal(raw, item.report)
+			}
+		})
+	}
+	wg.Wait()
 }
