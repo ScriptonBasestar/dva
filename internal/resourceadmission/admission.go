@@ -21,6 +21,8 @@ import (
 var ErrPolicyMismatch = errors.New("resource policy differs from existing state")
 
 type entry struct {
+	// Absent on older claims. An empty object records an uncapped policy.
+	WorkerLimits                       *map[string]int `json:",omitempty"`
 	ID, Policy, Class, Priority, State string
 	QueuedAt                           time.Time
 	// Process evidence recorded at admission and child start; absent on
@@ -262,7 +264,11 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 			}
 		}
 	}()
-	request := entry{ID: id, Policy: digest, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
+	limits := p.WorkerLimits
+	if limits == nil {
+		limits = map[string]int{}
+	}
+	request := entry{ID: id, Policy: digest, WorkerLimits: &limits, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
 	lastWaitReason := "resource state lock"
 	for {
 		admitted := false
@@ -313,7 +319,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				return err
 			}
 			for _, e := range entries {
-				if e.Policy != digest {
+				if !e.compatible(&p, digest) {
 					return ErrPolicyMismatch
 				}
 			}

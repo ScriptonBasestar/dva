@@ -42,7 +42,7 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 				return
 			case <-ticker.C:
 				_, _ = fmt.Fprintf(out, "ci admission %s waiting elapsed=%s\n", label, time.Since(start).Round(time.Second))
-				logAdmissionSnapshot(snapshotCtx, dir, digest, label, out)
+				logAdmissionSnapshot(snapshotCtx, dir, p, digest, label, out)
 			}
 		}
 	}()
@@ -74,10 +74,10 @@ func admissionWait(ctx context.Context, dir string, p resourceadmission.Policy, 
 
 // A diagnostic snapshot is canceled with admission and has a short deadline.
 // It never changes or grants admission.
-func logAdmissionSnapshot(parent context.Context, dir, digest, label string, out io.Writer) {
+func logAdmissionSnapshot(parent context.Context, dir string, p resourceadmission.Policy, digest, label string, out io.Writer) {
 	ctx, cancel := context.WithTimeout(parent, 250*time.Millisecond)
 	defer cancel()
-	entries, err := resourceadmission.Status(ctx, dir, digest)
+	entries, err := resourceadmission.StatusForPolicy(ctx, dir, p, digest)
 	if err != nil {
 		if parent.Err() != nil {
 			return

@@ -47,6 +47,16 @@ func CreateReport(path string) (*os.File, error) {
 
 // Status is read-only: stale active claims are reported, never removed.
 func Status(ctx context.Context, dir, digest string) ([]StatusEntry, error) {
+	return policyStatus(ctx, dir, digest, nil)
+}
+
+// StatusForPolicy applies the same compatibility check as AcquireShare.
+// Recovery continues to use the exact fingerprint via Status.
+func StatusForPolicy(ctx context.Context, dir string, p Policy, digest string) ([]StatusEntry, error) {
+	return policyStatus(ctx, dir, digest, &p)
+}
+
+func policyStatus(ctx context.Context, dir, digest string, p *Policy) ([]StatusEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -83,7 +93,7 @@ func Status(ctx context.Context, dir, digest string) ([]StatusEntry, error) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if e.Policy != digest {
+			if !e.compatible(p, digest) {
 				return ErrPolicyMismatch
 			}
 			item := StatusEntry{ID: e.ID, Class: e.Class, Priority: e.Priority, State: e.State, Pool: e.Pool, Cores: e.Cores}

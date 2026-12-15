@@ -100,8 +100,8 @@ func (w *directWait) observe(out io.Writer, dir string) {
 				if dir == "" {
 					dir, _ = resourceadmission.DefaultDirectory()
 				}
-				if _, digest, err := resourceadmission.ReadPolicy(os.Getenv("DVA_RESOURCE_POLICY")); err == nil && dir != "" {
-					logAdmissionSnapshot(w.ctx, dir, digest, "profile", out)
+				if p, digest, err := resourceadmission.ReadPolicy(os.Getenv("DVA_RESOURCE_POLICY")); err == nil && dir != "" {
+					logAdmissionSnapshot(w.ctx, dir, p, digest, "profile", out)
 				}
 			}
 			next = (next/(30*time.Second) + 1) * 30 * time.Second

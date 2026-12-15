@@ -80,10 +80,34 @@ func ReadPolicy(path string) (p Policy, digest string, retErr error) {
 	if duration, err := time.ParseDuration(p.AgingInterval); err != nil || duration <= 0 {
 		return p, "", errors.New("aging_interval must be a positive duration")
 	}
+	digest, err = p.fingerprint()
+	return p, digest, err
+}
+
+func (p Policy) fingerprint() (string, error) {
 	canonical, err := json.Marshal(p)
 	if err != nil {
-		return p, "", err
+		return "", err
 	}
 	sum := sha256.Sum256(canonical)
-	return p, hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// Separate per-process caps from shared admission without trusting a second
+// unbound hash. Reconstruct the other claim's full policy and prove its digest.
+func (e entry) compatible(p *Policy, digest string) bool {
+	if e.Policy == digest {
+		return true
+	}
+	if p == nil || e.WorkerLimits == nil {
+		return false
+	}
+	current, err := p.fingerprint()
+	if err != nil || current != digest {
+		return false
+	}
+	other := *p
+	other.WorkerLimits = *e.WorkerLimits
+	want, err := other.fingerprint()
+	return err == nil && e.Policy == want
 }

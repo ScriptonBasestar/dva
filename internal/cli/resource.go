@@ -312,7 +312,7 @@ func newResourceCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		_, digest, err := resourceadmission.ReadPolicy(statusPolicy)
+		p, digest, err := resourceadmission.ReadPolicy(statusPolicy)
 		if err != nil {
 			return err
 		}
@@ -322,7 +322,7 @@ func newResourceCommand() *cobra.Command {
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), time.Second)
 		defer cancel()
-		entries, err := resourceadmission.Status(ctx, dir, digest)
+		entries, err := resourceadmission.StatusForPolicy(ctx, dir, p, digest)
 		if err != nil {
 			return err
 		}
