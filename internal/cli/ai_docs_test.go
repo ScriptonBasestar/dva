@@ -44,6 +44,24 @@ func TestDVAGuideUsesNamedPlanLifecycle(t *testing.T) {
 	}
 }
 
+func TestDVAGuideUsesDeclaredCIProfiles(t *testing.T) {
+	for _, fragment := range []string{
+		"dva ci PROFILE --plan --json",
+		"only when the project declares `full`",
+		"host's execution rules",
+		"A plan is not a completed verification",
+	} {
+		if !strings.Contains(dvaGuideTemplate, fragment) {
+			t.Errorf("guide is missing CI guidance %q", fragment)
+		}
+	}
+	for _, stale := range []string{"Use `dva test` (or equivalent)", "dva shell, dva test", "suggest adding it to `dva.yml` interaction"} {
+		if strings.Contains(dvaGuideTemplate, stale) {
+			t.Errorf("guide still teaches misleading CI guidance %q", stale)
+		}
+	}
+}
+
 func TestDetectDocsDir_DocExists(t *testing.T) {
 	tmpDir := t.TempDir()
 	oldDir, _ := os.Getwd()

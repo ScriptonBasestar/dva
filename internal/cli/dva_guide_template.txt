@@ -31,7 +31,7 @@ dva ls                 # List all commands
 dva manifest -f json   # Machine-readable manifest
 
 # Run commands
-dva <command>          # Run an interaction command (e.g., dva shell, dva test)
+dva <command>          # Run a declared interaction command (e.g., dva shell)
 dva run <command>      # Explicit run (same as above)
 
 # Named lifecycle (replace PLAN with an exact name discovered above)
@@ -48,6 +48,9 @@ dva config validate    # Validate dva.yml
 # Debugging
 dva config             # Show resolved configuration
 dva run <cmd> --explain  # Show what a command would do without running it
+
+# CI verification (replace PROFILE with a declared profile)
+dva ci PROFILE --plan --json  # Inspect the declared steps without running them
 ```
 
 ## Configuration Structure
@@ -61,9 +64,9 @@ DVA configuration lives in:
 
 When working on this project:
 1. Run `dva ls` to understand available tooling before executing tasks
-2. Use `dva test` (or equivalent) instead of direct test runners
-3. Use `dva build` instead of direct build commands
-4. If a task requires a new DVA command, suggest adding it to `dva.yml` interaction section
+2. For CI verification, discover the project's declared CI profiles and inspect the selected profile with `dva ci PROFILE --plan --json`. Use `dva ci full` for a complete run only when the project declares `full`.
+3. Follow the project's and host's execution rules before running a profile, including test restrictions. A plan is not a completed verification.
+4. Use declared DVA lifecycle and interaction commands for their stated purposes. Do not invent command aliases or add an interaction as a substitute for a CI profile.
 5. If `dva.yml` does not exist and this directory has a Compose file, run `dva init`, then `am run dva-improve`; otherwise run `am run dva-discover` first. Use `am run dva-improve -p mode=rewrite` only for an intentional full rewrite.
 6. When adding new services, follow existing port range conventions in dva.yml
 7. When modifying infrastructure, run `dva config validate` after changes
