@@ -298,7 +298,13 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		if err != nil {
 			note.Detail = err.Error()
 		}
-		return d.revert(rec, admissionReason(state), note, state, err)
+		if noteErr := d.paths.Store.noteUnclaimed(rec.ID, admissionReason(state), note, queueNow()); noteErr != nil {
+			if errors.Is(noteErr, ErrRequestCancelled) {
+				return candidateOutcome{kind: outcomeDone}
+			}
+			return stopWith(DrainStoreError, errors.Join(err, noteErr))
+		}
+		return stopWith(state, err)
 	}
 	if d.yieldDue() {
 		d.completeLease(ctx, lease)
@@ -310,7 +316,10 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	if err != nil {
 		d.completeLease(ctx, lease)
 		d.removeTree(ctx, h)
-		return d.revert(rec, ReasonStoreError, note, DrainStoreError, err)
+		if errors.Is(err, ErrRequestCancelled) {
+			return candidateOutcome{kind: outcomeDone}
+		}
+		return stopWith(DrainStoreError, err)
 	}
 	// The re-check: the run starts now, so only R is left. A refusal returns
 	// the request as contended (the window) or load_high (the host).

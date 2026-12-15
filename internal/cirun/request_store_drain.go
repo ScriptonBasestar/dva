@@ -138,6 +138,20 @@ func (s RequestStore) noteAttempt(id, reason string, note drainNote, at time.Tim
 	return err
 }
 
+// noteUnclaimed records a failed admission only while the request is still
+// pending. The state check and write share the store lock so an old snapshot
+// cannot overwrite a request claimed or completed in the meantime.
+func (s RequestStore) noteUnclaimed(id, reason string, note drainNote, at time.Time) error {
+	_, err := s.update(id, func(r *QueueRequestRecord) error {
+		if r.State != RequestPending {
+			return storeError(fmt.Errorf("request %s is %s, not pending", id, r.State))
+		}
+		note.apply(r, at, reason)
+		return nil
+	})
+	return err
+}
+
 // markRunning takes a pending request out of the queue with the lease claim of
 // this attempt.
 func (s RequestStore) markRunning(id, claim string, note drainNote, at time.Time) (QueueRequestRecord, error) {
