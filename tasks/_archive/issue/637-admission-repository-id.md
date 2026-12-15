@@ -4,7 +4,7 @@ title: "슬롯 대기 중 종료된 CI 기록에 저장소 ID 누락"
 type: bug
 priority: P1
 origin-key: "dva:admission:repository-id"
-status: todo
+status: done
 ownership: local
 severity: medium
 discovered-in: "admission-stats f877a66e"
