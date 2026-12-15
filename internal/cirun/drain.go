@@ -399,7 +399,20 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			return d.stop(DrainDeferred, errDrainYield)
 		}
 		d.host = sampleHost()
-		if gate := hostGate(d.sched, queueNow(), d.host); !gate.Start {
+		sampledAt := queueNow()
+		if gate := hostGate(d.sched, sampledAt, d.host); !gate.Start {
+			if !rechecked && d.canRecheckLoad(sampledAt, d.host, records) {
+				rechecked = true
+				if d.recoverPressure(ctx, modeLoad) {
+					continue
+				}
+				if ctx.Err() != nil {
+					return d.stop(DrainSignaled, context.Cause(ctx))
+				}
+				if d.yieldDue() {
+					return d.stop(DrainDeferred, errDrainYield)
+				}
+			}
 			return d.stop(DrainLoadHigh, errors.New(gate.Reason))
 		}
 		priorHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
@@ -431,7 +444,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			pressureHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
 			if !rechecked && pressureHolds > priorHolds && d.host.pressureReason != nil && pressureSupported() {
 				rechecked = true
-				if d.recoverPressure(ctx) {
+				if d.recoverPressure(ctx, modeOpen) {
 					continue
 				}
 				if ctx.Err() != nil {

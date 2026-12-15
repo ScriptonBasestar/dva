@@ -5,6 +5,7 @@ package cirun
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -37,12 +38,63 @@ func TestHeavyRecoveryRequiresStableLiveSamples(t *testing.T) {
 	}
 }
 
+func TestLoadRecoveryEligibility(t *testing.T) {
+	s := mustSchedule(t, adrSchedule)
+	d := drainer{sched: s, excluded: map[string]bool{"excluded": true}}
+	now := kst(t, "16:30")
+	host := HostSample{CPUs: 4, Load5: 2, SwapUsed: 20, pressureReason: func() string { return "" }}
+	pending := []QueueRequestRecord{{ID: "request", State: RequestPending}}
+	if !d.canRecheckLoad(now, host, pending) {
+		t.Fatal("healthy host with high CPU load and pending work should be rechecked")
+	}
+	badHosts := map[string]HostSample{
+		"error":    {Err: errors.New("sample"), CPUs: 4, Load5: 2, pressureReason: host.pressureReason},
+		"cpu":      {CPUs: 0, Load5: 2, pressureReason: host.pressureReason},
+		"swap":     {CPUs: 4, Load5: 2, SwapUsed: s.Load.MaxSwapUsedBytes, pressureReason: host.pressureReason},
+		"pressure": {CPUs: 4, Load5: 2, pressureReason: func() string { return memoryWarning }},
+		"no probe": {CPUs: 4, Load5: 2},
+		"nan":      {CPUs: 4, Load5: math.NaN(), pressureReason: host.pressureReason},
+		"infinite": {CPUs: 4, Load5: math.Inf(1), pressureReason: host.pressureReason},
+		"negative": {CPUs: 4, Load5: -1, pressureReason: host.pressureReason},
+		"healthy":  {CPUs: 4, Load5: 0, pressureReason: host.pressureReason},
+	}
+	for name, bad := range badHosts {
+		if d.canRecheckLoad(now, bad, pending) {
+			t.Errorf("%s host was eligible", name)
+		}
+	}
+	if d.canRecheckLoad(now, host, nil) ||
+		d.canRecheckLoad(now, host, []QueueRequestRecord{{ID: "excluded", State: RequestPending}}) ||
+		d.canRecheckLoad(now, host, []QueueRequestRecord{{ID: "done", State: RequestPass}}) ||
+		d.canRecheckLoad(kst(t, "03:00"), host, pending) {
+		t.Fatal("empty, excluded, finished, or wrong-window work was eligible")
+	}
+}
+
+func TestLoadRecoveryRequiresStableSamples(t *testing.T) {
+	s := mustSchedule(t, adrSchedule)
+	now := kst(t, "16:30")
+	host := HostSample{CPUs: 4, Load5: 0.2, SwapUsed: 20, pressureReason: func() string { return "" }}
+	var samples recoverySamples
+	if samples.observe(s, now, host) || !samples.observe(s, now.Add(5*time.Second), host) {
+		t.Fatal("two stable samples should be required")
+	}
+	host.Load5 = math.NaN()
+	if samples.observe(s, now.Add(10*time.Second), host) {
+		t.Fatal("invalid load must reset samples")
+	}
+	host.Load5 = 0.2
+	if samples.observe(s, now.Add(15*time.Second), host) {
+		t.Fatal("recovery must reestablish two fresh samples")
+	}
+}
+
 func TestDrainRecoveryCancelled(t *testing.T) {
 	s := mustSchedule(t, adrSchedule)
 	d := drainer{sched: s}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if d.recoverPressure(ctx) {
+	if d.recoverPressure(ctx, modeOpen) {
 		t.Fatal("cancelled recovery restarted selection")
 	}
 }
