@@ -42,6 +42,8 @@ JSON 레코드의 `retry_queued_at`으로 [재시도 실행 순서](ci-queue-dra
 
 ## 한 요청의 종료 결과 확인
 
+보존 기록이 있는 요청의 진단에는 [JUnit 원본 대조와 사례 수 요약](ci-queue-junit.md)도 포함된다.
+
 `dva ci queue result <요청 ID> --json`은 현재 계정의 단독 실행 결과만 읽는다.
 기본 응답은 version(1), request_id, binding(저장된 요청 바이트의 SHA-256), outcome(succeeded/failed),
 attempt(시도 번호), attempt_id(영수증 ID) 여섯 필드다. `queue show <요청 ID> --with-binding --json`의

@@ -54,6 +54,87 @@ func TestQueueResult(t *testing.T) {
 	if err != nil || got != (QueueResult{1, r.ID, binding, "succeeded", 2, id}) {
 		t.Fatalf("pass: %+v %v", got, err)
 	}
+	t.Run("junit", func(t *testing.T) {
+		if detail, err := s.ResultDiagnostics(r.ID); err != nil || detail.JUnit != nil {
+			t.Fatal("legacy record")
+		}
+		root := t.TempDir()
+		names := []string{"private-one.xml", "private-two.xml"}
+		capture := prepareJUnit(root, names)
+		save := func(second string) QueueRequestRecord {
+			t.Helper()
+			writeIntakeFile(t, filepath.Join(root, names[0]), `<testsuite tests="1"><testcase name="private-name"/></testsuite>`)
+			writeIntakeFile(t, filepath.Join(root, names[1]), second)
+			rec := r
+			rec.JUnit = capture.collect(s, r.ID, report, r.Attempts)
+			if rec.JUnit.Status != "stored" {
+				t.Fatalf("capture: %s", rec.JUnit.Status)
+			}
+			write(rec, report)
+			return rec
+		}
+		check := func(state string, want *JUnitCounts) {
+			t.Helper()
+			got, err := s.ResultDiagnostics(r.ID)
+			if err != nil || got.Outcome != "succeeded" || got.JUnit == nil || got.JUnit.Status != state {
+				t.Fatalf("result: %+v %v", got, err)
+			}
+			j := got.JUnit
+			if want != nil {
+				if j.Totals == nil || *j.Totals != *want || len(j.Reports) != 2 || j.Reports[0].Tests != 1 {
+					t.Fatalf("counts: %+v", j)
+				}
+			} else if j.Totals != nil || j.Reports != nil {
+				t.Fatal("untrusted counts exposed")
+			}
+			b, err := json.Marshal(got)
+			if err != nil || strings.Contains(string(b), "private-") || strings.Contains(string(b), root) {
+				t.Fatal("private diagnostic")
+			}
+			basic, err := s.Result(r.ID)
+			if err != nil || basic.Version != 1 || basic.Binding != got.Binding {
+				t.Fatal("basic result changed")
+			}
+		}
+		save(`<testsuite><testcase name="x"/></testsuite>`)
+		check("clean", &JUnitCounts{Tests: 2})
+		save(`<testsuite/>`)
+		check("incomplete", &JUnitCounts{Tests: 1})
+		save(`<testsuite><testcase name="x"><skipped/></testcase></testsuite>`)
+		check("incomplete", &JUnitCounts{Tests: 2, Skipped: 1})
+		save(`<testsuite tests="1"/>`)
+		check("invalid", nil)
+		rec := save(`<testsuite><testcase name="x"><failure/></testcase></testsuite>`)
+		check("failed", &JUnitCounts{Tests: 2, Failures: 1})
+		for _, tc := range []struct {
+			state string
+			edit  func(*QueueJUnitEvidence)
+		}{
+			{"partial", func(e *QueueJUnitEvidence) { e.Status = "partial" }},
+			{"invalid", func(e *QueueJUnitEvidence) { e.Attempt++ }},
+			{"invalid", func(e *QueueJUnitEvidence) { e.RunID = "wrong" }},
+			{"invalid", func(e *QueueJUnitEvidence) { e.Archive += ".elsewhere" }},
+			{"invalid", func(e *QueueJUnitEvidence) { e.Files++ }},
+			{"invalid", func(e *QueueJUnitEvidence) { e.SHA256 = "changed" }},
+		} {
+			altered := rec
+			e := *rec.JUnit
+			tc.edit(&e)
+			altered.JUnit = &e
+			write(altered, report)
+			check(tc.state, nil)
+		}
+		write(rec, report)
+		if err := os.WriteFile(rec.JUnit.Archive, []byte("corrupt"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check("invalid", nil)
+		if err := os.Remove(rec.JUnit.Archive); err != nil {
+			t.Fatal(err)
+		}
+		check("unavailable", nil)
+	})
+	write(r, report)
 	failed := report
 	failed.Status = "failed"
 	failed.Steps = []StepReport{{Status: "failed"}}

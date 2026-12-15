@@ -48,6 +48,7 @@ func (s RequestStore) GetBound(id string) (QueueRequestRecord, string, error) {
 // QueueDiagnostics counts step outcomes without exposing project names or output.
 // Counts describe the receipt; they never replace its terminal outcome.
 type QueueDiagnostics struct {
+	JUnit *JUnitSummary `json:"junit,omitempty"`
 	QueueResult
 	UnverifiedSteps  int `json:"unverified_steps"`
 	OtherFailedSteps int `json:"other_failed_steps"`
@@ -55,7 +56,9 @@ type QueueDiagnostics struct {
 
 // Result checks a single request without scanning the receipt directory.
 func (s RequestStore) Result(id string) (QueueResult, error) {
-	detail, err := s.ResultDiagnostics(id)
+	var detail QueueDiagnostics
+	var binding string
+	_, err := s.bound(id, &binding, &detail)
 	result := detail.QueueResult
 	if err == nil {
 		result.Version = 1
@@ -67,10 +70,11 @@ func (s RequestStore) Result(id string) (QueueResult, error) {
 func (s RequestStore) ResultDiagnostics(id string) (QueueDiagnostics, error) {
 	var result QueueDiagnostics
 	var binding string
-	_, err := s.bound(id, &binding, &result)
+	rec, err := s.bound(id, &binding, &result)
 	if err != nil {
 		return QueueDiagnostics{}, err
 	}
+	result.JUnit = s.summarizeJUnit(result.QueueResult, rec.JUnit)
 	return result, nil
 }
 
