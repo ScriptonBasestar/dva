@@ -49,6 +49,7 @@ type CIConfig struct {
 
 // CIProfile declares the ordered gates and shared budget for a CI invocation.
 type CIProfile struct {
+	QueueJUnit            []string             `yaml:"queue_junit,omitempty" json:"queue_junit,omitempty"`
 	ExternalGitInputs     []CIExternalGitInput `yaml:"external_git_inputs,omitempty" json:"external_git_inputs,omitempty"`
 	Purpose               string               `yaml:"purpose,omitempty" json:"purpose,omitempty"`
 	Kind                  string               `yaml:"kind,omitempty" json:"kind,omitempty"`
@@ -197,6 +198,19 @@ func (c *Config) validateCIProfiles() error {
 }
 
 func validateCIProfile(name string, profile CIProfile) error {
+	if len(profile.QueueJUnit) > 32 {
+		return fmt.Errorf("ci profile %q: queue_junit allows at most 32 files", name)
+	}
+	for i, path := range profile.QueueJUnit {
+		if len(path) > 512 || !strings.HasSuffix(path, ".xml") || slices.Contains(profile.QueueJUnit[:i], path) {
+			return fmt.Errorf("ci profile %q: queue_junit requires unique relative XML paths up to 512 bytes", name)
+		}
+		for component := range strings.SplitSeq(path, "/") {
+			if !ciNamePattern.MatchString(component) {
+				return fmt.Errorf("ci profile %q: invalid queue_junit path component", name)
+			}
+		}
+	}
 	switch profile.Purpose {
 	case "", "feedback", "integration", "verification", "release":
 	default:
@@ -464,6 +478,9 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	base.Fresh = base.Fresh || other.Fresh
 	base.QueueBaseRequired = base.QueueBaseRequired || other.QueueBaseRequired
 	base.QueueRequiresDocker = base.QueueRequiresDocker || other.QueueRequiresDocker
+	if other.QueueJUnit != nil {
+		base.QueueJUnit = slices.Clone(other.QueueJUnit)
+	}
 	if other.QueueSupersedePending != nil {
 		base.QueueSupersedePending = other.QueueSupersedePending
 	}

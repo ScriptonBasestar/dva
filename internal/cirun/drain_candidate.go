@@ -262,7 +262,11 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	}
 	if ok {
 		d.removeTree(ctx, h)
-		return d.finish(rec, drainResult{State: resultState(joined.Status), Reason: ReasonJoined, Receipt: filepath.Join(d.receipts, joined.ID+".json"), Note: note}, outcomeDone)
+		res := drainResult{State: resultState(joined.Status), Reason: ReasonJoined, Receipt: filepath.Join(d.receipts, joined.ID+".json"), Note: note}
+		if len(dc.opts.Profile.QueueJUnit) > 0 {
+			res.JUnit = &QueueJUnitEvidence{Status: "joined"}
+		}
+		return d.finish(rec, res, outcomeDone)
 	}
 	// An existing receipt needs no daemon. Only probe the host when about to
 	// start new work, before writing a flight or reserving any capacity.
@@ -365,6 +369,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	// A step's own admission `dva ci` finds the policy this drain used, even
 	// when the drain had it only from --policy («그 밖»).
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY", d.opts.PolicyPath)
+	capture := prepareJUnit(opts.Root, opts.Profile.QueueJUnit)
 	runCtx, watch := drainWatchdog(ctx, d.sched, heavy)
 	report, runErr := drainRun(runCtx, opts)
 	watch.stop()
@@ -374,6 +379,13 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	fired = fired && !drainRunSettled(report)
 	d.doc.Processed.Ran++
 	quarantined := report.CleanupUncertain
+	var evidence *QueueJUnitEvidence
+	if capture != nil && stepStarted(report) && (report.Status == "succeeded" || report.Status == "failed") && !fired {
+		evidence = capture.collect(d.paths.Store, rec.ID, report, opts.Request.Attempt)
+		if evidence.Status != "stored" {
+			d.warnf("request %s: JUnit evidence %s", rec.ID, evidence.Status)
+		}
+	}
 	if quarantined {
 		if err := lease.Quarantine(); err != nil {
 			d.warnf("quarantine lease %s: %v", lease.ID(), err)
@@ -406,7 +418,9 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 			out.kind = outcomeRan
 		}
 	default:
-		out = d.finish(rec, d.runResult(report, runErr, note), outcomeRan)
+		res := d.runResult(report, runErr, note)
+		res.JUnit = evidence
+		out = d.finish(rec, res, outcomeRan)
 		if out.kind == outcomeHeld {
 			out.kind = outcomeRan
 		}

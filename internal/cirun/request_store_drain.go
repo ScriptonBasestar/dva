@@ -167,6 +167,7 @@ func (s RequestStore) revertPending(id, reason string, note drainNote, at time.T
 
 // drainResult is one outcome the drain records on a request.
 type drainResult struct {
+	JUnit   *QueueJUnitEvidence
 	State   string
 	Reason  string
 	Receipt string
@@ -190,6 +191,7 @@ func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at tim
 		r.Attempts++
 	}
 	r.LeaseClaim, r.Reason, r.Receipt = "", res.Reason, res.Receipt
+	r.JUnit = res.JUnit
 	r.State = res.State
 	if r.State == RequestUnknown && r.Attempts < maxAttempts {
 		r.State = RequestPending
@@ -259,6 +261,9 @@ func (s RequestStore) purgeFinished(retention time.Duration, now time.Time, appl
 			continue
 		}
 		if apply {
+			if err := os.Remove(filepath.Join(s.Dir, r.ID+".junit.zip")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return purged, storeError(err)
+			}
 			if err := os.Remove(filepath.Join(s.Dir, r.ID+".json")); err != nil {
 				return purged, storeError(err)
 			}

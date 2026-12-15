@@ -61,8 +61,9 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's; requests joined
 // to this record are not recorded and find it by its ID.
 type QueueRequestRecord struct {
-	Version int    `json:"version"`
-	ID      string `json:"request_id"`
+	JUnit   *QueueJUnitEvidence `json:"junit,omitempty"`
+	Version int                 `json:"version"`
+	ID      string              `json:"request_id"`
 	// Key is the RequestKey digest identical requests share.
 	Key              string `json:"key"`
 	Profile          string `json:"profile"`
@@ -660,11 +661,15 @@ func (s RequestStore) writeRecord(rec QueueRequestRecord) (retErr error) {
 		return storeError(err)
 	}
 	data = append(data, '\n')
+	return s.writePrivate(rec.ID+".json", data)
+}
+
+func (s RequestStore) writePrivate(name string, data []byte) (retErr error) {
 	suffix, err := randomHex(4)
 	if err != nil {
 		return storeError(err)
 	}
-	tmp := filepath.Join(s.Dir, "."+rec.ID+".tmp-"+suffix)
+	tmp := filepath.Join(s.Dir, "."+name+".tmp-"+suffix)
 	f, err := createPrivateFile(tmp)
 	if err != nil {
 		return storeError(fmt.Errorf("%s: %w", tmp, err))
@@ -685,7 +690,7 @@ func (s RequestStore) writeRecord(rec QueueRequestRecord) (retErr error) {
 	if err := f.Close(); err != nil {
 		return storeError(fmt.Errorf("%s: %w", tmp, err))
 	}
-	final := filepath.Join(s.Dir, rec.ID+".json")
+	final := filepath.Join(s.Dir, name)
 	if err := os.Rename(tmp, final); err != nil {
 		return storeError(err)
 	}

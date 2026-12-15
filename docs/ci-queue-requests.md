@@ -9,6 +9,8 @@
 [실행 주체](ci-queue.md)는 `dispatch.queue_owner`로 확인한다.
 Pipechain이 실행 중인 단계는 로컬 큐에 다시 접수할 수 없다.
 
+프로필의 [`queue_junit` 설정](ci-queue-junit.md)으로 작업 트리 정리 전에 JUnit XML을 보존할 수 있다.
+
 Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 비동기 drain은
 기존 결과에 합류하지 못한 경우 자원 확보 전에 호스트 환경의 `docker info`를 최대 5초간 확인한다.
 실패하면 해당 drain에서 Docker 요청을 `docker_unavailable`로 보류하고 다른 후보를 계속 본다.
