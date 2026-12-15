@@ -223,6 +223,7 @@ type queueListEntry struct {
 	Attempts         int                    `json:"attempts"`
 	Reason           string                 `json:"reason,omitempty"`
 	LastDrainReason  string                 `json:"last_drain_reason,omitempty"`
+	LastDrainGroup   string                 `json:"last_drain_group"`
 	LiveJoins        *uint64                `json:"live_joins,omitempty"`
 	FirstClaimWaitMS *int64                 `json:"first_claim_wait_ms,omitempty"`
 }
@@ -255,13 +256,15 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 					ms := r.FirstClaimedAt.Sub(r.RequestedAt).Milliseconds()
 					wait = &ms
 				}
+				last := r.LastDrainReason()
 				doc.Requests = append(doc.Requests, queueListEntry{
 					QueueIntent: r.QueueIntent,
 					Submitter:   firstQueueSubmitter(r),
 					LiveJoins:   r.LiveJoins, FirstClaimWaitMS: wait,
 					RequestID: r.ID, State: r.State, Profile: r.Profile, Subproject: r.Subproject,
 					Head: r.Head, Top: r.Top, RelPath: r.RelPath, RequestedAt: r.RequestedAt,
-					Attempts: r.Attempts, Reason: r.Reason, LastDrainReason: r.LastDrainReason(),
+					Attempts: r.Attempts, Reason: r.Reason, LastDrainReason: last,
+					LastDrainGroup: cirun.QueueReasonGroup(last),
 				})
 				line := fmt.Sprintf("%s %s %s %s %s:%s attempts %d", r.ID, r.State, r.Profile, r.Head, r.Top, r.RelPath, r.Attempts)
 				if review, ok := reviews[r.ID]; ok {
@@ -273,7 +276,7 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 						line += " " + review.Relation + " to " + review.NewerID
 					}
 				}
-				if last := r.LastDrainReason(); last != "" {
+				if last != "" {
 					line += " last " + last
 				}
 				lines = append(lines, line)

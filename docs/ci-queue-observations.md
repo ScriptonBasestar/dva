@@ -17,8 +17,9 @@
 없으면 `unavailable`이다. `current_eligibility`는 평가하지 않는다. 자세한 시간대 질의는
 `dva ci queue window`, 전체 기록은 `dva ci queue show`를 사용한다.
 
-- `dva ci queue list [--all]`: 살아 있는 요청(`pending`·`running`)을 최초 요청 순서로, 각 요청의
-  마지막 drain 까닭과 함께 보인다. `--all`은 끝난 요청도 보인다. 종료 코드 0, 저장소 오류는 5.
+- `dva ci queue list`: `pending`·`running`을 접수순으로 표시한다. `--all`은 종료 건도 포함한다.
+  JSON의 `last_drain_group`은 마지막 drain 사유의 summary 분류다(사유 없음은 `unobserved`).
+  성공 0, 저장소 오류 5.
 - `dva ci queue show <요청 ID>`: 한 요청의 상태, 까닭, receipt, 시도와 drain 기록(까닭과,
   있으면 512바이트까지의 `detail`)을 보인다.
   작업 트리가 회수된 요청도 ID로 찾는다. 요청 결과와 관계없이 0이고, 없는 ID는
@@ -26,7 +27,7 @@
 
 JSON 레코드의 `retry_queued_at`으로 [재시도 실행 순서](ci-queue-drain.md#재시도-순서)를 확인한다.
 
-`dva ci queue list --all --json`에서 비동기 큐의 요청 합류와 최초 대기시간을 확인한다.
+`list --all --json`의 대기 지표
 
 - `live_joins`는 같은 키의 대기·실행 중 요청에 추가로 합류한 횟수다. 측정값이 있는
   요청만 모아 합류 횟수 합을 (요청 수 + 합류 횟수 합)으로 나누면 해당 요청들의
