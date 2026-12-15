@@ -71,7 +71,10 @@ func detectCIEntrypointWarnings(c *config.Config) []string {
 			if prefix != "" {
 				path = prefix + "." + name
 			}
-			if isCIEntrypointName(name) && !isCanonicalCICommand(cmd.Command) {
+			// A standalone application's test interaction need not be a CI
+			// wrapper. Report it when there is a profile to consolidate with.
+			explicit := name == "full-ci" || name == "dev-check" || name == "dev-tools-check" || name == "ci"
+			if (explicit || (c.CI != nil && len(c.CI.Profiles) > 0 && isCIEntrypointName(name))) && !isCanonicalCICommand(cmd.Command) {
 				add("interaction", path)
 			}
 			walk(path, cmd.Subcommands)
@@ -108,7 +111,7 @@ func makeCIEntrypoints(path string, seen map[string]bool, add func(string, strin
 		names, recipes = nil, nil
 		hasPrerequisites = false
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if strings.HasPrefix(line, "\t") {
 			if len(names) > 0 {
 				recipes = append(recipes, line)
