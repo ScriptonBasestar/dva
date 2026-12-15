@@ -74,12 +74,24 @@ func DependencyPath(r Report) *PathTiming {
 }
 
 type TimingDistribution struct {
-	Count int     `json:"count"`
-	P50   *string `json:"p50"`
-	P95   *string `json:"p95"`
+	RecentMedianChange *string `json:"recent_median_change"`
+	Count              int     `json:"count"`
+	P50                *string `json:"p50"`
+	P95                *string `json:"p95"`
 }
 
 func distribution(values []time.Duration) TimingDistribution {
+	// Input is newest first. Compare disjoint triples before sorting.
+	var change *string
+	if len(values) >= 6 {
+		median := func(v []time.Duration) time.Duration {
+			triple := [3]time.Duration(v)
+			slices.Sort(triple[:])
+			return triple[1]
+		}
+		diff := (median(values[:3]) - median(values[3:6])).String()
+		change = &diff
+	}
 	slices.Sort(values)
 	n := len(values)
 	percentile := func(p, minSamples int) *string {
@@ -89,14 +101,17 @@ func distribution(values []time.Duration) TimingDistribution {
 		v := values[(n*p+99)/100-1].String()
 		return &v
 	}
-	return TimingDistribution{n, percentile(50, 3), percentile(95, 20)}
+	return TimingDistribution{Count: n, P50: percentile(50, 3), P95: percentile(95, 20), RecentMedianChange: change}
 }
 
 type TimingGroup struct {
-	Key   string                        `json:"key"`
-	Cache string                        `json:"cache_condition"`
-	Total TimingDistribution            `json:"elapsed"`
-	Steps map[string]TimingDistribution `json:"steps"`
+	LatestRunID string                        `json:"latest_run_id"`
+	Wait        TimingDistribution            `json:"admission_wait"`
+	Execution   TimingDistribution            `json:"execution"`
+	Key         string                        `json:"key"`
+	Cache       string                        `json:"cache_condition"`
+	Total       TimingDistribution            `json:"elapsed"`
+	Steps       map[string]TimingDistribution `json:"steps"`
 }
 
 type TimingStats struct {
@@ -164,20 +179,36 @@ func DescribeTimings(s HistorySelection) TimingStats {
 	}
 	for _, key := range keys {
 		runs := groups[key]
-		g := TimingGroup{Key: key, Cache: runs[0].Observability.CacheCondition, Steps: map[string]TimingDistribution{}}
-		var totals []time.Duration
+		slices.SortStableFunc(runs, func(a, b Report) int { return b.StartedAt.Compare(a.StartedAt) })
+		g := TimingGroup{LatestRunID: runs[0].ID, Key: key, Cache: runs[0].Observability.CacheCondition, Steps: map[string]TimingDistribution{}}
+		var totals, waits, executions []time.Duration
 		steps := map[string][]time.Duration{}
 		for _, r := range runs {
 			totals = append(totals, r.Duration)
+			if a := r.Admission; a != nil {
+				waits = appendObservedTime(waits, a.WaitDuration)
+				executions = appendObservedTime(executions, a.ExecutionDuration)
+			}
 			for _, step := range r.Steps {
 				steps[step.Name] = append(steps[step.Name], step.Duration)
 			}
 		}
 		g.Total = distribution(totals)
+		g.Wait = distribution(waits)
+		g.Execution = distribution(executions)
 		for name, v := range steps {
 			g.Steps[name] = distribution(v)
 		}
 		out.Groups = append(out.Groups, g)
 	}
 	return out
+}
+
+func appendObservedTime(values []time.Duration, v *string) []time.Duration {
+	if v != nil {
+		if d, err := time.ParseDuration(*v); err == nil && d >= 0 {
+			return append(values, d)
+		}
+	}
+	return values
 }

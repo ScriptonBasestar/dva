@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 )
@@ -51,5 +52,20 @@ func TestCIReadOnlyCommandContract(t *testing.T) {
 		if err != nil || cmd.Name() != name || cmd.Flags().Lookup("queue") != nil || cmd.Flags().Lookup("fresh") != nil {
 			t.Fatalf("bad routing: %s", name)
 		}
+	}
+}
+
+func TestHistoryTableDistinguishesPendingSteps(t *testing.T) {
+	var b bytes.Buffer
+	now := time.Now()
+	r := cirun.Report{ID: "12345678", Steps: []cirun.StepReport{{StartedAt: now, FinishedAt: now}, {Status: "pending"}}}
+	if err := printHistoryTable(&b, cirun.HistorySelection{Runs: []cirun.Report{r}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "1/2") {
+		t.Fatal(b.String())
+	}
+	if got := receiptCounts(map[string]int{"b": 1, "a": 2}); got != "a=2, b=1" {
+		t.Fatal(got)
 	}
 }

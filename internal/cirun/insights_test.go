@@ -122,3 +122,23 @@ func BenchmarkHistorySelection(b *testing.B) {
 		})
 	}
 }
+
+func TestRecentMedianAndAdmissionSampleCounts(t *testing.T) {
+	var s HistorySelection
+	for i := 1; i <= 6; i++ {
+		r := insightRun()
+		r.StartedAt = r.StartedAt.Add(time.Duration(i) * time.Hour)
+		r.Duration = time.Duration(i) * time.Second
+		r.FinishedAt = r.StartedAt.Add(r.Duration)
+		wait := "300ms"
+		r.Admission = &AdmissionObservation{WaitDuration: &wait}
+		if i == 1 {
+			r.Admission.WaitDuration = nil
+		}
+		s.Runs = append(s.Runs, r)
+	}
+	g := DescribeTimings(s).Groups[0]
+	if g.Total.RecentMedianChange == nil || *g.Total.RecentMedianChange != "3s" || g.Wait.Count != 5 || g.Wait.RecentMedianChange != nil || g.Execution.Count != 0 {
+		t.Fatalf("%+v", g)
+	}
+}

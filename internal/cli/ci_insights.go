@@ -34,19 +34,37 @@ func timingText(v *string) string {
 	return receiptText(*v)
 }
 
+func receiptCounts(counts map[string]int) string {
+	var entries []string
+	for name, count := range counts {
+		entries = append(entries, fmt.Sprintf("%s=%d", receiptText(name), count))
+	}
+	sort.Strings(entries)
+	if len(entries) == 0 {
+		return "none"
+	}
+	return strings.Join(entries, ", ")
+}
+
 func printHistoryTable(w io.Writer, s cirun.HistorySelection) error {
 	t := newReceiptTable(w)
-	t.println("STARTED\tSTATUS\tDURATION\tSTEPS\tRUN")
+	t.println("STARTED\tSTATUS\tDURATION\tFINISHED\tRUN")
 	for _, r := range s.Runs {
 		d := "-"
 		if !r.FinishedAt.IsZero() {
 			d = r.Duration.Round(time.Millisecond).String()
 		}
-		t.printf("%s\t%s\t%s\t%d\t%.12s\n", r.StartedAt.Local().Format("2006-01-02 15:04:05"), receiptText(r.Status), d, len(r.Steps), r.ID)
+		finished := 0
+		for _, step := range r.Steps {
+			if !step.FinishedAt.IsZero() && !step.StartedAt.IsZero() {
+				finished++
+			}
+		}
+		t.printf("%s\t%s\t%s\t%d/%d\t%.12s\n", r.StartedAt.Local().Format("2006-01-02 15:04:05"), receiptText(r.Status), d, finished, len(r.Steps), r.ID)
 	}
 	t.printf("%d selected", len(s.Runs))
 	if len(s.Excluded) > 0 {
-		t.printf(" · read exclusions %v", s.Excluded)
+		t.printf(" · read exclusions %s", receiptCounts(s.Excluded))
 	}
 	t.println()
 	return t.Flush()
@@ -54,7 +72,7 @@ func printHistoryTable(w io.Writer, s cirun.HistorySelection) error {
 
 func printHistorySummary(w io.Writer, s cirun.HistorySummary) error {
 	t := newReceiptTable(w)
-	t.printf("%d selected · %s · read exclusions %v\n", s.SelectionCount, receiptText(fmt.Sprint(s.StatusCounts)), s.ReadExclusions)
+	t.printf("%d selected · %s · read exclusions %v\n", s.SelectionCount, receiptCounts(s.StatusCounts), receiptCounts(s.ReadExclusions))
 	t.println("RUN\tSTEP\tRECORDED\tREUSE")
 	for _, r := range s.CurrentLongestSteps {
 		for _, step := range r.Steps {
@@ -66,15 +84,17 @@ func printHistorySummary(w io.Writer, s cirun.HistorySummary) error {
 
 func printTimingStats(w io.Writer, s cirun.TimingStats) error {
 	t := newReceiptTable(w)
-	t.printf("%d selected · %s · excluded %v · read exclusions %v\n", s.Selected, receiptText(fmt.Sprint(s.Status)), s.Excluded, s.ReadExclusions)
+	t.printf("%d selected · %s · excluded %v · read exclusions %v\n", s.Selected, receiptCounts(s.Status), receiptCounts(s.Excluded), receiptCounts(s.ReadExclusions))
 	t.println("Observed timings only · minimum samples P50=3 P95=20")
 	for _, g := range s.Groups {
-		t.printf("Group %.12s · cache %s\n", g.Key, receiptText(g.Cache))
-		t.println("STEP\tN\tP50\tP95")
+		t.printf("Group %.12s · latest %.12s · cache %s\n", g.Key, g.LatestRunID, receiptText(g.Cache))
+		t.println("STEP\tN\tP50\tP95\tMEDIAN Δ (3 vs 3)")
 		row := func(name string, d cirun.TimingDistribution) {
-			t.printf("%s\t%d\t%s\t%s\n", receiptText(name), d.Count, timingText(d.P50), timingText(d.P95))
+			t.printf("%s\t%d\t%s\t%s\t%s\n", receiptText(name), d.Count, timingText(d.P50), timingText(d.P95), timingText(d.RecentMedianChange))
 		}
 		row("[elapsed]", g.Total)
+		row("[admission wait]", g.Wait)
+		row("[execution]", g.Execution)
 		names := make([]string, 0, len(g.Steps))
 		for n := range g.Steps {
 			names = append(names, n)
@@ -131,6 +151,7 @@ func ciDetailCommand(compare bool) *cobra.Command {
 				}{runs[0], runs[1], delta})
 			}
 			t := newReceiptTable(cmd.OutOrStdout())
+			t.printf("%.12s (%s, %s) → %.12s (%s, %s)\n", runs[0].ID, receiptText(runs[0].Status), timingText(runs[0].Duration), runs[1].ID, receiptText(runs[1].Status), timingText(runs[1].Duration))
 			t.println("Recorded only · includes reused results where present")
 			t.println("STEP\tBEFORE\tAFTER\tCHANGE")
 			for _, v := range delta {

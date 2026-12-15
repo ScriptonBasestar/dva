@@ -55,6 +55,15 @@ legacy receipt에는 host·설정·캐시와 repository ID가 없을 수 있다.
 같다고 보장하지 않는다. 성능 회귀 판정이나 검사 생략 근거로 쓰지 않는다.
 원본 기록은 조회로 삭제하지 않는다. 필터 전 읽기 오류는 요약과 통계의 `read_exclusions`로 알린다.
 
+터미널의 FINISHED는 시작·종료 시각이 모두 기록된 단계 수와 전체 단계 수다.
+통계의 자원 대기와 실행 시간은 각자 유효한 관측값만 센다. `recent_median_change`는
+최신 세 관측값의 중앙값에서 그 이전 세 관측값의 중앙값을 뺀 값이다.
+6건 미만이면 null이다. 양수는 소요 시간 증가를 뜻한다. 그룹별 최신 실행 ID로 세부 단계를 확인한다.
+[주간 관측](../monitors/MON-002.md)에서 조회 비용과 보존 검토 기준을 관리한다.
+
+예약 시각과 재시도 종료가 없는 일반 로컬 실행은 observability-definer의 예약 batch로
+발행하지 않는다. 실행 시작 시각을 예정 시각으로 대신 사용하지 않는다.
+
 ## 반복 분석 요약
 
 `dva ci history --repository-local-id current --profile full --summary` 또는
