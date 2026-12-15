@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun/ociexec"
@@ -20,17 +19,9 @@ func ociReuseFor(ctx context.Context, root string, step config.CIStep) (reusePla
 	if err != nil {
 		return reusePlan{}, err
 	}
-	engine, err := os.Executable()
+	engineHash, err := reuseEngineHash()
 	if err != nil {
-		return reusePlan{}, err
-	}
-	engine, err = filepath.EvalSymlinks(engine)
-	if err != nil {
-		return reusePlan{}, err
-	}
-	engineHash, err := hashPath(engine)
-	if err != nil {
-		return reusePlan{}, err
+		return reusePlan{}, fmt.Errorf("hash DVA executable: %w", err)
 	}
 	body, err := json.Marshal(struct {
 		Config                config.CIOCI

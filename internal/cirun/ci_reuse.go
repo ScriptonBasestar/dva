@@ -115,15 +115,7 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	write("runtime", "goarch", runtime.GOARCH)
 	write("runtime", "dva_version", config.Version)
 	write("runtime", "dva_commit", config.ResolvedCommit().String())
-	engine, err := os.Executable()
-	if err != nil {
-		return reusePlan{}, fmt.Errorf("locate DVA executable: %w", err)
-	}
-	engine, err = filepath.EvalSymlinks(engine)
-	if err != nil {
-		return reusePlan{}, fmt.Errorf("canonicalize DVA executable: %w", err)
-	}
-	engineHash, err := hashPath(engine)
+	engineHash, err := reuseEngineHash()
 	if err != nil {
 		return reusePlan{}, fmt.Errorf("hash DVA executable: %w", err)
 	}
@@ -371,9 +363,13 @@ func hashPath(path string) (digest string, retErr error) {
 	if err != nil {
 		return "", err
 	}
+	return hashAndClose(f)
+}
+
+func hashAndClose(f *os.File) (digest string, retErr error) {
 	defer func() { retErr = errors.Join(retErr, f.Close()) }()
 	h := sha256.New()
-	if _, err = io.Copy(h, f); err != nil {
+	if _, err := io.Copy(h, f); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
