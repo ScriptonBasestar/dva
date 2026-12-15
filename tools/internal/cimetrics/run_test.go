@@ -379,3 +379,36 @@ func TestFail(t *testing.T) { t.Error("expected-fixture-diagnostic") }
 		t.Fatal("progress leaked passing fixture output")
 	}
 }
+
+func TestUnfinishedNoticeUsesBoundedSafeLabels(t *testing.T) {
+	p := NewParser(map[string]map[string]bool{"pkg": {"TestVisible": true}}, nil)
+	for i := range 8 {
+		_, _ = fmt.Fprintf(p, "{\"Action\":\"run\",\"Package\":\"pkg\",\"Test\":\"TestVisible/private-%d\"}\n", i)
+	}
+	p.Finish()
+	var out bytes.Buffer
+	reportUnfinished(&out, "sample", p.Snapshot())
+	line := out.String()
+	if !strings.Contains(line, "measurement=sample unfinished=8 shown=5") || strings.Count(line, "TestVisible/") != 5 || strings.Contains(line, "private") {
+		t.Fatalf("unexpected summary: %q", line)
+	}
+	out.Reset()
+	reportUnfinished(&out, "sample", Snapshot{})
+	if out.Len() != 0 {
+		t.Fatal("reported nonexistent open events")
+	}
+}
+
+func TestPreloadedNamesScopedToProject(t *testing.T) {
+	names := &testNames{root: "project", ready: make(chan struct{}), allowed: map[string]map[string]bool{"pkg": {"TestKnown": true}}}
+	close(names.ready)
+	ctx := context.WithValue(t.Context(), testNamesKey{}, names)
+	for range 2 {
+		if !allowedTests(ctx, "project")["pkg"]["TestKnown"] {
+			t.Fatal("shared scan unavailable")
+		}
+	}
+	if allowedTests(ctx, t.TempDir()) != nil {
+		t.Fatal("used another project's test names")
+	}
+}

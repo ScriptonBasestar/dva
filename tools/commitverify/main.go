@@ -51,6 +51,9 @@ func main() {
 	defer stop()
 	ctx, cancel := context.WithTimeout(parent, 110*time.Second)
 	defer cancel()
+	if *phase == "test" {
+		ctx = cimetrics.PreloadTestNames(ctx)
+	}
 	if err := verify(ctx, *phase, execCommand, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "commitverify: %v\n", err)
 		os.Exit(1)
@@ -137,7 +140,7 @@ func verify(ctx context.Context, phase string, run runner, out io.Writer) error 
 			args = append(args, "-count=1")
 		}
 		jobs, _ := strconv.Atoi(os.Getenv("DVA_CI_JOBS"))
-		if jobs >= 4 && slices.Contains(packages, cirunPackage) {
+		if jobs >= partitionWorkers && (slices.Contains(packages, cirunPackage) || slices.Contains(packages, cliPackage)) {
 			return runTestPartitions(ctx, run, out, args, packages)
 		}
 	}
@@ -150,32 +153,38 @@ func verify(ctx context.Context, phase string, run runner, out io.Writer) error 
 	return nil
 }
 
+const partitionWorkers = 4
+const cliPackage = "github.com/ScriptonBasestar/dva/internal/cli"
 const cirunPackage = "github.com/ScriptonBasestar/dva/internal/cirun"
 const cirunFirstLetters = "A-D"
 const cirunSecondLetters = "R"
 
-// The last partition is the complement of the first two, so newly added tests,
-// examples and fuzz seeds also run exactly once.
+// Pair each set of positive selectors with its complement. This keeps future
+// tests, examples and fuzz seeds covered even when names don't start with Test.
 func testPartitions(args, packages []string) [][]string {
-	other := make([]string, 0, len(packages))
+	var result [][]string
+	add := func(parts ...string) {
+		cmd := append(slices.Clone(args), "-p=1")
+		result = append(result, append(cmd, parts...))
+	}
+	if slices.Contains(packages, cirunPackage) {
+		add("-run", "^Test["+cirunFirstLetters+"]", cirunPackage)
+		add("-run", "^Test["+cirunSecondLetters+"]", cirunPackage)
+		add("-skip", "^Test["+cirunFirstLetters+cirunSecondLetters+"]", cirunPackage)
+	}
+	if slices.Contains(packages, cliPackage) {
+		const first = "^Test[A-L]"
+		add("-run", first, cliPackage)
+		add("-skip", first, cliPackage)
+	}
+	var other []string
 	for _, pkg := range packages {
-		if pkg != cirunPackage {
+		if pkg != cirunPackage && pkg != cliPackage {
 			other = append(other, pkg)
 		}
 	}
-	var result [][]string
-	for _, selector := range [][]string{
-		{"-run", "^Test[" + cirunFirstLetters + "]"},
-		{"-run", "^Test[" + cirunSecondLetters + "]"},
-		{"-skip", "^Test[" + cirunFirstLetters + cirunSecondLetters + "]"},
-	} {
-		cmd := append(slices.Clone(args), "-p=1")
-		cmd = append(cmd, selector...)
-		result = append(result, append(cmd, cirunPackage))
-	}
-	if len(other) != 0 {
-		cmd := append(slices.Clone(args), "-p=1")
-		result = append(result, append(cmd, other...))
+	if len(other) > 0 {
+		add(other...)
 	}
 	return result
 }
@@ -197,12 +206,24 @@ func runTestPartitions(ctx context.Context, run runner, out io.Writer, args, pac
 	ctx = context.WithValue(ctx, streamOutputKey{}, io.Writer(output))
 	errs := make([]error, len(commands))
 	var wg sync.WaitGroup
-	for i, command := range commands {
+	// A free worker picks up the next partition without a fixed second wave.
+	jobs := make(chan int, len(commands))
+	for i := range commands {
+		jobs <- i
+	}
+	close(jobs)
+	for range min(partitionWorkers, len(commands)) {
 		wg.Go(func() {
-			data, err := run(ctx, command...)
-			_, _ = output.Write(data)
-			if err != nil {
-				errs[i] = fmt.Errorf("test partition %d: %w", i+1, err)
+			for i := range jobs {
+				if ctx.Err() != nil {
+					errs[i] = ctx.Err()
+					continue
+				}
+				data, err := run(ctx, commands[i]...)
+				_, _ = output.Write(data)
+				if err != nil {
+					errs[i] = fmt.Errorf("test partition %d: %w", i+1, err)
+				}
 			}
 		})
 	}

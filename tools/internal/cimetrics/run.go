@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,63 @@ func isTestCheck(check string) bool {
 	default:
 		return false
 	}
+}
+
+type testNamesKey struct{}
+
+type testNames struct {
+	root    string
+	ready   chan struct{}
+	allowed map[string]map[string]bool
+}
+
+// PreloadTestNames overlaps one source scan with commit package selection.
+// Only a single invocation and project root may share the immutable result.
+func PreloadTestNames(ctx context.Context) context.Context {
+	root, ok := findProjectRoot()
+	if !ok {
+		return ctx
+	}
+	return context.WithValue(ctx, testNamesKey{}, scanTestNames(root))
+}
+
+func scanTestNames(root string) *testNames {
+	names := &testNames{root: root, ready: make(chan struct{})}
+	go func() {
+		defer close(names.ready)
+		if allowed, err := LoadAllowed(root); err == nil {
+			names.allowed = allowed
+		}
+	}()
+	return names
+}
+
+func allowedTests(ctx context.Context, root string) map[string]map[string]bool {
+	names, _ := ctx.Value(testNamesKey{}).(*testNames)
+	if names == nil || names.root != root {
+		names = scanTestNames(root)
+	}
+	select {
+	case <-names.ready:
+		return names.allowed
+	case <-time.After(100 * time.Millisecond):
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// Only use parser-sanitized labels. An open event is not a failed assertion.
+func reportUnfinished(w io.Writer, id string, s Snapshot) {
+	if s.IncompleteCount == 0 {
+		return
+	}
+	labels := make([]string, 0, len(s.Incomplete))
+	for _, e := range s.Incomplete {
+		labels = append(labels, fmt.Sprintf("%q/%q(%s)", e.Package, e.Test, e.Action))
+	}
+	slices.Sort(labels)
+	_, _ = fmt.Fprintf(w, "ci-metrics: measurement=%s unfinished=%d shown=%d %s\n",
+		id, s.IncompleteCount, min(5, len(labels)), strings.Join(labels[:min(5, len(labels))], " "))
 }
 
 // Run preserves the caller's stdin; the CI commit checker uses RunWithStdin
@@ -63,21 +121,8 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 	allowed := map[string]map[string]bool(nil)
 	allowOK := !jsonEvents
 	if rootOK && jsonEvents {
-		ch := make(chan map[string]map[string]bool, 1)
-		go func() {
-			v, e := LoadAllowed(root)
-			if e != nil {
-				ch <- nil
-			} else {
-				ch <- v
-			}
-		}()
-		select {
-		case allowed = <-ch:
-			allowOK = allowed != nil
-		case <-time.After(100 * time.Millisecond):
-		case <-ctx.Done():
-		}
+		allowed = allowedTests(ctx, root)
+		allowOK = allowed != nil
 	}
 	var c *collector
 	var parser *Parser
@@ -175,6 +220,9 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 		parser.Finish()
 		s := parser.Snapshot()
 		events = &s
+		if runErr != nil {
+			reportUnfinished(stderr, id, s)
+		}
 		if retry != nil && runErr != nil && cancellation == nil && processDone {
 			if err := retry.record(ctx, id, parser, s); err != nil {
 				_, _ = fmt.Fprintf(stderr, "ci-metrics: retry evidence unavailable: %v\n", err)

@@ -618,3 +618,64 @@ func TestDocumentationOnlySkipsGo(t *testing.T) {
 		t.Fatalf("output=%q error=%v", output.String(), err)
 	}
 }
+
+func TestCLIPartitionComplementsAndWorkerLimit(t *testing.T) {
+	args := []string{"go", "test", "-json", "-timeout", "75s", "-count=1"}
+	packages := []string{cliPackage, "example/other", cirunPackage}
+	commands := testPartitions(args, packages)
+	if len(commands) != 6 || !slices.Equal(commands[5], append(slices.Clone(args), "-p=1", "example/other")) {
+		t.Fatalf("partitions: %v", commands)
+	}
+	cli := testPartitions(args, []string{cliPackage})
+	if len(cli) != 2 || !reflect.DeepEqual(cli, commands[3:5]) {
+		t.Fatalf("CLI-only partitions: %v", cli)
+	}
+	pattern := cli[0][len(cli[0])-2]
+	for i, flag := range []string{"-run", "-skip"} {
+		if !slices.Equal(cli[i], append(slices.Clone(args), "-p=1", flag, pattern, cliPackage)) {
+			t.Fatalf("non-complementary selector %v", cli[i])
+		}
+	}
+	re := regexp.MustCompile(pattern)
+	if !re.MatchString("TestCLI") || re.MatchString("TestRun") || re.MatchString("ExampleCLI") {
+		t.Fatalf("unexpected CLI split: %s", pattern)
+	}
+	var mu sync.Mutex
+	active, peak, calls := 0, 0, 0
+	ready := make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	run := func(ctx context.Context, _ ...string) ([]byte, error) {
+		mu.Lock()
+		active++
+		calls++
+		peak = max(peak, active)
+		if calls == 4 {
+			close(ready)
+		}
+		mu.Unlock()
+		select {
+		case <-ready:
+		case <-ctx.Done():
+		}
+		mu.Lock()
+		active--
+		mu.Unlock()
+		return nil, ctx.Err()
+	}
+	if err := runTestPartitions(ctx, run, io.Discard, args, packages); err != nil || calls != 6 || peak != 4 {
+		t.Fatalf("calls=%d peak=%d err=%v", calls, peak, err)
+	}
+}
+
+func TestCanceledPartitionsNeverStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	run := func(context.Context, ...string) ([]byte, error) {
+		t.Error("started canceled test")
+		return nil, nil
+	}
+	if err := runTestPartitions(ctx, run, io.Discard, []string{"go", "test"}, []string{cirunPackage, cliPackage}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation lost: %v", err)
+	}
+}
