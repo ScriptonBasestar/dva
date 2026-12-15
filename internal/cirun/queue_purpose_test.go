@@ -29,7 +29,13 @@ func TestReplacementRetentionReason(t *testing.T) {
 		{"attempted", "execution_or_hold_history", func(r *QueueRequestRecord) { r.Attempts = 1 }},
 		{"other hold", "execution_or_hold_history", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{Reason: "load"}} }},
 		{"series focus", "requires_pair_verification", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{Reason: focusHoldReason}} }},
-		{"branch focus", "execution_or_hold_history", func(r *QueueRequestRecord) {
+		{"optional branch focus", "requires_pair_verification", func(r *QueueRequestRecord) {
+			r.QueueSeries = ""
+			r.SupersedeBranch = "refs/heads/develop"
+			r.DrainAttempts = []DrainAttempt{{Reason: focusHoldReason}}
+		}},
+		{"unspecified branch focus", "execution_or_hold_history", func(r *QueueRequestRecord) {
+			r.QueuePurpose = ""
 			r.QueueSeries = ""
 			r.SupersedeBranch = "topic"
 			r.DrainAttempts = []DrainAttempt{{Reason: focusHoldReason}}
@@ -42,6 +48,71 @@ func TestReplacementRetentionReason(t *testing.T) {
 			tc.change(&r)
 			if got := r.ReplacementRetentionReason(); got != tc.want {
 				t.Fatalf("reason = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFocusHoldRequiresOptionalSuccessor(t *testing.T) {
+	older := QueueRequestRecord{SupersedeBranch: "refs/heads/develop", QueueIntent: QueueIntent{QueuePurpose: "optional"},
+		DrainAttempts: []DrainAttempt{{Reason: focusHoldReason}}}
+	newer := QueueRequestRecord{SupersedeBranch: older.SupersedeBranch}
+	if older.sameReplacementScope(newer) {
+		t.Fatal("unclassified successor replaced held optional feedback")
+	}
+}
+
+func TestLatestDevelopFeedback(t *testing.T) {
+	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: feedback\n      queue_supersede_pending: true\n", 1)
+	for _, mode := range []string{"branch-pending", "series-running"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
+			if err := runGit(f.root, "branch", "-M", "develop"); err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for i, label := range []string{"one", "two", "three", "four", "five"} {
+				writeTreeFile(t, filepath.Join(f.root, "src/input"), label)
+				commitIntakeFixture(t, f.root, label)
+				in := IntakeRequest{CheckDirty: true, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+				if mode == "series-running" {
+					in.Head, in.QueueSeries = headOf(t, f.root), "develop.web"
+				}
+				res := f.submit(t, in)
+				if res.Intake != IntakeRecorded || res.Detail != "" {
+					t.Fatalf("enqueue %s: %+v", label, res)
+				}
+				id := res.Record.ID
+				ids = append(ids, id)
+				if i == 0 && mode == "series-running" {
+					if _, err := f.store.markRunning(id, "lease", drainNote{}, time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				} else if i < 4 {
+					if err := f.store.noteAttempt(id, focusHoldReason, drainNote{}, time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			for i, id := range ids {
+				got, err := f.store.Get(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch {
+				case i == 0 && mode == "series-running":
+					if got.State != RequestRunning || got.LeaseClaim != "lease" {
+						t.Fatalf("changed running request: %+v", got)
+					}
+				case i == 4:
+					if got.State != RequestPending {
+						t.Fatalf("lost pending request: %+v", got)
+					}
+				default:
+					if got.State != RequestCancelled || got.ReplacementID() != ids[i+1] {
+						t.Fatalf("missing successor at %d: %+v", i, got)
+					}
+				}
 			}
 		})
 	}

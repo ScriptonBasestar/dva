@@ -65,14 +65,23 @@ func (r QueueRequestRecord) ReplacementRetentionReason() string {
 	if r.UID != os.Getuid() {
 		return "different_owner"
 	}
-	if !r.unjoinedBeforeClaim() || (r.QueueSeries == "" && len(r.DrainAttempts) != 0) {
+	if !r.replaceableHistory() {
 		return "execution_or_hold_history"
 	}
 	return "requires_pair_verification"
 }
 
+// A focus-only hold never started work. Require explicit optional intent
+// before relaxing retention for branch requests with this history.
+func (r QueueRequestRecord) replaceableHistory() bool {
+	return r.unjoinedBeforeClaim() && (len(r.DrainAttempts) == 0 || r.QueuePurpose == "optional")
+}
+
 func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 	if !r.replacementEnabled() || !next.replacementEnabled() || r.QueueSeries != next.QueueSeries {
+		return false
+	}
+	if len(r.DrainAttempts) != 0 && next.QueuePurpose != "optional" {
 		return false
 	}
 	a, b := r.reviewScope(), next.reviewScope()

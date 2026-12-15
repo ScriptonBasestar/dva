@@ -102,8 +102,8 @@ func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRec
 	}
 	var candidates []QueueRequestRecord
 	for _, r := range records {
-		if r.sameReplacementScope(next) && r.unjoinedBeforeClaim() &&
-			(r.QueueSeries != "" || len(r.DrainAttempts) == 0) && r.RequestedAt.Before(next.RequestedAt) && r.Head != next.Head &&
+		if r.sameReplacementScope(next) && r.replaceableHistory() &&
+			r.RequestedAt.Before(next.RequestedAt) && r.Head != next.Head &&
 			slices.Equal(r.EnvFiles, next.EnvFiles) {
 			candidates = append(candidates, r)
 		}
