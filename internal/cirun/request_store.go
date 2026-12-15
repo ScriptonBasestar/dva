@@ -435,6 +435,10 @@ func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source 
 		if !now.After(last.RequestedAt) {
 			now = last.RequestedAt.Add(time.Nanosecond)
 		}
+	} else if !rerun && rec.QueueSeries != "" && !rec.Fresh {
+		if prior := supersededSeriesReplay(records, rec); prior != nil {
+			return submitResult{Record: *prior, Outcome: submitFinished}, nil
+		}
 	}
 	for {
 		id, err := newRequestID(now)

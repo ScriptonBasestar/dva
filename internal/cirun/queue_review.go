@@ -97,6 +97,41 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 	return out
 }
 
+// supersededSeriesReplay reads the locked, request-ordered snapshot. Only
+// durable successor links justify suppression, never free-form cancel text.
+// Returning the original cancellation cannot certify another commit.
+func supersededSeriesReplay(records []QueueRequestRecord, rec QueueRequestRecord) *QueueRequestRecord {
+	for i := len(records) - 1; i >= 0; i-- {
+		first := &records[i]
+		if first.Key != rec.Key || !first.sameReplacementScope(rec) {
+			continue
+		}
+		if first.Head != rec.Head || first.Fresh || !slices.Equal(first.EnvFiles, rec.EnvFiles) {
+			return nil
+		}
+		previous := first
+		for j := i + 1; j < len(records); j++ {
+			if previous.SupersededBy == "" || previous.ReplacementID() != previous.SupersededBy {
+				return nil
+			}
+			next := &records[j]
+			if next.ID != previous.SupersededBy {
+				continue
+			}
+			if !previous.RequestedAt.Before(next.RequestedAt) || next.Fresh || next.Head == previous.Head ||
+				!next.sameReplacementScope(rec) || !slices.Equal(next.EnvFiles, rec.EnvFiles) {
+				return nil
+			}
+			if next.Live() {
+				return first
+			}
+			previous = next
+		}
+		return nil
+	}
+	return nil
+}
+
 // supersedePending runs only after the replacement is durable. Git runs
 // outside the lock. A concurrent join, claim or cancellation invalidates the
 // snapshot and preserves the old request.

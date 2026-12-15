@@ -5,6 +5,7 @@ package cirun
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -188,6 +189,61 @@ func TestQueuePurpose(t *testing.T) {
 				t.Fatalf("not protected: %+v", got)
 			}
 		})
+	}
+}
+
+func TestSupersededSeriesReplay(t *testing.T) {
+	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_allow_series: true\n", 1)
+	f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
+	in := IntakeRequest{Head: headOf(t, f.root), QueueIntent: QueueIntent{QueuePurpose: "optional", QueueSeries: "develop.full"}}
+	first := f.submit(t, in)
+	if first.Intake != IntakeRecorded {
+		t.Fatalf("initial submit: %+v", first)
+	}
+	for _, label := range []string{"second", "third"} {
+		writeTreeFile(t, filepath.Join(f.root, "src/input"), label)
+		commitIntakeFixture(t, f.root, label)
+		next := in
+		next.Head = headOf(t, f.root)
+		if got := f.submit(t, next); got.Intake != IntakeRecorded {
+			t.Fatalf("replacement: %+v", got)
+		}
+	}
+	// Replay the old execution input directly, as another worktree at that commit would.
+	replay := *first.Record
+	replay.ID = ""
+	got, err := f.store.submitObserved(replay, false, QueueSubmission{})
+	if err != nil || got.Outcome != submitFinished || got.Record.ID != first.Record.ID ||
+		got.Record.State != RequestCancelled || intakeResult(got).ExitCode != 1 {
+		t.Fatalf("replay: %+v, %v", got, err)
+	}
+	rows, err := f.store.List(true)
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("unexpected records: %d, %v", len(rows), err)
+	}
+	rows[2].State = RequestRunning
+	if supersededSeriesReplay(rows, replay) == nil {
+		t.Fatal("lost running successor")
+	}
+	for _, change := range []func(*QueueRequestRecord){
+		func(r *QueueRequestRecord) { r.State = RequestPass },
+		func(r *QueueRequestRecord) { r.QueueSeries = "other" },
+		func(r *QueueRequestRecord) { r.Base = "different" },
+		func(r *QueueRequestRecord) { r.EnvFiles = []RequestEnvFile{{Location: "other"}} },
+	} {
+		cp := slices.Clone(rows)
+		change(&cp[2])
+		if supersededSeriesReplay(cp, replay) != nil {
+			t.Fatal("suppressed without a matching live chain")
+		}
+	}
+	rows[0].SupersededBy = ""
+	if supersededSeriesReplay(rows, replay) != nil {
+		t.Fatal("used display text for suppression")
+	}
+	replay.QueueIntent = QueueIntent{QueuePurpose: "required"}
+	if got, err := f.store.submitObserved(replay, false, QueueSubmission{}); err != nil || got.Outcome != submitRecorded {
+		t.Fatalf("required request suppressed: %+v, %v", got, err)
 	}
 }
 
