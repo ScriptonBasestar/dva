@@ -4,12 +4,15 @@ title: "CI 대기열 재시도가 다음 예약 실행의 새 요청보다 앞�
 type: bug
 priority: P1
 origin-key: "ci-queue/retry-order-across-drains"
-status: todo
+status: done
 ownership: local
 severity: medium
 discovered-in: "2026-12-11 mst managed queue 2nd scheduled run"
 discovered-at: 2026-12-11
 created: 2026-12-11
+resolution: fixed
+resolved-at: 2026-12-15T14:20:40Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary
@@ -44,3 +47,11 @@ drain이 검사 한 개 뒤에 자원 한도로 끝나면 이전 요청이 여�
 
 DVA가 로컬 요청의 재대기 상태와 다음 실행 순서를 관리한다. 호스트 정책은 실행 기회와
 자원 상한을 결정한다.
+
+## 수정 및 검증 근거
+
+`dac43ca9`에서 재대기 시각 기록과 순서 계산을 반영했다. 현재 실행과 dry-run은
+`internal/cirun/drain.go`의 `orderPending`을 사용한다. 기존
+`TestRetryQueueOrderPersistsAcrossStoreReopen`은 재대기 시각을 저장한 뒤 저장소를
+다시 열어 먼저 대기한 요청이 재시도보다 앞서는지 확인한다.
+2026-12-15 카드 정리에서는 구현과 시험 코드를 확인했으며 시험은 실행하지 않았다.
