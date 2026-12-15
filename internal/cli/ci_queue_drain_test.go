@@ -28,7 +28,7 @@ func TestQueueSubcommandsWithoutAWait(t *testing.T) {
 	if err != nil || drain.Name() != "drain" {
 		t.Fatalf("dva ci queue drain not registered: %v", err)
 	}
-	for _, name := range []string{"schedule", "policy", "yield-at"} {
+	for _, name := range []string{"schedule", "policy", "yield-at", "fit-before-yield"} {
 		if drain.Flags().Lookup(name) == nil {
 			t.Errorf("--%s missing", name)
 		}
@@ -99,5 +99,16 @@ func TestQueueDrainPassesThePolicyError(t *testing.T) {
 	_ = runQueueDrain(cmd)
 	if got.PolicyError == nil {
 		t.Fatalf("options %+v, want the policy path error", got)
+	}
+}
+
+func TestDrainFitRequiresYield(t *testing.T) {
+	cmd := &cobra.Command{}
+	cmd.Flags().Bool("fit-before-yield", false, "")
+	if err := cmd.Flags().Set("fit-before-yield", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runQueueDrain(cmd); err == nil || !strings.Contains(err.Error(), "requires --yield-at") {
+		t.Fatalf("validation: %v", err)
 	}
 }

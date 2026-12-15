@@ -59,12 +59,23 @@ func runQueueDrain(cmd *cobra.Command) error {
 			return fmt.Errorf("--yield-at requires a nonzero RFC3339 timestamp with an explicit time zone")
 		}
 	}
+	var fit bool
+	if cmd.Flags().Changed("fit-before-yield") {
+		var err error
+		fit, err = cmd.Flags().GetBool("fit-before-yield")
+		if err != nil {
+			return err
+		}
+		if fit && yieldAt.IsZero() {
+			return fmt.Errorf("--fit-before-yield requires --yield-at")
+		}
+	}
 	policyPath, policyErr := resolveResourcePolicyPath(queueDrainPolicy)
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	doc := queueDrain(ctx, cirun.DrainOptions{
 		PolicyPath: policyPath, PolicyError: policyErr, SchedulePath: queueDrainSchedule,
-		YieldAt: yieldAt, DryRun: dryRun, Output: cmd.ErrOrStderr(),
+		YieldAt: yieldAt, FitBeforeYield: fit, DryRun: dryRun, Output: cmd.ErrOrStderr(),
 	})
 	return printRequestDocument(cmd.OutOrStdout(), doc, queueDrainLine(doc), doc.ExitCode)
 }
@@ -89,6 +100,7 @@ func init() {
 	}
 	drainCmd.Flags().StringVar(&queueDrainSchedule, "schedule", "", "Absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
 	drainCmd.Flags().StringVar(&queueDrainPolicy, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")
+	drainCmd.Flags().Bool("fit-before-yield", false, "Require admission, execution and grace to fit before --yield-at")
 	drainCmd.Flags().String("yield-at", "", "Stop admitting new requests at this RFC3339 time without interrupting a running request")
 	ciQueueCmd.AddCommand(drainCmd)
 }

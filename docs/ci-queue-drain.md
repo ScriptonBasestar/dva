@@ -5,7 +5,7 @@
 요청 ID로 기다리는 명령은 따로 없다. 결과는 `dva ci queue show <요청 ID>`로 본다.
 
 ```text
-dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--yield-at <RFC3339>] [--dry-run] [--json]
+dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--yield-at <RFC3339> [--fit-before-yield]] [--dry-run] [--json]
 ```
 
 - [양보 시각](ci-queue-yield.md)

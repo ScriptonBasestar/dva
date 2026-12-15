@@ -75,6 +75,8 @@ const drainCleanupTimeout = 30 * time.Second
 type DrainOptions struct {
 	// YieldAt stops new admissions at a cooperative boundary; running work keeps its own deadline.
 	YieldAt time.Time
+	// FitBeforeYield reserves admission, execution and grace before YieldAt.
+	FitBeforeYield bool
 	// PolicyPath is the resolved host policy path; PolicyError is why the CLI
 	// could not resolve one.
 	PolicyPath  string
@@ -348,6 +350,28 @@ func hostGate(s *Schedule, now time.Time, host HostSample) GateDecision {
 	return s.Gate(now, false, 0, host)
 }
 
+const reasonYieldFit = "yield_budget"
+
+// pick preserves normal schedule decisions. Only the extra wait available
+// until focus in an open window can be shortened by the reservation.
+func (d *drainer) pick(now time.Time, heavy bool, limits ProfileLimits, host HostSample) (drainDecision, error) {
+	pick, err := drainPick(d.sched, now, heavy, limits, host)
+	if err != nil || !pick.Start || !d.opts.FitBeforeYield {
+		return pick, err
+	}
+	latest := d.opts.YieldAt.Add(-pick.Remaining)
+	if now.Add(max(limits.WaitTimeout, d.sched.MinWaitPeriod())).After(latest) {
+		pick.Start, pick.Reason, pick.Detail = false, reasonYieldFit, "admission, execution and grace do not fit before yield_at"
+	} else if latest.Before(pick.Deadline) {
+		pick.Deadline, pick.Wait = latest, latest.Sub(now)
+	}
+	return pick, nil
+}
+
+func (d *drainer) runFits(remaining time.Duration) bool {
+	return !d.opts.FitBeforeYield || !queueNow().Add(remaining).After(d.opts.YieldAt)
+}
+
 func (d *drainer) yieldDue() bool {
 	return !d.opts.YieldAt.IsZero() && !queueNow().Before(d.opts.YieldAt)
 }
@@ -516,7 +540,7 @@ func (d *drainer) recordDecision(rec QueueRequestRecord, est RequestEstimate, no
 	if drainExceedsWindow(d.sched, now, heavy, limits) {
 		return ReasonExceedsWindow
 	}
-	pick, err := drainPick(d.sched, now, heavy, limits, host)
+	pick, err := d.pick(now, heavy, limits, host)
 	switch {
 	case err != nil:
 		return "limit_unknown"

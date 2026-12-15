@@ -143,7 +143,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	if limits, err := estimateLimits(est); err == nil && est.Timeout != "" && est.WaitTimeout != "" {
 		heavy := est.Class == "heavy"
 		if now := queueNow(); !drainExceedsWindow(d.sched, now, heavy, limits) {
-			if pick, err := drainPick(d.sched, now, heavy, limits, d.host); err == nil && !pick.Start {
+			if pick, err := d.pick(now, heavy, limits, d.host); err == nil && !pick.Start {
 				note.Detail = pick.Detail
 				return d.hold(rec, pick.Reason, note)
 			}
@@ -187,7 +187,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	if drainExceedsWindow(d.sched, now, heavy, dc.limits) {
 		return d.skipTree(ctx, h, rec, ReasonExceedsWindow, note, fmt.Errorf("the heavy job's limits never fit before a focus window in the next %s", drainHorizon))
 	}
-	pick, err := drainPick(d.sched, now, heavy, dc.limits, sampleHost())
+	pick, err := d.pick(now, heavy, dc.limits, sampleHost())
 	if err != nil {
 		return d.skipTree(ctx, h, rec, ReasonConfigError, note, err)
 	}
@@ -283,6 +283,10 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		return stopWith(DrainDeferred, errDrainYield)
 	}
+	if !d.runFits(pick.Remaining) {
+		d.removeTree(ctx, h)
+		return d.hold(rec, reasonYieldFit, note)
+	}
 	if err := drainWriteFlight(flight, flightRecord{State: "pending"}); err != nil {
 		d.removeTree(ctx, h)
 		return stopWith(DrainStoreError, err)
@@ -321,6 +325,12 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		note.Detail = errDrainYield.Error()
 		return d.revert(rec, "yield_at", note, DrainDeferred, errDrainYield)
+	}
+	if !d.runFits(pick.Remaining) {
+		d.completeLease(ctx, lease)
+		d.removeTree(ctx, h)
+		note.Detail = "execution and grace no longer fit before yield_at"
+		return d.revert(rec, reasonYieldFit, note, DrainDeferred, errors.New(note.Detail))
 	}
 	return d.execute(ctx, h, rec, running, dc, lease, flight, profileDigest, note)
 }
@@ -617,10 +627,14 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 		if !queueNow().Before(pick.Deadline) {
 			return nil, DrainContended, expired(err)
 		}
+		pause := d.sched.RetryPeriod()
+		if d.opts.FitBeforeYield {
+			pause = min(pause, pick.Deadline.Sub(queueNow()))
+		}
 		select {
 		case <-ctx.Done():
 			return nil, DrainSignaled, context.Cause(ctx)
-		case <-time.After(d.sched.RetryPeriod()):
+		case <-time.After(pause):
 		}
 	}
 }
@@ -651,7 +665,7 @@ func QueueReasonGroup(reason string) string {
 		return "focus"
 	case reasonDockerUnavailable:
 		return reasonDockerUnavailable
-	case ReasonFlightBusy, ReasonWorktreeRetained, ReasonWindowBoundary, ReasonContended, ReasonSignaled, ReasonDrainLost, ReasonWorktreeAddFailed, ReasonLaunchFailed, ReasonCleanupUnconfirmed, ReasonQuarantineBlocked:
+	case reasonYieldFit, ReasonFlightBusy, ReasonWorktreeRetained, ReasonWindowBoundary, ReasonContended, ReasonSignaled, ReasonDrainLost, ReasonWorktreeAddFailed, ReasonLaunchFailed, ReasonCleanupUnconfirmed, ReasonQuarantineBlocked:
 		return reason
 	}
 	switch {
