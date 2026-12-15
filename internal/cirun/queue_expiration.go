@@ -19,25 +19,26 @@ func (r QueueRequestRecord) eligibleForExpiry() bool {
 	return r.unattempted() && r.LiveJoins != nil && *r.LiveJoins == 0
 }
 
-// expirePending serializes expiration against joins and claims under the same
-// store lock. Older records have no opt-in and are always retained.
-func (s RequestStore) expirePending(now time.Time) error {
+// drainSnapshot expires eligible requests and returns the resulting records
+// from one locked read. Include terminal records for repository turn ordering.
+// Claims still recheck state under the store lock before starting work.
+func (s RequestStore) drainSnapshot(now time.Time) ([]QueueRequestRecord, error) {
 	lock, err := s.lock(true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer releaseStoreLock(lock)
 	records, err := s.readAll()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, r := range records {
+	for i, r := range records {
 		if r.QueueExpireAfter == "" || r.UID != os.Getuid() || !r.eligibleForExpiry() {
 			continue
 		}
 		duration, err := time.ParseDuration(r.QueueExpireAfter)
 		if err != nil || duration <= 0 || duration > 30*24*time.Hour {
-			return storeError(fmt.Errorf("request %s: invalid queue_expire_after", r.ID))
+			return nil, storeError(fmt.Errorf("request %s: invalid queue_expire_after", r.ID))
 		}
 		if now.Before(r.RequestedAt.Add(duration)) {
 			continue
@@ -46,8 +47,9 @@ func (s RequestStore) expirePending(now time.Time) error {
 		r.CancelDetail = "pending feedback request exceeded queue_expire_after"
 		r.FinishedAt = now.UTC()
 		if err := s.writeRecord(r); err != nil {
-			return err
+			return nil, err
 		}
+		records[i] = r
 	}
-	return nil
+	return records, nil
 }

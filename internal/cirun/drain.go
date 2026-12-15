@@ -375,7 +375,8 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 	}
 	rechecked := false
 	for {
-		if err := d.paths.Store.expirePending(queueNow()); err != nil {
+		records, err := d.paths.Store.drainSnapshot(queueNow())
+		if err != nil {
 			return d.stop(DrainStoreError, err)
 		}
 		if ctx.Err() != nil {
@@ -384,10 +385,6 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		d.host = sampleHost()
 		if gate := hostGate(d.sched, queueNow(), d.host); !gate.Start {
 			return d.stop(DrainLoadHigh, errors.New(gate.Reason))
-		}
-		records, err := d.paths.Store.List(true)
-		if err != nil {
-			return d.stop(DrainStoreError, err)
 		}
 		priorHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
 		ran, waiting := false, 0

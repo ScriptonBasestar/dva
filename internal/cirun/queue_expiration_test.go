@@ -52,12 +52,17 @@ func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
 			if mode == "before" {
 				at = at.Add(-time.Nanosecond)
 			}
-			if err := f.store.expirePending(at); err != nil {
+			records, err := f.store.drainSnapshot(at)
+			if err != nil {
 				t.Fatal(err)
 			}
 			got, err := f.store.Get(res.Record.ID)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if len(records) != 1 || records[0].ID != got.ID || records[0].State != got.State ||
+				records[0].Reason != got.Reason || !records[0].FinishedAt.Equal(got.FinishedAt) {
+				t.Fatalf("drain snapshot differs from persisted decision: %+v vs %+v", records, got)
 			}
 			if mode == "eligible" || mode == "focus" {
 				if got.State != RequestCancelled || got.Reason != "expired" || !got.FinishedAt.Equal(at) {
