@@ -74,7 +74,12 @@ func submitPipechain(ctx context.Context, cmd *cobra.Command, o reuseOptions, p 
 			return err
 		}
 		action = "submitted"
-		raw, err = reuseRun(ctx, o.pipechain, "builds", "trigger", o.project, "--branch", o.branch, "--ref", i.Source, "--target-sha", i.Target, "--check-scope", p.Scope, "--input-evidence-version", "1", "--require-policy-sha256", "sha256:"+i.PolicyDigest, "--idempotency-key", pipechainSubmissionKey(o, p, profile), "--json")
+		raw, err = reuseRun(ctx, o.pipechain, "builds", "trigger", o.project,
+			"--branch", o.branch, "--ref", i.Source, "--target-sha", i.Target,
+			"--check-scope", p.Scope, "--input-evidence-version", "1",
+			"--require-repository-url", o.repository, "--require-provider", o.provider,
+			"--require-policy-sha256", "sha256:"+i.PolicyDigest,
+			"--idempotency-key", pipechainSubmissionKey(o, p, profile), "--json")
 		if err != nil {
 			return fmt.Errorf("submission unconfirmed; reconcile with unchanged inputs: %w", err)
 		}
@@ -84,7 +89,7 @@ func submitPipechain(ctx context.Context, cmd *cobra.Command, o reuseOptions, p 
 		return errors.New("unconfirmed Pipechain build identity; reconcile with unchanged inputs")
 	}
 	if action == "submitted" {
-		// Only the exact lookup binds the managed repository and provider.
+		// Confirm that the newly admitted build is visible under the same managed inputs.
 		confirmed, err := reuseRun(ctx, o.pipechain, pipechainLookupArgs(o, p)...)
 		var current reuseBuild
 		if err != nil || json.Unmarshal(confirmed, &current) != nil || current.ID != b.ID || current.SupersededBy != nil || current.Status == "" {

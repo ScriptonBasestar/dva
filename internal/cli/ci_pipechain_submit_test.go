@@ -52,7 +52,9 @@ func TestPipechainSubmitExactMissOnly(t *testing.T) {
 				}
 				if args[1] == "trigger" {
 					line := strings.Join(args, " ")
-					if !strings.Contains(line, "--idempotency-key "+key) || !strings.Contains(line, "--require-policy-sha256 "+build.PolicySHA256) {
+					if !strings.Contains(line, "--idempotency-key "+key) || !strings.Contains(line, "--require-policy-sha256 "+build.PolicySHA256) ||
+						!strings.Contains(line, "--require-repository-url "+opts.repository) ||
+						!strings.Contains(line, "--require-provider "+opts.provider) {
 						t.Fatal(line)
 					}
 					if tc.name == "timeout" {
