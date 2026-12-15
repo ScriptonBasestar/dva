@@ -2,6 +2,7 @@ package cirun
 
 import (
 	"context"
+	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,28 @@ import (
 
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
+
+func TestChangedReuseDetailsNamesPositionsWithoutValues(t *testing.T) {
+	digest := func(s string) [32]byte { return sha256.Sum256([]byte(s)) }
+	before := reusePlan{
+		pathEntries: [][32]byte{digest("private-first"), digest("private-second")},
+		tools:       []reuseToolDetail{{name: safeReuseToolName("go"), digest: digest("old-private-tool")}, {name: safeReuseToolName("/secret/tool"), digest: digest("old-secret")}},
+	}
+	after := reusePlan{
+		pathEntries: [][32]byte{digest("private-first"), digest("new-private-second"), digest("private-third")},
+		tools:       []reuseToolDetail{{name: safeReuseToolName("go"), digest: digest("new-private-tool")}, {name: safeReuseToolName("/secret/tool"), digest: digest("new-secret")}},
+	}
+	want := []string{"PATH[2]", "PATH[3]", "tool[1]=go", "tool[2]"}
+	if got := changedReuseDetails(before, after); !slices.Equal(got, want) {
+		t.Fatalf("changed details = %v, want %v", got, want)
+	}
+	if got := changedReuseDetails(before, before); len(got) != 0 {
+		t.Fatalf("unchanged plan = %v", got)
+	}
+	if got := changedReuseDetails(after, before); !slices.Equal(got, want) {
+		t.Fatalf("removed entries = %v, want %v", got, want)
+	}
+}
 
 func reuseFixture(t *testing.T) (string, config.CIStep) {
 	t.Helper()

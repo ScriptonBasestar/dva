@@ -48,12 +48,21 @@ type reuseRecord struct {
 // measurement prevents a successful command which changed its own declared
 // inputs from becoming a false cache hit for a later run.
 type reusePlan struct {
-	key        string
-	categories map[string]string
-	cache      string
-	outputs    []string
-	stepName   string
-	oci        *ociexec.ReuseIdentity
+	key         string
+	categories  map[string]string
+	pathEntries [][32]byte
+	tools       []reuseToolDetail
+	cache       string
+	outputs     []string
+	stepName    string
+	oci         *ociexec.ReuseIdentity
+}
+
+// Only hashes and safe labels are retained for diagnostics. Values remain
+// part of the existing cache key and are never written to error output.
+type reuseToolDetail struct {
+	name   string
+	digest [32]byte
 }
 
 // A cache integrity failure means the command's own declared contract could
@@ -147,6 +156,7 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return reusePlan{}, errors.New("step workdir escapes root")
 	}
+	toolDetails := make([]reuseToolDetail, 0, len(step.Reuse.Tools))
 	for _, name := range step.Reuse.Tools {
 		resolved, err := reuseTool(ctx, workdir, name, env)
 		if err != nil {
@@ -158,6 +168,7 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 			}
 		}
 		write("tools", "tool", name+"\x00"+resolved)
+		toolDetails = append(toolDetails, reuseToolDetail{name: safeReuseToolName(name), digest: sha256.Sum256([]byte(name + "\x00" + resolved))})
 	}
 	values := environmentMap(env)
 	// DVA_CI_JOBS is deliberately absent: a step sees only DVA's own computed
@@ -225,7 +236,45 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	for name, digest := range categoryHashes {
 		categories[name] = hex.EncodeToString(digest.Sum(nil))
 	}
-	return reusePlan{key: key, categories: categories, cache: filepath.Join(cacheDir, key+".json"), outputs: outputs, stepName: step.Name}, nil
+	pathDetails := make([][32]byte, len(pathEntries))
+	for i, entry := range pathEntries {
+		pathDetails[i] = sha256.Sum256([]byte(entry))
+	}
+	return reusePlan{key: key, categories: categories, pathEntries: pathDetails, tools: toolDetails, cache: filepath.Join(cacheDir, key+".json"), outputs: outputs, stepName: step.Name}, nil
+}
+
+// Tool declarations may contain paths or private values. Only ordinary
+// executable names are safe to print in diagnostics.
+func safeReuseToolName(name string) string {
+	if name == "" || len(name) > 80 {
+		return ""
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return ""
+		}
+	}
+	return name
+}
+
+func changedReuseDetails(before, after reusePlan) []string {
+	var details []string
+	for i := 0; i < max(len(before.pathEntries), len(after.pathEntries)); i++ {
+		if i >= len(before.pathEntries) || i >= len(after.pathEntries) || before.pathEntries[i] != after.pathEntries[i] {
+			details = append(details, fmt.Sprintf("PATH[%d]", i+1))
+		}
+	}
+	for i := 0; i < max(len(before.tools), len(after.tools)); i++ {
+		if i < len(before.tools) && i < len(after.tools) && before.tools[i] == after.tools[i] {
+			continue
+		}
+		label := fmt.Sprintf("tool[%d]", i+1)
+		if i < len(before.tools) && i < len(after.tools) && before.tools[i].name != "" && before.tools[i].name == after.tools[i].name {
+			label += "=" + before.tools[i].name
+		}
+		details = append(details, label)
+	}
+	return details
 }
 
 // changedReuseCategories compares in-memory hashes only. Neither environment

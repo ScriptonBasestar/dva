@@ -118,6 +118,9 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 	}
 	if after.key != plan.key {
 		if categories := changedReuseCategories(plan, after); len(categories) != 0 {
+			if details := changedReuseDetails(plan, after); len(details) != 0 {
+				return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q changed declared reuse inputs during execution (categories: %s; changed: %s)", step.Name, strings.Join(categories, ", "), strings.Join(details, ", "))})
+			}
 			return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q changed declared reuse inputs during execution (categories: %s)", step.Name, strings.Join(categories, ", "))})
 		}
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q changed declared reuse inputs during execution", step.Name)})
