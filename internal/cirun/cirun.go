@@ -506,7 +506,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			runtime.ancestry = append([]compositionFrame(nil), grant.Ancestry...)
 		}
 		executionCtx = context.WithValue(executionCtx, compositionRuntimeKey{}, runtime)
-		report.Steps, retErr = execute(executionCtx, root, opts.Profile, env, writer, checkpoint, snapshot)
+		report.Steps, retErr = execute(executionCtx, root, executionProfile(opts), env, writer, checkpoint, snapshot)
 	}
 	// Capture a terminal snapshot even when execute returned an error or context
 	// cancellation. This observation is diagnostic and does not affect retErr.
@@ -551,8 +551,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	retErr = errors.Join(retErr, writer.err)
 	if report.Status == "running" {
 		if retErr == nil {
-			allSkipped := len(report.Steps) > 0
-			for _, step := range report.Steps {
+			checks := report.Steps
+			if opts.Request != nil && opts.Profile.QueuePrepare != nil && len(checks) > 0 {
+				checks = checks[1:] // Preparation alone cannot attest to a passing check.
+			}
+			allSkipped := len(checks) > 0
+			for _, step := range checks {
 				if step.Status != "skipped" {
 					allSkipped = false
 					break
@@ -596,6 +600,26 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		retErr = errors.Join(retErr, fmt.Errorf("record ci report: %w", e))
 	}
 	return report, retErr
+}
+
+// Expand only the detached execution graph. Keep the resolved profile immutable
+// for request identity, joins and retries. All roots depend on preparation even
+// when fail_fast is disabled.
+func executionProfile(opts Options) config.CIProfile {
+	p := opts.Profile
+	if opts.Request == nil || p.QueuePrepare == nil {
+		return p
+	}
+	steps := make([]config.CIStep, 1, len(p.Steps)+1)
+	steps[0] = config.CIStep{Name: "queue-prepare", Run: *p.QueuePrepare}
+	for _, step := range p.Steps {
+		if len(step.DependsOn) == 0 {
+			step.DependsOn = []string{steps[0].Name}
+		}
+		steps = append(steps, step)
+	}
+	p.Steps = steps
+	return p
 }
 
 func writeReport(state string, r Report) error {

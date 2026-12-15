@@ -7,6 +7,8 @@ All notable changes to DVA are documented here.
 
 ### Added
 
+- CI 프로필에 `queue_prepare`를 선언하면 비동기 drain이 새 작업 트리에서 검사 전에 준비 명령을 실행합니다. [사용법](docs/ci-queue-requests.md)
+
 - `dva ci <profile> --plan --json`은 `budget_kind`(`kind`, `source`)를 함께 보입니다. 예산 조회에
   쓰는 kind가 선언(`project`)에서 왔는지 표준 프로필 이름(`name`, `audit`은 `full`)에서 왔는지,
   적용되는 kind가 없는지(빈 값)를 실행 없이 확인합니다. 실행 프로필과 대기열 키는 바뀌지

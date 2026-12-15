@@ -1853,6 +1853,7 @@
                 "external_git_inputs": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["path", "base"], "properties": { "path": { "type": "string", "minLength": 1 }, "base": { "type": "string", "minLength": 1 } } } },
                 "queue_base_required": { "type": "boolean", "description": "Require an explicit comparison commit on asynchronous CI requests" },
                 "queue_junit": { "type": "array", "uniqueItems": true, "maxItems": 32, "items": { "type": "string", "maxLength": 512, "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*/)*[A-Za-z0-9][A-Za-z0-9_.-]*[.]xml$" }, "description": "Exact relative JUnit XML paths to retain privately after asynchronous queue execution" },
+                "queue_prepare": { "type": "string", "pattern": "\\S", "description": "Native command run once per detached drain attempt under the admitted profile budget before all checks" },
                 "queue_requires_docker": { "type": "boolean", "description": "Hold asynchronous execution until docker info succeeds in the drain host environment" },
                 "queue_supersede_pending": { "type": "boolean", "description": "Allow a newer implicit branch head to cancel unclaimed, unshared pending ancestors of this profile (default false)" },
                 "queue_expire_after": { "type": "string", "minLength": 1, "description": "Opt-in pending feedback request expiry duration, at most 720h" },

@@ -57,6 +57,7 @@ type CIProfile struct {
 	Admission             *CIAdmission         `yaml:"admission,omitempty" json:"admission,omitempty"`
 	Fresh                 bool                 `yaml:"fresh,omitempty" json:"fresh,omitempty"`
 	QueueBaseRequired     bool                 `yaml:"queue_base_required,omitempty" json:"queue_base_required,omitempty"`
+	QueuePrepare          *string              `yaml:"queue_prepare,omitempty" json:"queue_prepare,omitempty"`
 	QueueRequiresDocker   bool                 `yaml:"queue_requires_docker,omitempty" json:"queue_requires_docker,omitempty"`
 	QueueSupersedePending *bool                `yaml:"queue_supersede_pending,omitempty" json:"queue_supersede_pending,omitempty"`
 	QueueExpireAfter      *string              `yaml:"queue_expire_after,omitempty" json:"queue_expire_after,omitempty"`
@@ -227,6 +228,9 @@ func (c *Config) validateCIProfiles() error {
 }
 
 func validateCIProfile(name string, profile CIProfile) error {
+	if cmd := profile.QueuePrepare; cmd != nil && (profile.Admission == nil || strings.TrimSpace(*cmd) == "" || strings.ContainsRune(*cmd, 0)) {
+		return fmt.Errorf("ci profile %q: queue_prepare requires admission and a nonempty command without NUL", name)
+	}
 	if len(profile.QueueJUnit) > 32 {
 		return fmt.Errorf("ci profile %q: queue_junit allows at most 32 files", name)
 	}
@@ -341,6 +345,9 @@ func validateCIProfile(name string, profile CIProfile) error {
 
 	steps := make(map[string]CIStep, len(profile.Steps))
 	for _, step := range profile.Steps {
+		if profile.QueuePrepare != nil && step.Name == "queue-prepare" {
+			return fmt.Errorf("ci profile %q: queue_prepare reserves step name queue-prepare", name)
+		}
 		if step.SelectionOnly && !step.Selectable {
 			return fmt.Errorf("ci profile %q step %q: selection_only requires selectable", name, step.Name)
 		}
@@ -523,6 +530,9 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	// A fresh profile cannot accidentally regain cached execution in an overlay.
 	base.Fresh = base.Fresh || other.Fresh
 	base.QueueBaseRequired = base.QueueBaseRequired || other.QueueBaseRequired
+	if other.QueuePrepare != nil {
+		base.QueuePrepare = other.QueuePrepare
+	}
 	base.QueueRequiresDocker = base.QueueRequiresDocker || other.QueueRequiresDocker
 	if other.QueueJUnit != nil {
 		base.QueueJUnit = slices.Clone(other.QueueJUnit)

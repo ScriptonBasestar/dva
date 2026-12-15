@@ -1,10 +1,12 @@
 # 비동기 CI 요청 (`dva ci --queue`)
 
 `dva ci [profile] --queue [--subproject <이름>] [--fresh] [--head <commit>] [--base <commit>] [--rerun]`은 CI
-요청을 호스트의 요청 저장소에 맡기고 바로 끝난다. 프로필 단계를 하나도 시작하지 않으므로
-`DVA_CI_SUPERVISOR`로 넘기지 않고 `DVA_DEADLINE` 예산도 쓰지 않는다. 결과가 그 자리에서
-필요하면 [`--queue --wait`](ci-queue.md)를 쓴다. 맡긴 요청은
-[`dva ci queue drain`](ci-queue-drain.md)이 꺼내 실행한다. drain이 돌기 전까지 요청은 `pending`으로 남는다.
+요청만 저장한다. `DVA_CI_SUPERVISOR`·`DVA_DEADLINE` 없이 [drain](ci-queue-drain.md)까지
+`pending`이다. 동기 대기는 [`--queue --wait`](ci-queue.md)를 쓴다.
+
+`admission` 프로필에 `queue_prepare: make queue-prepare`를 선언하면 비동기 drain이 새 작업 트리에서
+프로필 시간·자원 한도 안에 `queue-prepare` 단계를 먼저 실행한다. 실패하면 검사를 건너뛴다.
+직접 실행과 동기 실행은 준비를 생략한다.
 
 [실행 주체](ci-queue.md)는 `dispatch.queue_owner`로 확인한다.
 Pipechain이 실행 중인 단계는 로컬 큐에 다시 접수할 수 없다.
