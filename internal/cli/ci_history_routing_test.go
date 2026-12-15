@@ -9,25 +9,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestCIHistoryRoutesLegacyProfileAndExplicitAnalysis(t *testing.T) {
+func TestCIHistoryRoutesBuiltinsAndExplicitProfiles(t *testing.T) {
 	for _, tc := range []struct {
 		name                            string
 		args                            []string
 		wantParent, wantStatus, wantErr bool
 		wantFresh, wantLookup, wantDry  bool
 	}{
-		{name: "bare profile", args: []string{"history"}, wantParent: true},
-		{name: "fresh after profile", args: []string{"history", "--fresh"}, wantParent: true, wantFresh: true},
-		{name: "fresh before profile", args: []string{"--fresh", "history"}, wantParent: true, wantFresh: true},
-		{name: "lookup", args: []string{"history", "--lookup"}, wantParent: true, wantLookup: true},
-		{name: "dry run", args: []string{"history", "--dry-run"}, wantParent: true, wantDry: true},
-		{name: "root only", args: []string{"history", "--root", "/tmp"}, wantErr: true},
-		{name: "profile only", args: []string{"history", "--profile", "full"}, wantErr: true},
+		{name: "bare history", args: []string{"history"}, wantStatus: true},
+		{name: "fresh after profile", args: []string{"run", "history", "--fresh"}, wantParent: true, wantFresh: true},
+		{name: "fresh before profile", args: []string{"--fresh", "run", "history"}, wantParent: true, wantFresh: true},
+		{name: "lookup", args: []string{"run", "history", "--lookup"}, wantParent: true, wantLookup: true},
+		{name: "dry run", args: []string{"run", "history", "--dry-run"}, wantParent: true, wantDry: true},
+		{name: "reject execution flags", args: []string{"history", "--fresh"}, wantErr: true},
+		{name: "run requires profile", args: []string{"run"}, wantErr: true},
+		{name: "root only", args: []string{"history", "--root", "/tmp"}, wantStatus: true},
+		{name: "profile only", args: []string{"history", "--profile", "full"}, wantStatus: true},
 		{name: "empty root", args: []string{"history", "--root=", "--profile", "full"}, wantErr: true},
 		{name: "empty profile", args: []string{"history", "--root", "/tmp", "--profile= "}, wantErr: true},
 		{name: "explicit analysis", args: []string{"history", "--root", "/tmp", "--profile", "full"}, wantStatus: true},
 		{name: "repository analysis", args: []string{"history", "--repository-local-id", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "--profile", "full"}, wantStatus: true},
-		{name: "repository missing profile", args: []string{"history", "--repository-local-id", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, wantErr: true},
+		{name: "repository default profile", args: []string{"history", "--repository-local-id", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, wantStatus: true},
 		{name: "invalid repository", args: []string{"history", "--repository-local-id", "bad", "--profile", "full"}, wantErr: true},
 		{name: "conflicting selectors", args: []string{"history", "--root", "/tmp", "--repository-local-id", "current", "--profile", "full"}, wantErr: true},
 	} {
@@ -49,7 +51,7 @@ func TestCIHistoryRoutesLegacyProfileAndExplicitAnalysis(t *testing.T) {
 			parent.Flags().BoolVar(&fresh, "fresh", false, "")
 			parent.Flags().BoolVar(&lookup, "lookup", false, "")
 			parent.PersistentFlags().BoolVar(&dry, "dry-run", false, "")
-			parent.AddCommand(newCIHistoryCommand(parent, func(string) ([]cirun.Report, error) {
+			parent.AddCommand(newCIRunCommand(parent), newCIHistoryCommand(func(string) ([]cirun.Report, error) {
 				statusCalls++
 				return nil, nil
 			}))
@@ -65,5 +67,19 @@ func TestCIHistoryRoutesLegacyProfileAndExplicitAnalysis(t *testing.T) {
 				t.Fatalf("flags fresh=%v lookup=%v dry=%v", fresh, lookup, dry)
 			}
 		})
+	}
+}
+
+func TestCIBareShowsHelpBeforeSupervisor(t *testing.T) {
+	t.Setenv(ciSupervisorEnv, "invalid-for-execution")
+	cmd := &cobra.Command{Use: "ci", RunE: ciCmd.RunE}
+	help := false
+	cmd.SetHelpFunc(func(*cobra.Command, []string) { help = true })
+	cmd.SetArgs([]string{})
+	if err := cmd.Execute(); err != nil || !help {
+		t.Fatalf("bare ci: help=%v err=%v", help, err)
+	}
+	if err := cmd.RunE(cmd, []string{" "}); err == nil {
+		t.Fatal("blank profile accepted")
 	}
 }

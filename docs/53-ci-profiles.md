@@ -13,7 +13,11 @@ DVA는 `ci.profiles`의 검사와 시간 예산을 감독한다. 서비스 수�
 
 ```bash
 dva manifest -f json          # ci_profiles 확인
-dva ci                       # dev 프로필 실행(dev 미선언이면 선언된 프로필을 보이며 실패)
+dva ci                       # 도움말 표시
+dva ci dev                   # 명시한 프로필 실행
+dva ci history               # 현재 저장소의 full 이력 조회
+dva ci history --summary     # 로컬 실행 시간 통계
+dva ci run history           # history라는 이름의 프로젝트 프로필 실행
 dva ci full                  # long run: agents do not run; idle/CI/user only
 dva ci --project api commit   # child 설정·환경·디렉터리 사용
 dva ci --subproject api predeploy  # root 프로필, 단계에 DVA_CI_SUBPROJECT=api

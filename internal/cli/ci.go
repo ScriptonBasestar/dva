@@ -49,8 +49,8 @@ const ciSupervisorEnv = "DVA_CI_SUPERVISOR"
 
 var ciCmd = &cobra.Command{
 	Use:   "ci [profile]",
-	Short: "Run budgeted CI checks (default: dev), with scoped exclusion",
-	Long: "Run a declared ci.profiles entry (default: dev; a project without a dev profile must name one). Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
+	Short: "Show CI commands or run an explicit profile",
+	Long: "Without a profile, show help. Use dva ci dev or dva ci commit to run a declared profile, or dva ci history to inspect local receipts. Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
 		"Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. " +
 		"Managed native profiles share device admission and wait for matching checks. Other lock conflicts return busy. " +
 		"--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.",
@@ -66,6 +66,15 @@ var ciCmd = &cobra.Command{
 			return errors.New("--step cannot be combined with queue, lookup, static-only, project, or subproject")
 		}
 		autoReuseFile := os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE")
+		if len(args) == 0 && !ciPlan && !ciLookup && !dryRun && !ciStaticOnly {
+			if cmd.Flags().NFlag() > 0 || ciQueue || ciFresh {
+				return errors.New("CI execution requires an explicit profile, e.g. dva ci dev")
+			}
+			return cmd.Help()
+		}
+		if len(args) > 0 && strings.TrimSpace(args[0]) == "" {
+			return errors.New("CI profile must not be blank")
+		}
 		if ciPlan || ciStaticOnly {
 			for _, name := range []string{"plan", "static-only", "json"} {
 				count := 0
@@ -399,6 +408,7 @@ func init() {
 			return err
 		},
 	})
+	ciCmd.AddCommand(newCIRunCommand(ciCmd))
 	rootCmd.AddCommand(ciCmd)
 }
 
@@ -484,4 +494,11 @@ func ciKeySource(c *config.Config, env *config.EnvInputReport) (cirun.KeySource,
 		source.EnvFiles = append(source.EnvFiles, cirun.EnvFileLocation{Path: e.Resolved, Present: e.Status == config.EnvInputLoaded})
 	}
 	return source, nil
+}
+
+// Explicit routing keeps profiles with built-in command names addressable.
+func newCIRunCommand(parent *cobra.Command) *cobra.Command {
+	cmd := &cobra.Command{Use: "run <profile>", Short: "Run a declared profile, including names reserved by CI commands", Args: cobra.ExactArgs(1), RunE: parent.RunE}
+	cmd.Flags().AddFlagSet(parent.Flags())
+	return cmd
 }
