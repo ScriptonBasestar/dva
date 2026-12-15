@@ -24,6 +24,7 @@ func closeSummaryRejected(closer io.Closer, cause error) error {
 // HistorySummary is descriptive; this receipt schema cannot prove comparable
 // complete command/configuration and cache provenance.
 type HistorySummary struct {
+	Verification        VerificationCounts   `json:"verification"`
 	Schema              string               `json:"schema"`
 	Root                string               `json:"root,omitempty"`
 	RepositoryLocalID   string               `json:"repository_local_id,omitempty"`
@@ -241,6 +242,7 @@ func (q *summarySelector) summarize(selected []Report, now time.Time, readExclus
 		s.Observations = append(s.Observations, projectHistoryObservation(r, &remaining))
 		s.SelectionCount++
 		s.StatusCounts[r.Status]++
+		s.Verification.add(r)
 		c := SummaryCondition{RunID: r.ID, Profile: r.Profile, Host: "unknown", OS: "unknown", Arch: "unknown", ConfigurationShape: "unknown", CacheCondition: "unknown", Exclusions: []string{}}
 		if o := r.Observability; o != nil {
 			if o.Host != "" {

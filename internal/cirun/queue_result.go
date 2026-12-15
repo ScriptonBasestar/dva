@@ -106,13 +106,9 @@ func (s RequestStore) bound(id string, binding *string, result *QueueDiagnostics
 		return QueueRequestRecord{}, ErrResultUnavailable
 	}
 	result.QueueResult = QueueResult{Version: 2, RequestID: id, Binding: *binding, Outcome: report.Status, Attempt: rec.Attempts, AttemptID: report.ID}
-	for _, step := range report.Steps {
-		if step.Status == "failed" && !step.LaunchFailed && step.OCI == nil && step.UnverifiedExitCode > 0 && step.UnverifiedExitCode < 124 {
-			result.UnverifiedSteps++
-		} else if step.Status == "failed" || step.Status == "timed_out" {
-			result.OtherFailedSteps++
-		}
-	}
+	counts := report.Verification()
+	result.UnverifiedSteps = counts.UnverifiedSteps
+	result.OtherFailedSteps = counts.OtherFailedSteps
 	return rec, nil
 }
 

@@ -186,3 +186,30 @@ func TestStatsReportUnassignedOutsideRepositorySelection(t *testing.T) {
 		t.Fatalf("%+v", stats)
 	}
 }
+
+func TestVerificationCountsKeepMixedFailuresAndGateStatus(t *testing.T) {
+	r := insightRun()
+	r.Status = "failed"
+	r.Steps = []StepReport{
+		{Status: "failed", UnverifiedExitCode: 3},
+		{Status: "failed", UnverifiedExitCode: 4},
+		{Status: "failed", LaunchFailed: true, UnverifiedExitCode: 4},
+		{Status: "failed", UnverifiedExitCode: 124},
+		{Status: "timed_out", UnverifiedExitCode: 3},
+		{Status: "succeeded", UnverifiedExitCode: 3},
+		{Status: "failed"},
+	}
+	want := VerificationCounts{UnverifiedRuns: 1, UnverifiedSteps: 2, OtherFailedSteps: 4}
+	selection := HistorySelection{Runs: []Report{r}}
+	stats := DescribeTimings(selection)
+	summary := selection.Summary(time.Now())
+	if r.Verification() != want || stats.Verification != want || summary.Verification != want ||
+		stats.Status["failed"] != 1 || summary.StatusCounts["failed"] != 1 || len(stats.Groups) != 0 {
+		t.Fatalf("counts=%+v stats=%+v summary=%+v", r.Verification(), stats, summary)
+	}
+	for i, step := range projectHistoryRun(r).Steps {
+		if step.UnverifiedExitCode != []int{3, 4, 0, 0, 0, 0, 0}[i] {
+			t.Fatalf("step %d: %+v", i, step)
+		}
+	}
+}

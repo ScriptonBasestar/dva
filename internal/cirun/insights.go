@@ -148,6 +148,7 @@ func (p *WaitPeak) observe(id string, raw *string) {
 }
 
 type TimingStats struct {
+	Verification      VerificationCounts `json:"verification"`
 	ProfileUnassigned int                `json:"profile_unassigned_repository_id"`
 	Admission         []AdmissionSummary `json:"admission_outcomes"`
 	MissingAdmission  int                `json:"missing_admission"`
@@ -223,6 +224,7 @@ func DescribeTimings(s HistorySelection) TimingStats {
 			out.MissingAdmission++
 		}
 		out.Status[r.Status]++
+		out.Verification.add(r)
 		k, reason := timingKey(r)
 		if reason != "" {
 			out.Excluded[reason]++

@@ -1,13 +1,13 @@
 # CI 이력 분석
 
-`dva ci history --root <기록된-root> --profile <프로필>`은 로컬 receipt를 읽어
-정확히 일치하는 실행을 보여준다. 검사를 실행하지 않는다.
-로그 경로와 각 실행의 시간은 원문을 추적하기 위한 정보다.
+이력 조회는 검사를 실행하지 않는다. `stats`와 `history --summary`의 `verification`은
+미검증 단계 수, 해당 실행 수, 그 외 실패·시간 초과 단계 수를 센다. 한 실행에 두 종류가
+섞일 수 있다. `show`에서 기록된 `unverified_exit_code`를 확인한다. 실패 판정은 유지한다.
 
 `dva ci history`는 프로젝트 설정 없이 현재 저장소의 `full` 기록을 조회한다.
 Git 저장소 식별자를 얻지 못하면 현재 디렉터리와 정확히 일치하는 기록을 조회한다.
 `--profile dev`처럼 프로필을 바꾸거나 `--root` 또는 `--repository-local-id`로
-범위를 지정할 수 있다. 같은 이름의 프로젝트 프로필 실행은 `dva ci run history`로 명시한다.
+범위를 지정한다. 같은 이름의 프로필은 `dva ci run history`로 실행한다.
 두 selector는 함께 사용할 수 없다. `--repository-local-id current`는 현재
 clone의 Git common directory를 공유하는 worktree를 연결하며 다른 clone의 동등성을 뜻하지 않는다.
 완료된 단계의 기록 시간과 실행별 느린 단계 최대 다섯 개를 보여준다. 미완료 시간은

@@ -48,7 +48,7 @@ func receiptCounts(counts map[string]int) string {
 
 func printHistoryTable(w io.Writer, s cirun.HistorySelection) error {
 	t := newReceiptTable(w)
-	t.println("STARTED\tSTATUS\tDURATION\tFINISHED\tRUN")
+	t.println("STARTED\tSTATUS\tUNVERIFIED\tDURATION\tFINISHED\tRUN")
 	for _, r := range s.Runs {
 		d := "-"
 		if !r.FinishedAt.IsZero() {
@@ -60,7 +60,7 @@ func printHistoryTable(w io.Writer, s cirun.HistorySelection) error {
 				finished++
 			}
 		}
-		t.printf("%s\t%s\t%s\t%d/%d\t%.12s\n", r.StartedAt.Local().Format("2006-01-02 15:04:05"), receiptText(r.Status), d, finished, len(r.Steps), r.ID)
+		t.printf("%s\t%s\t%d\t%s\t%d/%d\t%.12s\n", r.StartedAt.Local().Format("2006-01-02 15:04:05"), receiptText(r.Status), r.Verification().UnverifiedSteps, d, finished, len(r.Steps), r.ID)
 	}
 	t.printf("%d selected", len(s.Runs))
 	if len(s.Excluded) > 0 {
@@ -70,9 +70,16 @@ func printHistoryTable(w io.Writer, s cirun.HistorySelection) error {
 	return t.Flush()
 }
 
+func printVerification(t *receiptTable, v cirun.VerificationCounts) {
+	if v.UnverifiedRuns > 0 {
+		t.printf("Recorded unverified steps %d across %d runs · other failed or timed-out steps %d\n", v.UnverifiedSteps, v.UnverifiedRuns, v.OtherFailedSteps)
+	}
+}
+
 func printHistorySummary(w io.Writer, s cirun.HistorySummary) error {
 	t := newReceiptTable(w)
 	t.printf("%d selected · %s · read exclusions %v\n", s.SelectionCount, receiptCounts(s.StatusCounts), receiptCounts(s.ReadExclusions))
+	printVerification(t, s.Verification)
 	t.println("RUN\tSTEP\tRECORDED\tREUSE")
 	for _, r := range s.CurrentLongestSteps {
 		for _, step := range r.Steps {
@@ -85,6 +92,7 @@ func printHistorySummary(w io.Writer, s cirun.HistorySummary) error {
 func printTimingStats(w io.Writer, s cirun.TimingStats) error {
 	t := newReceiptTable(w)
 	t.printf("%d selected · %s · excluded %v · read exclusions %v\n", s.Selected, receiptCounts(s.Status), receiptCounts(s.Excluded), receiptCounts(s.ReadExclusions))
+	printVerification(t, s.Verification)
 	if s.ProfileUnassigned > 0 {
 		t.printf("%d matching profile receipts on this machine lack a repository ID (outside selection). Use --root with the recorded path.\n", s.ProfileUnassigned)
 	}
@@ -225,7 +233,11 @@ func printDetail(w io.Writer, r ciDetail) error {
 	}
 	t.println("STEP\tSTATUS\tRECORDED\tREUSE")
 	for _, s := range r.Steps {
-		t.printf("%s\t%s\t%s\t%s\n", receiptText(s.Name), receiptText(s.Status), timingText(s.Duration), receiptText(s.ReuseDisposition))
+		status := receiptText(s.Status)
+		if s.UnverifiedExitCode != 0 {
+			status += fmt.Sprintf(" (unverified exit %d)", s.UnverifiedExitCode)
+		}
+		t.printf("%s\t%s\t%s\t%s\n", receiptText(s.Name), status, timingText(s.Duration), receiptText(s.ReuseDisposition))
 	}
 	if r.Native != nil {
 		t.println("PARENT\tNATIVE STAGE\tRECORDED")

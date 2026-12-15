@@ -27,12 +27,48 @@ type HistoryRun struct {
 	RecordedDurationRanking []HistoryStep `json:"recorded_duration_ranking"`
 }
 
+// VerificationCounts preserves the terminal outcome. A single run can have
+// both an unverified step and a different failed step.
+type VerificationCounts struct {
+	UnverifiedRuns   int `json:"unverified_runs"`
+	UnverifiedSteps  int `json:"unverified_steps"`
+	OtherFailedSteps int `json:"other_failed_steps"`
+}
+
+func (s StepReport) recordedUnverifiedCode() int {
+	if s.Status == "failed" && !s.LaunchFailed && s.OCI == nil && s.UnverifiedExitCode > 0 && s.UnverifiedExitCode < 124 {
+		return s.UnverifiedExitCode
+	}
+	return 0
+}
+
+func (v *VerificationCounts) add(r Report) {
+	before := v.UnverifiedSteps
+	for _, s := range r.Steps {
+		if s.recordedUnverifiedCode() != 0 {
+			v.UnverifiedSteps++
+		} else if s.Status == "failed" || s.Status == "timed_out" {
+			v.OtherFailedSteps++
+		}
+	}
+	if v.UnverifiedSteps > before {
+		v.UnverifiedRuns++
+	}
+}
+
+func (r Report) Verification() VerificationCounts {
+	var v VerificationCounts
+	v.add(r)
+	return v
+}
+
 type HistoryStep struct {
-	Name             string  `json:"name"`
-	Status           string  `json:"status"`
-	Duration         *string `json:"duration"`
-	ReuseDisposition string  `json:"reuse_disposition"`
-	OriginalRunID    string  `json:"original_run_id,omitempty"`
+	UnverifiedExitCode int     `json:"unverified_exit_code,omitempty"`
+	Name               string  `json:"name"`
+	Status             string  `json:"status"`
+	Duration           *string `json:"duration"`
+	ReuseDisposition   string  `json:"reuse_disposition"`
+	OriginalRunID      string  `json:"original_run_id,omitempty"`
 }
 
 // AnalyzeHistory selects the exact recorded root and profile; an absent host,
@@ -63,7 +99,7 @@ func projectHistoryRun(r Report) HistoryRun {
 		duration time.Duration
 	}
 	for _, s := range r.Steps {
-		step := HistoryStep{Name: s.Name, Status: s.Status, ReuseDisposition: "unknown"}
+		step := HistoryStep{Name: s.Name, Status: s.Status, UnverifiedExitCode: s.recordedUnverifiedCode(), ReuseDisposition: "unknown"}
 		if s.Reuse != nil {
 			step.ReuseDisposition = s.Reuse.Disposition
 			step.OriginalRunID = s.Reuse.OriginalRunID
@@ -97,7 +133,7 @@ func projectHistoryRun(r Report) HistoryRun {
 			break
 		}
 		d := s.Duration.String()
-		run.Slowest = append(run.Slowest, HistoryStep{Name: s.Name, Status: s.Status, Duration: &d, ReuseDisposition: s.Reuse.Disposition, OriginalRunID: s.Reuse.OriginalRunID})
+		run.Slowest = append(run.Slowest, HistoryStep{Name: s.Name, Status: s.Status, UnverifiedExitCode: s.recordedUnverifiedCode(), Duration: &d, ReuseDisposition: s.Reuse.Disposition, OriginalRunID: s.Reuse.OriginalRunID})
 	}
 	return run
 }

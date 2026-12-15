@@ -69,3 +69,25 @@ func TestHistoryTableDistinguishesPendingSteps(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestReceiptTablesExposeUnverifiedWithoutChangingStatus(t *testing.T) {
+	run := cirun.Report{ID: "abc", Profile: "commit", Status: "failed", Steps: []cirun.StepReport{
+		{Name: "check", Status: "failed", UnverifiedExitCode: 4},
+		{Name: "other", Status: "timed_out"},
+	}}
+	selection := cirun.HistorySelection{Runs: []cirun.Report{run}}
+	var out bytes.Buffer
+	check := func(err error, want string) {
+		t.Helper()
+		got := strings.Join(strings.Fields(out.String()), " ")
+		if err != nil || !strings.Contains(got, want) {
+			t.Fatalf("want %q, got %q, err=%v", want, got, err)
+		}
+		out.Reset()
+	}
+	check(printHistoryTable(&out, selection), "failed 1 - 0/2 abc")
+	check(printDetail(&out, describeRun(run)), "check failed (unverified exit 4)")
+	const counts = "Recorded unverified steps 1 across 1 runs · other failed or timed-out steps 1"
+	check(printTimingStats(&out, cirun.DescribeTimings(selection)), counts)
+	check(printHistorySummary(&out, selection.Summary(time.Now())), counts)
+}
