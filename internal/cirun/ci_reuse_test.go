@@ -53,6 +53,33 @@ func TestStepReuseUsesDeclaredInputAndFreshBypasses(t *testing.T) {
 	}
 }
 
+func TestStepReuseSeparatesSelectedTargets(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(root, "init"); err != nil {
+		t.Skipf("git unavailable: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "input"), []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, root)
+	step := config.CIStep{Name: "docs", Run: "true", Reuse: &config.CIReuse{Inputs: []string{"input"}, Environment: []string{"DVA_CI_TARGET"}, MaxAge: "1h"}}
+	first, err := reuseFor(context.Background(), root, step, []string{"DVA_CI_TARGET=docs/a.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := reuseFor(context.Background(), root, step, []string{"DVA_CI_TARGET=docs/a.md"})
+	if err != nil || first.key != same.key {
+		t.Fatalf("same target did not produce same key: %v", err)
+	}
+	other, err := reuseFor(context.Background(), root, step, []string{"DVA_CI_TARGET=docs/b.md"})
+	if err != nil || first.key == other.key {
+		t.Fatalf("different targets shared a key: %v", err)
+	}
+}
+
 func TestStepReuseRejectsChangedInputsAndMissingOutputs(t *testing.T) {
 	root := t.TempDir()
 	if err := runGit(root, "init"); err != nil {

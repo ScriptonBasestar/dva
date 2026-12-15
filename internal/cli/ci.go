@@ -62,8 +62,8 @@ var ciCmd = &cobra.Command{
 		if (cmd.Flags().Changed("step") && ciStep == "") || (cmd.Flags().Changed("target") && ciTarget == "") {
 			return errors.New("--step and --target cannot be empty")
 		}
-		if ciStep != "" && (ciQueue || ciLookup || ciStaticOnly || ciFresh || ciProject != "" || ciSubproject != "") {
-			return errors.New("--step cannot be combined with queue, lookup, static-only, fresh, project, or subproject")
+		if ciStep != "" && (ciQueue || ciLookup || ciStaticOnly || ciProject != "" || ciSubproject != "") {
+			return errors.New("--step cannot be combined with queue, lookup, static-only, project, or subproject")
 		}
 		autoReuseFile := os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE")
 		if ciPlan || ciStaticOnly {

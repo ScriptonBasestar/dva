@@ -355,9 +355,6 @@ func validateCIProfile(name string, profile CIProfile) error {
 				return fmt.Errorf("ci profile %q step %q: invalid target_pattern: %w", name, step.Name, err)
 			}
 		}
-		if step.SelectionOnly && step.TargetPattern == "" {
-			return fmt.Errorf("ci profile %q step %q: selection_only requires target_pattern", name, step.Name)
-		}
 		if !validCIName(step.Name) {
 			return fmt.Errorf("ci profile %q: step name %q must match %s", name, step.Name, ciNamePattern.String())
 		}

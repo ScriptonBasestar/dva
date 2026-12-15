@@ -79,7 +79,13 @@ func selectCIProfile(name string, p config.CIProfile, stepName, target string) (
 	selected := make([]config.CIStep, 0, len(needed))
 	for _, step := range p.Steps {
 		if needed[step.Name] {
-			step.Reuse = nil
+			if step.Reuse != nil {
+				// Every selected prerequisite receives the target as well. Include it
+				// in its identity without changing the reusable profile declaration.
+				reuse := *step.Reuse
+				reuse.Environment = append(append([]string(nil), reuse.Environment...), "DVA_CI_TARGET")
+				step.Reuse = &reuse
+			}
 			step.SelectionOnly = false
 			selected = append(selected, step)
 		}

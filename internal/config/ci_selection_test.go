@@ -5,7 +5,7 @@ import "testing"
 func TestResolveCIProfileExcludesSelectionSteps(t *testing.T) {
 	c := Config{CI: &CIConfig{Profiles: map[string]CIProfile{"dev": {
 		Steps:          []CIStep{{Name: "all", Run: "true"}},
-		SelectionSteps: []CIStep{{Name: "docs", Run: "true", TargetPattern: `docs/.*`, DependsOn: []string{"all"}}},
+		SelectionSteps: []CIStep{{Name: "docs", Run: "true", DependsOn: []string{"all"}}},
 	}}}}
 	standard, err := c.ResolveCIProfile("dev")
 	if err != nil || len(standard.Steps) != 1 || standard.Steps[0].Name != "all" {

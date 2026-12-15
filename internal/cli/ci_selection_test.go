@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -34,5 +35,28 @@ func TestCISelectionIsDistinctAndIncludesPrerequisites(t *testing.T) {
 	}
 	if _, _, _, err := selectCIProfile("dev", p, "all", ""); err == nil {
 		t.Fatal("undeclared selection accepted")
+	}
+}
+
+func TestCISelectionWithoutTargetAndReuseIsolation(t *testing.T) {
+	reuse := &config.CIReuse{Inputs: []string{"src"}, Environment: []string{"LANG"}, MaxAge: "1h"}
+	p := config.CIProfile{Steps: []config.CIStep{
+		{Name: "prepare", Run: "true", Reuse: reuse},
+		{Name: "check", Run: "true", Selectable: true, SelectionOnly: true, DependsOn: []string{"prepare"}, Reuse: reuse},
+	}}
+	selected, selection, _, err := selectCIProfile("dev", p, "check", "")
+	if err != nil || selection == nil || selection.Target != "" {
+		t.Fatalf("targetless selection: %#v %v", selection, err)
+	}
+	for _, step := range selected.Steps {
+		if step.Reuse == nil || !slices.Contains(step.Reuse.Environment, "DVA_CI_TARGET") || !slices.Contains(step.Reuse.Environment, "LANG") {
+			t.Fatalf("selected reuse does not key target: %#v", step.Reuse)
+		}
+	}
+	if slices.Contains(reuse.Environment, "DVA_CI_TARGET") {
+		t.Fatal("selection mutated the reusable profile declaration")
+	}
+	if _, _, _, err := selectCIProfile("dev", p, "check", "unexpected"); err == nil {
+		t.Fatal("targetless selection accepted a target")
 	}
 }
