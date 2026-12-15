@@ -459,7 +459,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	}
 	wantsExpiry := profile.QueueExpireAfter != nil && profile.Purpose == "feedback"
 	wantsSupersede := profile.QueueSupersedePending != nil && *profile.QueueSupersedePending
-	if err := in.QueueIntent.validate(in.Head != "", in.Rerun, rec.Fresh, wantsSupersede && profile.Purpose == "feedback"); err != nil {
+	if err := in.validate(in.Head != "", in.Rerun, rec.Fresh, wantsSupersede && profile.Purpose == "feedback"); err != nil {
 		return fail(rejected(ReasonInvalidRequest, err))
 	}
 	rec.QueueIntent = in.QueueIntent
