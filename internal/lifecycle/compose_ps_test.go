@@ -3,6 +3,8 @@ package lifecycle
 import (
 	"bytes"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -209,5 +211,30 @@ func TestServiceNameOfFallbackOrder(t *testing.T) {
 		if got := serviceNameOf(tc.info); got != tc.want {
 			t.Errorf("serviceNameOf(%+v) = %q, want %q", tc.info, got, tc.want)
 		}
+	}
+}
+
+func TestComposeStatusPassesResolvedEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	const shim = `#!/bin/sh
+[ "$DVA_TEST_STATUS_CONFIG" = loaded ] && [ "$DVA_TEST_STATUS_PARENT" = inherited ] || exit 1
+echo '[]'
+`
+	for _, name := range []string{"docker", "podman-compose"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(shim), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("DVA_TEST_STATUS_PARENT", "inherited")
+	env := config.NewEnvironment(map[string]string{"DVA_TEST_STATUS_CONFIG": "loaded"}, dir, dir)
+	pctx := &PluginContext{Env: env, ConfigDir: dir, Logger: slog.Default()}
+	pctx.Entry = &config.LifecycleEntry{Name: "db", Compose: &config.ComposePluginConfig{Files: []string{"compose.yml"}}}
+	if _, err := (&ComposePlugin{}).queryServices(pctx); err != nil {
+		t.Errorf("docker compose status: %v", err)
+	}
+	pctx.Entry = &config.LifecycleEntry{Name: "db", PodmanCompose: &config.PodmanComposePluginConfig{Files: []string{"compose.yml"}}}
+	if _, err := (&PodmanComposePlugin{}).queryServices(pctx); err != nil {
+		t.Errorf("podman-compose status: %v", err)
 	}
 }

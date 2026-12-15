@@ -451,6 +451,15 @@ func composePsArgs(allFlag string) []string {
 	return append(args, "--format", "json")
 }
 
+// Status must resolve the same Compose file variables as lifecycle commands.
+func composeStatusCommand(pctx *PluginContext, cmd string, args []string) *exec.Cmd {
+	c := exec.Command(cmd, args...)
+	if pctx.Env != nil {
+		c.Env = pctx.Env.EnvSlice()
+	}
+	return c
+}
+
 // statusQueryArgs is the full docker compose ps command line of a status query.
 func (p *ComposePlugin) statusQueryArgs(pctx *PluginContext) (string, []string, error) {
 	return p.buildArgs(pctx, composePsArgs(dockerComposePsAllFlag))
@@ -469,7 +478,7 @@ func (p *ComposePlugin) queryServicesContext(ctx context.Context, pctx *PluginCo
 	if err != nil {
 		return nil, err
 	}
-	c := exec.Command(cmd, cmdArgs...)
+	c := composeStatusCommand(pctx, cmd, cmdArgs)
 	c.Dir = composeWorkdir(pctx)
 	out, err := runStatusQuery(ctx, c)
 	if err != nil {

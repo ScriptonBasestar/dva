@@ -3,7 +3,6 @@ package lifecycle
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 
 	dvaexec "github.com/ScriptonBasestar/dva/internal/exec"
@@ -122,7 +121,7 @@ func (p *PodmanComposePlugin) queryServicesContext(ctx context.Context, pctx *Pl
 	}
 
 	cmd, cmdArgs := p.statusQueryArgs(pctx)
-	out, err := runStatusQuery(ctx, exec.Command(cmd, cmdArgs...))
+	out, err := runStatusQuery(ctx, composeStatusCommand(pctx, cmd, cmdArgs))
 	if err != nil {
 		return nil, fmt.Errorf("podman-compose ps: %w", err)
 	}
