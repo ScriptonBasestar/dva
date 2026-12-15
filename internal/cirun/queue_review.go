@@ -36,9 +36,11 @@ func (r *QueueRequestRecord) ReplacementID() string {
 // QueueReview describes local history only. Even a proven ancestor may need its
 // own receipt, since a request may explicitly pin a commit.
 type QueueReview struct {
-	Class    string `json:"estimated_class,omitempty"`
-	NewerID  string `json:"newer_request_id,omitempty"`
-	Relation string `json:"relation,omitempty"`
+	RepositoryLocalID string    `json:"repository_local_id,omitempty"`
+	FinishedAt        time.Time `json:"finished_at,omitzero"`
+	Class             string    `json:"estimated_class,omitempty"`
+	NewerID           string    `json:"newer_request_id,omitempty"`
+	Relation          string    `json:"relation,omitempty"`
 }
 
 type reviewScope struct {
@@ -66,9 +68,15 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 	for i := len(records) - 1; i >= 0; i-- {
 		r := &records[i]
 		if r.State != RequestPending {
+			if !r.Live() && !r.FinishedAt.IsZero() {
+				out[r.ID] = QueueReview{FinishedAt: r.FinishedAt}
+			}
 			continue
 		}
 		review := QueueReview{Class: r.EffectiveEstimate().Class}
+		if filepath.IsAbs(r.CommonDir) {
+			review.RepositoryLocalID = localCloneID(r.CommonDir)
+		}
 		out[r.ID] = review
 		if !r.unattempted() {
 			continue

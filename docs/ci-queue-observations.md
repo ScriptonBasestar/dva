@@ -64,8 +64,9 @@ macOS·Linux에서 소유자 전용 디렉터리의 일반 영수증 하나와 �
 
 ## 대기 중인 커밋 비교
 
-`dva ci queue list --review --json`은 대기 요청의 `review.estimated_class`에
-마지막으로 확인한 자원 등급을 표시한다. 실행 시점에는 해당 커밋의 설정을 다시 확인한다.
+`dva ci queue list --review --json`의 `review`는 대기 건의 복제본 ID(`repository_local_id`)와
+추정 등급(`estimated_class`), `--all` 시 종료 건의 `finished_at`을 제공한다.
+미기록 값은 생략하며 등급은 실행할 커밋에서 재확인한다.
 같은 사용자·저장소·작업 트리·상대 경로·설정 경로·프로필·하위 프로젝트·비교 기준에서
 아직 처리 이력이 없는 일반 대기 요청끼리 비교한다. `--fresh` 요청은 제외한다.
 가장 최근 요청과 커밋이 다르고 환경 파일 기록이 같으면 `newer_request_id`와

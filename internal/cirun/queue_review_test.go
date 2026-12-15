@@ -9,6 +9,25 @@ import (
 	"time"
 )
 
+func TestQueueReviewSnapshotFields(t *testing.T) {
+	dir := t.TempDir()
+	end := time.Now().UTC()
+	rows := []QueueRequestRecord{
+		{ID: "waiting", State: RequestPending, CommonDir: dir, Attempts: 1},
+		{ID: "missing", State: RequestPending},
+		{ID: "active", State: RequestRunning, FinishedAt: end},
+		{ID: "done", State: RequestCancelled, FinishedAt: end, CommonDir: dir},
+		{ID: "legacy", State: RequestPass},
+	}
+	got := ReviewQueue(t.Context(), rows)
+	if got["waiting"].RepositoryLocalID != localCloneID(dir) || got["missing"].RepositoryLocalID != "" {
+		t.Fatalf("invalid clone projection: %+v", got)
+	}
+	if len(got) != 3 || got["done"] != (QueueReview{FinishedAt: end}) {
+		t.Fatalf("invalid terminal projection: %+v", got)
+	}
+}
+
 func TestQueueSupersedePending(t *testing.T) {
 	for _, mode := range []string{"opt-in", "default", "pinned", "joined", "other-branch", "rerun", "claimed", "new-pinned"} {
 		t.Run(mode, func(t *testing.T) {
