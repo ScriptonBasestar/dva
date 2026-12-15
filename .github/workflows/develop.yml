@@ -58,7 +58,7 @@ jobs:
           base=$(git rev-parse --verify 'refs/remotes/origin/develop^{commit}')
           git merge-base --is-ancestor "$base" "$GITHUB_SHA"
           echo "develop=$base candidate=$GITHUB_SHA"
-          selected=$(go run ./tools/affectedtests --develop --base "$base")
+          selected=$(go run ./tools/affectedtests --develop --report-selection --base "$base")
           test -n "$selected"
           echo "selected=$selected"
           sh scripts/without-dva.sh make doc-check

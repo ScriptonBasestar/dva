@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -32,6 +33,7 @@ type selector struct {
 func main() {
 	base := flag.String("base", "", "required source ref")
 	develop := flag.Bool("develop", false, "select the develop fast gate")
+	report := flag.Bool("report-selection", false, "emit selection summary on stderr")
 	flag.Parse()
 	if *base == "" || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "usage: affectedtests --base <source-ref>")
@@ -44,6 +46,16 @@ func main() {
 		os.Exit(2)
 	}
 	if *develop {
+		if *report {
+			kind := "packages"
+			if len(packages) == 1 && packages[0] == "DOCS" {
+				kind = "docs"
+			}
+			if len(packages) == 1 && packages[0] == "./..." {
+				kind = "full"
+			}
+			fmt.Fprintf(os.Stderr, "affectedtests_selection_v1 kind=%s selected_count=%d\n", kind, len(packages))
+		}
 		fmt.Println(strings.Join(packages, " "))
 	} else {
 		for _, pkg := range packages {
@@ -110,7 +122,21 @@ func (s selector) selectPackagesMode(base string, develop bool) ([]string, error
 	var selected []string
 	var full bool
 	if develop {
-		selected, full = affectedDevelop(packages, mapKeys(changes))
+		paths := mapKeys(changes)
+		for i, path := range paths {
+			if monitorName.MatchString(path) && s.safeMonitor(path, strings.TrimSpace(string(mergeBase))) {
+				paths[i] = "docs/" + path
+			}
+		}
+		// Preserve real paths in embed checks before classifying monitor documents.
+		for _, pkg := range packages {
+			for _, embedded := range pkg.embeds {
+				if changes[embedded] {
+					return []string{"./..."}, nil
+				}
+			}
+		}
+		selected, full = affectedDevelop(packages, paths)
 	} else {
 		selected, full = affected(packages, mapKeys(changes))
 	}
@@ -121,6 +147,33 @@ func (s selector) selectPackagesMode(base string, develop bool) ([]string, error
 		return nil, errors.New("no Go package is affected by this change")
 	}
 	return selected, nil
+}
+
+var monitorName = regexp.MustCompile(`^monitors/MON-[0-9]+\.md$`)
+
+// safeMonitor accepts existing regular tracked files only, at all three Git
+// snapshots and in the working tree. Any uncertainty retains full selection.
+func (s selector) safeMonitor(path, base string) bool {
+	for _, part := range []string{"monitors", path} {
+		info, err := os.Lstat(part)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+		if part == "monitors" && !info.IsDir() {
+			return false
+		}
+		if part == path && !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	for _, rev := range []string{base, "HEAD"} {
+		out, err := s.run("git", "ls-tree", "-z", rev, "--", path)
+		if err != nil || !strings.HasPrefix(string(out), "100644 blob ") || !strings.HasSuffix(string(out), "\t"+path+"\x00") {
+			return false
+		}
+	}
+	out, err := s.run("git", "ls-files", "--stage", "-z", "--", path)
+	return err == nil && strings.HasPrefix(string(out), "100644 ") && strings.Count(string(out), "\x00") == 1 && strings.HasSuffix(string(out), " 0\t"+path+"\x00")
 }
 
 // packagesDevelop includes embed inputs, because even a markdown or test-only

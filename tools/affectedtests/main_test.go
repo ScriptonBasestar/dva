@@ -2,11 +2,63 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestSafeMonitorRequiresTrackedRegularFile(t *testing.T) {
+	root := t.TempDir()
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(old) })
+	if err := os.Mkdir("monitors", 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := "monitors/MON-001.md"
+	if err := os.WriteFile(path, []byte("monitor"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := selector{run: func(args ...string) ([]byte, error) {
+		if args[1] == "ls-files" {
+			return []byte("100644 abc 0\t" + path + "\x00"), nil
+		}
+		return []byte("100644 blob abc\t" + path + "\x00"), nil
+	}}
+	if !s.safeMonitor(path, "base") {
+		t.Fatal("regular tracked monitor rejected")
+	}
+	for _, mode := range []string{"120000", "100755", ""} {
+		bad := selector{run: func(args ...string) ([]byte, error) {
+			if args[1] == "ls-files" {
+				return []byte(mode + " abc 0\t" + path + "\x00"), nil
+			}
+			return []byte(mode + " blob abc\t" + path + "\x00"), nil
+		}}
+		if bad.safeMonitor(path, "base") {
+			t.Fatalf("invalid Git mode %q accepted", mode)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../outside", path); err != nil {
+		t.Fatal(err)
+	}
+	if s.safeMonitor(path, "base") {
+		t.Fatal("symlink accepted")
+	}
+	if monitorName.MatchString("monitors/MON-001.md/extra") || monitorName.MatchString("tasks/MON-001.md") {
+		t.Fatal("invalid monitor path accepted")
+	}
+}
 
 func TestAffectedAddsReverseTestDependencies(t *testing.T) {
 	packages := []packageInfo{
