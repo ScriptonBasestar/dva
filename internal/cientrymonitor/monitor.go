@@ -33,14 +33,15 @@ type guard struct {
 	WrapperCauses map[string]int `json:"wrapper_causes,omitempty"`
 }
 type report struct {
-	Schema     string    `json:"schema"`
-	Device     string    `json:"device"`
-	Repository string    `json:"repository"`
-	Commit     string    `json:"commit,omitempty"`
-	At         time.Time `json:"observed_at"`
-	Observed   bool      `json:"observed"`
-	Findings   []finding `json:"findings"`
-	Guard      guard     `json:"guard"`
+	Schema             string    `json:"schema"`
+	Device             string    `json:"device"`
+	Repository         string    `json:"repository"`
+	Commit             string    `json:"commit,omitempty"`
+	At                 time.Time `json:"observed_at"`
+	Observed           bool      `json:"observed"`
+	Findings           []finding `json:"findings"`
+	UnmatchedLinkCount int       `json:"unmatched_link_count,omitempty"`
+	Guard              guard     `json:"guard"`
 }
 
 const schema = "MON-001/v1"
@@ -103,6 +104,12 @@ func reconcile(r *report, previous []finding, current map[string]finding, links 
 			f.Last = r.At
 			f.Count++
 			byID[id] = f
+		}
+	}
+	// Count requests, not new findings. Never echo unobserved names from argv.
+	for id := range links {
+		if _, exists := byID[id]; !exists {
+			r.UnmatchedLinkCount++
 		}
 	}
 	ids := make([]string, 0, len(byID))
@@ -239,11 +246,17 @@ func Run(args []string, input io.Reader, output, errorsOut io.Writer, executable
 		if !ok || !hasName || !token.MatchString(source) || !token.MatchString(name) || !issueID.MatchString(issue) {
 			return errors.New("invalid issue link")
 		}
+		if _, duplicate := links[id]; duplicate {
+			return errors.New("duplicate issue link")
+		}
 		links[id] = issue
 		return nil
 	})
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if _, conflict := links[*closeID]; conflict {
+		return errors.New("cannot link and close the same finding")
 	}
 	if *dir == "" || !token.MatchString(r.Device) || !token.MatchString(r.Repository) || flags.NArg() != 0 {
 		return errors.New("expected -repo ID -device ID -checkout DIR")
@@ -297,6 +310,9 @@ func Run(args []string, input io.Reader, output, errorsOut io.Writer, executable
 	}
 	if !r.Observed || (*log != "" && !r.Guard.Observed) {
 		return errors.New("incomplete observation")
+	}
+	if r.UnmatchedLinkCount != 0 {
+		return errors.New("issue link did not match a current or previous finding")
 	}
 	return nil
 }

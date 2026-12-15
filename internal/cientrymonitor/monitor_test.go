@@ -40,6 +40,32 @@ func TestRunObservesCheckoutWithCleanEnvironmentAndAcceptsPreviousStdin(t *testi
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil || !got.Observed || got.Guard.Observed {
 		t.Fatalf("invalid incomplete report: %s %v", out.String(), err)
 	}
+	out.Reset()
+	err = Run([]string{"--repo", "infra-ops", "--device", "mst", "--checkout", dir,
+		"--link", "interaction/PRIVATE=ISSUE-123"}, nil, &out, &errout, validator)
+	if err == nil || !strings.Contains(err.Error(), "did not match") || strings.Contains(out.String(), "PRIVATE") {
+		t.Fatalf("unmatched link: %v %s", err, out.String())
+	}
+	var unmatched report
+	if err := json.Unmarshal(out.Bytes(), &unmatched); err != nil || !unmatched.Observed ||
+		unmatched.UnmatchedLinkCount != 1 || len(unmatched.Findings) != 0 {
+		t.Fatalf("unmatched link changed observation: %s %v", out.String(), err)
+	}
+}
+
+func TestConflictingIssueLinksFailBeforeObservation(t *testing.T) {
+	for _, args := range [][]string{
+		{"--link", "interaction/check=TASK-2"},
+		{"--link", "interaction/check=ISSUE-1"},
+		{"--close", "interaction/check"},
+	} {
+		base := []string{"--repo", "example", "--device", "mst", "--checkout", t.TempDir(),
+			"--link", "interaction/check=ISSUE-1"}
+		var out, stderr bytes.Buffer
+		if err := Run(append(base, args...), nil, &out, &stderr, "dva"); err == nil || out.Len() != 0 {
+			t.Fatalf("accepted conflicting link: %v", args)
+		}
+	}
 }
 
 func TestPreviousStdinLimit(t *testing.T) {
@@ -65,7 +91,7 @@ func TestObservationLifecycle(t *testing.T) {
 		if err := reconcile(&r, prior, current, map[string]string{"interaction/ci-step": "ISSUE-793"}); err != nil {
 			t.Fatal(err)
 		}
-		if len(r.Findings) != 1 || r.Findings[0].Status != status || r.Findings[0].Issue != "ISSUE-793" || r.Findings[0].Count != min(i+1, 2) {
+		if r.UnmatchedLinkCount != 0 || len(r.Findings) != 1 || r.Findings[0].Status != status || r.Findings[0].Issue != "ISSUE-793" || r.Findings[0].Count != min(i+1, 2) {
 			t.Fatalf("%+v", r)
 		}
 		prior = r.Findings
