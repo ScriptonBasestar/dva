@@ -12,13 +12,14 @@ import (
 // queueSources summarizes retained submission observations, not executions.
 // Empty fields are unknown. Session identifiers are never used as group keys.
 type queueSourceKey struct {
-	Kind    string `json:"kind"`
-	Runtime string `json:"runtime"`
-	Host    string `json:"host"`
-	Task    string `json:"task"`
-	Trigger string `json:"trigger"`
-	Profile string `json:"profile"`
-	Purpose string `json:"purpose"`
+	Repository string `json:"repository"`
+	Kind       string `json:"kind"`
+	Runtime    string `json:"runtime"`
+	Host       string `json:"host"`
+	Task       string `json:"task"`
+	Trigger    string `json:"trigger"`
+	Profile    string `json:"profile"`
+	Purpose    string `json:"purpose"`
 }
 
 type queueSourceGroup struct {
@@ -29,7 +30,7 @@ type queueSourceGroup struct {
 }
 
 type queueSourcesFilter struct {
-	Runtime, Host, Task, Profile string
+	Runtime, Host, Task, Profile, Repository string
 }
 
 type queueSourcesDocument struct {
@@ -68,12 +69,14 @@ func queueSources(records []cirun.QueueRequestRecord, filter queueSourcesFilter)
 		matched := false
 		add := func(sub cirun.QueueSubmission, legacy bool) {
 			key := queueSourceKey{
-				Kind: sourceValue(sub.Kind), Runtime: sourceValue(sub.Runtime),
+				Repository: sourceValue(sub.RepositoryID),
+				Kind:       sourceValue(sub.Kind), Runtime: sourceValue(sub.Runtime),
 				Host: sourceValue(sub.HostID), Task: sourceValue(sub.TaskID),
 				Trigger: sourceValue(sub.Trigger), Profile: sourceValue(r.Profile),
 				Purpose: sourceValue(sub.QueuePurpose),
 			}
-			if filter.Runtime != "" && filter.Runtime != key.Runtime ||
+			if filter.Repository != "" && filter.Repository != key.Repository ||
+				filter.Runtime != "" && filter.Runtime != key.Runtime ||
 				filter.Host != "" && filter.Host != key.Host ||
 				filter.Task != "" && filter.Task != key.Task {
 				return
@@ -125,8 +128,8 @@ func printQueueSources(cmd *cobra.Command, records []cirun.QueueRequestRecord, f
 	fmt.Fprintf(&b, "matching requests=%d retained submissions=%d legacy unknown=%d dropped in matching requests=%d",
 		doc.MatchingRequests, doc.RetainedSubmissions, doc.LegacyUnknownRequests, doc.DroppedInMatchingRequests)
 	for _, group := range doc.Groups {
-		fmt.Fprintf(&b, "\n%s %s %s %s %s %s %s submissions=%d requests=%d legacy_unknown=%d",
-			group.Kind, group.Runtime, group.Host, group.Task, group.Trigger, group.Profile, group.Purpose,
+		fmt.Fprintf(&b, "\nrepository=%s kind=%s runtime=%s host=%s task=%s trigger=%s profile=%s purpose=%s submissions=%d requests=%d legacy_unknown=%d",
+			group.Repository, group.Kind, group.Runtime, group.Host, group.Task, group.Trigger, group.Profile, group.Purpose,
 			group.RetainedSubmissions, group.DistinctRequests, group.LegacyUnknown)
 	}
 	return printRequestDocument(cmd.OutOrStdout(), doc, b.String(), 0)

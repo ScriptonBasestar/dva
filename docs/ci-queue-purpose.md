@@ -45,7 +45,7 @@
 
 `dva ci queue list --sources --json`은 보존 중인 제출과 중복을 제거한 요청 수를
 따로 집계한다. 기본은 대기·실행 중인 요청이고 `--all`은 보존 중인 종료 기록도 포함한다.
-`--runtime codex`, `--host mst`, `--task <작업 ID>`, `--profile commit`을 조합해
+`--repository dva`, `--runtime codex`, `--host mst`, `--task <작업 ID>`, `--profile commit`을 조합해
 정확히 일치하는 출처를 조회한다. 누락된 값은 `unknown`으로 조회한다.
 `--review`와 함께 쓰지 않는다. 한 요청에 여러 출처가 있으면 그룹별 요청 수의 합은
 전체 요청 수보다 클 수 있다. 실행 횟수는 이 수치로 계산하지 않는다.
@@ -70,9 +70,15 @@
 | `DVA_CI_RUNTIME` | codex, claude, hermes, opencode, gemini, terminal, ide, scheduler, git-hook, ce 중 하나. 미지정 시 Codex·Claude 표시 또는 CE_TASK_ACTOR, AI_AGENT, GIT_WORK_ACTOR를 확인한다. |
 | `DVA_CI_ORCHESTRATOR` | herdr를 실행 도구와 구분한다. |
 | `DVA_CI_SESSION_ID` | 없으면 해당 도구의 CODEX_THREAD_ID 또는 CLAUDE_SESSION_ID를 사용한다. 256바이트 이내의 값만 SHA-256 해시로 보존한다. |
-| `DVA_CI_TASK_ID`, `DVA_CI_REPOSITORY_ID` | 작업 ID는 CE_TASK_ID로도 전달할 수 있다. 저장소 공통 ID는 호출자가 명시한다. |
+| `DVA_CI_TASK_ID`, `DVA_CI_REPOSITORY_ID` | 명시한 ID가 우선한다. 작업 ID는 CE_TASK_ID로도 전달할 수 있다. |
 | `DVA_CI_TRIGGER` | manual, agent, pre_commit, pre_push, integration, post_integration, deployment, scheduled, retry, recovery. 실행 영수증의 queue_drain 등과 구별한다. |
 | `PIPECHAIN_BUILD_ID`, `GITLAB_CI=true` | CI 출처를 우선하며 빌드 ID와 CI_PIPELINE_ID를 기록할 수 있다. |
+
+요청 커밋을 체크아웃한 로컬 브랜치의 연결 작업 트리에서는 누락된 저장소 ID를
+그 커밋의 `.ce/task-runtime.yaml`에서 읽는다. CI 외부에서는 설치된 CE의
+`ce task context show --json` 결과가 지원하는 스키마이고 루트, Git 공통 디렉터리,
+브랜치가 모두 일치할 때만 누락된 작업 ID를 채운다. 조회 실패나 시간 초과는
+접수를 막지 않는다. 저장소 ID가 없는 기록은 `--repository unknown`으로 함께 조회한다.
 
 ID에는 영문·숫자로 시작하는 96자 이내 영문·숫자·점·밑줄·하이픈만 쓴다.
 비밀값이나 자유 형식 설명을 전달하지 않는다. 출처 수집은 프롬프트, 명령행, 원격 URL,

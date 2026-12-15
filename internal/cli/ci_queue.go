@@ -385,6 +385,7 @@ func init() {
 	listCmd.Flags().StringVar(&filter.Host, "host", "", "Filter --sources by exact submitter host ID")
 	listCmd.Flags().StringVar(&filter.Task, "task", "", "Filter --sources by exact task ID")
 	listCmd.Flags().StringVar(&filter.Profile, "profile", "", "Filter --sources by exact profile")
+	listCmd.Flags().StringVar(&filter.Repository, "repository", "", "Filter --sources by exact repository ID")
 	listCmd.Flags().BoolVar(&ciQueueAll, "all", false, "Also list finished requests")
 	listCmd.Flags().BoolVar(&ciQueueReview, "review", false, "Show estimated classes and compare unattempted pending heads with the latest in scope using local Git; never cancel")
 	cancelCmd := &cobra.Command{

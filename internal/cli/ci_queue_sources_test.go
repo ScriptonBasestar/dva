@@ -37,6 +37,21 @@ func TestQueueSourcesRetainsUnknownLegacyAndCountsJoins(t *testing.T) {
 	}
 }
 
+func TestQueueSourcesSeparatesRepositories(t *testing.T) {
+	records := []cirun.QueueRequestRecord{
+		{Profile: "commit", Submissions: []cirun.QueueSubmission{{Outcome: "recorded", RepositoryID: "one"}}},
+		{Profile: "commit", Submissions: []cirun.QueueSubmission{{Outcome: "recorded", RepositoryID: "two"}}},
+		{Profile: "commit"},
+	}
+	if got := queueSources(records, queueSourcesFilter{}); len(got.Groups) != 3 {
+		t.Fatalf("repositories merged: %+v", got)
+	}
+	got := queueSources(records, queueSourcesFilter{Repository: "one"})
+	if got.MatchingRequests != 1 || len(got.Groups) != 1 || got.Groups[0].Repository != "one" {
+		t.Fatalf("wrong repository: %+v", got)
+	}
+}
+
 func TestQueueSourcesFiltersAndUnknown(t *testing.T) {
 	records := []cirun.QueueRequestRecord{
 		{Profile: "commit", Submissions: []cirun.QueueSubmission{

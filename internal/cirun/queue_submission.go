@@ -131,5 +131,6 @@ func queueSubmission(ctx context.Context, rec QueueRequestRecord) QueueSubmissio
 			s.Branch = ref
 		}
 	}
+	resolveQueueContext(ctx, rec, &s)
 	return s
 }
