@@ -40,7 +40,7 @@ func TestRepositoryStepReuseAfterTargetRebase(t *testing.T) {
 			assertRun("executed")
 			writeTestFile(t, filepath.Join(root, "target.txt"), "target")
 			newBase := commitAll(t, root)
-			if err := runGit(candidate, "-c", "user.name=ci", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false", "rebase", newBase); err != nil {
+			if err := runGit(candidate, "-c", "user.name=ci", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "rebase", newBase); err != nil {
 				t.Fatal(err)
 			}
 			opts.Env[len(opts.Env)-1] = "DVA_BASE=" + newBase
