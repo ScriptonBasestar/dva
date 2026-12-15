@@ -1,11 +1,53 @@
-package main
+package cientrymonitor
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestRunObservesCheckoutWithCleanEnvironmentAndAcceptsPreviousStdin(t *testing.T) {
+	dir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+	}
+	runGit("init", "-q")
+	runGit("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "initial")
+	validator := filepath.Join(t.TempDir(), "validator")
+	script := "#!/bin/sh\n[ -z \"$DVA_FILE\" ] || exit 4\n[ \"$1 $2 $3\" = 'config validate --json' ] || exit 5\nprintf '%s\\n' '{\"valid\":true,\"warnings\":[]}'\n"
+	if err := os.WriteFile(validator, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DVA_FILE", "/outside/checkout")
+	prev := `{"schema":"MON-001/v1","device":"mst","repository":"infra-ops","observed_at":"2020-01-01T00:00:00Z","findings":[]}`
+	var out, errout bytes.Buffer
+	err := Run([]string{"--repo", "infra-ops", "--device", "mst", "--checkout", dir, "--previous", "-", "--events", filepath.Join(dir, "missing")}, strings.NewReader(prev), &out, &errout, validator)
+	if err == nil || !strings.Contains(err.Error(), "incomplete observation") {
+		t.Fatalf("missing event log: %v", err)
+	}
+	var got report
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || !got.Observed || got.Guard.Observed {
+		t.Fatalf("invalid incomplete report: %s %v", out.String(), err)
+	}
+}
+
+func TestPreviousStdinLimit(t *testing.T) {
+	var out bytes.Buffer
+	err := Run([]string{"--repo", "infra-ops", "--device", "mst", "--checkout", ".", "--previous", "-"}, strings.NewReader(strings.Repeat(" ", (4<<20)+1)), &out, &out, "dva")
+	if err == nil || !strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("expected limit error, got %v", err)
+	}
+}
 
 func TestObservationLifecycle(t *testing.T) {
 	data := []byte(`{"valid":true,"warnings":[{"category":"ci_entrypoint","message":"PRIVATE","fields":{"source":"interaction","name":"ci-step"}},{"category":"ci_entrypoint","fields":{"source":"interaction","name":"ci-step"}}]}`)
