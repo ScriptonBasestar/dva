@@ -27,8 +27,10 @@ func TestDetachedPreparation(t *testing.T) {
 			second.Name = "two"
 			p := profile(first, second, config.CIStep{Name: "final", Run: "true", DependsOn: []string{"one", "two"}})
 			p.QueuePrepare = &tc.cmd
+			p.Admission = &config.CIAdmission{Mode: "when-policy-configured", Class: "heavy", Priority: "background", WaitTimeout: "1s"}
 			p.FailFast = new(bool)
-			opts := Options{Root: t.TempDir(), StateDir: state, lockDirectory: state, ProfileName: "full", Profile: p, Env: os.Environ()}
+			// Keep the fixture independent of the host's resource policy and parent run.
+			opts := Options{Root: t.TempDir(), StateDir: state, lockDirectory: state, ProfileName: "full", Profile: p, Env: []string{"PATH=" + os.Getenv("PATH")}}
 			if !tc.direct {
 				opts.Request = &RequestObservation{ID: "test"}
 			}
