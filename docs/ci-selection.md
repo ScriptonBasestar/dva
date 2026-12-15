@@ -25,5 +25,9 @@ ci:
 다르며 전체 프로필의 성공을 뜻하지 않는다. 선택 실행에서도 명시적으로 `reuse`를 선언한
 단계는 기존 재사용 계약을 적용한다. 선택 대상은 선행 단계를 포함한 재사용 키에 자동으로
 반영된다. 재사용 입력과 의존 도구는 선언자가 빠짐없이 지정해야 한다. `--fresh`는
-재사용을 건너뛴다. 선택 실행은 대기열, `--lookup`, `--project`, `--subproject`,
+재사용을 건너뛴다. 선택 실행은 대기열, `--project`, `--subproject`,
 `--static-only`를 지원하지 않는다.
+
+`dva ci dev --step docs --target docs/index.md --lookup --json`은 선택한 단계와
+선행 단계의 [재사용 가능 여부](ci-reuse-lookup.md)를 조회한다. 대상 없는 단계는
+`--target`을 생략한다. 조회도 실행과 같은 선택 규칙과 대상별 키를 사용한다.

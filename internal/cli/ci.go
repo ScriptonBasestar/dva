@@ -62,8 +62,8 @@ var ciCmd = &cobra.Command{
 		if (cmd.Flags().Changed("step") && ciStep == "") || (cmd.Flags().Changed("target") && ciTarget == "") {
 			return errors.New("--step and --target cannot be empty")
 		}
-		if ciStep != "" && (ciQueue || ciLookup || ciStaticOnly || ciProject != "" || ciSubproject != "") {
-			return errors.New("--step cannot be combined with queue, lookup, static-only, project, or subproject")
+		if ciStep != "" && (ciQueue || ciStaticOnly || ciProject != "" || ciSubproject != "") {
+			return errors.New("--step cannot be combined with queue, static-only, project, or subproject")
 		}
 		autoReuseFile := os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE")
 		if len(args) == 0 && !ciPlan && !ciLookup && !dryRun && !ciStaticOnly {
@@ -250,7 +250,10 @@ var ciCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			return output.PrintJSON(report)
+			return output.PrintJSON(struct {
+				cirun.LookupReport
+				Selection *ciSelection `json:"selection,omitempty"`
+			}{report, selection})
 		}
 		if selection == nil && autoReuseFile != "" && !opts.Fresh && !ciQueue && ciProject == "" && ciSubproject == "" && os.Getenv("PIPECHAIN_BUILD_ID") == "" {
 			reused, err := automaticPipechainReuse(ctx, cmd, autoReuseFile, c.FileDir(), name, profile)

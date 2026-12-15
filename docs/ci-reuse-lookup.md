@@ -7,6 +7,12 @@
 `--project`·`--subproject`는 일반 실행과 같은 owning config를 선택하며,
 `--dry-run`은 설정 미리보기이므로 lookup과 동시에 쓰지 않는다.
 
+`dev`와 `commit`에서 [단계를 선택](ci-selection.md)하면 `selection.step`과
+지정한 경우 `selection.target`이 출력된다. `profile`은 선택 실행 식별자이며
+`covered`는 해당 단계와 선행 단계에만 적용된다. 조회는 환경 확인 명령(probe)을
+실행하지 않으므로 probe가 필요한 단계는 `not-reusable`로 표시된다.
+실제 실행 시에는 probe 결과에 따라 기존 성공을 재사용할 수 있다.
+
 | state | 의미 |
 |---|---|
 | covered | 선언된 입력·도구·환경·산출물·만료 조건에 맞는 성공 증거가 있음 |
