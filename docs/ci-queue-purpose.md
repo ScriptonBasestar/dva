@@ -50,6 +50,12 @@
 `--review`와 함께 쓰지 않는다. 한 요청에 여러 출처가 있으면 그룹별 요청 수의 합은
 전체 요청 수보다 클 수 있다. 실행 횟수는 이 수치로 계산하지 않는다.
 
+`local_repositories`는 같은 필터에 일치한 요청을 로컬 복제본별로 한 번씩 센다.
+기록된 Git 공통 디렉터리의 SHA-256 해시를 사용하므로 삭제된 작업 트리와 과거 요청도
+집계할 수 있다. 공통 디렉터리가 없으면 `unknown`이다. 연결 작업 트리는 같은 복제본에
+속하고 별도 복제본은 구분된다. `pending` 내림차순으로 표시하며 `--all`의 `requests`에는
+종료된 요청도 포함한다. 텍스트의 `local`은 해시 앞 12자리이며 JSON은 전체 해시를 제공한다.
+
 - `list --json`의 `submitter`는 최초 제출이다. `show <ID> --json`의 `submissions`는
   신규 접수(`recorded`), 다른 의무의 합류(`joined`), 같은 선택 시리즈의 재제출(`repeated`)을
   접수 잠금 안에서 요청과 함께 기록한다. 거부와 종료 결과 재조회는 포함하지 않는다.
@@ -74,8 +80,9 @@
 | `DVA_CI_TRIGGER` | manual, agent, pre_commit, pre_push, integration, post_integration, deployment, scheduled, retry, recovery. 실행 영수증의 queue_drain 등과 구별한다. |
 | `PIPECHAIN_BUILD_ID`, `GITLAB_CI=true` | CI 출처를 우선하며 빌드 ID와 CI_PIPELINE_ID를 기록할 수 있다. |
 
-요청 커밋을 체크아웃한 로컬 브랜치의 연결 작업 트리에서는 누락된 저장소 ID를
-그 커밋의 `.ce/task-runtime.yaml`에서 읽는다. CI 외부에서는 설치된 CE의
+기본 체크아웃과 detached HEAD를 포함해 누락된 저장소 ID는 요청 커밋의
+`.ce/task-runtime.yaml`에서 읽는다. 요청 커밋을 가리키는 로컬 브랜치의 연결 작업 트리에서만
+CI 외부일 때 설치된 CE의
 `ce task context show --json` 결과가 지원하는 스키마이고 루트, Git 공통 디렉터리,
 브랜치가 모두 일치할 때만 누락된 작업 ID를 채운다. 조회 실패나 시간 초과는
 접수를 막지 않는다. 저장소 ID가 없는 기록은 `--repository unknown`으로 함께 조회한다.

@@ -33,7 +33,15 @@ type queueSourcesFilter struct {
 	Runtime, Host, Task, Profile, Repository string
 }
 
+type localQueueCounts struct {
+	RepositoryLocalID string `json:"repository_local_id"`
+	Requests          int    `json:"requests"`
+	Pending           int    `json:"pending"`
+	Running           int    `json:"running"`
+}
+
 type queueSourcesDocument struct {
+	LocalRepositories         []localQueueCounts `json:"local_repositories"`
 	Groups                    []queueSourceGroup `json:"groups"`
 	MatchingRequests          int                `json:"matching_requests"`
 	RetainedSubmissions       int                `json:"retained_submissions"`
@@ -59,7 +67,8 @@ func firstQueueSubmitter(r cirun.QueueRequestRecord) *cirun.QueueSubmission {
 }
 
 func queueSources(records []cirun.QueueRequestRecord, filter queueSourcesFilter) queueSourcesDocument {
-	doc := queueSourcesDocument{Groups: []queueSourceGroup{}}
+	doc := queueSourcesDocument{Groups: []queueSourceGroup{}, LocalRepositories: []localQueueCounts{}}
+	clones := map[string]*localQueueCounts{}
 	groups := map[queueSourceKey]*queueSourceGroup{}
 	for _, r := range records {
 		if filter.Profile != "" && filter.Profile != r.Profile {
@@ -108,10 +117,32 @@ func queueSources(records []cirun.QueueRequestRecord, filter queueSourcesFilter)
 			add(sub, false)
 		}
 		if matched {
+			id := sourceValue(r.LocalCloneID())
+			if clones[id] == nil {
+				clones[id] = &localQueueCounts{RepositoryLocalID: id}
+			}
+			counts := clones[id]
+			counts.Requests++
+			switch r.State {
+			case cirun.RequestPending:
+				counts.Pending++
+			case cirun.RequestRunning:
+				counts.Running++
+			}
 			doc.MatchingRequests++
 			doc.DroppedInMatchingRequests += r.SubmissionsDropped
 		}
 	}
+	for _, counts := range clones {
+		doc.LocalRepositories = append(doc.LocalRepositories, *counts)
+	}
+	sort.Slice(doc.LocalRepositories, func(i, j int) bool {
+		a, b := doc.LocalRepositories[i], doc.LocalRepositories[j]
+		if a.Pending != b.Pending {
+			return a.Pending > b.Pending
+		}
+		return a.RepositoryLocalID < b.RepositoryLocalID
+	})
 	for _, group := range groups {
 		doc.Groups = append(doc.Groups, *group)
 	}
@@ -127,6 +158,10 @@ func printQueueSources(cmd *cobra.Command, records []cirun.QueueRequestRecord, f
 	var b strings.Builder
 	fmt.Fprintf(&b, "matching requests=%d retained submissions=%d legacy unknown=%d dropped in matching requests=%d",
 		doc.MatchingRequests, doc.RetainedSubmissions, doc.LegacyUnknownRequests, doc.DroppedInMatchingRequests)
+	for _, clone := range doc.LocalRepositories {
+		fmt.Fprintf(&b, "\nlocal=%.12s pending=%d running=%d requests=%d",
+			clone.RepositoryLocalID, clone.Pending, clone.Running, clone.Requests)
+	}
 	for _, group := range doc.Groups {
 		fmt.Fprintf(&b, "\nrepository=%s kind=%s runtime=%s host=%s task=%s trigger=%s profile=%s purpose=%s submissions=%d requests=%d legacy_unknown=%d",
 			group.Repository, group.Kind, group.Runtime, group.Host, group.Task, group.Trigger, group.Profile, group.Purpose,

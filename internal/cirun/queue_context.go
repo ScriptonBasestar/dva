@@ -95,22 +95,29 @@ func readQueueCEContext(ctx context.Context, top string) (queueCEContext, error)
 	return result, nil
 }
 
+// LocalCloneID uses the recorded Git identity even after a worktree is removed.
+func (rec QueueRequestRecord) LocalCloneID() string {
+	if rec.CommonDir == "" {
+		return ""
+	}
+	return localCloneID(rec.CommonDir)
+}
+
 func resolveQueueContext(ctx context.Context, rec QueueRequestRecord, s *QueueSubmission) {
-	if s.Branch == "" || (s.TaskID != "" && s.RepositoryID != "") {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	// Repository identity belongs to the requested commit, independent of
+	// the checkout. Task identity requires the matching linked worktree.
+	if s.RepositoryID == "" && rec.Top != "" {
+		s.RepositoryID = committedRepositoryID(ctx, rec)
+	}
+	if s.Branch == "" || s.TaskID != "" || s.Kind == "ci" {
 		return
 	}
 	// A regular .git file identifies a linked worktree. Primary checkouts and
 	// unbound Git fixtures need no CE subprocess.
 	info, err := os.Lstat(filepath.Join(rec.Top, ".git"))
 	if err != nil || !info.Mode().IsRegular() {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	if s.RepositoryID == "" {
-		s.RepositoryID = committedRepositoryID(ctx, rec)
-	}
-	if s.TaskID != "" || s.Kind == "ci" {
 		return
 	}
 	if c, err := readQueueCEContext(ctx, rec.Top); err == nil && c.matches(rec, s.Branch) {

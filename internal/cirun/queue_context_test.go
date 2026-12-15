@@ -54,6 +54,17 @@ func TestCommittedRepositoryID(t *testing.T) {
 	f := newIntakeFixture(t, map[string]string{"dva.yml": intakeConfig, ".ce/task-runtime.yaml": declaration})
 	head := headOf(t, f.root)
 	rec := QueueRequestRecord{Top: f.root, Head: head}
+	for _, sub := range []QueueSubmission{{}, {Branch: "refs/heads/develop"}, {Kind: "ci"}} {
+		resolveQueueContext(context.Background(), rec, &sub)
+		if sub.RepositoryID != "sample-repo" || sub.TaskID != "" {
+			t.Fatalf("unexpected attribution: %+v", sub)
+		}
+	}
+	explicit := QueueSubmission{RepositoryID: "override"}
+	resolveQueueContext(context.Background(), rec, &explicit)
+	if explicit.RepositoryID != "override" {
+		t.Fatal("explicit repository ID overwritten")
+	}
 	if got := committedRepositoryID(context.Background(), rec); got != "sample-repo" {
 		t.Fatalf("repo id = %q", got)
 	}

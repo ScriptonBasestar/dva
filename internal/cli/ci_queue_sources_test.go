@@ -37,6 +37,31 @@ func TestQueueSourcesRetainsUnknownLegacyAndCountsJoins(t *testing.T) {
 	}
 }
 
+func TestQueueSourcesLocalCountsArePerMatchingRequest(t *testing.T) {
+	records := []cirun.QueueRequestRecord{
+		{CommonDir: "/gone/repo/.git", State: "pending"},
+		{CommonDir: "/gone/repo/.git", State: "running", Submissions: []cirun.QueueSubmission{
+			{Outcome: "recorded", Runtime: "codex"}, {Outcome: "joined", Runtime: "codex"},
+		}},
+		{CommonDir: "/other/repo/.git", State: "pass"},
+		{State: "fail"},
+	}
+	got := queueSources(records, queueSourcesFilter{})
+	if len(got.LocalRepositories) != 3 || got.MatchingRequests != 4 {
+		t.Fatalf("unexpected clone totals: %+v", got)
+	}
+	want := localQueueCounts{RepositoryLocalID: records[0].LocalCloneID(), Requests: 2, Pending: 1, Running: 1}
+	if got.LocalRepositories[0] != want || len(want.RepositoryLocalID) != 64 ||
+		got.LocalRepositories[2] != (localQueueCounts{RepositoryLocalID: "unknown", Requests: 1}) {
+		t.Fatalf("unexpected local backlog: %+v", got.LocalRepositories)
+	}
+	filtered := queueSources(records, queueSourcesFilter{Runtime: "codex"})
+	want.Pending, want.Requests = 0, 1
+	if len(filtered.LocalRepositories) != 1 || filtered.LocalRepositories[0] != want {
+		t.Fatalf("filtered counts: %+v", filtered)
+	}
+}
+
 func TestQueueSourcesSeparatesRepositories(t *testing.T) {
 	records := []cirun.QueueRequestRecord{
 		{Profile: "commit", Submissions: []cirun.QueueSubmission{{Outcome: "recorded", RepositoryID: "one"}}},
