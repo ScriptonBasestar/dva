@@ -233,17 +233,23 @@ func Run(args []string, input io.Reader, output, errorsOut io.Writer, executable
 	}
 	var previous report
 	if *prior != "" {
-		var reader io.Reader = input
+		reader := input
+		var previousFile *os.File
 		if *prior != "-" {
 			file, err := os.Open(*prior)
 			if err != nil {
 				return errors.New("invalid or unrelated previous report")
 			}
-			defer file.Close()
+			previousFile = file
 			reader = file
 		}
 		const maxPrevious = 4 << 20
 		data, err := io.ReadAll(io.LimitReader(reader, maxPrevious+1))
+		if previousFile != nil {
+			if closeErr := previousFile.Close(); closeErr != nil {
+				return errors.New("cannot close previous report")
+			}
+		}
 		if len(data) > maxPrevious {
 			return errors.New("previous report exceeds size limit")
 		}
