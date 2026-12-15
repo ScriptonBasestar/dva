@@ -13,6 +13,8 @@ import (
 )
 
 type queueSummaryDocument struct {
+	PendingRetries       queueRetryCounts               `json:"pending_retries"`
+	ReplacementStates    map[string]int                 `json:"retained_superseded_by_final_state"`
 	AsOf                 time.Time                      `json:"as_of"`
 	Pending              int                            `json:"pending"`
 	Running              int                            `json:"running"`
@@ -34,12 +36,68 @@ type queueSummaryDocument struct {
 }
 
 type queueDelayedProfile struct {
-	Count            int            `json:"count"`
-	LastDrainReasons map[string]int `json:"last_drain_reasons"`
+	Retries          queueRetryCounts `json:"retries"`
+	Count            int              `json:"count"`
+	LastDrainReasons map[string]int   `json:"last_drain_reasons"`
+}
+
+type queueRetryCounts struct {
+	Total    int `json:"total"`
+	TimedOut int `json:"timed_out"`
+}
+
+func (c *queueRetryCounts) observe(r *cirun.QueueRequestRecord) {
+	if r.Attempts > 0 {
+		c.Total++
+		if r.Reason == "timed_out" {
+			c.TimedOut++
+		}
+	}
+}
+
+// Count original cancellations, never credit a replacement's pass to an ancestor.
+// The retained store can be incomplete. Memoize resolved tails, including cycles.
+func replacementStates(records []cirun.QueueRequestRecord) map[string]int {
+	counts := map[string]int{}
+	byID := make(map[string]*cirun.QueueRequestRecord, len(records))
+	for i := range records {
+		byID[records[i].ID] = &records[i]
+	}
+	resolved := map[string]string{}
+	for _, start := range byID {
+		if start.State != cirun.RequestCancelled || start.Reason != "superseded" {
+			continue
+		}
+		var chain []string
+		state := "unresolved"
+		for r := start; r != nil; {
+			if cached, ok := resolved[r.ID]; ok {
+				state = cached
+				break
+			}
+			if r.State != cirun.RequestCancelled || r.Reason != "superseded" {
+				state = r.State
+				break
+			}
+			resolved[r.ID] = "unresolved"
+			chain = append(chain, r.ID)
+			next, ok := strings.CutPrefix(r.CancelDetail, "replaced by ")
+			if !ok || next == "" {
+				break
+			}
+			r = byID[next]
+		}
+		for _, id := range chain {
+			resolved[id] = state
+		}
+		counts[state]++
+	}
+	return counts
 }
 
 func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummaryDocument {
 	doc := queueSummaryDocument{AsOf: now, PendingClasses: map[string]int{}, PendingProfiles: map[string]int{}, PendingLastReasons: map[string]int{}, PendingAgeBuckets: map[string]int{"under_1h": 0, "1h_to_under_24h": 0, "24h_or_more": 0, "unknown": 0}, DelayedProfiles: map[string]queueDelayedProfile{}, Warnings: []string{}}
+	doc.ReplacementStates = replacementStates(records)
 	ages := make([]int64, 0, len(records))
 	cutoff := now.Add(-24 * time.Hour)
 	for _, r := range records {
@@ -54,6 +112,7 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 			doc.Running++
 		case cirun.RequestPending:
 			doc.Pending++
+			doc.PendingRetries.observe(&r)
 			class := r.EffectiveEstimate().Class
 			if class == "" {
 				class = "unknown"
@@ -79,6 +138,7 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 						profile.LastDrainReasons = map[string]int{}
 					}
 					profile.Count++
+					profile.Retries.observe(&r)
 					profile.LastDrainReasons[cirun.QueueReasonGroup(r.LastDrainReason())]++
 					doc.DelayedProfiles[r.Profile] = profile
 				}
@@ -121,6 +181,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 	doc := queueSummary(records, time.Now().UTC())
 	var b strings.Builder
 	fmt.Fprintf(&b, "pending %d running %d; retained last 24h requested %d finished %d", doc.Pending, doc.Running, doc.RetainedRequested24h, doc.RetainedFinished24h)
+	fmt.Fprintf(&b, "\npending retries %d (timed out %d)\nretained superseded requests by final replacement state %v", doc.PendingRetries.Total, doc.PendingRetries.TimedOut, doc.ReplacementStates)
 	fmt.Fprintf(&b, "\npending estimated classes %v\npending profiles %v\npending last drain reasons %v", doc.PendingClasses, doc.PendingProfiles, doc.PendingLastReasons)
 	fmt.Fprintf(&b, "\npending age buckets %v\npending 24h or more by profile %v\nretained 24h activity %s", doc.PendingAgeBuckets, doc.DelayedProfiles, doc.RecentActivity)
 	if doc.OldestAgeSeconds != nil {
