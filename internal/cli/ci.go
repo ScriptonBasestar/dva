@@ -498,7 +498,13 @@ func ciKeySource(c *config.Config, env *config.EnvInputReport) (cirun.KeySource,
 
 // Explicit routing keeps profiles with built-in command names addressable.
 func newCIRunCommand(parent *cobra.Command) *cobra.Command {
-	cmd := &cobra.Command{Use: "run <profile>", Short: "Run a declared profile, including names reserved by CI commands", Args: cobra.ExactArgs(1), RunE: parent.RunE}
+	cmd := &cobra.Command{
+		Use:   "run <profile>",
+		Short: "Run a declared profile, including names reserved by CI commands",
+		Long:  "Run exactly one declared CI profile with the same options as dva ci <profile>. For example, dva ci run history runs the project's history profile, while dva ci history only reads local receipts.",
+		Args:  cobra.ExactArgs(1),
+		RunE:  parent.RunE,
+	}
 	cmd.Flags().AddFlagSet(parent.Flags())
 	return cmd
 }
