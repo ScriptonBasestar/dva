@@ -4,10 +4,15 @@ package cirun
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 // In adrSchedule grace is 5s and min_wait 1m. A profile with wait_timeout 10s
@@ -15,6 +20,71 @@ import (
 // max(L, min_wait + R) is T + 65s.
 func heavyLimits(timeout time.Duration) ProfileLimits {
 	return ProfileLimits{Timeout: timeout, WaitTimeout: 10 * time.Second}
+}
+
+// A real Run under the watchdog must persist a canceled receipt after its
+// already-started step is stopped at the window boundary.
+func TestDrainWatchdogRecordsCanceledRun(t *testing.T) {
+	t.Setenv("DVA_RESOURCE_POLICY", "")
+	t.Setenv("DVA_RESOURCE_SUPERVISED", "")
+	t.Setenv("DVA_CI_PARENT_RUN", "")
+	s := mustSchedule(t, strings.Replace(adrSchedule, `"watchdog_interval": "10s"`, `"watchdog_interval": "10ms"`, 1))
+	old := queueNow
+	t.Cleanup(func() { queueNow = old })
+	var late atomic.Bool
+	before, after := kst(t, "08:59"), kst(t, "09:00").Add(5*time.Second)
+	queueNow = func() time.Time {
+		if late.Load() {
+			return after
+		}
+		return before
+	}
+	root, state := t.TempDir(), t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	runCtx, watch := drainWatchdog(ctx, s, true)
+	defer watch.stop()
+	type result struct {
+		report Report
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		r, err := Run(runCtx, Options{Root: root, ProfileName: "watchdog", StateDir: state, lockDirectory: state,
+			Profile: config.CIProfile{Timeout: "30s", MaxParallel: 1,
+				Steps: []config.CIStep{{Name: "held", Run: "touch started; exec sleep 30"}}}})
+		done <- result{r, err}
+	}()
+	for {
+		if _, err := os.Stat(filepath.Join(root, "started")); err == nil {
+			break
+		} else if !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-done:
+			t.Fatalf("run stopped before the watchdog fired: %+v, %v", got.report, got.err)
+		case <-ctx.Done():
+			t.Fatal("step did not start before deadline")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	late.Store(true)
+	select {
+	case got := <-done:
+		if !errors.Is(got.err, context.Canceled) || got.report.ID == "" || got.report.Status != "canceled" {
+			t.Fatalf("run = %+v, err = %v", got.report, got.err)
+		}
+		if cause := context.Cause(runCtx); cause != errWindowBoundary {
+			t.Fatalf("watchdog cause = %v", cause)
+		}
+		receipts, err := Status(state)
+		if err != nil || len(receipts) != 1 || receipts[0].ID != got.report.ID || receipts[0].Status != "canceled" {
+			t.Fatalf("receipts = %+v, err = %v", receipts, err)
+		}
+	case <-ctx.Done():
+		t.Fatal("watchdog did not stop the running step")
+	}
 }
 
 // exceeds_window compares max(L, min_wait + R) with the longest heavy room
