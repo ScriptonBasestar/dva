@@ -191,6 +191,73 @@ func TestQueuePurpose(t *testing.T) {
 	}
 }
 
+func TestExplicitSeriesSharesOriginalProfile(t *testing.T) {
+	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_allow_series: true\n", 1)
+	f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
+	in := IntakeRequest{Head: headOf(t, f.root), QueueIntent: QueueIntent{QueuePurpose: "optional", QueueSeries: "develop.full"}}
+	first := f.submit(t, in)
+	if first.Intake != IntakeRecorded || first.Record.SupersedeBranch != "" {
+		t.Fatalf("series: %+v", first)
+	}
+	repeated := f.submit(t, in)
+	if repeated.Intake != IntakeLive || repeated.Record.ID != first.Record.ID || *repeated.Record.LiveJoins != 0 {
+		t.Fatalf("repeat: %+v", repeated)
+	}
+	writeTreeFile(t, filepath.Join(f.root, "src/input"), "second")
+	commitIntakeFixture(t, f.root, "second")
+	in.Head = headOf(t, f.root)
+	second := f.submit(t, in)
+	old, err := f.store.Get(first.Record.ID)
+	if err != nil || second.Intake != IntakeRecorded || old.State != RequestCancelled || old.ReplacementID() != second.Record.ID {
+		t.Fatalf("replacement: %+v %+v %v", second, old, err)
+	}
+	joined := f.submit(t, IntakeRequest{Head: in.Head, QueueIntent: QueueIntent{QueuePurpose: "required"}})
+	if joined.Intake != IntakeLive || joined.Record.ID != second.Record.ID || *joined.Record.LiveJoins != 1 {
+		t.Fatalf("required join: %+v", joined)
+	}
+	writeTreeFile(t, filepath.Join(f.root, "src/input"), "third")
+	commitIntakeFixture(t, f.root, "third")
+	plain := f.submit(t, IntakeRequest{CheckDirty: true})
+	if plain.Intake != IntakeRecorded || plain.Record.replacementEnabled() {
+		t.Fatalf("implicit replacement enabled: %+v", plain)
+	}
+}
+
+func TestConcurrentSeriesIntake(t *testing.T) {
+	for _, other := range []QueueIntent{{QueuePurpose: "optional", QueueSeries: "develop.web"},
+		{QueuePurpose: "optional", QueueSeries: "another"}, {QueuePurpose: "required"}, {QueuePurpose: "user"}, {}} {
+		s := newTestStore(t)
+		series := QueueIntent{QueuePurpose: "optional", QueueSeries: "develop.web"}
+		start := make(chan struct{})
+		results := make(chan submitResult, 2)
+		for _, intent := range []QueueIntent{series, other} {
+			go func() {
+				r := testRecord("shared")
+				r.QueueIntent = intent
+				<-start
+				got, err := s.submit(r, false)
+				if err != nil {
+					t.Error(err)
+				}
+				results <- got
+			}()
+		}
+		close(start)
+		a, b := <-results, <-results
+		records, err := s.List(false)
+		if err != nil || len(records) != 1 || a.Record.ID != records[0].ID || b.Record.ID != records[0].ID {
+			t.Fatalf("intent %+v: %+v %v", other, records, err)
+		}
+		want := uint64(1)
+		if other == series {
+			want = 0
+		}
+		if joins := records[0].LiveJoins; joins == nil || *joins != want {
+			t.Fatalf("intent %+v: joins %v, want %d", other, joins, want)
+		}
+	}
+}
+
 func TestInvalidQueueSeries(t *testing.T) {
 	q := QueueIntent{QueuePurpose: "optional", QueueSeries: "web"}
 	if q.validate(false, false, false, true) == nil || q.validate(true, true, false, true) == nil ||

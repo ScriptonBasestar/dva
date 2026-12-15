@@ -32,7 +32,7 @@ func (q QueueIntent) validate(pinned, retry, fresh, enabled bool) error {
 		return errors.New("--queue-series requires a 1-64 character ASCII identifier starting with a letter or digit, then letters, digits, dots, underscores or hyphens")
 	}
 	if q.QueuePurpose != "optional" || !pinned || retry || fresh || !enabled {
-		return errors.New("--queue-series requires --queue-purpose optional, --head and a feedback profile with queue_supersede_pending: true, without fresh or rerun")
+		return errors.New("--queue-series requires --queue-purpose optional, --head and queue_allow_series: true or a feedback profile with queue_supersede_pending: true, without fresh or rerun")
 	}
 	return nil
 }

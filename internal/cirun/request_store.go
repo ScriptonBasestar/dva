@@ -398,6 +398,11 @@ func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, 
 	}
 	for _, r := range same {
 		if r.Live() {
+			// Repeating the same optional series is one obligation. A different
+			// intent sharing this execution must still pin it against replacement.
+			if rec.QueueSeries != "" && r.sameReplacementScope(rec) {
+				return submitResult{Record: r, Outcome: submitLive}, nil
+			}
 			if r.LiveJoins != nil {
 				*r.LiveJoins++
 				if err := s.writeRecord(r); err != nil {

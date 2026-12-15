@@ -60,6 +60,7 @@ type CIProfile struct {
 	QueuePrepare          *string              `yaml:"queue_prepare,omitempty" json:"queue_prepare,omitempty"`
 	QueueRequiresDocker   bool                 `yaml:"queue_requires_docker,omitempty" json:"queue_requires_docker,omitempty"`
 	QueueSupersedePending *bool                `yaml:"queue_supersede_pending,omitempty" json:"queue_supersede_pending,omitempty"`
+	QueueAllowSeries      *bool                `yaml:"queue_allow_series,omitempty" json:"queue_allow_series,omitempty"`
 	QueueExpireAfter      *string              `yaml:"queue_expire_after,omitempty" json:"queue_expire_after,omitempty"`
 	Description           string               `yaml:"description" json:"description"`
 	Timeout               string               `yaml:"timeout" json:"timeout"`
@@ -292,6 +293,10 @@ func validateCIProfile(name string, profile CIProfile) error {
 	}
 	if profile.ToolJobs != nil && *profile.ToolJobs < 1 {
 		return fmt.Errorf("ci profile %q: tool_jobs must be a positive integer", name)
+	}
+	if profile.QueueAllowSeries != nil && *profile.QueueAllowSeries &&
+		(profile.Fresh || (profile.Purpose != "" && profile.Purpose != "feedback")) {
+		return fmt.Errorf("ci profile %q: queue_allow_series requires an unset or feedback purpose and fresh false", name)
 	}
 	if profile.QueueExpireAfter != nil {
 		duration, err := parsePositiveCIDuration(name, "queue_expire_after", *profile.QueueExpireAfter)
@@ -539,6 +544,9 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	}
 	if other.QueueSupersedePending != nil {
 		base.QueueSupersedePending = other.QueueSupersedePending
+	}
+	if other.QueueAllowSeries != nil {
+		base.QueueAllowSeries = other.QueueAllowSeries
 	}
 	if other.QueueExpireAfter != nil {
 		base.QueueExpireAfter = other.QueueExpireAfter

@@ -1856,6 +1856,7 @@
                 "queue_prepare": { "type": "string", "pattern": "\\S", "description": "Native command run once per detached drain attempt under the admitted profile budget before all checks" },
                 "queue_requires_docker": { "type": "boolean", "description": "Hold asynchronous execution until docker info succeeds in the drain host environment" },
                 "queue_supersede_pending": { "type": "boolean", "description": "Allow a newer implicit branch head to cancel unclaimed, unshared pending ancestors of this profile (default false)" },
+                "queue_allow_series": { "type": "boolean", "description": "Permit explicitly optional pinned queue series without enabling implicit branch replacement. Requires fresh false and unset or feedback purpose." },
                 "queue_expire_after": { "type": "string", "minLength": 1, "description": "Opt-in pending feedback request expiry duration, at most 720h" },
                 "timeout": { "type": "string", "description": "Positive Go duration for the whole profile" },
                 "warn_after": { "type": "string", "description": "Positive Go duration after which the profile warns" },

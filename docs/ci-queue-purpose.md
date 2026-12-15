@@ -4,7 +4,9 @@
 프로필의 자동 만료와 대체를 막는다. `optional`은 선택 검사다. 목적을 생략하면
 기존 프로필 정책을 유지한다. 생략한 과거 요청을 선택 검사로 추정하지 않는다.
 접수와 목록·상세 JSON의 `queue_purpose`, `queue_series`는 최초 접수 값을 나타낸다.
-실행 키는 바뀌지 않는다. 같은 키로 합류한 요청은 원래 목적과 무관하게 자동 정리하지 않는다.
+실행 키는 바뀌지 않는다. 같은 키와 같은 명시적 선택 시리즈의 반복 제출은 잠금 안에서
+기존 요청 ID를 반환하며 합류 횟수를 늘리지 않는다. 다른 시리즈나 필수·사용자 지정·목적 미지정
+요청이 같은 키에 합류하면 해당 요청을 자동 정리하지 않는다.
 
 `queue explain`은 대기 중인 요청의 `replacement_retention_reason`에 목적,
 합류 이력, 대체 설정, 소유자 또는 실행·보류 이력 중 확인된 사유를 표시한다.
@@ -13,7 +15,10 @@
 승인하거나 예약을 취소하지 않는다.
 
 [일반적인 고정 커밋 보존 규칙](ci-queue-observations.md)에는 명시적으로 대체를 요청한 경우만 예외가 있다.
-저장소가 `purpose: feedback`과 `queue_supersede_pending: true`를 함께 선언하고
+원래 검사 프로필에 `queue_allow_series: true`를 지정하면 별도의 프로필 없이 같은 실행 키를
+공유한다. 이 설정은 `purpose`가 없거나 `feedback`이고 `fresh`가 거짓일 때만 쓸 수 있다.
+이 설정만으로는 브랜치의 암묵적 대체나 만료를 켜지 않는다. 기존
+`purpose: feedback`과 `queue_supersede_pending: true` 조합도 시리즈를 허용한다.
 호출자가 `--queue --head <전체 SHA> --queue-purpose optional --queue-series <이름>`을
 함께 지정하면 같은 Git 공통 디렉터리의 다른 작업 트리에서도 같은 이름의 선택 검사끼리
 대체할 수 있다. 이름은 같은 검증 의무를 공유하는 작업 단위마다 고유하게 정한다.
