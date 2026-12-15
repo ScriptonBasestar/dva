@@ -254,6 +254,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 	opts.WaitReporter.begin()
 	var waitCtx context.Context
 	if w := opts.directWait; w != nil {
+		w.root, w.head = root, attestation.Commit
 		w.start(ctx, req.Wait, opts)
 		defer w.stop()
 		waitCtx = w.ctx
