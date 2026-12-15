@@ -7,7 +7,7 @@ import (
 )
 
 func TestQueueJUnitPaths(t *testing.T) {
-	p := CIProfile{Timeout: "1m", Steps: []CIStep{{Name: "unit", Run: "true"}}, QueueJUnit: []string{"build/test-results/test/TEST-org.example.Suite.xml"}}
+	p := CIProfile{MaxParallel: 1, Timeout: "1m", Steps: []CIStep{{Name: "unit", Run: "true"}}, QueueJUnit: []string{"build/test-results/test/TEST-org.example.Suite.xml"}}
 	if err := validateCIProfile("check", p); err != nil {
 		t.Fatal(err)
 	}

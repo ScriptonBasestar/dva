@@ -78,7 +78,7 @@ func TestDrainJUnitRetention(t *testing.T) {
 func TestQueueJUnitRejectsUntrustedOrIncompleteFiles(t *testing.T) {
 	root := t.TempDir()
 	store := newTestStore(t)
-	const id = "20261205T010203Z-0123abcd"
+	id := submitTestRecord(t, store, "junit").ID
 	report := Report{ID: strings.Repeat("a", 32)}
 	writeIntakeFile(t, filepath.Join(root, "old.xml"), "<testsuite/>")
 	capture := prepareJUnit(root, []string{"old.xml", "link.xml", "hard.xml", "missing.xml", "bad.xml", "large.xml", "good.xml"})
