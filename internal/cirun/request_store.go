@@ -98,8 +98,12 @@ type QueueRequestRecord struct {
 	UID           int       `json:"uid"`
 	State         string    `json:"state"`
 	Attempts      int       `json:"attempts"`
-	// Reason is the reason of the current state, empty for a new request.
-	Reason       string `json:"reason,omitempty"`
+	// Reason starts empty and markRunning clears it. A pre-step rollback
+	// records its reason only in DrainAttempts. A counted retry retains
+	// the last outcome (for example timed_out or drain_lost).
+	Reason string `json:"reason,omitempty"`
+	// TimeoutSteps pins the last counted optional deadline across drains.
+	TimeoutSteps string `json:"timeout_steps_sha256,omitempty"`
 	CancelDetail string `json:"cancel_detail,omitempty"`
 	// SupersededBy identifies the direct replacement, not evidence for this head.
 	SupersededBy string `json:"superseded_by,omitempty"`

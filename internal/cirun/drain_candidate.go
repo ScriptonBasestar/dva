@@ -2,6 +2,7 @@ package cirun
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -554,13 +555,16 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 		res.State = RequestPass
 	case "timed_out":
 		res.Reason = report.Status
-		var steps []string
+		var steps, names []string
 		for _, step := range report.Steps {
 			if step.Status == "timed_out" {
+				names = append(names, fmt.Sprintf("%q", step.Name))
 				steps = append(steps, fmt.Sprintf("%q (%s)", step.Name, step.Duration.Round(time.Millisecond)))
 			}
 		}
 		if len(steps) > 0 {
+			slices.Sort(names)
+			res.TimeoutSteps = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(names, "\x00"))))
 			res.Note.Detail = "profile deadline; timed-out steps: " + strings.Join(steps, ", ")
 		}
 	case "failed":

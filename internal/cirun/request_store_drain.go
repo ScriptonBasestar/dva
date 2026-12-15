@@ -182,10 +182,11 @@ func (s RequestStore) revertPending(id, reason string, note drainNote, at time.T
 
 // drainResult is one outcome the drain records on a request.
 type drainResult struct {
-	JUnit   *QueueJUnitEvidence
-	State   string
-	Reason  string
-	Receipt string
+	TimeoutSteps string
+	JUnit        *QueueJUnitEvidence
+	State        string
+	Reason       string
+	Receipt      string
 	// Counted adds the outcome to the attempt count.
 	Counted bool
 	Note    drainNote
@@ -193,7 +194,7 @@ type drainResult struct {
 
 // recordResult records a result. An unknown result under max_attempts
 // returns the request to pending with the same ID («`unknown` 과 시도 횟수»);
-// every other result, and unknown at the limit, is finished.
+// repeated optional timeouts and unknowns at the limit are finished.
 func (s RequestStore) recordResult(id string, res drainResult, maxAttempts int, at time.Time) (QueueRequestRecord, error) {
 	return s.update(id, func(r *QueueRequestRecord) error {
 		applyResult(r, res, maxAttempts, at)
@@ -202,13 +203,24 @@ func (s RequestStore) recordResult(id string, res drainResult, maxAttempts int, 
 }
 
 func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at time.Time) {
+	repeated := false
 	if res.Counted {
+		previous := r.TimeoutSteps
+		r.TimeoutSteps = ""
+		if r.QueuePurpose == "optional" && !r.Fresh && r.LiveJoins != nil && *r.LiveJoins == 0 &&
+			res.State == RequestUnknown && res.Reason == "timed_out" && res.Receipt != "" && res.TimeoutSteps != "" {
+			r.TimeoutSteps = res.TimeoutSteps
+			repeated = r.Attempts > 0 && previous == r.TimeoutSteps
+		}
 		r.Attempts++
 	}
 	r.LeaseClaim, r.Reason, r.Receipt = "", res.Reason, res.Receipt
 	r.JUnit = res.JUnit
 	r.State = res.State
-	if r.State == RequestUnknown && r.Attempts < maxAttempts {
+	if repeated {
+		res.Note.Detail = "retry stopped: repeated optional timeout; " + res.Note.Detail
+	}
+	if r.State == RequestUnknown && r.Attempts < maxAttempts && !repeated {
 		r.State = RequestPending
 		if res.Counted {
 			r.RetryQueuedAt = at
