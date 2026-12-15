@@ -626,19 +626,22 @@ func TestCLIPartitionComplementsAndWorkerLimit(t *testing.T) {
 	if len(commands) != 6 || !slices.Equal(commands[5], append(slices.Clone(args), "-p=1", "example/other")) {
 		t.Fatalf("partitions: %v", commands)
 	}
-	cli := testPartitions(args, []string{cliPackage})
-	if len(cli) != 2 || !reflect.DeepEqual(cli, commands[3:5]) {
-		t.Fatalf("CLI-only partitions: %v", cli)
-	}
-	pattern := cli[0][len(cli[0])-2]
-	for i, flag := range []string{"-run", "-skip"} {
-		if !slices.Equal(cli[i], append(slices.Clone(args), "-p=1", flag, pattern, cliPackage)) {
-			t.Fatalf("non-complementary selector %v", cli[i])
+	for _, tc := range []struct {
+		pair    [][]string
+		pattern string
+	}{
+		{commands[3:5], "^Test[A-L]"},
+		{testPartitions(args, []string{cliPackage}), "^Test[A-J]"},
+		{testPartitions(args, []string{"example/other", cliPackage})[:2], "^Test[A-J]"},
+	} {
+		if len(tc.pair) != 2 {
+			t.Fatalf("CLI partitions: %v", tc.pair)
 		}
-	}
-	re := regexp.MustCompile(pattern)
-	if !re.MatchString("TestCLI") || re.MatchString("TestRun") || re.MatchString("ExampleCLI") {
-		t.Fatalf("unexpected CLI split: %s", pattern)
+		for i, flag := range []string{"-run", "-skip"} {
+			if !slices.Equal(tc.pair[i], append(slices.Clone(args), "-p=1", flag, tc.pattern, cliPackage)) {
+				t.Fatalf("non-complementary selector %v", tc.pair[i])
+			}
+		}
 	}
 	var mu sync.Mutex
 	active, peak, calls := 0, 0, 0
