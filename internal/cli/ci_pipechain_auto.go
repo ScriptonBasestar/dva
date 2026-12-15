@@ -104,6 +104,10 @@ func autoGitSnapshot(ctx context.Context, root string, cfg autoReuseConfig, plan
 }
 
 func automaticPipechainReuse(ctx context.Context, cmd *cobra.Command, path, root, name string, profile config.CIProfile) (bool, error) {
+	return withPipechainPolicy(ctx, cmd, path, root, name, profile, false)
+}
+
+func withPipechainPolicy(ctx context.Context, cmd *cobra.Command, path, root, name string, profile config.CIProfile, submit bool) (bool, error) {
 	if !filepath.IsAbs(path) || !filepath.IsAbs(root) {
 		return false, errors.New("automatic reuse requires absolute paths")
 	}
@@ -182,6 +186,18 @@ func automaticPipechainReuse(ctx context.Context, cmd *cobra.Command, path, root
 	child.SetContext(ctx)
 	child.SetOut(&output)
 	opts := reuseOptions{project: cfg.Project, branch: cfg.Branch, refType: cfg.RefType, repository: cfg.Repository, provider: cfg.Provider, managed: cfg.Managed, pipechain: cfg.Pipechain, verifier: cfg.Verifier, plan: cfg.Plan, publicKey: cfg.PublicKey, envelope: cfg.Envelope, timeout: 30 * time.Second}
+	if submit {
+		recheck := func() error {
+			for path, snapshot := range map[string][]byte{configPath: data, cfg.Plan: planData} {
+				current, err := readReuseFile(path)
+				if err != nil || !bytes.Equal(current, snapshot) {
+					return errors.New("submission policy or plan changed")
+				}
+			}
+			return autoGitSnapshot(ctx, canonicalRoot, cfg, plan)
+		}
+		return false, submitPipechain(ctx, cmd, opts, plan, cfg.ProfileSHA256, recheck)
+	}
 	err = runPipechainReuseWithPlan(child, opts, planData)
 	if errors.Is(err, errPipechainMissing) {
 		return false, nil

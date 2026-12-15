@@ -152,10 +152,7 @@ func runPipechainReuseWithPlan(cmd *cobra.Command, o reuseOptions, planBytes []b
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), o.timeout)
 	defer cancel()
-	args := []string{"builds", "lookup", o.project, "--branch", o.branch, "--ref-type", o.refType, fmt.Sprintf("--managed=%t", o.managed), "--commit-sha", input.Source, "--target-sha", input.Target, "--check-scope", plan.Scope, "--policy-sha256", "sha256:" + input.PolicyDigest, "--input-evidence-version", "1", "--allow-empty"}
-	if o.managed {
-		args = append(args, "--repository-url", o.repository, "--provider", o.provider)
-	}
+	args := pipechainLookupArgs(o, plan)
 	raw, err := reuseRun(ctx, o.pipechain, args...)
 	if err != nil {
 		return err
@@ -248,3 +245,12 @@ work to either queue.`,
 }
 
 func init() { ciCmd.AddCommand(newCIPipechainReuseCommand()) }
+
+func pipechainLookupArgs(o reuseOptions, plan reusePlan) []string {
+	input := plan.Plan.Inputs
+	args := []string{"builds", "lookup", o.project, "--branch", o.branch, "--ref-type", o.refType, fmt.Sprintf("--managed=%t", o.managed), "--commit-sha", input.Source, "--target-sha", input.Target, "--check-scope", plan.Scope, "--policy-sha256", "sha256:" + input.PolicyDigest, "--input-evidence-version", "1", "--allow-empty"}
+	if o.managed {
+		args = append(args, "--repository-url", o.repository, "--provider", o.provider)
+	}
+	return args
+}
