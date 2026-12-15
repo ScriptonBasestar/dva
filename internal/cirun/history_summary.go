@@ -133,6 +133,7 @@ func readSummaryFromOpenedDir(ctx context.Context, f *os.File, selector *summary
 	var reports []Report
 	excluded := map[string]int{}
 	totalBytes := 0
+	var recent recentReceipts
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -181,6 +182,13 @@ func readSummaryFromOpenedDir(ctx context.Context, f *os.File, selector *summary
 			if !selector.matches(&report) {
 				continue
 			}
+			if selector != nil && selector.query != nil && selector.query.Limit > 0 && selector.query.Limit <= 10000 {
+				totalBytes += recent.retain(report, len(data), selector.query.Limit)
+				if totalBytes > 64<<20 {
+					return nil, nil, errors.New("CI history selection exceeds 64 MiB")
+				}
+				continue
+			}
 			if len(reports) >= 10000 {
 				return nil, nil, errors.New("CI history selection exceeds 10000 receipts")
 			}
@@ -191,6 +199,9 @@ func readSummaryFromOpenedDir(ctx context.Context, f *os.File, selector *summary
 			reports = append(reports, report)
 		}
 		if err == io.EOF {
+			for _, item := range recent {
+				reports = append(reports, item.run)
+			}
 			return reports, excluded, nil
 		}
 	}

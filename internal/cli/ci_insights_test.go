@@ -9,7 +9,7 @@ import (
 )
 
 func TestCIHistoryFilterValidationBeforeRead(t *testing.T) {
-	for _, args := range [][]string{{"--limit", "0"}, {"--since", "-1h"}, {"--since", "xd"}, {"--status="}, {"--root", "/a", "--repository-local-id", "current"}} {
+	for _, args := range [][]string{{"--status", "faield"}, {"--limit", "10001"}, {"--limit", "0"}, {"--since", "-1h"}, {"--since", "xd"}, {"--status="}, {"--root", "/a", "--repository-local-id", "current"}} {
 		cmd := newCIHistoryCommand(func(string) ([]cirun.Report, error) { t.Fatal("read invalid query"); return nil, nil })
 		cmd.SetArgs(args)
 		cmd.SilenceUsage = true

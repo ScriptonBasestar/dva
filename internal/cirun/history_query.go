@@ -1,6 +1,7 @@
 package cirun
 
 import (
+	"container/heap"
 	"context"
 	"fmt"
 	"regexp"
@@ -79,4 +80,37 @@ func ReadRun(ctx context.Context, dir, id string) (Report, error) {
 		return Report{}, fmt.Errorf("ambiguous run ID %s, supply more characters", id)
 	}
 	return s.Runs[0], nil
+}
+
+// Keep the oldest selected run at the root, replacing it only with a newer
+// candidate. Receipt directory order is unspecified.
+type recentReceipt struct {
+	run   Report
+	bytes int
+}
+type recentReceipts []recentReceipt
+
+func (x recentReceipts) Len() int { return len(x) }
+func (x recentReceipts) Less(i, j int) bool {
+	a, b := x[i].run, x[j].run
+	if a.StartedAt.Equal(b.StartedAt) {
+		return a.ID > b.ID
+	}
+	return a.StartedAt.Before(b.StartedAt)
+}
+func (x recentReceipts) Swap(i, j int) { x[i], x[j] = x[j], x[i] }
+func (x *recentReceipts) Push(v any)   { *x = append(*x, v.(recentReceipt)) }
+func (x *recentReceipts) Pop() any {
+	i := len(*x) - 1
+	v := (*x)[i]
+	(*x)[i] = recentReceipt{}
+	*x = (*x)[:i]
+	return v
+}
+func (x *recentReceipts) retain(r Report, size, limit int) int {
+	heap.Push(x, recentReceipt{r, size})
+	if x.Len() > limit {
+		return size - heap.Pop(x).(recentReceipt).bytes
+	}
+	return size
 }

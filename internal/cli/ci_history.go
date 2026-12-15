@@ -94,12 +94,17 @@ func resolveHistoryQuery(cmd *cobra.Command, q cirun.HistoryQuery, since string,
 			return q, fmt.Errorf("--%s cannot be blank", name)
 		}
 	}
-	if f.Changed("limit") && q.Limit <= 0 {
-		return q, errors.New("--limit must be positive")
+	switch q.Status {
+	case "", "succeeded", "failed", "timed_out", "canceled", "stale", "running", "waiting", "busy", "unverified":
+	default:
+		return q, fmt.Errorf("unknown CI status %q", q.Status)
+	}
+	if f.Changed("limit") && (q.Limit <= 0 || q.Limit > 10000) {
+		return q, errors.New("--limit must be between 1 and 10000")
 	}
 	if since != "" {
-		if strings.HasSuffix(since, "d") {
-			n, err := strconv.ParseUint(strings.TrimSuffix(since, "d"), 10, 32)
+		if days, ok := strings.CutSuffix(since, "d"); ok {
+			n, err := strconv.ParseUint(days, 10, 32)
 			if err != nil {
 				return q, errors.New("--since expects a duration such as 24h or 7d")
 			}

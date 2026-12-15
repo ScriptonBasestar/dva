@@ -35,44 +35,44 @@ func timingText(v *string) string {
 }
 
 func printHistoryTable(w io.Writer, s cirun.HistorySelection) error {
-	t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(t, "STARTED\tSTATUS\tDURATION\tSTEPS\tRUN")
+	t := newReceiptTable(w)
+	t.println("STARTED\tSTATUS\tDURATION\tSTEPS\tRUN")
 	for _, r := range s.Runs {
 		d := "-"
 		if !r.FinishedAt.IsZero() {
 			d = r.Duration.Round(time.Millisecond).String()
 		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%d\t%.12s\n", r.StartedAt.Local().Format("2006-01-02 15:04:05"), receiptText(r.Status), d, len(r.Steps), r.ID)
+		t.printf("%s\t%s\t%s\t%d\t%.12s\n", r.StartedAt.Local().Format("2006-01-02 15:04:05"), receiptText(r.Status), d, len(r.Steps), r.ID)
 	}
-	fmt.Fprintf(t, "%d selected", len(s.Runs))
+	t.printf("%d selected", len(s.Runs))
 	if len(s.Excluded) > 0 {
-		fmt.Fprintf(t, " · read exclusions %v", s.Excluded)
+		t.printf(" · read exclusions %v", s.Excluded)
 	}
-	fmt.Fprintln(t)
+	t.println()
 	return t.Flush()
 }
 
 func printHistorySummary(w io.Writer, s cirun.HistorySummary) error {
-	t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(t, "%d selected · %s · read exclusions %v\n", s.SelectionCount, receiptText(fmt.Sprint(s.StatusCounts)), s.ReadExclusions)
-	fmt.Fprintln(t, "RUN\tSTEP\tRECORDED\tREUSE")
+	t := newReceiptTable(w)
+	t.printf("%d selected · %s · read exclusions %v\n", s.SelectionCount, receiptText(fmt.Sprint(s.StatusCounts)), s.ReadExclusions)
+	t.println("RUN\tSTEP\tRECORDED\tREUSE")
 	for _, r := range s.CurrentLongestSteps {
 		for _, step := range r.Steps {
-			fmt.Fprintf(t, "%.12s\t%s\t%s\t%s\n", r.RunID, receiptText(step.Name), timingText(step.Duration), receiptText(step.ReuseDisposition))
+			t.printf("%.12s\t%s\t%s\t%s\n", r.RunID, receiptText(step.Name), timingText(step.Duration), receiptText(step.ReuseDisposition))
 		}
 	}
 	return t.Flush()
 }
 
 func printTimingStats(w io.Writer, s cirun.TimingStats) error {
-	t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(t, "%d selected · %s · excluded %v · read exclusions %v\n", s.Selected, receiptText(fmt.Sprint(s.Status)), s.Excluded, s.ReadExclusions)
-	fmt.Fprintln(t, "Observed timings only · minimum samples P50=3 P95=20")
+	t := newReceiptTable(w)
+	t.printf("%d selected · %s · excluded %v · read exclusions %v\n", s.Selected, receiptText(fmt.Sprint(s.Status)), s.Excluded, s.ReadExclusions)
+	t.println("Observed timings only · minimum samples P50=3 P95=20")
 	for _, g := range s.Groups {
-		fmt.Fprintf(t, "Group %.12s · cache %s\n", g.Key, receiptText(g.Cache))
-		fmt.Fprintln(t, "STEP\tN\tP50\tP95")
+		t.printf("Group %.12s · cache %s\n", g.Key, receiptText(g.Cache))
+		t.println("STEP\tN\tP50\tP95")
 		row := func(name string, d cirun.TimingDistribution) {
-			fmt.Fprintf(t, "%s\t%d\t%s\t%s\n", receiptText(name), d.Count, timingText(d.P50), timingText(d.P95))
+			t.printf("%s\t%d\t%s\t%s\n", receiptText(name), d.Count, timingText(d.P50), timingText(d.P95))
 		}
 		row("[elapsed]", g.Total)
 		names := make([]string, 0, len(g.Steps))
@@ -130,11 +130,11 @@ func ciDetailCommand(compare bool) *cobra.Command {
 					Changes []stepChange `json:"changes"`
 				}{runs[0], runs[1], delta})
 			}
-			t := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(t, "Recorded only · includes reused results where present")
-			fmt.Fprintln(t, "STEP\tBEFORE\tAFTER\tCHANGE")
+			t := newReceiptTable(cmd.OutOrStdout())
+			t.println("Recorded only · includes reused results where present")
+			t.println("STEP\tBEFORE\tAFTER\tCHANGE")
 			for _, v := range delta {
-				fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", receiptText(v.Name), timingText(v.Before), timingText(v.After), timingText(v.Delta))
+				t.printf("%s\t%s\t%s\t%s\n", receiptText(v.Name), timingText(v.Before), timingText(v.After), timingText(v.Delta))
 			}
 			return t.Flush()
 		}
@@ -181,23 +181,49 @@ func compareSteps(a, b ciDetail) []stepChange {
 }
 
 func printDetail(w io.Writer, r ciDetail) error {
-	t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(t, "%s · %s · %s · %s\n", r.ID, receiptText(r.Profile), receiptText(r.Status), timingText(r.Duration))
+	t := newReceiptTable(w)
+	t.printf("%s · %s · %s · %s\n", r.ID, receiptText(r.Profile), receiptText(r.Status), timingText(r.Duration))
 	if a := r.Admission; a != nil {
-		fmt.Fprintf(t, "Admission wait %s · device wait %s · execution %s\n", timingText(a.WaitDuration), timingText(a.DeviceWaitDuration), timingText(a.ExecutionDuration))
+		t.printf("Admission wait %s · device wait %s · execution %s\n", timingText(a.WaitDuration), timingText(a.DeviceWaitDuration), timingText(a.ExecutionDuration))
 	}
 	if r.Path != nil {
-		fmt.Fprintf(t, "Dependency path %s · %s\n", r.Path.Duration, receiptText(strings.Join(r.Path.Steps, " → ")))
+		t.printf("Dependency path %s · %s\n", r.Path.Duration, receiptText(strings.Join(r.Path.Steps, " → ")))
 	}
-	fmt.Fprintln(t, "STEP\tSTATUS\tRECORDED\tREUSE")
+	t.println("STEP\tSTATUS\tRECORDED\tREUSE")
 	for _, s := range r.Steps {
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", receiptText(s.Name), receiptText(s.Status), timingText(s.Duration), receiptText(s.ReuseDisposition))
+		t.printf("%s\t%s\t%s\t%s\n", receiptText(s.Name), receiptText(s.Status), timingText(s.Duration), receiptText(s.ReuseDisposition))
 	}
 	if r.Native != nil {
-		fmt.Fprintln(t, "PARENT\tNATIVE STAGE\tRECORDED")
+		t.println("PARENT\tNATIVE STAGE\tRECORDED")
 		for _, n := range r.Native.Stages {
-			fmt.Fprintf(t, "%s\t%s\t%s\n", receiptText(n.ParentStep), receiptText(n.StageName), timingText(n.DurationText))
+			t.printf("%s\t%s\t%s\n", receiptText(n.ParentStep), receiptText(n.StageName), timingText(n.DurationText))
 		}
 	}
 	return t.Flush()
+}
+
+type receiptTable struct {
+	writer *tabwriter.Writer
+	err    error
+}
+
+func newReceiptTable(w io.Writer) *receiptTable {
+	return &receiptTable{writer: tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)}
+}
+
+func (t *receiptTable) printf(format string, args ...any) {
+	if t.err == nil {
+		_, t.err = fmt.Fprintf(t.writer, format, args...)
+	}
+}
+func (t *receiptTable) println(args ...any) {
+	if t.err == nil {
+		_, t.err = fmt.Fprintln(t.writer, args...)
+	}
+}
+func (t *receiptTable) Flush() error {
+	if t.err != nil {
+		return t.err
+	}
+	return t.writer.Flush()
 }

@@ -88,6 +88,12 @@ func TestHistoryQueryBoundsAndUniquePrefixes(t *testing.T) {
 	if err != nil || len(got.Runs) != 1 || got.Runs[0].StartedAt.Unix() != 101 || got.Summary(time.Now()).SelectionCount != 1 {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
+	q.Since = time.Time{}
+	q.Status = ""
+	latest, e := q.Read(t.Context(), dir)
+	if e != nil || len(latest.Runs) != 1 || latest.Runs[0].StartedAt.Unix() != 102 {
+		t.Fatalf("latest=%+v err=%v", latest, e)
+	}
 	for _, id := range []string{"abcdef12", "../bad", "eeeeeeee"} {
 		if _, err := ReadRun(t.Context(), dir, id); err == nil {
 			t.Fatalf("accepted %s", id)

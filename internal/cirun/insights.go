@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -80,7 +80,7 @@ type TimingDistribution struct {
 }
 
 func distribution(values []time.Duration) TimingDistribution {
-	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+	slices.Sort(values)
 	n := len(values)
 	percentile := func(p, minSamples int) *string {
 		if n < minSamples {
