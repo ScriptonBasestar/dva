@@ -105,6 +105,7 @@ func distribution(values []time.Duration) TimingDistribution {
 }
 
 type TimingGroup struct {
+	Resources   []ResourceDistribution        `json:"step_resources"`
 	LatestRunID string                        `json:"latest_run_id"`
 	Wait        TimingDistribution            `json:"admission_wait"`
 	Execution   TimingDistribution            `json:"execution"`
@@ -239,6 +240,7 @@ func DescribeTimings(s HistorySelection) TimingStats {
 		runs := groups[key]
 		slices.SortStableFunc(runs, func(a, b Report) int { return b.StartedAt.Compare(a.StartedAt) })
 		g := TimingGroup{LatestRunID: runs[0].ID, Key: key, Cache: runs[0].Observability.CacheCondition, Steps: map[string]TimingDistribution{}}
+		g.Resources = describeStepResources(runs)
 		var totals, waits, executions []time.Duration
 		steps := map[string][]time.Duration{}
 		for _, r := range runs {

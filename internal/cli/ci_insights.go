@@ -124,6 +124,21 @@ func printTimingStats(w io.Writer, s cirun.TimingStats) error {
 		for _, n := range names {
 			row(n, g.Steps[n])
 		}
+		if len(g.Resources) > 0 {
+			t.println("Observed step process resources · worker budget in --json · minimum samples P50=3 P95=20")
+			t.println("STEP\tWORKERS\tCPU N\tCPU P50\tCPU P95\tRSS N\tRSS P50 BYTES\tRSS P95 BYTES\tEXCLUDED")
+			for _, resource := range g.Resources {
+				bytes := func(v *int64) string {
+					if v == nil {
+						return "—"
+					}
+					return fmt.Sprint(*v)
+				}
+				t.printf("%s\t%.12s\t%d\t%s\t%s\t%d\t%s\t%s\t%v\n", receiptText(resource.Step), resource.WorkerKey,
+					resource.CPU.Count, timingText(resource.CPU.P50), timingText(resource.CPU.P95), resource.RSS.Count,
+					bytes(resource.RSS.P50), bytes(resource.RSS.P95), resource.Excluded)
+			}
+		}
 	}
 	return t.Flush()
 }
