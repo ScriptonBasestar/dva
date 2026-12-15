@@ -24,6 +24,11 @@ func newPipechainSubmitCommand() *cobra.Command {
 		Long: "Use an external trusted policy and a clean branch. Returns a build identity only. Verify the signed result separately with ci reuse.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if dryRun {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{
+					"action": "preview", "profile": args[0], "plan": "validate policy and Git state, look up exact build, submit only on miss, reconcile identity",
+				})
+			}
 			if os.Getenv("PIPECHAIN_BUILD_ID") != "" {
 				return errors.New("nested Pipechain submission is disabled")
 			}

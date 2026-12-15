@@ -79,3 +79,24 @@ func TestPipechainSubmitExactMissOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestPipechainSubmitDryRunSkipsRemote(t *testing.T) {
+	old, runner := dryRun, reuseRun
+	t.Cleanup(func() { dryRun, reuseRun = old, runner })
+	dryRun = true
+	reuseRun = func(context.Context, string, ...string) ([]byte, error) {
+		t.Fatal("preview launched a child")
+		return nil, nil
+	}
+	cmd := newPipechainSubmitCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"verify"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var preview map[string]string
+	if json.Unmarshal(out.Bytes(), &preview) != nil || preview["action"] != "preview" || preview["profile"] != "verify" || preview["build_id"] != "" {
+		t.Fatal(out.String())
+	}
+}
