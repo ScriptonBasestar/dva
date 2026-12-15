@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,65 @@ func TestQueueSummaryAndExplainReadOnly(t *testing.T) {
 	doc := decodeDocument(t, data)
 	if err != nil || doc["current_eligibility"] != "not evaluated" || doc["last_drain"].(map[string]any)["reason"] != "held" || strings.Contains(data, "/private") {
 		t.Fatalf("explain %s: %v", data, err)
+	}
+}
+
+func TestQueueExplainObservesWindowWithoutChangingRequest(t *testing.T) {
+	at := windowKST(t, "17:00")
+	withWindowSeams(t, at, cirun.HostSample{CPUs: 8, Load5: 4})
+	t.Setenv(cirun.ScheduleEnv, writeWindowFile(t, "schedule.json", windowSchedule))
+	t.Setenv("DVA_RESOURCE_POLICY", writeWindowFile(t, "policy.json", windowPolicy))
+	dir := filepath.Join(t.TempDir(), "requests")
+	stubQueue(t, func() (cirun.RequestStore, error) { return cirun.RequestStore{Dir: dir}, nil }, cirun.IntakeResult{})
+	record := cirun.QueueRequestRecord{Version: 1, ID: testRequestID, Key: "k", Profile: "dev", Head: strings.Repeat("a", 40), Top: "/r", RelPath: ".", RequestedAt: at.Add(-time.Hour), State: cirun.RequestPending,
+		Estimate:      cirun.RequestEstimate{Class: "heavy", WaitTimeout: "5m", Timeout: "10m"},
+		DrainAttempts: []cirun.DrainAttempt{{At: at.Add(-time.Hour), Reason: "focus"}}}
+	writeStoreRecord(t, dir, record)
+	store := cirun.RequestStore{Dir: dir}
+	before, err := store.Get(testRequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output.ResetStdoutDocument()
+	var runErr error
+	data := captureStdout(t, func() { runErr = runQueueExplain(&cobra.Command{Use: "queue"}, testRequestID) })
+	doc := decodeDocument(t, data)
+	window, ok := doc["current_window"].(map[string]any)
+	if runErr != nil || !ok || window["status"] != "held" || window["mode"] != "load" || !strings.Contains(window["reason"].(string), "load") || doc["current_eligibility"] != "not evaluated" || doc["last_drain"].(map[string]any)["reason"] != "focus" {
+		t.Fatalf("explain %s: %v", data, runErr)
+	}
+	if window["observed_at"] != at.Format(time.RFC3339) || window["effective_limit"] == "" {
+		t.Fatalf("missing observation time or limit: %s", data)
+	}
+	after, err := store.Get(testRequestID)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("explain changed request: %v", err)
+	}
+}
+
+func TestQueueExplainWindowUnavailableAndPrivate(t *testing.T) {
+	at := windowKST(t, "17:00")
+	withWindowSeams(t, at, cirun.HostSample{CPUs: 8, Err: errors.New("private host error")})
+	r := cirun.QueueRequestRecord{State: cirun.RequestPending}
+	if got := explainCurrentWindow(r); got.Status != "unavailable" || got.Reason != "estimate_unavailable" {
+		t.Fatalf("unknown estimate: %+v", got)
+	}
+	r.Estimate = cirun.RequestEstimate{Class: "heavy", WaitTimeout: "5m", Timeout: "10m"}
+	if got := explainCurrentWindow(r); got.Status != "unavailable" || got.Reason != cirun.ReasonConfigError {
+		t.Fatalf("missing schedule: %+v", got)
+	}
+	t.Setenv(cirun.ScheduleEnv, writeWindowFile(t, "schedule.json", windowSchedule))
+	t.Setenv("DVA_RESOURCE_POLICY", writeWindowFile(t, "policy.json", windowPolicy))
+	if got := explainCurrentWindow(r); got.Status != "held" || got.Reason != "host_load_unreadable" {
+		t.Fatalf("private host error: %+v", got)
+	}
+	queueWindowSample = func() cirun.HostSample { return windowIdleHost }
+	if got := explainCurrentWindow(r); got.Status != "open" || got.Mode != "load" || got.Reason != "" {
+		t.Fatalf("open window: %+v", got)
+	}
+	r.State = cirun.RequestPass
+	if got := explainCurrentWindow(r); got != nil {
+		t.Fatalf("finished request has a window: %+v", got)
 	}
 }
 

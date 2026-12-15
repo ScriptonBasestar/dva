@@ -205,7 +205,48 @@ type queueExplainDocument struct {
 	Estimated          cirun.RequestEstimate `json:"estimated"`
 	LastDrain          *cirun.DrainAttempt   `json:"last_drain,omitempty"`
 	CurrentEligibility string                `json:"current_eligibility"`
+	CurrentWindow      *queueExplainWindow   `json:"current_window,omitempty"`
 	ExitCode           int                   `json:"exit_code"`
+}
+
+// This is only a point-in-time schedule observation based on a recorded
+// estimate. It is not the queue candidate's eventual admission decision.
+type queueExplainWindow struct {
+	ObservedAt     time.Time  `json:"observed_at"`
+	Status         string     `json:"status"`
+	Mode           string     `json:"mode,omitempty"`
+	Reason         string     `json:"reason,omitempty"`
+	EffectiveLimit string     `json:"effective_limit,omitempty"`
+	NextFocusStart *time.Time `json:"next_focus_start,omitempty"`
+}
+
+func explainCurrentWindow(r cirun.QueueRequestRecord) *queueExplainWindow {
+	if r.State != cirun.RequestPending {
+		return nil
+	}
+	estimate := r.EffectiveEstimate()
+	observation := &queueExplainWindow{ObservedAt: queueWindowNow(), Status: "unavailable"}
+	if (estimate.Class != "light" && estimate.Class != "heavy") || estimate.WaitTimeout == "" || estimate.Timeout == "" {
+		observation.Reason = "estimate_unavailable"
+		return observation
+	}
+	doc := decideQueueWindow(queueWindowRequest{class: estimate.Class, wait: estimate.WaitTimeout, execution: estimate.Timeout})
+	if doc.State == cirun.RequestRejected {
+		// Config diagnostics may contain private host paths. The window command
+		// can be used locally for the complete refusal.
+		observation.Reason = doc.Reason
+		return observation
+	}
+	observation.Status = "held"
+	if doc.Start {
+		observation.Status = "open"
+	}
+	observation.Mode, observation.Reason = doc.Mode, doc.Reason
+	if doc.Host != nil && doc.Host.Error != "" {
+		observation.Reason = "host_load_unreadable"
+	}
+	observation.EffectiveLimit, observation.NextFocusStart = doc.EffectiveLimit, doc.NextFocusStart
+	return observation
 }
 
 func runQueueExplain(cmd *cobra.Command, id string) error {
@@ -226,6 +267,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 	}
 	doc := queueExplainDocument{RequestID: r.ID, State: r.State, Reason: r.Reason, Profile: r.Profile, RequestedAt: r.RequestedAt, Attempts: r.Attempts, Estimated: r.EffectiveEstimate(), CurrentEligibility: "not evaluated"}
+	doc.CurrentWindow = explainCurrentWindow(r)
 	doc.SupersededBy = r.ReplacementID()
 	if len(r.DrainAttempts) > 0 {
 		last := r.DrainAttempts[len(r.DrainAttempts)-1]
@@ -242,7 +284,13 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	} else {
 		text += fmt.Sprintf("\nlast drain decision %s at %s: %s", doc.LastDrain.Reason, doc.LastDrain.At.Format(time.RFC3339), doc.LastDrain.Detail)
 	}
-	text += "\ncurrent eligibility not evaluated; use queue window for the schedule and queue show for the complete record"
+	if doc.CurrentWindow != nil {
+		text += fmt.Sprintf("\ncurrent schedule window %s at %s", doc.CurrentWindow.Status, doc.CurrentWindow.ObservedAt.Format(time.RFC3339))
+		if doc.CurrentWindow.Reason != "" {
+			text += ": " + doc.CurrentWindow.Reason
+		}
+	}
+	text += "\ncurrent eligibility not evaluated; the schedule observation holds no place; use queue show for the complete record"
 	return printRequestDocument(cmd.OutOrStdout(), doc, text, 0)
 }
 
@@ -258,10 +306,11 @@ counts for the last 24 hours. Use --json for machine-readable output.`,
 	})
 	ciQueueCmd.AddCommand(&cobra.Command{
 		Use:   "explain <request-id>",
-		Short: "Explain a request using its recorded drain decisions",
+		Short: "Explain a request and observe its current schedule window",
 		Long: `Read one retained request and its last drain decision without waiting.
-The recorded reason is historical. Use queue window to check current scheduling
-conditions and queue show to inspect the complete record. Supports --json.`,
+For a pending request, observe the current schedule using its recorded estimate.
+This does not reserve resources or evaluate the request's actual eligibility.
+Use queue show to inspect the complete record. Supports --json.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueExplain(cmd, args[0]) },
 	})

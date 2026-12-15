@@ -224,6 +224,9 @@ func TestDrainDryRunChangesNothing(t *testing.T) {
 	if doc.State != DrainReady || !doc.DryRun || len(doc.Candidates) != 1 || doc.Candidates[0].Decision != "start" || doc.Candidates[0].RequestID != d.rec.ID {
 		t.Fatalf("document = %+v", doc)
 	}
+	if got := doc.Candidates[0]; got.Estimated != d.rec.EffectiveEstimate() || got.EffectiveLimit != "1m15s" {
+		t.Fatalf("dry-run cost = %+v", got)
+	}
 	if d.runCalls != 0 || len(d.treeEntries(t)) != 0 {
 		t.Fatalf("dry run ran %d times and left %d tree entries", d.runCalls, len(d.treeEntries(t)))
 	}

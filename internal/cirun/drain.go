@@ -99,12 +99,14 @@ type DrainCounts struct {
 // decision from the record's values: start, limit_unknown, exceeds_window,
 // worktree_retained or the window's hold reason.
 type DrainCandidate struct {
-	RequestID     string    `json:"request_id"`
-	Profile       string    `json:"profile"`
-	Class         string    `json:"class,omitempty"`
-	RequestedAt   time.Time `json:"requested_at"`
-	RetryQueuedAt time.Time `json:"retry_queued_at,omitzero"`
-	Decision      string    `json:"decision"`
+	Estimated      RequestEstimate `json:"estimated,omitzero"`
+	EffectiveLimit string          `json:"effective_limit,omitempty"`
+	RequestID      string          `json:"request_id"`
+	Profile        string          `json:"profile"`
+	Class          string          `json:"class,omitempty"`
+	RequestedAt    time.Time       `json:"requested_at"`
+	RetryQueuedAt  time.Time       `json:"retry_queued_at,omitzero"`
+	Decision       string          `json:"decision"`
 }
 
 // DrainDocument is the drain's one stop document.
@@ -462,7 +464,13 @@ func (d *drainer) dryRun(lost []QueueRequestRecord, started time.Time) DrainDocu
 	}
 	for _, rec := range orderPending(records, started.Add(-d.sched.RetentionPeriod())) {
 		est := rec.EffectiveEstimate()
-		c := DrainCandidate{RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt, RetryQueuedAt: rec.RetryQueuedAt}
+		c := DrainCandidate{Estimated: est, RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt, RetryQueuedAt: rec.RetryQueuedAt}
+		// The configured bound includes grace. It is not a runtime prediction.
+		if limits, err := estimateLimits(est); err == nil {
+			if bound, err := d.sched.EffectiveLimit(limits); err == nil {
+				c.EffectiveLimit = bound.String()
+			}
+		}
 		c.Decision = d.recordDecision(rec, est, now, host)
 		d.doc.Candidates = append(d.doc.Candidates, c)
 		if c.Decision == "start" || c.Decision == "limit_unknown" || c.Decision == ReasonExceedsWindow {

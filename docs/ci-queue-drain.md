@@ -118,9 +118,9 @@ drain은 멈출 때 문서 하나를 표준 출력에 낸다(`--json`이면 JSON
 
 ## `--dry-run`
 
-전역 `--dry-run`은 drain.lock만 잡는다. 만드는 것은 `HostRoot()/drain/`, `drain/worktrees/`와
-`drain.lock`뿐이고 CI 상태 디렉터리는 만들지 않는다. 레코드, lease, 작업 트리, flight 기록을 바꾸지 않는다.
-실제 실행이 남길 경로만 `retained`에 보이고 그에 따른 `stop_reason`을 낸다. `candidates`에는
-`pending` 요청마다 레코드에 남은 class·입장 대기·실행 제한으로 낸 판정(`start`, `limit_unknown`,
-`exceeds_window`, `worktree_retained`, 창의 보류 이유)이 실제 실행과 같은 순서로 실린다.
+`--dry-run`은 drain.lock만 잡고 `HostRoot()/drain/`, `drain/worktrees/`, `drain.lock`만 만든다.
+CI 상태 디렉터리는 만들지 않고 레코드·lease·작업 트리·flight를 그대로 둔다.
+`retained`와 `stop_reason`은 실제 실행에서 남길 경로와 중단 사유다.
+`candidates`는 실행 순서대로 판정과 `estimated`(class·대기·실행 한도·선언한 코어 수)를 담는다.
+계산 가능한 `effective_limit`은 대기·실행·grace의 합이며 예상 소요시간이 아니다.
 재대기한 후보에는 `retry_queued_at`도 보인다.
