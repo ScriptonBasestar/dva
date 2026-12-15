@@ -108,6 +108,7 @@ type DrainCandidate struct {
 	Class          string          `json:"class,omitempty"`
 	RequestedAt    time.Time       `json:"requested_at"`
 	RetryQueuedAt  time.Time       `json:"retry_queued_at,omitzero"`
+	RetryNotBefore time.Time       `json:"retry_not_before,omitzero"`
 	Decision       string          `json:"decision"`
 }
 
@@ -509,6 +510,9 @@ func (d *drainer) dryRun(lost []QueueRequestRecord, started time.Time) DrainDocu
 			}
 		}
 		c.Decision = d.recordDecision(rec, est, now, host)
+		if c.Decision == reasonTimeoutBackoff {
+			c.RetryNotBefore = rec.timeoutRetryAt(now)
+		}
 		d.doc.Candidates = append(d.doc.Candidates, c)
 		if c.Decision == "start" || c.Decision == "limit_unknown" || c.Decision == ReasonExceedsWindow {
 			ready = true
@@ -531,6 +535,9 @@ func (d *drainer) dryRun(lost []QueueRequestRecord, started time.Time) DrainDocu
 func (d *drainer) recordDecision(rec QueueRequestRecord, est RequestEstimate, now time.Time, host HostSample) string {
 	if _, ok := d.retainedAt[d.dirs.treePath(drainTreeHash(rec.CommonDir))]; ok {
 		return ReasonWorktreeRetained
+	}
+	if rec.timeoutRetryAt(now).After(now) {
+		return reasonTimeoutBackoff
 	}
 	limits, err := estimateLimits(est)
 	if err != nil || est.Class == "" || est.Timeout == "" || est.WaitTimeout == "" {

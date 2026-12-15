@@ -6,6 +6,42 @@ import (
 	"time"
 )
 
+func TestTimeoutRetrySpacing(t *testing.T) {
+	now := time.Now().UTC()
+	rec := QueueRequestRecord{State: RequestPending, Attempts: 1, Reason: "timed_out", RetryQueuedAt: now,
+		Estimate: RequestEstimate{Timeout: "10m"}, DrainEstimate: &RequestEstimate{Timeout: "4m"}}
+	if got := rec.timeoutRetryAt(now); !got.Equal(now.Add(2 * time.Minute)) {
+		t.Fatalf("first retry: %s", got)
+	}
+	rec.Attempts = 2
+	d := drainer{}
+	end := now.Add(4 * time.Minute)
+	for _, at := range []time.Time{now, end.Add(-time.Nanosecond)} {
+		if got := d.recordDecision(rec, rec.EffectiveEstimate(), at, HostSample{}); got != reasonTimeoutBackoff {
+			t.Fatalf("premature retry: %s", got)
+		}
+	}
+	if got := d.recordDecision(rec, rec.EffectiveEstimate(), end, HostSample{}); got != "limit_unknown" {
+		t.Fatalf("did not resume normal evaluation: %s", got)
+	}
+	for _, change := range []func(*QueueRequestRecord){
+		func(r *QueueRequestRecord) { r.QueuePurpose = "required" },
+		func(r *QueueRequestRecord) { r.QueuePurpose = "user" },
+		func(r *QueueRequestRecord) { r.LiveJoins = new(uint64); *r.LiveJoins = 1 },
+		func(r *QueueRequestRecord) { r.Fresh = true },
+		func(r *QueueRequestRecord) { r.Reason = "drain_lost" },
+		func(r *QueueRequestRecord) { r.RetryQueuedAt = now.Add(time.Minute) },
+		func(r *QueueRequestRecord) { r.RetryQueuedAt = time.Time{} },
+		func(r *QueueRequestRecord) { r.DrainEstimate = &RequestEstimate{Timeout: "invalid"} },
+	} {
+		other := rec
+		change(&other)
+		if !other.timeoutRetryAt(now).IsZero() {
+			t.Fatalf("unexpected delay: %+v", other)
+		}
+	}
+}
+
 func TestOptionalTimeoutRetryBoundary(t *testing.T) {
 	now := time.Now().UTC()
 	zero, one := uint64(0), uint64(1)

@@ -18,6 +18,27 @@ import (
 
 const reasonDockerUnavailable = "docker_unavailable"
 
+const reasonTimeoutBackoff = "timeout_backoff"
+
+// A profile deadline consumed its entire execution budget. Leave room for
+// other queued work before trying the same input again, even across drains.
+// Use the stored requeue instant, never the time of a subsequent hold.
+func (rec QueueRequestRecord) timeoutRetryAt(now time.Time) time.Time {
+	if rec.State != RequestPending || rec.Reason != "timed_out" || rec.Attempts < 1 ||
+		rec.RetryQueuedAt.IsZero() || rec.RetryQueuedAt.After(now) || rec.Fresh || rec.protected() ||
+		(rec.LiveJoins != nil && *rec.LiveJoins > 0) {
+		return time.Time{}
+	}
+	limit, err := time.ParseDuration(rec.EffectiveEstimate().Timeout)
+	if err != nil || limit <= 0 {
+		return time.Time{}
+	}
+	if rec.Attempts == 1 {
+		limit /= 2
+	}
+	return rec.RetryQueuedAt.Add(limit)
+}
+
 type outcomeKind int
 
 const (
@@ -137,6 +158,9 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 			note.Detail = why
 		}
 		return d.hold(rec, ReasonWorktreeRetained, note)
+	}
+	if now := queueNow(); rec.timeoutRetryAt(now).After(now) {
+		return d.hold(rec, reasonTimeoutBackoff, note)
 	}
 	// The filter: the record's values decide without a tree, except a heavy
 	// exceeds_window, which 4.3 decides from the head.
@@ -676,8 +700,8 @@ func QueueReasonGroup(reason string) string {
 		return "unobserved"
 	case focusHoldReason:
 		return "focus"
-	case reasonDockerUnavailable:
-		return reasonDockerUnavailable
+	case reasonDockerUnavailable, reasonTimeoutBackoff:
+		return reason
 	case reasonYieldFit, ReasonFlightBusy, ReasonWorktreeRetained, ReasonWindowBoundary, ReasonContended, ReasonSignaled, ReasonDrainLost, ReasonWorktreeAddFailed, ReasonLaunchFailed, ReasonCleanupUnconfirmed, ReasonQuarantineBlocked:
 		return reason
 	}
