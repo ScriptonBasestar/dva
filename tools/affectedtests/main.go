@@ -27,7 +27,8 @@ type packageInfo struct {
 }
 
 type selector struct {
-	run func(args ...string) ([]byte, error)
+	run    func(args ...string) ([]byte, error)
+	reason *string
 }
 
 func main() {
@@ -39,7 +40,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: affectedtests --base <source-ref>")
 		os.Exit(2)
 	}
-	s := selector{run: gitOrGo}
+	reason := "unknown_or_shared"
+	s := selector{run: gitOrGo, reason: &reason}
 	packages, err := s.selectPackagesMode(*base, *develop)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "affectedtests: %v\n", err)
@@ -54,13 +56,26 @@ func main() {
 			if len(packages) == 1 && packages[0] == "./..." {
 				kind = "full"
 			}
-			fmt.Fprintf(os.Stderr, "affectedtests_selection_v1 kind=%s selected_count=%d\n", kind, len(packages))
+			fmt.Fprintln(os.Stderr, selectionSummary(kind, reason, len(packages)))
 		}
 		fmt.Println(strings.Join(packages, " "))
 	} else {
 		for _, pkg := range packages {
 			fmt.Println(pkg)
 		}
+	}
+}
+
+func selectionSummary(kind, reason string, count int) string {
+	if kind != "packages" {
+		count = 0
+	}
+	return fmt.Sprintf("affectedtests_selection_v1 kind=%s reason=%s explicit_package_count=%d", kind, reason, count)
+}
+
+func (s selector) setReason(reason string) {
+	if s.reason != nil {
+		*s.reason = reason
 	}
 }
 
@@ -100,6 +115,7 @@ func (s selector) selectPackagesMode(base string, develop bool) ([]string, error
 			return nil, parseErr
 		}
 		if deleted {
+			s.setReason("deleted_or_moved")
 			return []string{"./..."}, nil
 		}
 		for _, path := range paths {
@@ -122,21 +138,15 @@ func (s selector) selectPackagesMode(base string, develop bool) ([]string, error
 	var selected []string
 	var full bool
 	if develop {
-		paths := mapKeys(changes)
-		for i, path := range paths {
-			if monitorName.MatchString(path) && s.safeMonitor(path, strings.TrimSpace(string(mergeBase))) {
-				paths[i] = "docs/" + path
+		safe := map[string]bool{}
+		for path := range changes {
+			if monitorName.MatchString(path) {
+				safe[path] = s.safeMonitor(path, strings.TrimSpace(string(mergeBase)))
 			}
 		}
-		// Preserve real paths in embed checks before classifying monitor documents.
-		for _, pkg := range packages {
-			for _, embedded := range pkg.embeds {
-				if changes[embedded] {
-					return []string{"./..."}, nil
-				}
-			}
-		}
-		selected, full = affectedDevelop(packages, paths)
+		var reason string
+		selected, full, reason = affectedDevelopWithMonitor(packages, mapKeys(changes), safe)
+		s.setReason(reason)
 	} else {
 		selected, full = affected(packages, mapKeys(changes))
 	}
@@ -223,6 +233,11 @@ func (s selector) packagesDevelop() ([]packageInfo, error) {
 }
 
 func affectedDevelop(packages []packageInfo, paths []string) ([]string, bool) {
+	selected, full, _ := affectedDevelopWithMonitor(packages, paths, nil)
+	return selected, full
+}
+
+func affectedDevelopWithMonitor(packages []packageInfo, paths []string, safe map[string]bool) ([]string, bool, string) {
 	byDir := map[string]string{}
 	embedded := map[string]bool{}
 	for _, pkg := range packages {
@@ -233,20 +248,29 @@ func affectedDevelop(packages []packageInfo, paths []string) ([]string, bool) {
 	}
 	var production []string
 	testOnly := map[string]bool{}
+	monitor, docs := false, false
 	for _, path := range paths {
 		path = filepath.ToSlash(path)
 		if embedded[path] {
-			return nil, true
+			return nil, true, "embedded"
+		}
+		if monitorName.MatchString(path) {
+			if !safe[path] {
+				return nil, true, "unsafe_monitor"
+			}
+			monitor = true
+			continue
 		}
 		if strings.HasSuffix(path, ".md") && (strings.HasPrefix(path, "docs/") || !strings.Contains(path, "/")) {
+			docs = true
 			continue
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasPrefix(path, "tools/") {
-			return nil, true
+			return nil, true, "unknown_or_shared"
 		}
 		pkg, ok := byDir[filepath.ToSlash(filepath.Dir(path))]
 		if !ok {
-			return nil, true
+			return nil, true, "unknown_or_shared"
 		}
 		if strings.HasSuffix(path, "_test.go") {
 			testOnly[pkg] = true
@@ -255,20 +279,23 @@ func affectedDevelop(packages []packageInfo, paths []string) ([]string, bool) {
 		}
 	}
 	if len(production) == 0 && len(testOnly) == 0 {
-		return []string{"DOCS"}, false
+		if monitor && !docs {
+			return []string{"DOCS"}, false, "monitor_only"
+		}
+		return []string{"DOCS"}, false, "docs_only"
 	}
 	// The existing selector treats internal/cirun as shared. In develop mode
 	// its normal Go files still use the complete reverse dependency graph.
 	if len(production) > 0 {
 		selected, full := affectedGraph(packages, production)
 		if full {
-			return nil, true
+			return nil, true, "unknown_or_shared"
 		}
 		for _, pkg := range selected {
 			testOnly[pkg] = true
 		}
 	}
-	return mapKeys(testOnly), false
+	return mapKeys(testOnly), false, "affected_go"
 }
 
 func (s selector) packages() ([]packageInfo, error) {

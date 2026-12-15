@@ -35,6 +35,33 @@ func TestSafeMonitorRequiresTrackedRegularFile(t *testing.T) {
 	if !s.safeMonitor(path, "base") {
 		t.Fatal("regular tracked monitor rejected")
 	}
+	reason := ""
+	s.reason = &reason
+	s.run = func(args ...string) ([]byte, error) {
+		switch args[1] {
+		case "rev-parse", "merge-base":
+			return []byte("abc\n"), nil
+		case "diff":
+			if len(args) > 5 {
+				return []byte("M\x00" + path + "\x00"), nil
+			}
+			return nil, nil
+		case "ls-files":
+			if args[2] == "--stage" {
+				return []byte("100644 abc 0\t" + path + "\x00"), nil
+			}
+			return nil, nil
+		case "ls-tree":
+			return []byte("100644 blob abc\t" + path + "\x00"), nil
+		case "list":
+			return []byte(`{"ImportPath":"example/a","Dir":` + strconv.Quote(root) + `}`), nil
+		}
+		return nil, errors.New("unexpected command")
+	}
+	selected, err := s.selectPackagesMode("base", true)
+	if err != nil || strings.Join(selected, " ") != "DOCS" || reason != "monitor_only" {
+		t.Fatalf("selection=%v reason=%s err=%v", selected, reason, err)
+	}
 	for _, mode := range []string{"120000", "100755", ""} {
 		bad := selector{run: func(args ...string) ([]byte, error) {
 			if args[1] == "ls-files" {
@@ -57,6 +84,42 @@ func TestSafeMonitorRequiresTrackedRegularFile(t *testing.T) {
 	}
 	if monitorName.MatchString("monitors/MON-001.md/extra") || monitorName.MatchString("tasks/MON-001.md") {
 		t.Fatal("invalid monitor path accepted")
+	}
+}
+
+func TestSelectionSummary(t *testing.T) {
+	for _, tc := range []struct {
+		kind, reason, want string
+		count              int
+	}{
+		{"full", "embedded", "affectedtests_selection_v1 kind=full reason=embedded explicit_package_count=0", 1},
+		{"docs", "monitor_only", "affectedtests_selection_v1 kind=docs reason=monitor_only explicit_package_count=0", 1},
+		{"packages", "affected_go", "affectedtests_selection_v1 kind=packages reason=affected_go explicit_package_count=2", 2},
+	} {
+		if got := selectionSummary(tc.kind, tc.reason, tc.count); got != tc.want {
+			t.Errorf("got %q want %q", got, tc.want)
+		}
+	}
+}
+
+func TestMonitorSelectionReasons(t *testing.T) {
+	pkgs := []packageInfo{{path: "example/a", dir: "internal/a", embeds: []string{"monitors/MON-002.md"}}}
+	for _, tc := range []struct {
+		paths  []string
+		safe   map[string]bool
+		reason string
+		full   bool
+	}{
+		{[]string{"monitors/MON-001.md"}, map[string]bool{"monitors/MON-001.md": true}, "monitor_only", false},
+		{[]string{"monitors/MON-001.md"}, nil, "unsafe_monitor", true},
+		{[]string{"monitors/MON-002.md"}, map[string]bool{"monitors/MON-002.md": true}, "embedded", true},
+		{[]string{"monitors/MON-001.md", "internal/a/a_test.go"}, map[string]bool{"monitors/MON-001.md": true}, "affected_go", false},
+		{[]string{"tasks/todo/1.md"}, nil, "unknown_or_shared", true},
+	} {
+		_, full, reason := affectedDevelopWithMonitor(pkgs, tc.paths, tc.safe)
+		if full != tc.full || reason != tc.reason {
+			t.Errorf("%v got full=%v reason=%s", tc.paths, full, reason)
+		}
 	}
 }
 
