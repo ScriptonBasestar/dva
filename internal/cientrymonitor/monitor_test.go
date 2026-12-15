@@ -3,6 +3,7 @@ package cientrymonitor
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -114,5 +115,23 @@ func TestLocalLogRedaction(t *testing.T) {
 		if events(strings.NewReader(bad)).Observed {
 			t.Fatal("incomplete log reported as observed")
 		}
+	}
+}
+
+func TestWrapperCausesAreBoundedAndAccountForEveryUnknown(t *testing.T) {
+	const prefix = `{"ts":"2026-12-15T01:00:00Z","reason":"wrapper-unknown"`
+	lines := []string{prefix + "}", `{"ts":"2026-12-15T01:00:00Z","reason":"ci-entrypoint","wrapper_cause":"dynamic"}`}
+	for _, raw := range []string{`"dynamic"`, `"dynamic"`, `"missing"`, `"unsupported-make"`, `"limit"`, `"other"`,
+		`"PRIVATE"`, `null`, `42`, `{"PRIVATE":true}`} {
+		lines = append(lines, prefix+`,"wrapper_cause":`+raw+"}")
+	}
+	input := strings.Join(lines, "\n")
+	got := events(strings.NewReader(input))
+	want := map[string]int{"dynamic": 2, "missing": 1, "unsupported-make": 1, "limit": 1, "other": 1, "unclassified": 5}
+	if !got.Observed || got.Counts["wrapper-unknown"] != 11 || !maps.Equal(got.WrapperCauses, want) {
+		t.Fatalf("incorrect breakdown: %+v", got)
+	}
+	if broken := events(strings.NewReader(input + "\n{")); broken.Observed || broken.WrapperCauses != nil {
+		t.Fatal("published partial counts from an unreadable log")
 	}
 }

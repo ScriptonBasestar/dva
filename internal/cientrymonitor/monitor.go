@@ -26,10 +26,11 @@ type finding struct {
 	Issue  string    `json:"issue,omitempty"`
 }
 type guard struct {
-	Observed bool           `json:"observed"`
-	From     time.Time      `json:"from"`
-	To       time.Time      `json:"to"`
-	Counts   map[string]int `json:"counts,omitempty"`
+	Observed      bool           `json:"observed"`
+	From          time.Time      `json:"from"`
+	To            time.Time      `json:"to"`
+	Counts        map[string]int `json:"counts,omitempty"`
+	WrapperCauses map[string]int `json:"wrapper_causes,omitempty"`
 }
 type report struct {
 	Schema     string    `json:"schema"`
@@ -122,12 +123,18 @@ func reconcile(r *report, previous []finding, current map[string]finding, links 
 // Count only the two known local reason codes in the retained log window.
 // A missing, empty or damaged log cannot establish a zero count.
 func events(in io.Reader) guard {
-	g := guard{Counts: map[string]int{"ci-entrypoint": 0, "wrapper-unknown": 0}}
+	g := guard{
+		Counts: map[string]int{"ci-entrypoint": 0, "wrapper-unknown": 0},
+		WrapperCauses: map[string]int{
+			"dynamic": 0, "missing": 0, "unsupported-make": 0, "limit": 0, "other": 0, "unclassified": 0,
+		},
+	}
 	scanner := bufio.NewScanner(in)
 	for scanner.Scan() {
 		var item struct {
-			TS     time.Time `json:"ts"`
-			Reason string    `json:"reason"`
+			TS           time.Time       `json:"ts"`
+			Reason       string          `json:"reason"`
+			WrapperCause json.RawMessage `json:"wrapper_cause"`
 		}
 		if json.Unmarshal(scanner.Bytes(), &item) != nil || item.TS.IsZero() {
 			return guard{}
@@ -141,6 +148,16 @@ func events(in io.Reader) guard {
 		g.Observed = true
 		if _, ok := g.Counts[item.Reason]; ok {
 			g.Counts[item.Reason]++
+		}
+		if item.Reason == "wrapper-unknown" {
+			// Never use an arbitrary log value as an output key. Older events
+			// and malformed optional classifications still count exactly once.
+			var cause string
+			err := json.Unmarshal(item.WrapperCause, &cause)
+			if _, known := g.WrapperCauses[cause]; err != nil || !known {
+				cause = "unclassified"
+			}
+			g.WrapperCauses[cause]++
 		}
 	}
 	if scanner.Err() != nil || !g.Observed {
