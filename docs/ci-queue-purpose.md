@@ -56,6 +56,12 @@
 속하고 별도 복제본은 구분된다. `pending` 내림차순으로 표시하며 `--all`의 `requests`에는
 종료된 요청도 포함한다. 텍스트의 `local`은 해시 앞 12자리이며 JSON은 전체 해시를 제공한다.
 
+각 복제본에서 대기 중인 요청만 최초 접수 후 24시간 이상(`pending_24h_or_more`),
+시각 누락·미래(`pending_age_unknown`), 마지막 처리 사유(`pending_last_drain_reasons`),
+예상 자원 등급(`pending_estimated_classes`), 최초 제출 목적(`pending_original_purposes`)으로
+집계한다. 마지막 사유는 현재 장비 상태와 다를 수 있다. 필터에 합류자만 일치해도
+최초 목적을 표시하므로 `optional` 건수로 취소 가능 여부를 판단하지 않는다.
+
 - `list --json`의 `submitter`는 최초 제출이다. `show <ID> --json`의 `submissions`는
   신규 접수(`recorded`), 다른 의무의 합류(`joined`), 같은 선택 시리즈의 재제출(`repeated`)을
   접수 잠금 안에서 요청과 함께 기록한다. 거부와 종료 결과 재조회는 포함하지 않는다.

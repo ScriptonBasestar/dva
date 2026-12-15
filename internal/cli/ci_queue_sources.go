@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/spf13/cobra"
@@ -34,10 +35,15 @@ type queueSourcesFilter struct {
 }
 
 type localQueueCounts struct {
-	RepositoryLocalID string `json:"repository_local_id"`
-	Requests          int    `json:"requests"`
-	Pending           int    `json:"pending"`
-	Running           int    `json:"running"`
+	RepositoryLocalID string         `json:"repository_local_id"`
+	Requests          int            `json:"requests"`
+	Pending           int            `json:"pending"`
+	Running           int            `json:"running"`
+	Delayed           int            `json:"pending_24h_or_more"`
+	UnknownAge        int            `json:"pending_age_unknown"`
+	LastReasons       map[string]int `json:"pending_last_drain_reasons"`
+	Classes           map[string]int `json:"pending_estimated_classes"`
+	Purposes          map[string]int `json:"pending_original_purposes"`
 }
 
 type queueSourcesDocument struct {
@@ -67,6 +73,22 @@ func firstQueueSubmitter(r cirun.QueueRequestRecord) *cirun.QueueSubmission {
 }
 
 func queueSources(records []cirun.QueueRequestRecord, filter queueSourcesFilter) queueSourcesDocument {
+	return queueSourcesAt(records, filter, time.Now().UTC())
+}
+
+func (c *localQueueCounts) observePending(r *cirun.QueueRequestRecord, now time.Time) {
+	c.Pending++
+	if r.RequestedAt.IsZero() || r.RequestedAt.After(now) {
+		c.UnknownAge++
+	} else if now.Sub(r.RequestedAt) >= 24*time.Hour {
+		c.Delayed++
+	}
+	c.LastReasons[cirun.QueueReasonGroup(r.LastDrainReason())]++
+	c.Classes[sourceValue(r.EffectiveEstimate().Class)]++
+	c.Purposes[sourceValue(r.QueuePurpose)]++
+}
+
+func queueSourcesAt(records []cirun.QueueRequestRecord, filter queueSourcesFilter, now time.Time) queueSourcesDocument {
 	doc := queueSourcesDocument{Groups: []queueSourceGroup{}, LocalRepositories: []localQueueCounts{}}
 	clones := map[string]*localQueueCounts{}
 	groups := map[queueSourceKey]*queueSourceGroup{}
@@ -119,13 +141,14 @@ func queueSources(records []cirun.QueueRequestRecord, filter queueSourcesFilter)
 		if matched {
 			id := sourceValue(r.LocalCloneID())
 			if clones[id] == nil {
-				clones[id] = &localQueueCounts{RepositoryLocalID: id}
+				clones[id] = &localQueueCounts{RepositoryLocalID: id,
+					LastReasons: map[string]int{}, Classes: map[string]int{}, Purposes: map[string]int{}}
 			}
 			counts := clones[id]
 			counts.Requests++
 			switch r.State {
 			case cirun.RequestPending:
-				counts.Pending++
+				counts.observePending(&r, now)
 			case cirun.RequestRunning:
 				counts.Running++
 			}
@@ -161,6 +184,10 @@ func printQueueSources(cmd *cobra.Command, records []cirun.QueueRequestRecord, f
 	for _, clone := range doc.LocalRepositories {
 		fmt.Fprintf(&b, "\nlocal=%.12s pending=%d running=%d requests=%d",
 			clone.RepositoryLocalID, clone.Pending, clone.Running, clone.Requests)
+		if clone.Pending > 0 {
+			fmt.Fprintf(&b, " pending_24h=%d age_unknown=%d reasons=%v classes=%v original_purposes=%v",
+				clone.Delayed, clone.UnknownAge, clone.LastReasons, clone.Classes, clone.Purposes)
+		}
 	}
 	for _, group := range doc.Groups {
 		fmt.Fprintf(&b, "\nrepository=%s kind=%s runtime=%s host=%s task=%s trigger=%s profile=%s purpose=%s submissions=%d requests=%d legacy_unknown=%d",

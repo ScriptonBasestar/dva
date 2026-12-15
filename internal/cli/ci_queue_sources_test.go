@@ -2,6 +2,7 @@ package cli
 
 import (
 	"testing"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 )
@@ -50,15 +51,35 @@ func TestQueueSourcesLocalCountsArePerMatchingRequest(t *testing.T) {
 	if len(got.LocalRepositories) != 3 || got.MatchingRequests != 4 {
 		t.Fatalf("unexpected clone totals: %+v", got)
 	}
-	want := localQueueCounts{RepositoryLocalID: records[0].LocalCloneID(), Requests: 2, Pending: 1, Running: 1}
-	if got.LocalRepositories[0] != want || len(want.RepositoryLocalID) != 64 ||
-		got.LocalRepositories[2] != (localQueueCounts{RepositoryLocalID: "unknown", Requests: 1}) {
+	first, last := got.LocalRepositories[0], got.LocalRepositories[2]
+	if first.RepositoryLocalID != records[0].LocalCloneID() || len(first.RepositoryLocalID) != 64 ||
+		first.Requests != 2 || first.Pending != 1 || first.Running != 1 || first.UnknownAge != 1 ||
+		last.RepositoryLocalID != "unknown" || last.Requests != 1 || last.Pending != 0 || last.Running != 0 {
 		t.Fatalf("unexpected local backlog: %+v", got.LocalRepositories)
 	}
 	filtered := queueSources(records, queueSourcesFilter{Runtime: "codex"})
-	want.Pending, want.Requests = 0, 1
-	if len(filtered.LocalRepositories) != 1 || filtered.LocalRepositories[0] != want {
+	if len(filtered.LocalRepositories) != 1 || filtered.LocalRepositories[0].RepositoryLocalID != first.RepositoryLocalID ||
+		filtered.LocalRepositories[0].Requests != 1 || filtered.LocalRepositories[0].Running != 1 ||
+		filtered.LocalRepositories[0].Pending != 0 || len(filtered.LocalRepositories[0].LastReasons) != 0 {
 		t.Fatalf("filtered counts: %+v", filtered)
+	}
+}
+
+func TestQueueSourcesPendingPressure(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	records := []cirun.QueueRequestRecord{
+		{State: "pending", RequestedAt: now.Add(-24 * time.Hour), QueueIntent: cirun.QueueIntent{QueuePurpose: "optional"},
+			DrainAttempts: []cirun.DrainAttempt{{Reason: "heavy work is held in the focus window"}},
+			Submissions:   []cirun.QueueSubmission{{Outcome: "recorded"}, {Outcome: "joined"}}},
+		{State: "pending", RequestedAt: now.Add(time.Minute)},
+		{State: "pending", RequestedAt: now.Add(-24*time.Hour + time.Second)},
+		{State: "pass", RequestedAt: now.Add(-48 * time.Hour)},
+	}
+	g := queueSourcesAt(records, queueSourcesFilter{}, now).LocalRepositories[0]
+	if g.Pending != 3 || g.Delayed != 1 || g.UnknownAge != 1 || g.LastReasons["focus"] != 1 ||
+		g.LastReasons["unobserved"] != 2 || g.Purposes["optional"] != 1 || g.Purposes["unknown"] != 2 ||
+		g.Classes["unknown"] != 3 {
+		t.Fatalf("unexpected pending breakdown: %+v", g)
 	}
 }
 
