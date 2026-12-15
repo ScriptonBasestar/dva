@@ -34,6 +34,11 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if opts.ProfileName == "" {
 		return report, errors.New("ci profile name is required")
 	}
+	releaseWorktree, err := acquireCIWorktree(opts.Root)
+	if err != nil {
+		return report, err
+	}
+	defer releaseWorktree()
 	// DVA_DEADLINE: refused before anything starts, else bounds the whole run.
 	parent, cancelExternal, err := bindExternalDeadline(parent, &opts)
 	if err != nil {

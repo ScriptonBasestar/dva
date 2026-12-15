@@ -1,5 +1,10 @@
 # 관리되는 직접 실행
 
+연결된 Git 작업 트리에서 직접 CI와 `--queue --wait`는 대기부터 정리 완료까지 작업 트리
+루트 디렉터리의 공유 잠금을 보유한다. CE 작업 트리 회수는 같은 디렉터리의 배타 잠금을
+요청하므로 어느 쪽이 먼저 잠금을 가졌는지에 따라 다른 쪽은 대기 없이 거절된다. 잠금은
+파일을 생성하지 않는다. 기본 checkout과 일반 디렉터리는 이 계약에 포함하지 않는다.
+
 macOS와 Linux의 CLI가 `DVA_RESOURCE_POLICY`를 받은 경우 최상위 네이티브 프로필은
 공통 입장 한도를 사용한다. 명시한 admission을 우선하며 생략 시 heavy로 계산한다.
 프로필의 선택 필드 `purpose`는 `feedback`(기본 dev), `integration`, `verification`(기본 commit과 기타),

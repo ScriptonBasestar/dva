@@ -105,6 +105,11 @@ type flightRecord struct {
 // host resource policy must be configured, so every queued execution also
 // waits for a host lease.
 func RunQueued(ctx context.Context, opts Options, req QueueRequest) (report Report, retErr error) {
+	releaseWorktree, err := acquireCIWorktree(opts.Root)
+	if err != nil {
+		return report, err
+	}
+	defer releaseWorktree()
 	// DVA_DEADLINE is checked and bound before any wait, so neither a lock wait
 	// nor a joined result outlives the caller's budget.
 	ext, err := deadline.Start(time.Now())

@@ -168,6 +168,11 @@ func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, err
 	if !ManagedDirect(opts) {
 		return Report{}, errors.New("direct CI requires a managed top-level profile")
 	}
+	releaseWorktree, err := acquireCIWorktree(opts.Root)
+	if err != nil {
+		return Report{}, err
+	}
+	defer releaseWorktree()
 	budget, err := time.ParseDuration(plan.Total)
 	if err != nil || budget <= 0 {
 		return Report{}, errors.New("direct CI requires a finite positive timeout")
