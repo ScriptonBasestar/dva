@@ -152,7 +152,7 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	if err != nil || result != nil {
 		return derefResult(result), err
 	}
-	submitted, err := store.submit(rec, in.Rerun)
+	submitted, err := store.submitObserved(rec, in.Rerun, queueSubmission(ctx, rec))
 	if err != nil {
 		if _, ok := errors.AsType[*RequestStoreError](err); ok {
 			return storeFailure(err), nil

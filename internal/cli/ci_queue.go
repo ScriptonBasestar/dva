@@ -210,20 +210,21 @@ func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitE
 // queueListEntry is one request in `dva ci queue list`.
 type queueListEntry struct {
 	cirun.QueueIntent
-	Review           *cirun.QueueReview `json:"review,omitempty"`
-	RequestID        string             `json:"request_id"`
-	State            string             `json:"state"`
-	Profile          string             `json:"profile"`
-	Subproject       string             `json:"subproject,omitempty"`
-	Head             string             `json:"head"`
-	Top              string             `json:"top"`
-	RelPath          string             `json:"rel_path"`
-	RequestedAt      time.Time          `json:"requested_at"`
-	Attempts         int                `json:"attempts"`
-	Reason           string             `json:"reason,omitempty"`
-	LastDrainReason  string             `json:"last_drain_reason,omitempty"`
-	LiveJoins        *uint64            `json:"live_joins,omitempty"`
-	FirstClaimWaitMS *int64             `json:"first_claim_wait_ms,omitempty"`
+	Submitter        *cirun.QueueSubmission `json:"submitter,omitempty"`
+	Review           *cirun.QueueReview     `json:"review,omitempty"`
+	RequestID        string                 `json:"request_id"`
+	State            string                 `json:"state"`
+	Profile          string                 `json:"profile"`
+	Subproject       string                 `json:"subproject,omitempty"`
+	Head             string                 `json:"head"`
+	Top              string                 `json:"top"`
+	RelPath          string                 `json:"rel_path"`
+	RequestedAt      time.Time              `json:"requested_at"`
+	Attempts         int                    `json:"attempts"`
+	Reason           string                 `json:"reason,omitempty"`
+	LastDrainReason  string                 `json:"last_drain_reason,omitempty"`
+	LiveJoins        *uint64                `json:"live_joins,omitempty"`
+	FirstClaimWaitMS *int64                 `json:"first_claim_wait_ms,omitempty"`
 }
 
 type queueListDocument struct {
@@ -256,6 +257,7 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 				}
 				doc.Requests = append(doc.Requests, queueListEntry{
 					QueueIntent: r.QueueIntent,
+					Submitter:   firstQueueSubmitter(r),
 					LiveJoins:   r.LiveJoins, FirstClaimWaitMS: wait,
 					RequestID: r.ID, State: r.State, Profile: r.Profile, Subproject: r.Subproject,
 					Head: r.Head, Top: r.Top, RelPath: r.RelPath, RequestedAt: r.RequestedAt,
@@ -352,11 +354,37 @@ var ciQueueCmd = &cobra.Command{
 }
 
 func init() {
+	var sources bool
+	var filter queueSourcesFilter
 	listCmd := &cobra.Command{
 		Use: "list", Short: "List queued CI requests in request order", Args: cobra.NoArgs,
 		Long: "List live queued CI requests (pending or running) in request order with each request's last drain reason. --all also lists finished requests the store still keeps. Exit 0, or 5 when the request store cannot be read.",
-		RunE: func(cmd *cobra.Command, args []string) error { return runQueueList(cmd, ciQueueAll) },
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !sources {
+				if filter != (queueSourcesFilter{}) {
+					return fmt.Errorf("source filters require --sources")
+				}
+				return runQueueList(cmd, ciQueueAll)
+			}
+			if ciQueueReview {
+				return fmt.Errorf("--sources and --review cannot be combined")
+			}
+			store, err := requestStore()
+			if err == nil {
+				var records []cirun.QueueRequestRecord
+				records, err = store.List(ciQueueAll)
+				if err == nil {
+					return printQueueSources(cmd, records, filter)
+				}
+			}
+			return printRequestDocument(cmd.OutOrStdout(), requestDocument{storeErrorFields(err), 5}, "queue store unavailable", 5)
+		},
 	}
+	listCmd.Flags().BoolVar(&sources, "sources", false, "Group retained submissions by origin and profile, with distinct request counts and unknown legacy origins")
+	listCmd.Flags().StringVar(&filter.Runtime, "runtime", "", "Filter --sources by exact runtime")
+	listCmd.Flags().StringVar(&filter.Host, "host", "", "Filter --sources by exact submitter host ID")
+	listCmd.Flags().StringVar(&filter.Task, "task", "", "Filter --sources by exact task ID")
+	listCmd.Flags().StringVar(&filter.Profile, "profile", "", "Filter --sources by exact profile")
 	listCmd.Flags().BoolVar(&ciQueueAll, "all", false, "Also list finished requests")
 	listCmd.Flags().BoolVar(&ciQueueReview, "review", false, "Show estimated classes and compare unattempted pending heads with the latest in scope using local Git; never cancel")
 	cancelCmd := &cobra.Command{

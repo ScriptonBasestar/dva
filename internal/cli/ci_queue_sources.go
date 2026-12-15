@@ -1,0 +1,133 @@
+package cli
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/spf13/cobra"
+)
+
+// queueSources summarizes retained submission observations, not executions.
+// Empty fields are unknown. Session identifiers are never used as group keys.
+type queueSourceKey struct {
+	Kind    string `json:"kind"`
+	Runtime string `json:"runtime"`
+	Host    string `json:"host"`
+	Task    string `json:"task"`
+	Trigger string `json:"trigger"`
+	Profile string `json:"profile"`
+	Purpose string `json:"purpose"`
+}
+
+type queueSourceGroup struct {
+	queueSourceKey
+	RetainedSubmissions int `json:"retained_submissions"`
+	DistinctRequests    int `json:"distinct_requests"`
+	LegacyUnknown       int `json:"legacy_unknown"`
+}
+
+type queueSourcesFilter struct {
+	Runtime, Host, Task, Profile string
+}
+
+type queueSourcesDocument struct {
+	Groups                    []queueSourceGroup `json:"groups"`
+	MatchingRequests          int                `json:"matching_requests"`
+	RetainedSubmissions       int                `json:"retained_submissions"`
+	LegacyUnknownRequests     int                `json:"legacy_unknown_requests"`
+	DroppedInMatchingRequests uint64             `json:"dropped_in_matching_requests"`
+	ExitCode                  int                `json:"exit_code"`
+}
+
+func sourceValue(value string) string {
+	if value == "" {
+		return "unknown"
+	}
+	return value
+}
+
+func firstQueueSubmitter(r cirun.QueueRequestRecord) *cirun.QueueSubmission {
+	for i := range r.Submissions {
+		if r.Submissions[i].Outcome == "recorded" {
+			return &r.Submissions[i]
+		}
+	}
+	return nil
+}
+
+func queueSources(records []cirun.QueueRequestRecord, filter queueSourcesFilter) queueSourcesDocument {
+	doc := queueSourcesDocument{Groups: []queueSourceGroup{}}
+	groups := map[queueSourceKey]*queueSourceGroup{}
+	for _, r := range records {
+		if filter.Profile != "" && filter.Profile != r.Profile {
+			continue
+		}
+		seen := map[queueSourceKey]bool{}
+		matched := false
+		add := func(sub cirun.QueueSubmission, legacy bool) {
+			key := queueSourceKey{
+				Kind: sourceValue(sub.Kind), Runtime: sourceValue(sub.Runtime),
+				Host: sourceValue(sub.HostID), Task: sourceValue(sub.TaskID),
+				Trigger: sourceValue(sub.Trigger), Profile: sourceValue(r.Profile),
+				Purpose: sourceValue(sub.QueuePurpose),
+			}
+			if filter.Runtime != "" && filter.Runtime != key.Runtime ||
+				filter.Host != "" && filter.Host != key.Host ||
+				filter.Task != "" && filter.Task != key.Task {
+				return
+			}
+			matched = true
+			group := groups[key]
+			if group == nil {
+				group = &queueSourceGroup{queueSourceKey: key}
+				groups[key] = group
+			}
+			if !seen[key] {
+				group.DistinctRequests++
+				seen[key] = true
+			}
+			if legacy {
+				group.LegacyUnknown++
+				doc.LegacyUnknownRequests++
+			} else {
+				group.RetainedSubmissions++
+				doc.RetainedSubmissions++
+			}
+		}
+		// A legacy request can acquire new joins; those joins do not identify
+		// the original submitter.
+		if firstQueueSubmitter(r) == nil {
+			add(cirun.QueueSubmission{QueueIntent: r.QueueIntent}, true)
+		}
+		for _, sub := range r.Submissions {
+			add(sub, false)
+		}
+		if matched {
+			doc.MatchingRequests++
+			doc.DroppedInMatchingRequests += r.SubmissionsDropped
+		}
+	}
+	for _, group := range groups {
+		doc.Groups = append(doc.Groups, *group)
+	}
+	sort.Slice(doc.Groups, func(i, j int) bool {
+		a, b := doc.Groups[i].queueSourceKey, doc.Groups[j].queueSourceKey
+		return fmt.Sprint(a) < fmt.Sprint(b)
+	})
+	return doc
+}
+
+func printQueueSources(cmd *cobra.Command, records []cirun.QueueRequestRecord, filter queueSourcesFilter) error {
+	doc := queueSources(records, filter)
+	var b strings.Builder
+	fmt.Fprintf(&b, "matching requests=%d retained submissions=%d legacy unknown=%d dropped in matching requests=%d",
+		doc.MatchingRequests, doc.RetainedSubmissions, doc.LegacyUnknownRequests, doc.DroppedInMatchingRequests)
+	for _, group := range doc.Groups {
+		fmt.Fprintf(&b, "\n%s %s %s %s %s %s %s submissions=%d requests=%d legacy_unknown=%d",
+			group.Kind, group.Runtime, group.Host, group.Task, group.Trigger, group.Profile, group.Purpose,
+			group.RetainedSubmissions, group.DistinctRequests, group.LegacyUnknown)
+	}
+	return printRequestDocument(cmd.OutOrStdout(), doc, b.String(), 0)
+}

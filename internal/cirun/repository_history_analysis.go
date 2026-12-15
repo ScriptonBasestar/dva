@@ -34,8 +34,12 @@ func RepositoryLocalID(ctx context.Context, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return localCloneID(dir), nil
+}
+
+func localCloneID(dir string) string {
 	sum := sha256.Sum256([]byte(dir))
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 
 type RepositoryHistoryRun struct {

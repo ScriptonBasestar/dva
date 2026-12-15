@@ -40,3 +40,40 @@
 `summary --json`의 `retained_superseded_by_final_state`는 대체로 취소된 원래 요청마다
 연결을 따라 마지막 요청의 상태를 집계한다. 연결이 끊기거나 순환하면 `unresolved`로 센다.
 후속 검사가 성공해도 이전 커밋의 통과 증거로 쓸 수 없다.
+
+## 요청 출처와 실행 장비
+
+`dva ci queue list --sources --json`은 보존 중인 제출과 중복을 제거한 요청 수를
+따로 집계한다. 기본은 대기·실행 중인 요청이고 `--all`은 보존 중인 종료 기록도 포함한다.
+`--runtime codex`, `--host mst`, `--task <작업 ID>`, `--profile commit`을 조합해
+정확히 일치하는 출처를 조회한다. 누락된 값은 `unknown`으로 조회한다.
+`--review`와 함께 쓰지 않는다. 한 요청에 여러 출처가 있으면 그룹별 요청 수의 합은
+전체 요청 수보다 클 수 있다. 실행 횟수는 이 수치로 계산하지 않는다.
+
+- `list --json`의 `submitter`는 최초 제출이다. `show <ID> --json`의 `submissions`는
+  신규 접수(`recorded`), 다른 의무의 합류(`joined`), 같은 선택 시리즈의 재제출(`repeated`)을
+  접수 잠금 안에서 요청과 함께 기록한다. 거부와 종료 결과 재조회는 포함하지 않는다.
+- 요청마다 첫 관측과 최근 31건을 남기고 초과 건수는 `submissions_dropped`에 기록한다.
+  집계의 `dropped_in_matching_requests`는 일치한 요청 전체의 누락량이다.
+  과거 기록에 새로운 합류만 남아도 최초 제출자를 추정하지 않는다.
+  이전 버전의 DVA가 요청을 다시 저장하면 새 관측 필드가 유실될 수 있다.
+- `drain_attempts[].worker`는 실행권을 획득한 시점의 작업자 종류, 호스트명, OS, 아키텍처,
+  DVA 버전·리비전, 시도 번호를 기록한다. 단순 대기에는 붙지 않는다. 실행 성공은 결과로 확인한다.
+
+출처는 호출자가 제공하는 진단용 정보다. 승인, 스케줄링, 실행 키, 취소 여부를 결정하지 않는다.
+브랜치는 현재 로컬 브랜치가 요청 커밋을 가리킬 때만 기록한다. `repository_local_id`는
+실행 기록과 같은 Git 공통 디렉터리 해시이고 `worktree_hash`는 요청 작업 트리 경로의 해시다.
+
+| 입력 | 기록 규칙 |
+|---|---|
+| `GIT_WORK_HOST` | 요청 장비 ID. 없으면 전역 Git `ce.workHost`를 확인한다. |
+| `DVA_CI_RUNTIME` | codex, claude, hermes, opencode, gemini, terminal, ide, scheduler, git-hook, ce 중 하나. 미지정 시 Codex·Claude 표시 또는 CE_TASK_ACTOR, AI_AGENT, GIT_WORK_ACTOR를 확인한다. |
+| `DVA_CI_ORCHESTRATOR` | herdr를 실행 도구와 구분한다. |
+| `DVA_CI_SESSION_ID` | 없으면 해당 도구의 CODEX_THREAD_ID 또는 CLAUDE_SESSION_ID를 사용한다. 256바이트 이내의 값만 SHA-256 해시로 보존한다. |
+| `DVA_CI_TASK_ID`, `DVA_CI_REPOSITORY_ID` | 작업 ID는 CE_TASK_ID로도 전달할 수 있다. 저장소 공통 ID는 호출자가 명시한다. |
+| `DVA_CI_TRIGGER` | manual, agent, pre_commit, pre_push, integration, post_integration, deployment, scheduled, retry, recovery. 실행 영수증의 queue_drain 등과 구별한다. |
+| `PIPECHAIN_BUILD_ID`, `GITLAB_CI=true` | CI 출처를 우선하며 빌드 ID와 CI_PIPELINE_ID를 기록할 수 있다. |
+
+ID에는 영문·숫자로 시작하는 96자 이내 영문·숫자·점·밑줄·하이픈만 쓴다.
+비밀값이나 자유 형식 설명을 전달하지 않는다. 출처 수집은 프롬프트, 명령행, 원격 URL,
+환경 전체를 저장하지 않는다.

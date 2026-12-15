@@ -58,12 +58,14 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 
 // QueueRequestRecord is one asynchronous CI request (`dva ci --queue`). The
 // drain (dva TASK-639) reads it to run the request; `dva ci queue list/show`
-// read it to report. Root and Top are the first requester's; requests joined
-// to this record are not recorded and find it by its ID.
+// read it to report. Root and Top are the first requester's. Submissions are
+// bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
-	JUnit   *QueueJUnitEvidence `json:"junit,omitempty"`
-	Version int                 `json:"version"`
-	ID      string              `json:"request_id"`
+	Submissions        []QueueSubmission   `json:"submissions,omitempty"`
+	SubmissionsDropped uint64              `json:"submissions_dropped,omitempty"`
+	JUnit              *QueueJUnitEvidence `json:"junit,omitempty"`
+	Version            int                 `json:"version"`
+	ID                 string              `json:"request_id"`
 	// Key is the RequestKey digest identical requests share.
 	Key              string `json:"key"`
 	Profile          string `json:"profile"`
@@ -150,8 +152,9 @@ type RequestEstimate struct {
 
 // DrainAttempt is one drain decision about the request.
 type DrainAttempt struct {
-	At     time.Time `json:"at"`
-	Reason string    `json:"reason"`
+	Worker *QueueWorker `json:"worker,omitempty"`
+	At     time.Time    `json:"at"`
+	Reason string       `json:"reason"`
 	// Count is how many drain decisions in a row had Reason, absent for one.
 	Count int `json:"count,omitempty"`
 	// Detail is the error behind Reason when there is one, for example the
@@ -372,11 +375,11 @@ type submitResult struct {
 	RerunLimit bool
 }
 
-// submit applies the dedup and --rerun rules to rec.Key under the exclusive
+// submitObserved applies the dedup and --rerun rules to rec.Key under the exclusive
 // lock and writes rec as a new pending request when they allow one. The rules
 // are decided here, immediately before the rename, so a request another
 // process created since the caller's checks is returned instead of duplicated.
-func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, error) {
+func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source QueueSubmission) (submitResult, error) {
 	lock, err := s.lock(true)
 	if err != nil {
 		return submitResult{}, err
@@ -400,14 +403,16 @@ func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, 
 		if r.Live() {
 			// Repeating the same optional series is one obligation. A different
 			// intent sharing this execution must still pin it against replacement.
+			source.Outcome = "joined"
 			if rec.QueueSeries != "" && r.sameReplacementScope(rec) {
-				return submitResult{Record: r, Outcome: submitLive}, nil
-			}
-			if r.LiveJoins != nil {
+				source.Outcome = "repeated"
+			} else if r.LiveJoins != nil {
 				*r.LiveJoins++
-				if err := s.writeRecord(r); err != nil {
-					return submitResult{}, err
-				}
+			}
+			source.At = time.Now().UTC()
+			r.observeSubmission(source)
+			if err := s.writeRecord(r); err != nil {
+				return submitResult{}, err
 			}
 			return submitResult{Record: r, Outcome: submitLive}, nil
 		}
@@ -442,6 +447,8 @@ func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, 
 		rec.Version = requestRecordVersion
 	}
 	rec.RequestedAt = now
+	source.At, source.Outcome = now, "recorded"
+	rec.observeSubmission(source)
 	rec.LiveJoins = new(uint64)
 	rec.FirstClaimedAt = time.Time{}
 	rec.State = RequestPending
@@ -669,6 +676,9 @@ func (s RequestStore) writeRecord(rec QueueRequestRecord) (retErr error) {
 		return storeError(err)
 	}
 	data = append(data, '\n')
+	if len(data) > maxRequestRecordBytes {
+		return storeError(fmt.Errorf("request record exceeds %d bytes", maxRequestRecordBytes))
+	}
 	return s.writePrivate(rec.ID+".json", data)
 }
 

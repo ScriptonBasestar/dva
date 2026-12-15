@@ -150,6 +150,7 @@ func (s RequestStore) markRunning(id, claim string, note drainNote, at time.Time
 			r.FirstClaimedAt = at
 		}
 		note.apply(r, at, RequestRunning)
+		r.DrainAttempts[len(r.DrainAttempts)-1].Worker = currentQueueWorker(r.Attempts + 1)
 		return nil
 	})
 }
