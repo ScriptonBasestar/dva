@@ -232,19 +232,38 @@ func TestMetricsRunWithoutJSONMarksTestCoveragePartial(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DVA_PROJECT_CI_METRICS_DIR", state)
-	var out, stderr bytes.Buffer
-	if err := observedRun(t, context.Background(), []string{"/bin/sh", "-c", "printf plain-output"}, &out, &stderr); err != nil {
+	// Regular files give the child direct descriptors, so this classification
+	// test does not depend on the deadline for copying subprocess pipes.
+	out, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "plain-output" {
-		t.Fatalf("non-JSON output changed: %q", out.String())
+	defer out.Close()
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
+	if err := observedRun(t, context.Background(), []string{"/bin/sh", "-c", "printf plain-output"}, out, stderr); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(output) != "plain-output" {
+		t.Fatalf("non-JSON output changed: %q", output)
 	}
 	rec, _ := awaitRecord(t, state)
 	if rec.Outcome != "succeeded" || rec.Status != "partial" || rec.Reason != "structured test events unavailable" || rec.OutputDegraded {
 		t.Fatalf("missing structured events misclassified: %+v", rec)
 	}
-	if !strings.Contains(stderr.String(), "collection partial") {
-		t.Fatalf("missing structured events not reported: %q", stderr.String())
+	diagnostics, err := os.ReadFile(stderr.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(diagnostics), "collection partial") {
+		t.Fatalf("missing structured events not reported: %q", diagnostics)
 	}
 }
 
