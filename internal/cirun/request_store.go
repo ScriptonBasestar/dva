@@ -99,6 +99,8 @@ type QueueRequestRecord struct {
 	// Reason is the reason of the current state, empty for a new request.
 	Reason       string `json:"reason,omitempty"`
 	CancelDetail string `json:"cancel_detail,omitempty"`
+	// SupersededBy identifies the direct replacement, not evidence for this head.
+	SupersededBy string `json:"superseded_by,omitempty"`
 	// Receipt is the absolute path of the result's CI receipt.
 	Receipt string `json:"receipt,omitempty"`
 	// LeaseClaim is the resource lease claim ID of the current attempt.

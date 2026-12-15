@@ -71,7 +71,7 @@ func TestQueuePurpose(t *testing.T) {
 				t.Fatal(err)
 			}
 			if mode == "replace" || mode == "focus" {
-				if got.State != RequestCancelled || got.Reason != "superseded" {
+				if got.State != RequestCancelled || got.Reason != "superseded" || got.SupersededBy != next.Record.ID || got.ReplacementID() != next.Record.ID {
 					t.Fatalf("not replaced: %+v", got)
 				}
 			} else if got.State != RequestPending {
@@ -91,5 +91,27 @@ func TestInvalidQueueSeries(t *testing.T) {
 		if bad.validate(true, false, false, true) == nil {
 			t.Errorf("accepted %+v", bad)
 		}
+	}
+}
+
+func TestQueueReplacementID(t *testing.T) {
+	const id = "20261215T000000Z-11111111"
+	r := QueueRequestRecord{State: RequestCancelled, Reason: "superseded", CancelDetail: "replaced by " + id}
+	if r.ReplacementID() != id {
+		t.Fatal("missing legacy successor")
+	}
+	r.CancelDetail = id
+	if r.ReplacementID() != "" {
+		t.Fatal("bare ID is not a legacy replacement message")
+	}
+	r.CancelDetail = "replaced by " + id
+	r.SupersededBy = "invalid"
+	if r.ReplacementID() != "" {
+		t.Fatal("invalid structured ID fell back to display text")
+	}
+	r.SupersededBy = id
+	r.Reason = "cancelled_by_owner"
+	if r.ReplacementID() != "" {
+		t.Fatal("owner cancellation must not link to another request")
 	}
 }

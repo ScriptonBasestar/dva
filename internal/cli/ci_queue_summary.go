@@ -81,8 +81,8 @@ func replacementStates(records []cirun.QueueRequestRecord) map[string]int {
 			}
 			resolved[r.ID] = "unresolved"
 			chain = append(chain, r.ID)
-			next, ok := strings.CutPrefix(r.CancelDetail, "replaced by ")
-			if !ok || next == "" {
+			next := r.ReplacementID()
+			if next == "" {
 				break
 			}
 			r = byID[next]
@@ -195,6 +195,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 }
 
 type queueExplainDocument struct {
+	SupersededBy       string                `json:"superseded_by,omitempty"`
 	RequestID          string                `json:"request_id"`
 	State              string                `json:"state"`
 	Reason             string                `json:"reason,omitempty"`
@@ -225,6 +226,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 	}
 	doc := queueExplainDocument{RequestID: r.ID, State: r.State, Reason: r.Reason, Profile: r.Profile, RequestedAt: r.RequestedAt, Attempts: r.Attempts, Estimated: r.EffectiveEstimate(), CurrentEligibility: "not evaluated"}
+	doc.SupersededBy = r.ReplacementID()
 	if len(r.DrainAttempts) > 0 {
 		last := r.DrainAttempts[len(r.DrainAttempts)-1]
 		// Environment belongs to the full record in queue show, not this summary.
@@ -232,6 +234,9 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		doc.LastDrain = &last
 	}
 	text := fmt.Sprintf("request %s: %s profile %s attempts %d estimated class %s", r.ID, r.State, r.Profile, r.Attempts, doc.Estimated.Class)
+	if doc.SupersededBy != "" {
+		text += "\nreplaced by " + doc.SupersededBy
+	}
 	if doc.LastDrain == nil {
 		text += "\nlast drain decision unobserved"
 	} else {

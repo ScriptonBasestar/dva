@@ -9,8 +9,29 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 )
+
+// ReplacementID reads a direct successor from the queue snapshot. Older records
+// only stored a display message. Never interpret owner-provided cancellation text.
+func (r *QueueRequestRecord) ReplacementID() string {
+	if r.State != RequestCancelled || r.Reason != "superseded" {
+		return ""
+	}
+	id := r.SupersededBy
+	if id == "" {
+		var ok bool
+		id, ok = strings.CutPrefix(r.CancelDetail, "replaced by ")
+		if !ok {
+			return ""
+		}
+	}
+	if !ValidRequestID(id) || id == r.ID {
+		return ""
+	}
+	return id
+}
 
 // QueueReview describes local history only. Even a proven ancestor may need its
 // own receipt, since a request may explicitly pin a commit.
@@ -126,6 +147,7 @@ func (s RequestStore) cancelAncestors(next QueueRequestRecord, proven []QueueReq
 			continue
 		}
 		r.State, r.Reason = RequestCancelled, "superseded"
+		r.SupersededBy = next.ID
 		r.CancelDetail = fmt.Sprintf("replaced by %s", next.ID)
 		r.FinishedAt = time.Now().UTC()
 		if err := s.writeRecord(r); err != nil {

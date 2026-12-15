@@ -99,12 +99,13 @@ func TestQueueSummaryRetriesAndReplacementOutcomes(t *testing.T) {
 	now := time.Now()
 	old := now.Add(-25 * time.Hour)
 	records := []cirun.QueueRequestRecord{
-		{ID: "a", State: cirun.RequestCancelled, Reason: "superseded", CancelDetail: "replaced by b"},
-		{ID: "b", State: cirun.RequestCancelled, Reason: "superseded", CancelDetail: "replaced by c"},
-		{ID: "c", State: cirun.RequestFail, Attempts: 1},
-		{ID: "d", State: cirun.RequestCancelled, Reason: "superseded", CancelDetail: "replaced by missing"},
-		{ID: "e", State: cirun.RequestCancelled, Reason: "superseded", CancelDetail: "replaced by e"},
-		{ID: "f", State: cirun.RequestCancelled, Reason: "cancelled_by_owner", CancelDetail: "replaced by c"},
+		{ID: "a", State: cirun.RequestCancelled, Reason: "superseded", CancelDetail: "replaced by 20261215T000000Z-0000000b"},
+		{ID: "20261215T000000Z-0000000b", State: cirun.RequestCancelled, Reason: "superseded", SupersededBy: "20261215T000000Z-0000000c"},
+		{ID: "20261215T000000Z-0000000c", State: cirun.RequestFail, Attempts: 1},
+		{ID: "d", State: cirun.RequestCancelled, Reason: "superseded", SupersededBy: "20261215T000000Z-00000000"},
+		{ID: "20261215T000000Z-0000000e", State: cirun.RequestCancelled, Reason: "superseded", SupersededBy: "20261215T000000Z-0000000f"},
+		{ID: "20261215T000000Z-0000000f", State: cirun.RequestCancelled, Reason: "superseded", SupersededBy: "20261215T000000Z-0000000e"},
+		{ID: "f", State: cirun.RequestCancelled, Reason: "cancelled_by_owner", CancelDetail: "replaced by 20261215T000000Z-0000000c"},
 		{ID: "g", State: cirun.RequestPending, Profile: "dev", Attempts: 2, Reason: "timed_out", RequestedAt: old, RetryQueuedAt: now, DrainAttempts: []cirun.DrainAttempt{{Reason: "heavy work is held in the focus window"}}},
 		{ID: "h", State: cirun.RequestPending, Profile: "dev", Attempts: 1, Reason: "run_error", RequestedAt: now},
 		{ID: "i", State: cirun.RequestPending, Profile: "dev", RequestedAt: old},
@@ -113,7 +114,7 @@ func TestQueueSummaryRetriesAndReplacementOutcomes(t *testing.T) {
 	if doc.PendingRetries != (queueRetryCounts{Total: 2, TimedOut: 1}) || doc.DelayedProfiles["dev"].Retries != (queueRetryCounts{Total: 1, TimedOut: 1}) || doc.PendingLastReasons["focus"] != 1 {
 		t.Fatalf("pending retry history: %+v", doc)
 	}
-	if got := doc.ReplacementStates; len(got) != 2 || got["fail"] != 2 || got["unresolved"] != 2 {
+	if got := doc.ReplacementStates; len(got) != 2 || got["fail"] != 2 || got["unresolved"] != 3 {
 		t.Fatalf("replacement states: %v", got)
 	}
 }
