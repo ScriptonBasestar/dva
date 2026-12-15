@@ -38,3 +38,22 @@ func TestDrainYieldPreservesRunningResult(t *testing.T) {
 		t.Fatalf("completed request: %+v", doc)
 	}
 }
+
+func TestDrainYieldDuringRecheck(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	d.opts.YieldAt = queueNow().Add(time.Minute)
+	sampleHost = func() HostSample {
+		if d.record(t).State == RequestRunning {
+			queueNow = func() time.Time { return d.opts.YieldAt }
+		}
+		return idleHost
+	}
+	doc := d.drain(t, context.Background())
+	if doc.State != DrainDeferred || d.runCalls != 0 || len(d.treeEntries(t)) != 0 {
+		t.Fatalf("late start or retained tree: %+v", doc)
+	}
+	if r := d.record(t); r.State != RequestPending || r.LeaseClaim != "" || r.Attempts != 0 {
+		t.Fatalf("request was not restored: %+v", r)
+	}
+}

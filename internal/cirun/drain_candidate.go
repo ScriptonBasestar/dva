@@ -316,6 +316,12 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		note.Detail = reason
 		return d.revert(rec, admissionReason(state), note, state, fmt.Errorf("re-check after admission: %s", reason))
 	}
+	if d.yieldDue() {
+		d.completeLease(ctx, lease)
+		d.removeTree(ctx, h)
+		note.Detail = errDrainYield.Error()
+		return d.revert(rec, "yield_at", note, DrainDeferred, errDrainYield)
+	}
 	return d.execute(ctx, h, rec, running, dc, lease, flight, profileDigest, note)
 }
 
