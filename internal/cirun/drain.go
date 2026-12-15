@@ -73,6 +73,8 @@ const drainCleanupTimeout = 30 * time.Second
 
 // DrainOptions is one `dva ci queue drain`.
 type DrainOptions struct {
+	// YieldAt stops new admissions at a cooperative boundary; running work keeps its own deadline.
+	YieldAt time.Time
 	// PolicyPath is the resolved host policy path; PolicyError is why the CLI
 	// could not resolve one.
 	PolicyPath  string
@@ -344,6 +346,12 @@ func hostGate(s *Schedule, now time.Time, host HostSample) GateDecision {
 	return s.Gate(now, false, 0, host)
 }
 
+func (d *drainer) yieldDue() bool {
+	return !d.opts.YieldAt.IsZero() && !queueNow().Before(d.opts.YieldAt)
+}
+
+var errDrainYield = errors.New("yield_at reached; no further requests admitted")
+
 // run is «drain 한 번» 3 and 4.
 func (d *drainer) run(ctx context.Context) DrainDocument {
 	apply := !d.opts.DryRun
@@ -370,6 +378,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 	if _, err := d.paths.Store.purgeFinished(d.sched.RetentionPeriod(), now, apply); err != nil {
 		return d.stop(DrainStoreError, err)
 	}
+	if d.yieldDue() {
+		return d.stop(DrainDeferred, errDrainYield)
+	}
 	if !apply {
 		return d.dryRun(lost, now)
 	}
@@ -382,6 +393,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if ctx.Err() != nil {
 			return d.stop(DrainSignaled, context.Cause(ctx))
 		}
+		if d.yieldDue() {
+			return d.stop(DrainDeferred, errDrainYield)
+		}
 		d.host = sampleHost()
 		if gate := hostGate(d.sched, queueNow(), d.host); !gate.Start {
 			return d.stop(DrainLoadHigh, errors.New(gate.Reason))
@@ -392,6 +406,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			if d.excluded[rec.ID] {
 				waiting++
 				continue
+			}
+			if d.yieldDue() {
+				return d.stop(DrainDeferred, errDrainYield)
 			}
 			out := d.candidate(ctx, rec)
 			switch out.kind {

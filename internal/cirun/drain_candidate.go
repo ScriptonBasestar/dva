@@ -279,6 +279,10 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.excluded[rec.ID] = true
 		return d.hold(rec, reasonDockerUnavailable, note)
 	}
+	if d.yieldDue() {
+		d.removeTree(ctx, h)
+		return stopWith(DrainDeferred, errDrainYield)
+	}
 	if err := drainWriteFlight(flight, flightRecord{State: "pending"}); err != nil {
 		d.removeTree(ctx, h)
 		return stopWith(DrainStoreError, err)
@@ -291,6 +295,11 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 			note.Detail = err.Error()
 		}
 		return d.revert(rec, admissionReason(state), note, state, err)
+	}
+	if d.yieldDue() {
+		d.completeLease(ctx, lease)
+		d.removeTree(ctx, h)
+		return stopWith(DrainDeferred, errDrainYield)
 	}
 	// The claim: the pair file first (it guards the tree), then the record.
 	running, err := d.claim(h, rec, lease, note)

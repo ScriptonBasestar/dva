@@ -5,9 +5,10 @@
 요청 ID로 기다리는 명령은 따로 없다. 결과는 `dva ci queue show <요청 ID>`로 본다.
 
 ```text
-dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--dry-run] [--json]
+dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--yield-at <RFC3339>] [--dry-run] [--json]
 ```
 
+- [양보 시각](ci-queue-yield.md)
 - `--schedule`이 없으면 `$DVA_CI_SCHEDULE`의 [실행 창 파일](ci-queue-schedule.md)을 읽는다.
 - `--policy`가 없으면 `$DVA_RESOURCE_POLICY`의 [자원 정책](ci-resource-admission.md)을 읽는다.
   `max_heavy`가 1보다 작으면 거절한다.

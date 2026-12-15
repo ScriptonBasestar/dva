@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -47,12 +48,23 @@ func queueDrainLine(doc cirun.DrainDocument) string {
 }
 
 func runQueueDrain(cmd *cobra.Command) error {
+	var yieldAt time.Time
+	if cmd.Flags().Changed("yield-at") {
+		raw, err := cmd.Flags().GetString("yield-at")
+		if err != nil {
+			return err
+		}
+		yieldAt, err = time.Parse(time.RFC3339, raw)
+		if err != nil || yieldAt.IsZero() {
+			return fmt.Errorf("--yield-at requires a nonzero RFC3339 timestamp with an explicit time zone")
+		}
+	}
 	policyPath, policyErr := resolveResourcePolicyPath(queueDrainPolicy)
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	doc := queueDrain(ctx, cirun.DrainOptions{
 		PolicyPath: policyPath, PolicyError: policyErr, SchedulePath: queueDrainSchedule,
-		DryRun: dryRun, Output: cmd.ErrOrStderr(),
+		YieldAt: yieldAt, DryRun: dryRun, Output: cmd.ErrOrStderr(),
 	})
 	return printRequestDocument(cmd.OutOrStdout(), doc, queueDrainLine(doc), doc.ExitCode)
 }
@@ -77,5 +89,6 @@ func init() {
 	}
 	drainCmd.Flags().StringVar(&queueDrainSchedule, "schedule", "", "Absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
 	drainCmd.Flags().StringVar(&queueDrainPolicy, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")
+	drainCmd.Flags().String("yield-at", "", "Stop admitting new requests at this RFC3339 time without interrupting a running request")
 	ciQueueCmd.AddCommand(drainCmd)
 }

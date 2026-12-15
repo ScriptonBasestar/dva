@@ -28,7 +28,7 @@ func TestQueueSubcommandsWithoutAWait(t *testing.T) {
 	if err != nil || drain.Name() != "drain" {
 		t.Fatalf("dva ci queue drain not registered: %v", err)
 	}
-	for _, name := range []string{"schedule", "policy"} {
+	for _, name := range []string{"schedule", "policy", "yield-at"} {
 		if drain.Flags().Lookup(name) == nil {
 			t.Errorf("--%s missing", name)
 		}
