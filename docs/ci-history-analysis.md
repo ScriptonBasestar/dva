@@ -24,7 +24,7 @@ legacy receipt에는 host·설정·캐시와 repository ID가 없을 수 있다.
 장비·OS·설정 형태 지문·로컬 clone ID 등을 기록하지만 전체 명령·설정의 동등성은 증명하지
 못하고 캐시 상태는 unknown이다. 따라서 실행 간 성능 변화의 근거로 단정하지 않는다. repository ID가 없는 과거 기록을 현재 clone에 임의로 귀속하지 않는다.
 
-전체 provenance·구간별 대기·준비·실측 자원 attribution과 자동 예약은 이 분석 명령이
+단계 프로세스의 CPU·RSS 통계 외에 전체 실행의 자원 귀속·구간별 대기·준비·전체 provenance·자동 예약은
 제공하지 않는다. 기존 기록의 빠진 값은 0으로 취급하지 않는다. receipt와 로그에는
 민감한 경로가 있을 수 있으므로 자동 게시하지 않는다.
 
