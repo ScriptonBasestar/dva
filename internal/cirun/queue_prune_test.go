@@ -40,6 +40,7 @@ func TestPruneProtectsRequestsAndRecordsCancellation(t *testing.T) {
 	}
 	for i, c := range cases {
 		r := testRecord(c.name)
+		r.Version = 1 // requests without a comparison base use the original store format
 		r.ID = fmt.Sprintf("20261201T000000Z-%08x", i+1)
 		r.State, r.RequestedAt = RequestPending, now.Add(-48*time.Hour)
 		r.QueuePurpose, r.LiveJoins = "optional", &zero

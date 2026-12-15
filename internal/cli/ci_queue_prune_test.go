@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 )
@@ -19,6 +21,19 @@ func TestQueuePrunePreviewAndReport(t *testing.T) {
 		if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), "cancelled=[]") {
 			t.Fatalf("%v: %v %s", args, err, out.String())
 		}
+	}
+}
+
+func TestQueuePruneReportsStoreFailure(t *testing.T) {
+	stubQueue(t, func() (cirun.RequestStore, error) {
+		return cirun.RequestStore{}, errors.New("store lock unavailable")
+	}, cirun.IntakeResult{})
+	jsonOutput = false
+	cmd := queuePruneCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if code := exitCodeOf(t, runQueuePrune(cmd, 24*time.Hour, "", "")); code != 5 || !strings.Contains(out.String(), "store_error store lock unavailable") {
+		t.Fatalf("code=%d, output=%s", code, out.String())
 	}
 }
 

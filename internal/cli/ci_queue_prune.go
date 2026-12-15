@@ -19,6 +19,7 @@ type pruneDocument struct {
 	Mode     string `json:"mode"`
 	Age      string `json:"older_than,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	Detail   string `json:"detail,omitempty"`
 	ExitCode int    `json:"exit_code"`
 }
 
@@ -99,11 +100,14 @@ func runQueuePrune(cmd *cobra.Command, age time.Duration, apply, report string) 
 	case errors.Is(err, cirun.ErrPrunePlanChanged):
 		doc.ExitCode, doc.Reason = 2, "plan_changed"
 	case err != nil:
-		doc.ExitCode, doc.Reason = 5, "store_error"
+		doc.ExitCode, doc.Reason, doc.Detail = 5, "store_error", err.Error()
 	}
 	line := fmt.Sprintf("%s digest=%s candidates=%v excluded=%v cancelled=%v", doc.Mode, doc.Digest, doc.Candidates, doc.Excluded, doc.Cancelled)
 	if doc.Reason != "" {
 		line += " " + doc.Reason
+	}
+	if doc.Detail != "" {
+		line += " " + doc.Detail
 	}
 	return printRequestDocument(cmd.OutOrStdout(), doc, line, doc.ExitCode)
 }
