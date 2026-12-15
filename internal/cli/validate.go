@@ -133,6 +133,12 @@ See USAGE.md's "config validate" section for the full list of semantic checks.`,
 		printConfigSuggestionWarnings(notice, suggestionWarnings)
 		report.add("config_suggestion", suggestionWarnings...)
 
+		ciWarnings := detectCIEntrypointWarnings(c)
+		for _, warning := range ciWarnings {
+			_, _ = fmt.Fprintf(notice, "[warn] ci entrypoint: %s\n", warning)
+		}
+		report.add("ci_entrypoint", ciWarnings...)
+
 		// A pattern that hides nothing is reported whether or not --show-ignored was asked
 		// for: it is a defect in dva.yml, not a detail about this run (docs/56 §6-5).
 		printStaleIgnoreWarnings(notice, suppressed.stale)

@@ -68,6 +68,7 @@ type CIProfile struct {
 	ToolJobs              *int                 `yaml:"tool_jobs,omitempty" json:"tool_jobs,omitempty"`
 	Locks                 []string             `yaml:"locks" json:"locks"`
 	Steps                 []CIStep             `yaml:"steps" json:"steps"`
+	SelectionSteps        []CIStep             `yaml:"selection_steps,omitempty" json:"selection_steps,omitempty"`
 }
 
 // CIExternalGitInput declares a separate clean checkout used by a managed run.
@@ -106,6 +107,9 @@ func (p CIProfile) FailFastEnabled() bool {
 
 // CIStep is one named CI gate.
 type CIStep struct {
+	Selectable          bool              `yaml:"-" json:"-"`
+	SelectionOnly       bool              `yaml:"-" json:"-"`
+	TargetPattern       string            `yaml:"target_pattern,omitempty" json:"target_pattern,omitempty"`
 	UnverifiedExitCodes []int             `yaml:"unverified_exit_codes,omitempty" json:"unverified_exit_codes,omitempty"`
 	Condition           *CICondition      `yaml:"condition,omitempty" json:"condition,omitempty"`
 	Reuse               *CIReuse          `yaml:"reuse,omitempty" json:"reuse,omitempty"`
@@ -148,6 +152,15 @@ type CICondition struct {
 // DefaultCIProfileName. It never synthesizes steps: callers must explicitly
 // declare every gate, and an undeclared name fails with the declared names.
 func (c *Config) ResolveCIProfile(name string) (CIProfile, error) {
+	return c.resolveCIProfile(name, false)
+}
+
+// ResolveCIProfileForSelection includes selection-only declarations for CLI selection.
+func (c *Config) ResolveCIProfileForSelection(name string) (CIProfile, error) {
+	return c.resolveCIProfile(name, true)
+}
+
+func (c *Config) resolveCIProfile(name string, includeSelectionOnly bool) (CIProfile, error) {
 	if name == "" {
 		name = DefaultCIProfileName
 	}
@@ -161,6 +174,13 @@ func (c *Config) ResolveCIProfile(name string) (CIProfile, error) {
 	if !ok {
 		return CIProfile{}, undefinedCIProfileError(name, c.CI.Profiles)
 	}
+	profile.Steps = append([]CIStep(nil), profile.Steps...)
+	for _, selection := range profile.SelectionSteps {
+		selection.Selectable = true
+		selection.SelectionOnly = true
+		profile.Steps = append(profile.Steps, selection)
+	}
+	profile.SelectionSteps = nil
 	var err error
 	profile, err = c.resolveCIBudget(profile, c.CI.Family, name)
 	if err != nil {
@@ -176,6 +196,15 @@ func (c *Config) ResolveCIProfile(name string) (CIProfile, error) {
 	}
 	if err := validateCIProfile(name, profile); err != nil {
 		return CIProfile{}, err
+	}
+	if !includeSelectionOnly {
+		steps := make([]CIStep, 0, len(profile.Steps))
+		for _, step := range profile.Steps {
+			if !step.SelectionOnly {
+				steps = append(steps, step)
+			}
+		}
+		profile.Steps = steps
 	}
 	return profile, nil
 }
@@ -312,6 +341,23 @@ func validateCIProfile(name string, profile CIProfile) error {
 
 	steps := make(map[string]CIStep, len(profile.Steps))
 	for _, step := range profile.Steps {
+		if step.SelectionOnly && !step.Selectable {
+			return fmt.Errorf("ci profile %q step %q: selection_only requires selectable", name, step.Name)
+		}
+		if step.Selectable && (step.OCI != nil || step.ChildCI != "" || step.Condition != nil) {
+			return fmt.Errorf("ci profile %q step %q: selectable requires a native unconditional step", name, step.Name)
+		}
+		if step.TargetPattern != "" {
+			if !step.Selectable {
+				return fmt.Errorf("ci profile %q step %q: target_pattern requires selectable", name, step.Name)
+			}
+			if _, err := regexp.Compile("^(?:" + step.TargetPattern + ")$"); err != nil {
+				return fmt.Errorf("ci profile %q step %q: invalid target_pattern: %w", name, step.Name, err)
+			}
+		}
+		if step.SelectionOnly && step.TargetPattern == "" {
+			return fmt.Errorf("ci profile %q step %q: selection_only requires target_pattern", name, step.Name)
+		}
 		if !validCIName(step.Name) {
 			return fmt.Errorf("ci profile %q: step name %q must match %s", name, step.Name, ciNamePattern.String())
 		}
@@ -368,7 +414,7 @@ func validateCIProfile(name string, profile CIProfile) error {
 				return err
 			}
 		}
-		for _, key := range []string{CIParentRunEnv, CISubprojectEnv, CICompositionEnv, CIFreshEnv, CIDeadlineEnv, CITimeBudgetEnv, CIExternalGitVerifiedEnv} {
+		for _, key := range []string{CIParentRunEnv, CISubprojectEnv, CICompositionEnv, CIFreshEnv, CIDeadlineEnv, CITimeBudgetEnv, CIExternalGitVerifiedEnv, "DVA_CI_TARGET"} {
 			if _, reserved := step.Environment[key]; reserved {
 				return fmt.Errorf("ci profile %q step %q: environment must not set reserved %s", name, step.Name, key)
 			}
@@ -387,6 +433,9 @@ func validateCIProfile(name string, profile CIProfile) error {
 	for stepName, step := range steps {
 		seenDependencies := make(map[string]struct{}, len(step.DependsOn))
 		for _, dependency := range step.DependsOn {
+			if !step.SelectionOnly && steps[dependency].SelectionOnly {
+				return fmt.Errorf("ci profile %q step %q: normal step depends on selection-only step %q", name, stepName, dependency)
+			}
 			if !validCIName(dependency) {
 				return fmt.Errorf("ci profile %q step %q: dependency %q must match %s", name, stepName, dependency, ciNamePattern.String())
 			}
@@ -510,6 +559,9 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	}
 	if other.Steps != nil {
 		base.Steps = other.Steps
+	}
+	if other.SelectionSteps != nil {
+		base.SelectionSteps = other.SelectionSteps
 	}
 	return base
 }

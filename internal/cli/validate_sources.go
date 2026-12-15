@@ -112,6 +112,10 @@ func detectConfigSuggestionWarningsWithSuppressions(c *config.Config) ([]string,
 
 	warnings := append([]string(nil), aliasWarnings...)
 	for _, name := range names {
+		// CI and test entrypoints need profile review, not another interaction wrapper.
+		if isCIEntrypointName(name) {
+			continue
+		}
 		for i, rule := range c.SuggestionIgnore {
 			if rule.Matches(name) {
 				matchedNames[i] = append(matchedNames[i], name)

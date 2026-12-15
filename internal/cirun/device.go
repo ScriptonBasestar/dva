@@ -3,6 +3,7 @@ package cirun
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -36,6 +37,7 @@ func QueueOwner() string {
 }
 
 func DirectPlan(name string, p config.CIProfile) DispatchPlan {
+	name = selectionBaseName(name)
 	purpose := p.Purpose
 	if purpose == "" {
 		purpose = "verification"
@@ -76,6 +78,19 @@ func DirectPlan(name string, p config.CIProfile) DispatchPlan {
 		plan.Total = directTotal(plan.Wait, plan.Execution)
 	}
 	return plan
+}
+
+// Selected runs retain the fast profile's admission and total deadline while
+// carrying a distinct receipt and flight identity.
+func selectionBaseName(name string) string {
+	base, digest, ok := strings.Cut(name, ".selection.")
+	if !ok || (base != "dev" && base != "commit") || len(digest) != 32 {
+		return name
+	}
+	if _, err := hex.DecodeString(digest); err != nil || strings.ToLower(digest) != digest {
+		return name
+	}
+	return base
 }
 
 func ManagedDirect(opts Options) bool {
@@ -134,7 +149,8 @@ func directIdentity(ctx context.Context, root string, opts Options, profile stri
 // RunDirect never hands off to the scheduled queue. A timeout cannot turn
 // the current working tree into an asynchronous request for a different tree.
 func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, error) {
-	if opts.ProfileName == "dev" || opts.ProfileName == "commit" || opts.ProfileName == "push" {
+	baseName := selectionBaseName(opts.ProfileName)
+	if baseName == "dev" || baseName == "commit" || baseName == "push" {
 		defer opts.WaitReporter.end()
 		if opts.Env != nil {
 			env := make([]string, 0, len(opts.Env))

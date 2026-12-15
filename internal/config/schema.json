@@ -1868,6 +1868,23 @@
                   "description": "Named shared resources that must be exclusive across local CI runs",
                   "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" }
                 },
+                "selection_steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object", "additionalProperties": false,
+                    "required": ["name", "run", "target_pattern"],
+                    "properties": {
+                      "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+                      "run": { "type": "string", "minLength": 1 },
+                      "target_pattern": { "type": "string", "minLength": 1 },
+                      "depends_on": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" } },
+                      "workdir": { "type": "string" },
+                      "environment": { "type": "object", "additionalProperties": { "type": "string" } },
+                      "timeout": { "type": "string" },
+                      "host_slot": { "type": "boolean" }
+                    }
+                  }
+                },
                 "steps": {
                   "type": "array",
                   "items": {

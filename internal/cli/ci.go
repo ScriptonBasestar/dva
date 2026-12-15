@@ -24,6 +24,7 @@ var ciProject, ciSubproject string
 var ciFresh bool
 var ciLookup bool
 var ciPlan bool
+var ciStep, ciTarget string
 var ciStaticOnly bool
 var (
 	ciQueue    bool
@@ -55,6 +56,15 @@ var ciCmd = &cobra.Command{
 		"--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.",
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if ciTarget != "" && ciStep == "" {
+			return errors.New("--target requires --step")
+		}
+		if (cmd.Flags().Changed("step") && ciStep == "") || (cmd.Flags().Changed("target") && ciTarget == "") {
+			return errors.New("--step and --target cannot be empty")
+		}
+		if ciStep != "" && (ciQueue || ciLookup || ciStaticOnly || ciFresh || ciProject != "" || ciSubproject != "") {
+			return errors.New("--step cannot be combined with queue, lookup, static-only, fresh, project, or subproject")
+		}
 		autoReuseFile := os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE")
 		if ciPlan || ciStaticOnly {
 			for _, name := range []string{"plan", "static-only", "json"} {
@@ -167,7 +177,16 @@ var ciCmd = &cobra.Command{
 		if len(args) != 0 {
 			name = args[0]
 		}
-		profile, err := c.ResolveCIProfile(name)
+		var profile config.CIProfile
+		if ciStep != "" {
+			profile, err = c.ResolveCIProfileForSelection(name)
+		} else {
+			profile, err = c.ResolveCIProfile(name)
+		}
+		if err != nil {
+			return err
+		}
+		profile, selection, runName, err := selectCIProfile(name, profile, ciStep, ciTarget)
 		if err != nil {
 			return err
 		}
@@ -175,7 +194,7 @@ var ciCmd = &cobra.Command{
 			return fmt.Errorf("ci profile %q requires an asynchronous --queue request with --base", name)
 		}
 		if ciPlan {
-			return printCIPlan(name, profile)
+			return printCIPlan(name, profile, selection)
 		}
 		owned := newOwnedConfigEnvironment(c)
 		if err := envIncompleteError(owned.report); err != nil {
@@ -183,7 +202,16 @@ var ciCmd = &cobra.Command{
 		}
 		// The preview prints the Options Run would receive, so the dry-run test
 		// also covers the flag-to-Options wiring.
-		opts := cirun.Options{ConfigPath: filepath.Base(c.FilePath()), Root: c.FileDir(), ProfileName: name, Subproject: ciSubproject, Profile: profile, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh}
+		opts := cirun.Options{ConfigPath: filepath.Base(c.FilePath()), Root: c.FileDir(), ProfileName: runName, Subproject: ciSubproject, Profile: profile, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh}
+		if selection != nil {
+			filtered := opts.Env[:0]
+			for _, entry := range opts.Env {
+				if !strings.HasPrefix(entry, "DVA_CI_TARGET=") {
+					filtered = append(filtered, entry)
+				}
+			}
+			opts.Env = append(filtered, "DVA_CI_TARGET="+selection.Target)
+		}
 		opts.WorkerEnvironment = map[string]bool{}
 		for _, key := range []string{"CARGO_BUILD_JOBS", "RUST_TEST_THREADS"} {
 			_, opts.WorkerEnvironment[key] = owned.env.Vars[key]
@@ -203,7 +231,8 @@ var ciCmd = &cobra.Command{
 				Subproject       string              `json:"subproject,omitempty"`
 				Workers          []cirun.StepWorkers `json:"workers"`
 				ExternalDeadline *ciDeadlinePreview  `json:"external_deadline,omitempty"`
-			}{profile, opts.Subproject, workers, external})
+				Selection        *ciSelection        `json:"selection,omitempty"`
+			}{profile, opts.Subproject, workers, external, selection})
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer stop()
@@ -214,7 +243,7 @@ var ciCmd = &cobra.Command{
 			}
 			return output.PrintJSON(report)
 		}
-		if autoReuseFile != "" && !opts.Fresh && !ciQueue && ciProject == "" && ciSubproject == "" && os.Getenv("PIPECHAIN_BUILD_ID") == "" {
+		if selection == nil && autoReuseFile != "" && !opts.Fresh && !ciQueue && ciProject == "" && ciSubproject == "" && os.Getenv("PIPECHAIN_BUILD_ID") == "" {
 			reused, err := automaticPipechainReuse(ctx, cmd, autoReuseFile, c.FileDir(), name, profile)
 			if err != nil {
 				return err
@@ -307,6 +336,8 @@ func init() {
 	ciCmd.GroupID = "core"
 	ciCmd.Flags().BoolVar(&ciLookup, "lookup", false, "Inspect current step reuse eligibility without executing checks or writing CI state")
 	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
+	ciCmd.Flags().StringVar(&ciStep, "step", "", "Run a declared selectable step and its prerequisites")
+	ciCmd.Flags().StringVar(&ciTarget, "target", "", "Target accepted by the selected step's target_pattern")
 	ciCmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "Run the registered host static provider independently of project CI commands")
 	ciCmd.Flags().BoolVar(&ciFresh, "fresh", false, "Execute all steps without result reuse; exports DVA_CI_FRESH=1 for project-owned test caches")
 	ciCmd.Flags().BoolVar(&ciQueue, "queue", false, "Queue the run: alone, record an asynchronous request of the committed head and exit; with --wait, wait for the window gate, the root and an identical run instead of failing busy. Requires a profile with admission")

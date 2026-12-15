@@ -43,7 +43,7 @@ func TestDetectConfigSuggestionWarnings_FromMakefileAndPackageJSON(t *testing.T)
 	if !strings.Contains(joined, `Makefile defines "lint"`) {
 		t.Fatalf("expected Makefile suggestion, got: %s", joined)
 	}
-	if !strings.Contains(joined, `package.json defines "dev"`) || !strings.Contains(joined, `package.json defines "test"`) {
+	if !strings.Contains(joined, `package.json defines "dev"`) || strings.Contains(joined, `package.json defines "test"`) {
 		t.Fatalf("expected package.json suggestions, got: %s", joined)
 	}
 	if strings.Contains(joined, "pretest") {
@@ -350,12 +350,12 @@ func TestImportedLeafNameDoesNotSuppressUnroutableTarget(t *testing.T) {
 	}
 
 	joined := strings.Join(detectConfigSuggestionWarnings(c), "\n")
-	for _, target := range []string{"test", "deploy"} {
+	for _, target := range []string{"deploy"} {
 		if !strings.Contains(joined, strconv.Quote(target)) {
 			t.Errorf("imported leaf %q must remain a root suggestion, got: %s", target, joined)
 		}
 	}
-	for _, want := range []string{"frontend", "backend", "as: test", "as: deploy"} {
+	for _, want := range []string{"frontend", "as: deploy"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warning must give an actionable alias hint containing %q, got: %s", want, joined)
 		}

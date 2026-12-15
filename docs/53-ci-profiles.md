@@ -29,6 +29,11 @@ dva ci logs <run-id>
 [실패 재시도](ci-failure-analysis.md), [호스트 정적 검사](ci-static-provider.md)는 각 계약을 따른다.
 `ci`를 interaction 이름으로 쓰던 설정은 그 이름을 바꾼다.
 
+## 선언한 단계 선택
+
+`dev`와 `commit`의 `selection_steps`에 선언한 단계만 선택할 수 있다. 사용법과
+범위는 [선택 단계 실행](ci-selection.md)을 따른다.
+
 ## subproject 범위 실행
 
 `--subproject`는 root 프로필을 실행하며 선언된 child 이름을 `DVA_CI_SUBPROJECT`로 단계에
