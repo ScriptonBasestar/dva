@@ -3,6 +3,7 @@ id: ISSUE-638
 title: "Fix Windows gopls check for queue prune test helpers"
 type: bug
 priority: P2
+ownership: local
 origin-key: "dva:ci:windows-queue-prune-gopls"
 status: todo
 severity: medium
@@ -33,3 +34,7 @@ gopls 검사와 해당 테스트의 적용 범위를 확인한다. 이 발견은
 - Expected: 지원하는 Windows 빌드 범위에서 테스트 파일의 helper 참조가 해석된다.
 - Actual: Windows에서 `stubQueue` 세 곳과 `exitCodeOf` 한 곳이 정의되지 않아
   `gopls check`가 실패한다.
+
+## 소유권 — 이 저장소다
+
+두 테스트 파일과 Windows를 포함한 `gopls` 검사는 DVA 저장소가 소유한다.
