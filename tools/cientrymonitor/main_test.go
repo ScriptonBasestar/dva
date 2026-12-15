@@ -34,6 +34,31 @@ func TestObservationLifecycle(t *testing.T) {
 	}
 }
 
+func TestResolutionRequiresDisposition(t *testing.T) {
+	now := time.Now().UTC()
+	id := "interaction/ci-step"
+	old := finding{Source: "interaction", Name: "ci-step", First: now, Last: now, Count: 2, Status: "resolved-candidate", Issue: "ISSUE-793"}
+	prior := []finding{old}
+	for _, tc := range []struct{ observed, present, closeable bool }{
+		{true, false, true}, {false, false, false}, {true, true, false},
+	} {
+		r := report{At: now, Observed: tc.observed}
+		current := map[string]finding{}
+		if tc.present {
+			current[id] = finding{Source: old.Source, Name: old.Name}
+		}
+		if err := reconcile(&r, prior, current, nil); err != nil || len(r.Findings) != 1 || r.Findings[0].Issue != old.Issue {
+			t.Fatalf("lost history: %+v %v", r, err)
+		}
+		if tc.present && (r.Findings[0].Status != "repeat" || r.Findings[0].Count != 3) {
+			t.Fatal("recurrence counted as new")
+		}
+		if err := closeFinding(&r, prior, id); (err == nil) != tc.closeable || (len(r.Findings) == 0) != tc.closeable {
+			t.Fatalf("unexpected closure: %+v %v", tc, err)
+		}
+	}
+}
+
 func TestLocalLogRedaction(t *testing.T) {
 	input := `{"ts":"2026-12-15T02:00:00Z","reason":"wrapper-unknown","target":"PRIVATE"}
 {"ts":"2026-12-15T01:00:00Z","reason":"ci-entrypoint","message":"PRIVATE"}

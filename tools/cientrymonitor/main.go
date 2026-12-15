@@ -85,9 +85,6 @@ func reconcile(r *report, previous []finding, current map[string]finding, links 
 			(f.Issue != "" && !issueID.MatchString(f.Issue)) || f.Count < 1 || f.First.IsZero() || f.Last.Before(f.First) || f.Last.After(r.At) {
 			return errors.New("invalid previous finding")
 		}
-		if f.Status == "resolved-candidate" {
-			continue
-		}
 		f.Status = "unobserved"
 		if r.Observed {
 			f.Status = "resolved-candidate"
@@ -184,7 +181,24 @@ func observe(ctx context.Context, dir string, r *report) map[string]finding {
 	return current
 }
 
+// Closure requires a previous resolution candidate and a second clean observation.
+func closeFinding(r *report, prior []finding, id string) error {
+	for _, old := range prior {
+		if old.Status != "resolved-candidate" || key(old.Source, old.Name) != id {
+			continue
+		}
+		for i, f := range r.Findings {
+			if f.Status == "resolved-candidate" && key(f.Source, f.Name) == id {
+				r.Findings = append(r.Findings[:i], r.Findings[i+1:]...)
+				return nil
+			}
+		}
+	}
+	return errors.New("closure requires a previously reviewed candidate still absent from a valid observation")
+}
+
 func collect() error {
+	closeID := flag.String("close", "", "owner-confirmed resolution of a previous source/name")
 	dir := flag.String("checkout", "", "clean repository root")
 	prior := flag.String("previous", "", "previous report from this checkout and device")
 	log := flag.String("events", "", "local CE guard JSONL file")
@@ -218,6 +232,11 @@ func collect() error {
 	current := observe(ctx, *dir, &r)
 	if err := reconcile(&r, previous.Findings, current, links); err != nil {
 		return err
+	}
+	if *closeID != "" {
+		if err := closeFinding(&r, previous.Findings, *closeID); err != nil {
+			return err
+		}
 	}
 	if *log != "" {
 		if file, err := os.Open(*log); err == nil {
