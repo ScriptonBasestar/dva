@@ -1,5 +1,12 @@
 # Pipechain 실행 결과 재사용
 
+`dva ci full --plan --json`의 `dispatch.execution_location`은 DVA가 호출된
+호스트에서 실행을 조정한다는 의미다. 각 단계의 실제 실행 환경은 다를 수 있다.
+`queue_owner`는 현재 실행을 감싼 큐의 소유자를 나타낸다. `pipechain_lookup`이
+true면 직접 실행 전에 설정된 기존 결과를 조회한다. 계획 조회는 외부 Pipechain 정책 파일을 읽거나
+서버에 접속하지 않으며 설정의 유효성이나 결과의 존재·통과를 보장하지 않는다.
+원격 작업 제출은 명시적인 `dva ci submit-pipechain`이 담당한다.
+
 `dva ci reuse`는 명시한 Pipechain CLI로 기존 실행을 조회하고 별도로 지정한 영수증 검증기로 서명을 확인한다. 조회와 검증이 모두 성공한 뒤 동일한 실행이 여전히 최신인지 다시 조회한다. 로컬 검사를 실행하거나 원격 작업을 새로 제출하지 않는다.
 
 ```sh

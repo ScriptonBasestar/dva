@@ -84,6 +84,63 @@ ci:
 	}
 }
 
+func TestCIPlanReportsAutomaticLookupEligibility(t *testing.T) {
+	t.Setenv("PIPECHAIN_BUILD_ID", "")
+	t.Setenv("DVA_CI_PIPECHAIN_REUSE_FILE", "/nonexistent/private-policy")
+	oldQueue, oldProject, oldSubproject, oldFresh := ciQueue, ciProject, ciSubproject, ciFresh
+	t.Cleanup(func() { ciQueue, ciProject, ciSubproject, ciFresh = oldQueue, oldProject, oldSubproject, oldFresh })
+	ciQueue, ciProject, ciSubproject, ciFresh = false, "", "", false
+	for _, tc := range []struct {
+		name      string
+		fresh     bool
+		selection *ciSelection
+		buildID   string
+		policy    string
+		want      bool
+	}{
+		{"plain", false, nil, "", "/nonexistent/private-policy", true},
+		{"no policy", false, nil, "", "", false},
+		{"enclosed", false, nil, "private-build", "/nonexistent/private-policy", false},
+		{"fresh profile", true, nil, "", "/nonexistent/private-policy", false},
+		{"selected step", false, &ciSelection{}, "", "/nonexistent/private-policy", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PIPECHAIN_BUILD_ID", tc.buildID)
+			t.Setenv("DVA_CI_PIPECHAIN_REUSE_FILE", tc.policy)
+			var err error
+			data := captureStdout(t, func() { err = printCIPlan("full", config.CIProfile{Fresh: tc.fresh}, tc.selection) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			var plan struct {
+				Dispatch struct {
+					Location string `json:"execution_location"`
+					Lookup   *bool  `json:"pipechain_lookup"`
+				} `json:"dispatch"`
+			}
+			if err := json.Unmarshal([]byte(data), &plan); err != nil {
+				t.Fatal(err)
+			}
+			if plan.Dispatch.Location != "invoking_host" || plan.Dispatch.Lookup == nil || *plan.Dispatch.Lookup != tc.want || strings.Contains(data, tc.policy) && tc.policy != "" || strings.Contains(data, "private-build") {
+				t.Fatalf("unexpected plan %s", data)
+			}
+		})
+	}
+}
+
+func TestPipechainLookupEligibleExcludesNonDirectRequests(t *testing.T) {
+	for _, tc := range []struct {
+		fresh, queued       bool
+		project, subproject string
+	}{
+		{fresh: true}, {queued: true}, {project: "other"}, {subproject: "other"},
+	} {
+		if pipechainLookupEligible(nil, "policy", tc.fresh, tc.queued, tc.project, tc.subproject, "") {
+			t.Fatalf("non-direct request is eligible: %+v", tc)
+		}
+	}
+}
+
 func TestCIPlanDigestRespectsRedactedEnvironment(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -1,10 +1,18 @@
 package cli
 
 import (
+	"os"
+
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/output"
 )
+
+type ciPlanDispatch struct {
+	cirun.DispatchPlan
+	ExecutionLocation string `json:"execution_location"`
+	PipechainLookup   bool   `json:"pipechain_lookup"`
+}
 
 // printCIPlan reports declarations only. The output does not authorize execution.
 func printCIPlan(name string, profile config.CIProfile, selection ...*ciSelection) error {
@@ -38,15 +46,16 @@ func printCIPlan(name string, profile config.CIProfile, selection ...*ciSelectio
 	if len(selection) > 0 {
 		selected = selection[0]
 	}
+	dispatch := ciPlanDispatch{cirun.DirectPlan(name, profile), "invoking_host", pipechainLookupEligible(selected, os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE"), ciFresh || profile.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))}
 	return output.PrintJSON(struct {
-		Schema        string             `json:"schema"`
-		Name          string             `json:"name"`
-		ProfileSHA256 string             `json:"profile_sha256,omitempty"`
-		BudgetKind    ciPlanBudgetKind   `json:"budget_kind"`
-		Profile       config.CIProfile   `json:"profile"`
-		Dispatch      cirun.DispatchPlan `json:"dispatch"`
-		Selection     *ciSelection       `json:"selection,omitempty"`
-	}{"dva-ci-plan/1", name, digest, ciPlanBudgetKind{kind, source}, profile, cirun.DirectPlan(name, profile), selected})
+		Schema        string           `json:"schema"`
+		Name          string           `json:"name"`
+		ProfileSHA256 string           `json:"profile_sha256,omitempty"`
+		BudgetKind    ciPlanBudgetKind `json:"budget_kind"`
+		Profile       config.CIProfile `json:"profile"`
+		Dispatch      ciPlanDispatch   `json:"dispatch"`
+		Selection     *ciSelection     `json:"selection,omitempty"`
+	}{"dva-ci-plan/1", name, digest, ciPlanBudgetKind{kind, source}, profile, dispatch, selected})
 }
 
 // ciPlanBudgetKind shows the budget kind the profile resolves with, so a

@@ -255,7 +255,7 @@ var ciCmd = &cobra.Command{
 				Selection *ciSelection `json:"selection,omitempty"`
 			}{report, selection})
 		}
-		if selection == nil && autoReuseFile != "" && !opts.Fresh && !ciQueue && ciProject == "" && ciSubproject == "" && os.Getenv("PIPECHAIN_BUILD_ID") == "" {
+		if pipechainLookupEligible(selection, autoReuseFile, opts.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID")) {
 			reused, err := automaticPipechainReuse(ctx, cmd, autoReuseFile, c.FileDir(), name, profile)
 			if err != nil {
 				return err
@@ -310,6 +310,12 @@ var ciCmd = &cobra.Command{
 		}
 		return runErr
 	},
+}
+
+// pipechainLookupEligible describes the existing automatic reuse path without
+// loading its policy or contacting the server.
+func pipechainLookupEligible(selection *ciSelection, policy string, fresh, queued bool, project, subproject, buildID string) bool {
+	return selection == nil && policy != "" && !fresh && !queued && project == "" && subproject == "" && buildID == ""
 }
 
 // ciSubprojectDeclared accepts only a subproject the root declares, so the name
