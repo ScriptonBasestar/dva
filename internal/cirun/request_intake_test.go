@@ -53,6 +53,11 @@ func newIntakeFixture(t *testing.T, files map[string]string) intakeFixture {
 	if err := runGit(root, "init", "-q"); err != nil {
 		t.Skipf("git unavailable: %v", err)
 	}
+	// A host-wide ignore for .ce/ must not silently drop the declaration
+	// from the fixture commit. Keep project-local .gitignore rules active.
+	if err := runGit(root, "config", "--local", "core.excludesFile", os.DevNull); err != nil {
+		t.Fatalf("isolate fixture excludes: %v", err)
+	}
 	if files == nil {
 		files = map[string]string{}
 	}

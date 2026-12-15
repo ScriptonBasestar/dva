@@ -5,12 +5,15 @@ type: bug
 priority: P2
 effort: M
 exec-tier: standard
-status: todo
+status: done
 severity: medium
 ownership: local
 discovered-in: "Findings from the TASK-637–640 integration, revert and re-land"
 discovered-at: 2026-12-06
 created: 2026-12-06
+resolution: fixed
+resolved-at: 2026-12-15T14:55:03Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary
@@ -26,7 +29,7 @@ F4 는 처음에 제안으로 적었다가 원인을 확인해 결함으로 고�
 ## 소유권 — 이 저장소
 
 F1–F11 은 이 저장소의 코드·문서·이력·저장소 설정이다. F4 의 고칠 곳은 이 저장소의 ruleset 이며
-[TASK-641](../done/641-develop-ruleset-ci.md) 이 고쳤다. `ce` 에는 올리지 않는다.
+[TASK-641](../../done/641-develop-ruleset-ci.md) 이 고쳤다. `ce` 에는 올리지 않는다.
 
 ## 배경
 
@@ -96,7 +99,7 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - 고칠 곳: forge 의 required status checks 는 직접 push 에도 적용되고 이 저장소의 통합은
   fast-forward 라, ruleset 을 develop 까지 넓히고 bypass 를 닫는 것으로 고친다. TASK-641 이 맡는다.
 - 고침(2026-12-06): `require-ci` 의 대상에 `refs/heads/develop` 을 더하고 bypass 목록을 비웠다. 적용 뒤
-  조회와 확인은 [TASK-641](../done/641-develop-ruleset-ci.md) 의 완료 기록에 있다.
+  조회와 확인은 [TASK-641](../../done/641-develop-ruleset-ci.md) 의 완료 기록에 있다.
 
 ### F5. 입력 지문이 파일 권한 전체를 담아 모드가 다르면 합류하지 못한다 (결함)
 
@@ -218,15 +221,26 @@ TASK-637–640 묶음(`98079092..bb40b661` 의 27 커밋)을 통합하고, 그 2
 - F9 Actual: 예산 시작부터 첫 `Run` 이 돌아오기까지 300ms 를 거의 다 쓰면 다시 기다리기 전에 예산이 끝나
   시험이 실패한다.
 
+## 수정 근거
+
+- F2. `b9c3ca3d`는 0.2.0 이하 원문을 보관했다. 본문은 694행, 58,059바이트이고
+  이동 전후 원문 SHA-256이 일치한다.
+- F5·F6. `e67dfaf9`에서 전체 파일 권한에 의존하는 합류 조건과 재대기 사유를 명시했다.
+  `TestQueueJoinRequiresMatchingInputPermissions`는 같은 커밋의 파일을 0600, 0644, 0600으로 바꿔 합류를 비교한다.
+- F7. `7990d489`의 `TestDrainWatchdogRecordsCanceledRun`은 실제 단계 시작 후 취소와 디스크 영수증을 비교한다.
+  원격 실행 49565774072의 cirun 패키지가 통과했다.
+- F10. `02f1e65b`는 실행권 확보 전 두 실패 경로의 상태 덮어쓰기를 제거하고 확보 뒤 되돌림은 유지했다.
+- F11. `3bc08185`는 일반 파일로 파이프 지연 의존성을 없앴다. 원격 실행 49566840501의 tools/internal/cimetrics 패키지가 통과했다.
+
 ## Completion Criteria
 
 - [x] F1: 완료된 검사의 `exec.ErrWaitDelay` 가 성공을 실패로 바꾸지 않거나, 바꾸는 조건이 문서에 있다 | verify: human — cimetrics 의 WaitDelay 처리와 시험을 확인한다
-- [ ] F2: `CHANGELOG.md` 가 DECISION-001 의 보관 트리거 아래로 내려가거나, 트리거를 바꾼 결정이 있다 | verify: human — `CHANGELOG.md` 크기와 보관 문서를 확인한다
+- [x] F2: `CHANGELOG.md` 가 DECISION-001 의 보관 트리거 아래로 내려가거나, 트리거를 바꾼 결정이 있다 | verify: human — `CHANGELOG.md` 크기와 보관 문서를 확인한다
 - [x] F3: TASK-640 리뷰 NIT 3건을 고쳤다 | verify: human — 재착지 실행의 diff 를 확인한다
 - [x] F4: develop 갱신이 CI 성공을 요구하고 admin 이 직접 push 에서 건너뛰지 못한다(TASK-641 완료) | verify: human — TASK-641 의 완료 기록을 확인한다
-- [ ] F5: 같은 커밋의 입력 지문이 git 이 기록하지 않는 파일 모드(umask·다시 쓴 권한)와 무관하거나, 그 의존이 문서에 있다 | verify: human — 지문 계산과 다른 umask·0600 파일의 합류 시험을 확인한다
-- [ ] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
-- [ ] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
+- [x] F5: 같은 커밋의 입력 지문이 git 이 기록하지 않는 파일 모드(umask·다시 쓴 권한)와 무관하거나, 그 의존이 문서에 있다 | verify: human — 지문 계산과 다른 umask·0600 파일의 합류 시험을 확인한다
+- [x] F6: `Reason` 필드 주석이 `pending` 으로 돌아온 경로마다의 값과 맞거나, 두 되돌림 경로의 `Reason` 을 고정하는 시험이 있다 | verify: human — `request_store.go` 의 주석과 되돌림 시험을 확인한다
+- [x] F7: 감시에 잘린 실제 `Run` 의 영수증이 `canceled` 임을 보는 시험이 있다 | verify: human — drain 감시 시험과 그 실행 기록을 확인한다
 - [x] F9: `TestRunQueuedBudgetAfterBusyReturnsNoOtherRun` 의 다시 기다림 판정이 예산 시작부터 첫 `Run` 이 돌아오기까지의 소요 시간에 기대지 않는다 | verify: human — 시험의 시계·예산 구성을 확인한다
-- [ ] F10: claim 전의 두 되돌림(`e81e171f` 기준, 승인 거절 `drain_candidate.go:260`, claim 실패 `:263-267`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다. claim 뒤의 되돌림(`:275`, `:362-367`)은 그대로 `running` 요청을 `pending` 으로 되돌린다(단순히 `pending` 일 때만 쓰게 하면 이것이 깨진다) | verify: human — 두 claim 전 경로, claim 뒤 되돌림과 그 시험을 확인한다
-- [ ] F11: `TestMetricsRunWithoutJSONMarksTestCoveragePartial` 이 파이프 복사의 지연과 무관하게 판정하거나, 그 노출이 문서에 있다 | verify: human — 시험의 단정과 cimetrics 의 파이프 처리를 확인한다
+- [x] F10: claim 전의 두 되돌림(`e81e171f` 기준, 승인 거절 `drain_candidate.go:260`, claim 실패 `:263-267`)이 `pending` 이 아닌 요청을 덮어쓰지 않거나, 도달할 수 없다는 근거가 문서에 있다. claim 뒤의 되돌림(`:275`, `:362-367`)은 그대로 `running` 요청을 `pending` 으로 되돌린다(단순히 `pending` 일 때만 쓰게 하면 이것이 깨진다) | verify: human — 두 claim 전 경로, claim 뒤 되돌림과 그 시험을 확인한다
+- [x] F11: `TestMetricsRunWithoutJSONMarksTestCoveragePartial` 이 파이프 복사의 지연과 무관하게 판정하거나, 그 노출이 문서에 있다 | verify: human — 시험의 단정과 cimetrics 의 파이프 처리를 확인한다
