@@ -195,18 +195,19 @@ func runQueueSummary(cmd *cobra.Command) error {
 }
 
 type queueExplainDocument struct {
-	SupersededBy       string                `json:"superseded_by,omitempty"`
-	RequestID          string                `json:"request_id"`
-	State              string                `json:"state"`
-	Reason             string                `json:"reason,omitempty"`
-	Profile            string                `json:"profile"`
-	RequestedAt        time.Time             `json:"requested_at"`
-	Attempts           int                   `json:"attempts"`
-	Estimated          cirun.RequestEstimate `json:"estimated"`
-	LastDrain          *cirun.DrainAttempt   `json:"last_drain,omitempty"`
-	CurrentEligibility string                `json:"current_eligibility"`
-	CurrentWindow      *queueExplainWindow   `json:"current_window,omitempty"`
-	ExitCode           int                   `json:"exit_code"`
+	SupersededBy               string                `json:"superseded_by,omitempty"`
+	RequestID                  string                `json:"request_id"`
+	State                      string                `json:"state"`
+	Reason                     string                `json:"reason,omitempty"`
+	Profile                    string                `json:"profile"`
+	RequestedAt                time.Time             `json:"requested_at"`
+	Attempts                   int                   `json:"attempts"`
+	Estimated                  cirun.RequestEstimate `json:"estimated"`
+	LastDrain                  *cirun.DrainAttempt   `json:"last_drain,omitempty"`
+	CurrentEligibility         string                `json:"current_eligibility"`
+	CurrentWindow              *queueExplainWindow   `json:"current_window,omitempty"`
+	ReplacementRetentionReason string                `json:"replacement_retention_reason,omitempty"`
+	ExitCode                   int                   `json:"exit_code"`
 }
 
 // This is only a point-in-time schedule observation based on a recorded
@@ -268,6 +269,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	}
 	doc := queueExplainDocument{RequestID: r.ID, State: r.State, Reason: r.Reason, Profile: r.Profile, RequestedAt: r.RequestedAt, Attempts: r.Attempts, Estimated: r.EffectiveEstimate(), CurrentEligibility: "not evaluated"}
 	doc.CurrentWindow = explainCurrentWindow(r)
+	doc.ReplacementRetentionReason = r.ReplacementRetentionReason()
 	doc.SupersededBy = r.ReplacementID()
 	if len(r.DrainAttempts) > 0 {
 		last := r.DrainAttempts[len(r.DrainAttempts)-1]
@@ -278,6 +280,9 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	text := fmt.Sprintf("request %s: %s profile %s attempts %d estimated class %s", r.ID, r.State, r.Profile, r.Attempts, doc.Estimated.Class)
 	if doc.SupersededBy != "" {
 		text += "\nreplaced by " + doc.SupersededBy
+	}
+	if doc.ReplacementRetentionReason != "" {
+		text += "\nreplacement retention: " + doc.ReplacementRetentionReason
 	}
 	if doc.LastDrain == nil {
 		text += "\nlast drain decision unobserved"

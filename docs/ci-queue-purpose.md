@@ -6,6 +6,12 @@
 접수와 목록·상세 JSON의 `queue_purpose`, `queue_series`는 최초 접수 값을 나타낸다.
 실행 키는 바뀌지 않는다. 같은 키로 합류한 요청은 원래 목적과 무관하게 자동 정리하지 않는다.
 
+`queue explain`은 대기 중인 요청의 `replacement_retention_reason`에 목적,
+합류 이력, 대체 설정, 소유자 또는 실행·보류 이력 중 확인된 사유를 표시한다.
+`requires_pair_verification`은 요청 자체에서 막는 사유를 찾지 못했다는 뜻이다.
+새 요청과의 범위·기준·조상 관계 및 잠금 안 재검사는 별도로 필요하며 대체를
+승인하거나 예약을 취소하지 않는다.
+
 [일반적인 고정 커밋 보존 규칙](ci-queue-observations.md)에는 명시적으로 대체를 요청한 경우만 예외가 있다.
 저장소가 `purpose: feedback`과 `queue_supersede_pending: true`를 함께 선언하고
 호출자가 `--queue --head <전체 SHA> --queue-purpose optional --queue-series <이름>`을

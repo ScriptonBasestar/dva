@@ -3,10 +3,49 @@
 package cirun
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestReplacementRetentionReason(t *testing.T) {
+	joins := uint64(0)
+	joined := uint64(1)
+	base := QueueRequestRecord{State: RequestPending, UID: os.Getuid(),
+		RequestedAt: time.Now(), LiveJoins: &joins,
+		QueueIntent: QueueIntent{QueuePurpose: "optional", QueueSeries: "series"}}
+	cases := []struct {
+		name, want string
+		change     func(*QueueRequestRecord)
+	}{
+		{"pair still required", "requires_pair_verification", func(*QueueRequestRecord) {}},
+		{"required", "protected_purpose", func(r *QueueRequestRecord) { r.QueuePurpose = "required" }},
+		{"unknown joins", "join_history_unknown", func(r *QueueRequestRecord) { r.LiveJoins = nil }},
+		{"joined", "joined_request", func(r *QueueRequestRecord) { r.LiveJoins = &joined }},
+		{"not enabled", "replacement_not_enabled", func(r *QueueRequestRecord) { r.QueueSeries = "" }},
+		{"different owner", "different_owner", func(r *QueueRequestRecord) { r.UID = os.Getuid() + 1 }},
+		{"attempted", "execution_or_hold_history", func(r *QueueRequestRecord) { r.Attempts = 1 }},
+		{"other hold", "execution_or_hold_history", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{Reason: "load"}} }},
+		{"series focus", "requires_pair_verification", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{Reason: focusHoldReason}} }},
+		{"branch focus", "execution_or_hold_history", func(r *QueueRequestRecord) {
+			r.QueueSeries = ""
+			r.SupersedeBranch = "topic"
+			r.DrainAttempts = []DrainAttempt{{Reason: focusHoldReason}}
+		}},
+		{"terminal", "", func(r *QueueRequestRecord) { r.State = RequestCancelled }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := base
+			tc.change(&r)
+			if got := r.ReplacementRetentionReason(); got != tc.want {
+				t.Fatalf("reason = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestQueuePurpose(t *testing.T) {
 	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: feedback\n      queue_supersede_pending: true\n      queue_expire_after: 1h\n", 1)

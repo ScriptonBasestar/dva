@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -91,8 +92,14 @@ func TestQueueSummaryAndExplainReadOnly(t *testing.T) {
 	output.ResetStdoutDocument()
 	data = captureStdout(t, func() { err = runQueueExplain(cmd, testRequestID) })
 	doc := decodeDocument(t, data)
-	if err != nil || doc["current_eligibility"] != "not evaluated" || doc["last_drain"].(map[string]any)["reason"] != "held" || strings.Contains(data, "/private") {
+	if err != nil || doc["current_eligibility"] != "not evaluated" || doc["replacement_retention_reason"] != "join_history_unknown" || doc["last_drain"].(map[string]any)["reason"] != "held" || strings.Contains(data, "/private") {
 		t.Fatalf("explain %s: %v", data, err)
+	}
+	jsonOutput = false
+	var human bytes.Buffer
+	cmd.SetOut(&human)
+	if err = runQueueExplain(cmd, testRequestID); err != nil || !strings.Contains(human.String(), "replacement retention: join_history_unknown") {
+		t.Fatalf("human explain %s: %v", human.String(), err)
 	}
 }
 

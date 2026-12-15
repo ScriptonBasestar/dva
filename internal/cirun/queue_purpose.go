@@ -2,6 +2,7 @@ package cirun
 
 import (
 	"errors"
+	"os"
 	"regexp"
 )
 
@@ -41,6 +42,33 @@ func (r QueueRequestRecord) replacementEnabled() bool {
 		return r.QueuePurpose == "optional" && seriesName.MatchString(r.QueueSeries) && r.SupersedeBranch == ""
 	}
 	return !r.protected() && r.SupersedeBranch != ""
+}
+
+// ReplacementRetentionReason reports request-local facts only. A matching
+// replacement and the locked recheck remain necessary.
+func (r QueueRequestRecord) ReplacementRetentionReason() string {
+	if r.State != RequestPending {
+		return ""
+	}
+	if r.protected() {
+		return "protected_purpose"
+	}
+	if r.LiveJoins == nil {
+		return "join_history_unknown"
+	}
+	if *r.LiveJoins != 0 {
+		return "joined_request"
+	}
+	if !r.replacementEnabled() {
+		return "replacement_not_enabled"
+	}
+	if r.UID != os.Getuid() {
+		return "different_owner"
+	}
+	if !r.unjoinedBeforeClaim() || (r.QueueSeries == "" && len(r.DrainAttempts) != 0) {
+		return "execution_or_hold_history"
+	}
+	return "requires_pair_verification"
 }
 
 func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
