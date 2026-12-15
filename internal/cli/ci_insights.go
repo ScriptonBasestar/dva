@@ -85,6 +85,16 @@ func printHistorySummary(w io.Writer, s cirun.HistorySummary) error {
 func printTimingStats(w io.Writer, s cirun.TimingStats) error {
 	t := newReceiptTable(w)
 	t.printf("%d selected · %s · excluded %v · read exclusions %v\n", s.Selected, receiptCounts(s.Status), receiptCounts(s.Excluded), receiptCounts(s.ReadExclusions))
+	t.printf("Admission across selected runs · missing %d · IDs and policies shortened (full values in --json)\n", s.MissingAdmission)
+	if len(s.Admission) > 0 {
+		t.println("CLASS\tPRIORITY\tPOLICY\tOUTCOME\tRUNS\tDEVICE N\tMAX DEVICE\tRUN\tRESOURCE N\tMAX RESOURCE\tRUN")
+		for _, a := range s.Admission {
+			t.printf("%s\t%s\t%.12s\t%s\t%d\t%d\t%s\t%.12s\t%d\t%s\t%.12s\n",
+				receiptText(a.Class), receiptText(a.Priority), receiptText(a.Policy), receiptText(a.Outcome), a.Attempts,
+				a.Device.Count, timingText(a.Device.Max), receiptText(a.Device.RunID),
+				a.Resource.Count, timingText(a.Resource.Max), receiptText(a.Resource.RunID))
+		}
+	}
 	t.println("Observed timings only · minimum samples P50=3 P95=20")
 	for _, g := range s.Groups {
 		t.printf("Group %.12s · latest %.12s · cache %s\n", g.Key, g.LatestRunID, receiptText(g.Cache))

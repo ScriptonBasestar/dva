@@ -142,3 +142,29 @@ func TestRecentMedianAndAdmissionSampleCounts(t *testing.T) {
 		t.Fatalf("%+v", g)
 	}
 }
+
+func TestAdmissionOutcomesIncludeTimeoutsWithoutPollutingSuccessfulTimings(t *testing.T) {
+	makeReport := func(id, wait, device string) Report {
+		return Report{ID: id, Status: "timed_out", Admission: &AdmissionObservation{
+			Class: "heavy", Priority: "interactive", PolicyFingerprint: "p", Outcome: "wait_timeout",
+			WaitDuration: &wait, DeviceWaitDuration: &device,
+		}}
+	}
+	a, b, c := makeReport("a", "5m", "1ms"), makeReport("b", "2m", "3ms"), makeReport("c", "bad", "-1s")
+	other := makeReport("d", "0s", "0s")
+	other.Admission.PolicyFingerprint = "q"
+	ok := insightRun()
+	ok.Admission = &AdmissionObservation{Class: "heavy", Priority: "interactive", PolicyFingerprint: "p", Outcome: "acquired"}
+	got := DescribeTimings(HistorySelection{Runs: []Report{a, b, c, other, ok, {}}})
+	if got.MissingAdmission != 1 || len(got.Admission) != 3 || len(got.Groups) != 1 || got.Groups[0].Total.Count != 1 {
+		t.Fatalf("%+v", got)
+	}
+	row := got.Admission[0]
+	if row.Attempts != 3 || row.Resource.Count != 2 || row.Device.Count != 2 ||
+		row.Resource.RunID != "a" || *row.Resource.Max != "5m0s" || row.Device.RunID != "b" || *row.Device.Max != "3ms" {
+		t.Fatalf("%+v", row)
+	}
+	if got.Admission[1].Resource.Count != 1 || *got.Admission[1].Resource.Max != "0s" || got.Admission[2].Resource.Max != nil {
+		t.Fatalf("%+v", got.Admission)
+	}
+}

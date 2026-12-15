@@ -114,13 +114,48 @@ type TimingGroup struct {
 	Steps       map[string]TimingDistribution `json:"steps"`
 }
 
+// AdmissionSummary covers all selected receipts, independently of success-only timings.
+type AdmissionSummary struct {
+	Class    string   `json:"class"`
+	Priority string   `json:"priority"`
+	Policy   string   `json:"policy_fingerprint"`
+	Outcome  string   `json:"outcome"`
+	Attempts int      `json:"attempts"`
+	Device   WaitPeak `json:"device_wait"`
+	Resource WaitPeak `json:"resource_wait"`
+}
+
+type WaitPeak struct {
+	Count int     `json:"count"`
+	Max   *string `json:"max"`
+	RunID string  `json:"run_id,omitempty"`
+	peak  time.Duration
+}
+
+func (p *WaitPeak) observe(id string, raw *string) {
+	if raw == nil {
+		return
+	}
+	d, err := time.ParseDuration(*raw)
+	if err != nil || d < 0 {
+		return
+	}
+	p.Count++
+	if p.Max == nil || d > p.peak {
+		value := d.String()
+		p.Max, p.RunID, p.peak = &value, id, d
+	}
+}
+
 type TimingStats struct {
-	Schema         string         `json:"schema"`
-	Selected       int            `json:"selected"`
-	Status         map[string]int `json:"status_counts"`
-	Excluded       map[string]int `json:"excluded_by_reason"`
-	ReadExclusions map[string]int `json:"read_exclusions"`
-	Groups         []TimingGroup  `json:"observed_groups"`
+	Admission        []AdmissionSummary `json:"admission_outcomes"`
+	MissingAdmission int                `json:"missing_admission"`
+	Schema           string             `json:"schema"`
+	Selected         int                `json:"selected"`
+	Status           map[string]int     `json:"status_counts"`
+	Excluded         map[string]int     `json:"excluded_by_reason"`
+	ReadExclusions   map[string]int     `json:"read_exclusions"`
+	Groups           []TimingGroup      `json:"observed_groups"`
 }
 
 // Descriptive samples share the recorded profile, executor, host and step dispositions.
@@ -165,7 +200,26 @@ func DescribeTimings(s HistorySelection) TimingStats {
 	out := TimingStats{Schema: "dva-ci-stats/1", Selected: len(s.Runs), Status: map[string]int{}, Excluded: map[string]int{}, ReadExclusions: s.Excluded, Groups: []TimingGroup{}}
 	groups := map[string][]Report{}
 	var keys []string
+	out.Admission = []AdmissionSummary{}
+	byAdmission := map[[4]string]int{}
 	for _, r := range s.Runs {
+		if a := r.Admission; a != nil {
+			key := [4]string{a.Class, a.Priority, a.PolicyFingerprint, a.Outcome}
+			i, found := byAdmission[key]
+			if !found {
+				i = len(out.Admission)
+				byAdmission[key] = i
+				out.Admission = append(out.Admission, AdmissionSummary{
+					Class: a.Class, Priority: a.Priority, Policy: a.PolicyFingerprint, Outcome: a.Outcome,
+				})
+			}
+			row := &out.Admission[i]
+			row.Attempts++
+			row.Device.observe(r.ID, a.DeviceWaitDuration)
+			row.Resource.observe(r.ID, a.WaitDuration)
+		} else {
+			out.MissingAdmission++
+		}
 		out.Status[r.Status]++
 		k, reason := timingKey(r)
 		if reason != "" {
