@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,17 +81,48 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 		CI struct {
 			Profiles map[string]struct {
 				Timeout time.Duration
+				Fresh   bool
 				Steps   []struct {
 					Timeout time.Duration
 					Name    string
 					Run     string
 					Depends []string `yaml:"depends_on"`
+					Reuse   *struct {
+						Inputs, Tools, Environment []string
+						Unless                     []string      `yaml:"unless_environment"`
+						MaxAge                     time.Duration `yaml:"max_age"`
+						Scope                      string
+					}
 				}
 			}
 		}
 	}
 	if err := yaml.Unmarshal(b, &d); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"dev", "core", "full", "audit"} {
+		profile := d.CI.Profiles[name]
+		var found bool
+		for _, step := range profile.Steps {
+			if step.Name != "archcheck" {
+				continue
+			}
+			found = true
+			r := step.Reuse
+			if r == nil || r.Scope != "" || r.MaxAge != 12*time.Hour ||
+				!slices.Contains(r.Tools, "go") || !slices.Contains(r.Environment, "GOFLAGS") ||
+				!slices.Contains(r.Unless, "GOWORK") {
+				t.Fatalf("%s: invalid archcheck reuse contract: %+v", name, r)
+			}
+			for _, input := range []string{"cmd", "internal", "tools", "skills", "go.mod", "go.sum", "vendor", "*.go"} {
+				if !slices.Contains(r.Inputs, input) {
+					t.Errorf("%s: archcheck missing %s", name, input)
+				}
+			}
+		}
+		if !found || (name == "audit" && !profile.Fresh) {
+			t.Errorf("%s: missing archcheck or lost audit freshness", name)
+		}
 	}
 	// Count even parallel steps serially. A slow analyzer must not consume the
 	// race suite's time on a saturated host where nothing overlaps.
