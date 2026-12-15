@@ -623,14 +623,53 @@ func TestCLIPartitionComplementsAndWorkerLimit(t *testing.T) {
 	args := []string{"go", "test", "-json", "-timeout", "75s", "-count=1"}
 	packages := []string{cliPackage, "example/other", cirunPackage}
 	commands := testPartitions(args, packages)
-	if len(commands) != 6 || !slices.Equal(commands[5], append(slices.Clone(args), "-p=1", "example/other")) {
+	if len(commands) != 7 || !slices.Equal(commands[6], append(slices.Clone(args), "-p=1", "example/other")) {
 		t.Fatalf("partitions: %v", commands)
+	}
+	for i, selector := range [][2]string{{"-run", "^Test[A-L]"}, {"-skip", "^Test[A-Q]"}, {"-run", "^Test[M-Q]"}} {
+		if !slices.Equal(commands[i+3], append(slices.Clone(args), "-p=1", selector[0], selector[1], cliPackage)) {
+			t.Fatalf("combined CLI partition %d: %v", i, commands[i+3])
+		}
+	}
+	names := []string{"TestFuture", "Test_underscore", "TestA", "TestL", "TestM", "TestQ", "TestR", "TestZ", "ExampleFuture", "FuzzFuture"}
+	entries, err := filepath.Glob("../../internal/cli/*_test.go")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("CLI test files: %v", err)
+	}
+	for _, path := range entries {
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if ok && fn.Recv == nil && fn.Name.Name != "TestMain" &&
+				(strings.HasPrefix(fn.Name.Name, "Test") || strings.HasPrefix(fn.Name.Name, "Example") || strings.HasPrefix(fn.Name.Name, "Fuzz")) {
+				names = append(names, fn.Name.Name)
+			}
+		}
+	}
+	for _, name := range names {
+		matches := 0
+		for _, command := range commands[3:6] {
+			flag := "-run"
+			if slices.Contains(command, "-skip") {
+				flag = "-skip"
+			}
+			index := slices.Index(command, flag)
+			matched := regexp.MustCompile(command[index+1]).MatchString(name)
+			if matched == (flag == "-run") {
+				matches++
+			}
+		}
+		if matches != 1 {
+			t.Errorf("%s occurs in %d CLI partitions", name, matches)
+		}
 	}
 	for _, tc := range []struct {
 		pair    [][]string
 		pattern string
 	}{
-		{commands[3:5], "^Test[A-L]"},
 		{testPartitions(args, []string{cliPackage}), "^Test[A-J]"},
 		{testPartitions(args, []string{"example/other", cliPackage})[:2], "^Test[A-J]"},
 	} {
@@ -666,7 +705,7 @@ func TestCLIPartitionComplementsAndWorkerLimit(t *testing.T) {
 		mu.Unlock()
 		return nil, ctx.Err()
 	}
-	if err := runTestPartitions(ctx, run, io.Discard, args, packages); err != nil || calls != 6 || peak != 4 {
+	if err := runTestPartitions(ctx, run, io.Discard, args, packages); err != nil || calls != 7 || peak != 4 {
 		t.Fatalf("calls=%d peak=%d err=%v", calls, peak, err)
 	}
 }

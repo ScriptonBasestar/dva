@@ -173,15 +173,16 @@ func testPartitions(args, packages []string) [][]string {
 		add("-skip", "^Test["+cirunFirstLetters+cirunSecondLetters+"]", cirunPackage)
 	}
 	if slices.Contains(packages, cliPackage) {
-		// K and L account for 5–7s in recent paired CLI measurements.
-		// When cirun takes three workers the second CLI job starts later,
-		// so keep that job shorter. Otherwise balance the simultaneous pair.
-		first := "^Test[A-J]"
 		if slices.Contains(packages, cirunPackage) {
-			first = "^Test[A-L]"
+			// Three cirun jobs occupy workers at startup. Split the delayed
+			// CLI remainder so two freed workers can execute it concurrently.
+			add("-run", "^Test[A-L]", cliPackage)
+			add("-skip", "^Test[A-Q]", cliPackage)
+			add("-run", "^Test[M-Q]", cliPackage)
+		} else {
+			add("-run", "^Test[A-J]", cliPackage)
+			add("-skip", "^Test[A-J]", cliPackage)
 		}
-		add("-run", first, cliPackage)
-		add("-skip", first, cliPackage)
 	}
 	var other []string
 	for _, pkg := range packages {
