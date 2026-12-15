@@ -10,6 +10,9 @@ severity: medium
 discovered-in: "admission-stats f877a66e"
 discovered-at: 2026-12-15
 created: 2026-12-15
+resolution: fixed
+resolved-at: 2026-12-15T13:08:35Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary

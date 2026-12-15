@@ -165,6 +165,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				return report, fmt.Errorf("acquire waiting receipt lock: %w", rootErr)
 			}
 			admissionAttempt = &Report{Provenance: provenance, Request: opts.Request, ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting", WaitingLock: true}}
+			// Waiting may be the only receipt. Resolve clone identity before the
+			// first write, without creating step event directories before admission.
+			if repositoryID, err := RepositoryLocalID(parent, root); err == nil {
+				admissionAttempt.Observability = newObservability("")
+				admissionAttempt.Observability.RepositoryLocalID = repositoryID
+			}
 			report = *admissionAttempt
 			if rootErr = writeReport(admissionState, report); rootErr != nil {
 				return report, fmt.Errorf("record waiting admission: %w", rootErr)
@@ -342,6 +348,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		startedAt, observation = admissionAttempt.StartedAt, admissionAttempt.Admission
 	}
 	report = Report{Provenance: provenance, ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, Admission: observation, Request: opts.Request}
+	if admissionAttempt != nil {
+		report.Observability = admissionAttempt.Observability
+	}
 	report.ExternalDeadline = externalDeadlineReport(ctx, nil)
 	if err := os.MkdirAll(filepath.Dir(report.LogPath), 0o700); err != nil {
 		return report, err
@@ -406,7 +415,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		fresh, report.Fresh = true, true
 	}
 	report.Observability = prepareObservability(state, id, opts.ProfileName, opts.Profile)
-	if repositoryID, err := RepositoryLocalID(ctx, root); err == nil {
+	if admissionAttempt != nil && admissionAttempt.Observability != nil {
+		report.Observability.RepositoryLocalID = admissionAttempt.Observability.RepositoryLocalID
+	} else if repositoryID, err := RepositoryLocalID(ctx, root); err == nil {
 		report.Observability.RepositoryLocalID = repositoryID
 	}
 	stopMonitor := func() {}
