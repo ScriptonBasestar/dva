@@ -148,14 +148,15 @@ func (p *WaitPeak) observe(id string, raw *string) {
 }
 
 type TimingStats struct {
-	Admission        []AdmissionSummary `json:"admission_outcomes"`
-	MissingAdmission int                `json:"missing_admission"`
-	Schema           string             `json:"schema"`
-	Selected         int                `json:"selected"`
-	Status           map[string]int     `json:"status_counts"`
-	Excluded         map[string]int     `json:"excluded_by_reason"`
-	ReadExclusions   map[string]int     `json:"read_exclusions"`
-	Groups           []TimingGroup      `json:"observed_groups"`
+	ProfileUnassigned int                `json:"profile_unassigned_repository_id"`
+	Admission         []AdmissionSummary `json:"admission_outcomes"`
+	MissingAdmission  int                `json:"missing_admission"`
+	Schema            string             `json:"schema"`
+	Selected          int                `json:"selected"`
+	Status            map[string]int     `json:"status_counts"`
+	Excluded          map[string]int     `json:"excluded_by_reason"`
+	ReadExclusions    map[string]int     `json:"read_exclusions"`
+	Groups            []TimingGroup      `json:"observed_groups"`
 }
 
 // Descriptive samples share the recorded profile, executor, host and step dispositions.
@@ -200,6 +201,7 @@ func DescribeTimings(s HistorySelection) TimingStats {
 	out := TimingStats{Schema: "dva-ci-stats/1", Selected: len(s.Runs), Status: map[string]int{}, Excluded: map[string]int{}, ReadExclusions: s.Excluded, Groups: []TimingGroup{}}
 	groups := map[string][]Report{}
 	var keys []string
+	out.ProfileUnassigned = s.Unassigned()
 	out.Admission = []AdmissionSummary{}
 	byAdmission := map[[4]string]int{}
 	for _, r := range s.Runs {

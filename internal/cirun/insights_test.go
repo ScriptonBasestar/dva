@@ -168,3 +168,21 @@ func TestAdmissionOutcomesIncludeTimeoutsWithoutPollutingSuccessfulTimings(t *te
 		t.Fatalf("%+v", got.Admission)
 	}
 }
+
+func TestStatsReportUnassignedOutsideRepositorySelection(t *testing.T) {
+	s := HistorySelection{selector: summarySelector{repositoryID: "repo", profile: "commit"}}
+	for _, r := range []Report{
+		{Profile: "commit", Status: "timed_out"},
+		{Profile: "full", Status: "timed_out"},
+		{Profile: "commit", Observability: &Observability{RepositoryLocalID: "other"}},
+		{Profile: "commit", Observability: &Observability{RepositoryLocalID: "repo"}},
+	} {
+		if s.selector.matches(&r) {
+			s.Runs = append(s.Runs, r)
+		}
+	}
+	stats := DescribeTimings(s)
+	if stats.ProfileUnassigned != 1 || stats.Selected != 1 || stats.MissingAdmission != 1 || len(stats.Admission) != 0 {
+		t.Fatalf("%+v", stats)
+	}
+}

@@ -26,7 +26,7 @@ func ciQueryCommand(stats bool, readStatus func(string) ([]cirun.Report, error))
 	if stats {
 		cmd.Use = "stats"
 		cmd.Short = "Describe observed CI durations by recorded configuration"
-		cmd.Long = "Group successful local runs by host, executor, profile digest and step reuse. P50 requires 3 observations, P95 requires 20. Unknown tool caches preclude conclusions about regressions."
+		cmd.Long = "Show admission outcomes including timeouts across selected receipts. Repository selection excludes receipts without a repository ID. Use --root for an exact recorded path. Group successful local runs by host, executor, profile digest and step reuse. P50 requires 3 observations, P95 requires 20. Unknown tool caches preclude conclusions about regressions."
 	} else {
 		cmd.Flags().BoolVar(&summary, "summary", false, "Show a bounded descriptive history summary")
 	}

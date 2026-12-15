@@ -85,6 +85,9 @@ func printHistorySummary(w io.Writer, s cirun.HistorySummary) error {
 func printTimingStats(w io.Writer, s cirun.TimingStats) error {
 	t := newReceiptTable(w)
 	t.printf("%d selected · %s · excluded %v · read exclusions %v\n", s.Selected, receiptCounts(s.Status), receiptCounts(s.Excluded), receiptCounts(s.ReadExclusions))
+	if s.ProfileUnassigned > 0 {
+		t.printf("%d matching profile receipts on this machine lack a repository ID (outside selection). Use --root with the recorded path.\n", s.ProfileUnassigned)
+	}
 	t.printf("Admission across selected runs · missing %d · IDs and policies shortened (full values in --json)\n", s.MissingAdmission)
 	if len(s.Admission) > 0 {
 		t.println("CLASS\tPRIORITY\tPOLICY\tOUTCOME\tRUNS\tDEVICE N\tMAX DEVICE\tRUN\tRESOURCE N\tMAX RESOURCE\tRUN")
