@@ -16,7 +16,8 @@ When mapping commit, push, PR/MR, scheduled or release-check events, read the
 [event contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-lifecycle.md)
 and its linked adoption status first. Map events to existing declared profiles;
 event names are not built-in profiles or automatic hooks. A bare `dva ci` shows help. Name the profile explicitly in scripts and hooks.
-Use `dva ci history --summary` for local full-profile statistics. Keep current required
+Use `dva ci history --summary` for recorded timings and `dva ci stats` for descriptive distributions.
+Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. Pass `--json` for automation. Keep current required
 gates until the project's acceptance contract adopts a split.
 
 ## Discover and execute

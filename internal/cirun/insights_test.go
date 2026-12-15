@@ -1,0 +1,118 @@
+package cirun
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func insightRun() Report {
+	start := time.Unix(100, 0)
+	r := Report{ID: strings.Repeat("a", 32), Root: "/repo", Profile: "full", Status: "succeeded", StartedAt: start, FinishedAt: start.Add(9 * time.Second), Duration: 9 * time.Second,
+		Provenance:    &ReceiptProvenance{ProfileSHA256: strings.Repeat("a", 64)},
+		Observability: &Observability{OS: "linux", Arch: "arm64", Host: "host", ExecutorRevision: "abc", CacheCondition: "unknown", Dependencies: map[string][]string{"compile": {}, "lint": {}, "test": {"lint", "compile"}}}}
+	for i, n := range []string{"test", "lint", "compile"} {
+		d := time.Duration(i+1) * time.Second
+		r.Steps = append(r.Steps, StepReport{Name: n, Status: "succeeded", StartedAt: start, FinishedAt: start.Add(d), Duration: d})
+	}
+	return r
+}
+
+func TestDependencyPathDoesNotSumParallelSiblings(t *testing.T) {
+	r := insightRun()
+	p := DependencyPath(r)
+	if p == nil || p.Duration != "4s" || strings.Join(p.Steps, "/") != "compile/test" {
+		t.Fatalf("path=%+v", p)
+	}
+	for _, d := range [][]string{{"test"}, {"absent"}} {
+		r.Observability.Dependencies["compile"] = d
+		if DependencyPath(r) != nil {
+			t.Fatal("incomplete DAG accepted")
+		}
+	}
+	r.Observability = nil
+	if DependencyPath(r) != nil {
+		t.Fatal("legacy DAG inferred")
+	}
+}
+
+func TestTimingDistributionsSplitConfigurationsAndExcludeFailures(t *testing.T) {
+	s := HistorySelection{}
+	for i := 1; i <= 20; i++ {
+		r := insightRun()
+		r.Duration = time.Duration(i) * time.Second
+		r.FinishedAt = r.StartedAt.Add(r.Duration)
+		s.Runs = append(s.Runs, r)
+	}
+	other := insightRun()
+	other.Provenance.ProfileSHA256 = strings.Repeat("b", 64)
+	failed := insightRun()
+	failed.Status = "failed"
+	reused := insightRun()
+	reused.Steps[0].Reuse = &ReuseReport{Disposition: "reused"}
+	s.Runs = append(s.Runs, other, failed, reused, Report{})
+	got := DescribeTimings(s)
+	if len(got.Groups) != 3 || got.Excluded["missing_identity"] != 1 || got.Excluded["incomplete_run"] != 1 || got.Groups[1].Total.P50 != nil {
+		t.Fatalf("%+v", got)
+	}
+	d := got.Groups[0].Total
+	if d.Count != 20 || d.P50 == nil || *d.P50 != "10s" || d.P95 == nil || *d.P95 != "19s" {
+		t.Fatalf("%+v", d)
+	}
+}
+
+func TestHistoryQueryBoundsAndUniquePrefixes(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("private receipt reader")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		r := insightRun()
+		r.ID = fmt.Sprintf("abcdef12%024x", i)
+		r.StartedAt = time.Unix(100+int64(i), 0)
+		if i == 2 {
+			r.Status = "failed"
+		}
+		if err := writeReport(dir, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := HistoryQuery{Root: "/repo", Profile: "full", Since: time.Unix(101, 0), Status: "succeeded", Limit: 1}
+	got, err := q.Read(t.Context(), dir)
+	if err != nil || len(got.Runs) != 1 || got.Runs[0].StartedAt.Unix() != 101 || got.Summary(time.Now()).SelectionCount != 1 {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	for _, id := range []string{"abcdef12", "../bad", "eeeeeeee"} {
+		if _, err := ReadRun(t.Context(), dir, id); err == nil {
+			t.Fatalf("accepted %s", id)
+		}
+	}
+	if _, err := ReadRun(t.Context(), dir, got.Runs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func BenchmarkHistorySelection(b *testing.B) {
+	for _, size := range []int{1000, 10000} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			r := make([]Report, size)
+			for i := range r {
+				r[i] = insightRun()
+				r[i].StartedAt = time.Unix(int64(i), 0)
+			}
+			q := HistoryQuery{Root: "/repo", Profile: "full", Limit: 20}
+			b.ReportAllocs()
+			for b.Loop() {
+				if len(q.Filter(r)) != 20 {
+					b.Fatal("selection")
+				}
+			}
+		})
+	}
+}

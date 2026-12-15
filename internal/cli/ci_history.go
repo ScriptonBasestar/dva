@@ -2,9 +2,12 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/output"
@@ -12,63 +15,124 @@ import (
 )
 
 func newCIHistoryCommand(readStatus func(string) ([]cirun.Report, error)) *cobra.Command {
-	var root, profile, repositoryID string
+	return ciQueryCommand(false, readStatus)
+}
+
+func ciQueryCommand(stats bool, readStatus func(string) ([]cirun.Report, error)) *cobra.Command {
+	var q cirun.HistoryQuery
+	var since string
 	var summary bool
-	cmd := &cobra.Command{Use: "history", Short: "Inspect local CI receipts without running checks", Long: "Read local CI receipts for the current repository (current directory outside Git). Use --summary for timing statistics. To execute a profile named history, use dva ci run history.", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed("root") && cmd.Flags().Changed("repository-local-id") {
-				return errors.New("--root and --repository-local-id are mutually exclusive")
+	cmd := &cobra.Command{Use: "history", Short: "Inspect local CI receipts without running checks", Long: "Read local CI receipts for the current repository (current directory outside Git). Use --summary for timing details. To execute a profile named history, use dva ci run history.", Args: cobra.NoArgs}
+	if stats {
+		cmd.Use = "stats"
+		cmd.Short = "Describe observed CI durations by recorded configuration"
+		cmd.Long = "Group successful local runs by host, executor, profile digest and step reuse. P50 requires 3 observations, P95 requires 20. Unknown tool caches preclude conclusions about regressions."
+	} else {
+		cmd.Flags().BoolVar(&summary, "summary", false, "Show a bounded descriptive history summary")
+	}
+	f := cmd.Flags()
+	f.StringVar(&q.Root, "root", "", "Exact recorded root")
+	f.StringVar(&q.Profile, "profile", "full", "Exact recorded profile")
+	f.StringVar(&q.RepositoryID, "repository-local-id", "", "Local clone identity or current")
+	f.StringVar(&q.Status, "status", "", "Filter by recorded run status")
+	f.IntVar(&q.Limit, "limit", 0, "Maximum results, newest first")
+	f.StringVar(&since, "since", "", "Look back by a positive duration, e.g. 24h or 7d")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		now := time.Now()
+		query, err := resolveHistoryQuery(cmd, q, since, now)
+		if err != nil {
+			return err
+		}
+		var selection cirun.HistorySelection
+		if readStatus != nil {
+			reports, e := readStatus("")
+			if e != nil {
+				return e
 			}
-			if strings.TrimSpace(profile) == "" || (cmd.Flags().Changed("root") && strings.TrimSpace(root) == "") || (cmd.Flags().Changed("repository-local-id") && strings.TrimSpace(repositoryID) == "") {
-				return errors.New("ci history selectors and profile must not be blank")
-			}
-			if root == "" && repositoryID == "" {
-				cwd, err := os.Getwd()
-				if err != nil {
-					return err
-				}
-				repositoryID, err = cirun.RepositoryLocalID(cmd.Context(), cwd)
-				if err != nil {
-					root = cwd
-				}
-			}
-			if repositoryID == "current" {
-				cwd, err := os.Getwd()
-				if err != nil {
-					return err
-				}
-				repositoryID, err = cirun.RepositoryLocalID(cmd.Context(), cwd)
-				if err != nil {
-					return err
-				}
-			}
-			if repositoryID != "" && !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(repositoryID) {
-				return errors.New("repository local ID must be current or 64 lowercase hexadecimal characters")
-			}
-			if summary {
-				result, err := cirun.ReadHistorySummary(cmd.Context(), "", root, repositoryID, profile)
-				if err != nil {
-					return err
-				}
-				return output.PrintJSON(result)
-			}
-			r, err := readStatus("")
+			selection.Runs = query.Filter(reports)
+		} else {
+			selection, err = query.Read(cmd.Context(), "")
 			if err != nil {
 				return err
 			}
-			if repositoryID != "" {
-				return output.PrintJSON(cirun.AnalyzeRepositoryHistory(r, repositoryID, profile))
+		}
+		table := !jsonOutput && isTerminal(os.Stdout)
+		if stats {
+			result := cirun.DescribeTimings(selection)
+			if table {
+				return printTimingStats(cmd.OutOrStdout(), result)
 			}
-			return output.PrintJSON(cirun.AnalyzeHistory(r, root, profile))
-		},
+			return output.PrintJSON(result)
+		}
+		if summary {
+			result := selection.Summary(now)
+			if table {
+				return printHistorySummary(cmd.OutOrStdout(), result)
+			}
+			return output.PrintJSON(result)
+		}
+		if table {
+			return printHistoryTable(cmd.OutOrStdout(), selection)
+		}
+		if query.RepositoryID != "" {
+			result := cirun.AnalyzeRepositoryHistory(selection.Runs, query.RepositoryID, query.Profile)
+			result.ProfileUnassigned = selection.Unassigned()
+			return output.PrintJSON(result)
+		}
+		return output.PrintJSON(cirun.AnalyzeHistory(selection.Runs, query.Root, query.Profile))
 	}
-	cmd.Flags().StringVar(&root, "root", "", "Exact recorded root")
-	cmd.Flags().StringVar(&profile, "profile", "full", "Exact recorded profile")
-	cmd.Flags().StringVar(&repositoryID, "repository-local-id", "", "Local clone identity or current")
-	cmd.Flags().BoolVar(&summary, "summary", false, "Read a bounded descriptive history summary")
 	return cmd
 }
 
+func resolveHistoryQuery(cmd *cobra.Command, q cirun.HistoryQuery, since string, now time.Time) (cirun.HistoryQuery, error) {
+	f := cmd.Flags()
+	if f.Changed("root") && f.Changed("repository-local-id") {
+		return q, errors.New("--root and --repository-local-id are mutually exclusive")
+	}
+	for _, name := range []string{"root", "repository-local-id", "profile", "status", "since"} {
+		if f.Changed(name) && strings.TrimSpace(f.Lookup(name).Value.String()) == "" {
+			return q, fmt.Errorf("--%s cannot be blank", name)
+		}
+	}
+	if f.Changed("limit") && q.Limit <= 0 {
+		return q, errors.New("--limit must be positive")
+	}
+	if since != "" {
+		if strings.HasSuffix(since, "d") {
+			n, err := strconv.ParseUint(strings.TrimSuffix(since, "d"), 10, 32)
+			if err != nil {
+				return q, errors.New("--since expects a duration such as 24h or 7d")
+			}
+			since = fmt.Sprintf("%dh", n*24)
+		}
+		d, err := time.ParseDuration(since)
+		if err != nil || d <= 0 {
+			return q, errors.New("--since expects a positive duration such as 24h or 7d")
+		}
+		q.Since = now.Add(-d)
+	}
+	if q.Root == "" && (q.RepositoryID == "" || q.RepositoryID == "current") {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return q, err
+		}
+		id, err := cirun.RepositoryLocalID(cmd.Context(), cwd)
+		if err != nil {
+			if q.RepositoryID == "current" || cmd.Context().Err() != nil {
+				return q, err
+			}
+			q.Root = cwd
+		} else {
+			q.RepositoryID = id
+		}
+	}
+	if q.RepositoryID != "" && !regexp.MustCompile("^[a-f0-9]{64}$").MatchString(q.RepositoryID) {
+		return q, errors.New("repository local ID must be current or 64 lowercase hexadecimal characters")
+	}
+	return q, nil
+}
+
 func init() {
-	ciCmd.AddCommand(newCIHistoryCommand(cirun.Status))
+	ciCmd.Long += "\n\nLocal receipt commands: history, show, compare, stats (read-only v1)"
+	ciCmd.AddCommand(newCIHistoryCommand(nil), ciQueryCommand(true, nil), ciDetailCommand(false), ciDetailCommand(true))
 }

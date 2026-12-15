@@ -72,6 +72,7 @@ func ReadHistorySummary(ctx context.Context, dir, root, repositoryID, profile st
 }
 
 type summarySelector struct {
+	query                       *HistoryQuery
 	root, repositoryID, profile string
 	missingRepositoryID         int
 }
@@ -79,6 +80,14 @@ type summarySelector struct {
 func (s *summarySelector) matches(r *Report) bool {
 	if s == nil {
 		return true // Unfiltered receipt reader.
+	}
+	if q := s.query; q != nil {
+		if q.ID != "" {
+			return strings.HasPrefix(r.ID, q.ID)
+		}
+		if r.StartedAt.Before(q.Since) || (q.Status != "" && r.Status != q.Status) {
+			return false
+		}
 	}
 	if r.Profile != s.profile {
 		return false
@@ -139,6 +148,9 @@ func readSummaryFromOpenedDir(ctx context.Context, f *os.File, selector *summary
 			}
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
+			}
+			if selector != nil && selector.query != nil && !strings.HasPrefix(name, selector.query.ID) {
+				continue
 			}
 			file, reason, e := openSummaryReceipt(f, name)
 			if e != nil {

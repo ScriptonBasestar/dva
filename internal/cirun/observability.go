@@ -13,20 +13,21 @@ import (
 
 // Observability contains diagnostic data only; it grants no authority.
 type Observability struct {
-	ExecutorVersion                  string `json:"executor_version"`
-	ExecutorRevision                 string `json:"executor_revision"`
-	ExecutorRevisionSource           string `json:"executor_revision_source"`
-	RepositoryLocalID                string `json:"repository_local_id,omitempty"`
-	Schema                           string `json:"schema"`
-	Host                             string `json:"host,omitempty"`
-	OS                               string `json:"os"`
-	Arch                             string `json:"arch"`
-	EventsDir                        string `json:"events_dir"`
-	CacheCondition                   string `json:"cache_condition"`
-	EventsStatus                     string `json:"events_status"`
-	EventsError                      string `json:"events_error,omitempty"`
-	ConfigurationShapeFingerprint    string `json:"configuration_shape_fingerprint"`
-	ConfigurationFingerprintComplete bool   `json:"configuration_fingerprint_complete"`
+	Dependencies                     map[string][]string `json:"dependencies,omitempty"`
+	ExecutorVersion                  string              `json:"executor_version"`
+	ExecutorRevision                 string              `json:"executor_revision"`
+	ExecutorRevisionSource           string              `json:"executor_revision_source"`
+	RepositoryLocalID                string              `json:"repository_local_id,omitempty"`
+	Schema                           string              `json:"schema"`
+	Host                             string              `json:"host,omitempty"`
+	OS                               string              `json:"os"`
+	Arch                             string              `json:"arch"`
+	EventsDir                        string              `json:"events_dir"`
+	CacheCondition                   string              `json:"cache_condition"`
+	EventsStatus                     string              `json:"events_status"`
+	EventsError                      string              `json:"events_error,omitempty"`
+	ConfigurationShapeFingerprint    string              `json:"configuration_shape_fingerprint"`
+	ConfigurationFingerprintComplete bool                `json:"configuration_fingerprint_complete"`
 }
 
 func newObservability(events string) *Observability {
@@ -37,6 +38,10 @@ func newObservability(events string) *Observability {
 
 func prepareObservability(state, id, profileName string, p config.CIProfile) *Observability {
 	o := newObservability("")
+	o.Dependencies = make(map[string][]string, len(p.Steps))
+	for _, step := range p.Steps {
+		o.Dependencies[step.Name] = append([]string{}, step.DependsOn...)
+	}
 	o.ConfigurationShapeFingerprint = configurationShapeFingerprint(profileName, p)
 	parent := filepath.Join(state, "events")
 	if err := os.MkdirAll(parent, 0700); err != nil {
