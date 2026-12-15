@@ -68,6 +68,61 @@ func TestConflictingIssueLinksFailBeforeObservation(t *testing.T) {
 	}
 }
 
+func TestPreviousFindingsAreBoundToObservedBranch(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+	}
+	git("init", "-q")
+	git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "initial")
+	git("checkout", "-qb", "dev/example")
+	validator := filepath.Join(t.TempDir(), "validator")
+	if err := os.WriteFile(validator, []byte("#!/bin/sh\nprintf '%s\\n' '{\"valid\":true,\"warnings\":[]}'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, priorBranch      string
+		detached, missing      bool
+		wantBranch, wantStatus string
+	}{
+		{"same", "dev/example", false, false, "dev/example", "resolved-candidate"},
+		{"other", "master", false, false, "dev/example", ""},
+		{"legacy", "", false, false, "dev/example", ""},
+		{"missing", "dev/example", false, true, "", "unobserved"},
+		{"detached", "dev/example", true, false, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.detached {
+				git("checkout", "--detach", "-q")
+			}
+			previous := report{Schema: schema, Device: "mst", Repository: "repo", Branch: tc.priorBranch,
+				At: time.Unix(1, 0), Findings: []finding{{Source: "interaction", Name: "ci", Status: "repeat", First: time.Unix(1, 0), Last: time.Unix(1, 0), Count: 1}}}
+			data, _ := json.Marshal(previous)
+			checkout := dir
+			if tc.missing {
+				checkout = filepath.Join(dir, "missing")
+			}
+			var out, stderr bytes.Buffer
+			err := Run([]string{"--repo", "repo", "--device", "mst", "--checkout", checkout, "--previous", "-"}, bytes.NewReader(data), &out, &stderr, validator)
+			if (err != nil) != tc.missing {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			var got report
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Branch != tc.wantBranch {
+				t.Fatalf("unexpected report: %s (%v)", out.String(), err)
+			}
+			if tc.wantStatus == "" && len(got.Findings) != 0 || tc.wantStatus != "" && (len(got.Findings) != 1 || got.Findings[0].Status != tc.wantStatus) {
+				t.Fatalf("unexpected findings: %+v", got.Findings)
+			}
+		})
+	}
+}
+
 func TestPreviousStdinLimit(t *testing.T) {
 	var out bytes.Buffer
 	err := Run([]string{"--repo", "infra-ops", "--device", "mst", "--checkout", ".", "--previous", "-"}, strings.NewReader(strings.Repeat(" ", (4<<20)+1)), &out, &out, "dva")

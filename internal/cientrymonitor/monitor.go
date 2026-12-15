@@ -37,6 +37,7 @@ type report struct {
 	Device             string    `json:"device"`
 	Repository         string    `json:"repository"`
 	Commit             string    `json:"commit,omitempty"`
+	Branch             string    `json:"branch,omitempty"`
 	At                 time.Time `json:"observed_at"`
 	Observed           bool      `json:"observed"`
 	Findings           []finding `json:"findings"`
@@ -190,22 +191,31 @@ func observe(ctx context.Context, dir, executable string, r *report) map[string]
 		}
 		return data
 	}
-	head := func() string {
+	head := func() (string, string) {
 		status := run("git", "status", "--porcelain", "--untracked-files=normal")
 		if status == nil || len(status) > 0 {
-			return ""
+			return "", ""
 		}
-		return strings.TrimSpace(string(run("git", "rev-parse", "HEAD")))
+		commit := strings.TrimSpace(string(run("git", "rev-parse", "HEAD")))
+		branch := strings.TrimSpace(string(run("git", "rev-parse", "--abbrev-ref", "HEAD")))
+		if branch == "" || len(branch) > 1024 {
+			return "", ""
+		}
+		return commit, branch
 	}
-	before := head()
+	before, branch := head()
 	if !sha.MatchString(before) {
 		return nil
 	}
 	data := run(executable, "config", "validate", "--json")
-	if before != head() {
+	after, afterBranch := head()
+	if before != after || branch != afterBranch {
 		return nil
 	}
 	r.Commit = before
+	if branch != "HEAD" {
+		r.Branch = branch
+	}
 	current, ok := warnings(data)
 	r.Observed = ok
 	return current
@@ -291,11 +301,19 @@ func Run(args []string, input io.Reader, output, errorsOut io.Writer, executable
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	current := observe(ctx, *dir, executable, &r)
-	if err := reconcile(&r, previous.Findings, current, links); err != nil {
+	priorFindings := previous.Findings
+	if r.Observed && (r.Branch == "" || previous.Branch == "" || r.Branch != previous.Branch) {
+		priorFindings = nil
+	}
+	if !r.Observed && r.Branch != previous.Branch {
+		// The prior evidence remains unobserved, but is not bound to a new branch.
+		r.Branch = ""
+	}
+	if err := reconcile(&r, priorFindings, current, links); err != nil {
 		return err
 	}
 	if *closeID != "" {
-		if err := closeFinding(&r, previous.Findings, *closeID); err != nil {
+		if err := closeFinding(&r, priorFindings, *closeID); err != nil {
 			return err
 		}
 	}
