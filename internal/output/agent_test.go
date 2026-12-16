@@ -2,6 +2,7 @@ package output
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -20,5 +21,50 @@ func TestAgentDocuments(t *testing.T) {
 		if err != nil || !json.Valid(got) || !strings.Contains(string(got), tc.want) {
 			t.Errorf("%s: %s, %v", tc.cmd, got, err)
 		}
+	}
+}
+
+func TestAgentReportPreservesSyntheticOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		statuses []string
+		want     map[string]int
+	}{
+		{"success", []string{"succeeded"}, map[string]int{"succeeded": 1}},
+		{"empty", nil, map[string]int{}},
+		{"partial", []string{"succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "failed", "failed"}, map[string]int{"succeeded": 8, "failed": 2}},
+		{"disconnect", []string{"succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "unknown", "unknown"}, map[string]int{"succeeded": 8, "unknown": 2}},
+		{"truncated", []string{"succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "failed"}, map[string]int{"succeeded": 5, "failed": 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			steps := make([]any, 0, len(tc.statuses))
+			for _, status := range tc.statuses {
+				steps = append(steps, map[string]any{"status": status})
+			}
+			input := map[string]any{
+				"id": "run-1", "status": "reported", "attestation": map[string]any{}, "steps": steps,
+			}
+			b, err := marshalAgent(input, "dva ci", 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out struct {
+				ID         string         `json:"id"`
+				FullOutput string         `json:"full_output"`
+				Counts     map[string]int `json:"step_counts"`
+				Steps      []struct {
+					Status string `json:"status"`
+				} `json:"steps"`
+			}
+			if err := json.Unmarshal(b, &out); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(out.Counts, tc.want) || out.ID != "run-1" || out.FullOutput != "--json" {
+				t.Fatalf("lost outcomes or result lookup: %+v", out)
+			}
+			if tc.name == "truncated" && (len(out.Steps) != 1 || out.Steps[0].Status != "failed") {
+				t.Fatalf("failure after display limit was lost: %+v", out.Steps)
+			}
+		})
 	}
 }
