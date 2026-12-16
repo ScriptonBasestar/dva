@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"gopkg.in/yaml.v3"
 )
 
 func TestConfigFreshnessUsesDeterministicInputInventory(t *testing.T) {
@@ -77,6 +79,85 @@ func TestConfigFreshnessMatchesDocumentedSample(t *testing.T) {
 	fresh := buildConfigFreshness(loadConfigFreshnessFixture(t, dir))
 	if fresh.Status != "complete" || fresh.ConfigFile != "dva.yml" || fresh.Digest != "a42b489f1893eda4b3385936f35c563dbeb2689d5b039deed71e3465dc114e5a" {
 		t.Fatalf("freshness sample drifted from docs: %#v", fresh)
+	}
+}
+
+func TestConfigFreshnessTracksModuleDirectoryAppearanceAndRemoval(t *testing.T) {
+	dir := t.TempDir()
+	rootPath := filepath.Join(dir, config.FileName)
+	writeConfigFreshnessFile(t, rootPath, "version: \"0.3.0\"\n")
+	cfg := loadConfigFreshnessFixture(t, dir)
+	withoutModules := buildConfigFreshness(cfg)
+	if withoutModules.Status != "complete" || withoutModules.Probes[0] != (configFreshnessProbe{Path: ".sb/dva", Kind: "directory", Present: false}) {
+		t.Fatalf("absent module directory was not probed: %#v", withoutModules)
+	}
+
+	moduleDir := filepath.Join(dir, config.DotDirName)
+	modulePath := filepath.Join(moduleDir, "new.yml")
+	writeConfigFreshnessFile(t, modulePath, "vars: {candidate: new}\n")
+	withModules := buildConfigFreshness(cfg)
+	if withModules.Status != "complete" || withModules.Probes[0] != (configFreshnessProbe{Path: ".sb/dva", Kind: "directory", Present: true}) || withModules.Digest == withoutModules.Digest || len(withModules.Files) != len(withoutModules.Files)+1 {
+		t.Fatalf("module directory appearance was not reflected: without=%#v with=%#v", withoutModules, withModules)
+	}
+
+	if err := os.Remove(modulePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(moduleDir); err != nil {
+		t.Fatal(err)
+	}
+	removedModules := buildConfigFreshness(cfg)
+	if removedModules.Status != "complete" || removedModules.Probes[0].Present || removedModules.Digest != withoutModules.Digest {
+		t.Fatalf("module directory removal was not reflected: %#v", removedModules)
+	}
+}
+
+func TestManifestConfigFreshnessJSONAndYAMLParity(t *testing.T) {
+	dir := t.TempDir()
+	rootPath := filepath.Join(dir, config.FileName)
+	writeConfigFreshnessFile(t, rootPath, "version: \"0.3.0\"\n")
+	cfg := loadConfigFreshnessFixture(t, dir)
+	assertManifestConfigFreshnessParity(t, buildManifest(cfg), true)
+
+	writeConfigFreshnessFile(t, rootPath, "version: \"0.3.0\"\nvars: {changed: true}\n")
+	partial := buildManifest(cfg)
+	if partial.ConfigFreshness.Status != "partial" {
+		t.Fatalf("changed input should produce partial freshness, got %#v", partial.ConfigFreshness)
+	}
+	assertManifestConfigFreshnessParity(t, partial, false)
+}
+
+func assertManifestConfigFreshnessParity(t *testing.T, manifest *Manifest, complete bool) {
+	t.Helper()
+	jsonData, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yamlData, err := yaml.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jsonDocument, yamlDocument map[string]any
+	if err := json.Unmarshal(jsonData, &jsonDocument); err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(yamlData, &yamlDocument); err != nil {
+		t.Fatal(err)
+	}
+	jsonFreshness, jsonOK := jsonDocument["config_freshness"]
+	yamlFreshness, yamlOK := yamlDocument["config_freshness"]
+	if !jsonOK || !yamlOK || !reflect.DeepEqual(jsonFreshness, yamlFreshness) {
+		t.Fatalf("config_freshness JSON/YAML diverged:\nJSON: %s\nYAML: %s", jsonData, yamlData)
+	}
+	freshness := yamlFreshness.(map[string]any)
+	if _, wrongKey := freshness["configfile"]; wrongKey {
+		t.Fatalf("YAML used configfile instead of config_file: %s", yamlData)
+	}
+	_, hasDigest := freshness["digest"]
+	_, hasFiles := freshness["files"]
+	_, hasAlgorithm := freshness["algorithm"]
+	if hasDigest != complete || hasFiles != complete || hasAlgorithm != complete {
+		t.Fatalf("YAML partial omission mismatch (complete=%t): %s", complete, yamlData)
 	}
 }
 

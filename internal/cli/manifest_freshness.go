@@ -23,25 +23,25 @@ const (
 var errConfigFreshnessInputChanged = errors.New("loaded configuration input changed after load")
 
 type configFreshness struct {
-	Schema     string                 `json:"schema"`
-	ConfigFile string                 `json:"config_file"`
-	Status     string                 `json:"status"`
-	Algorithm  string                 `json:"algorithm,omitempty"`
-	Digest     string                 `json:"digest,omitempty"`
-	Files      []configFreshnessFile  `json:"files,omitempty"`
-	Probes     []configFreshnessProbe `json:"probes,omitempty"`
-	Reason     string                 `json:"reason,omitempty"`
+	Schema     string                 `json:"schema" yaml:"schema"`
+	ConfigFile string                 `json:"config_file" yaml:"config_file"`
+	Status     string                 `json:"status" yaml:"status"`
+	Algorithm  string                 `json:"algorithm,omitempty" yaml:"algorithm,omitempty"`
+	Digest     string                 `json:"digest,omitempty" yaml:"digest,omitempty"`
+	Files      []configFreshnessFile  `json:"files,omitempty" yaml:"files,omitempty"`
+	Probes     []configFreshnessProbe `json:"probes,omitempty" yaml:"probes,omitempty"`
+	Reason     string                 `json:"reason,omitempty" yaml:"reason,omitempty"`
 }
 
 type configFreshnessFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
+	Path   string `json:"path" yaml:"path"`
+	SHA256 string `json:"sha256" yaml:"sha256"`
 }
 
 type configFreshnessProbe struct {
-	Path    string `json:"path"`
-	Kind    string `json:"kind"`
-	Present bool   `json:"present"`
+	Path    string `json:"path" yaml:"path"`
+	Kind    string `json:"kind" yaml:"kind"`
+	Present bool   `json:"present" yaml:"present"`
 }
 
 // buildConfigFreshness records only paths and raw-file digests. It never copies
