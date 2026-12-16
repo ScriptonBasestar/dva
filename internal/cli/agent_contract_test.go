@@ -31,6 +31,8 @@ func TestAgentContractProcess(t *testing.T) {
 			"DVA_FILE=" + config,
 			"DVA_OUTPUT=" + env,
 			"DVA_AGENT_CONTRACT_HELPER=1",
+			// Keep instrumented helper output separate from the parent and its stderr contract.
+			"GOCOVERDIR=" + t.TempDir(),
 		}
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr

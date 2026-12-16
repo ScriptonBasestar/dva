@@ -40,3 +40,8 @@ The same failure occurs before and after the context changes. The affected fixtu
 ## 소유권 — 이 저장소
 
 DVA 저장소의 CLI 테스트가 자식 프로세스 환경과 stderr 검증을 직접 구성한다. 해당 테스트에서 수정할 수 있다.
+
+## 수정 및 검증 범위
+
+각 자식 실행에 독립적인 임시 디렉터리를 지정했다. 성공 시 빈 stderr와 단일 JSON 문서라는
+기존 조건은 유지한다. Linux coverage 작업에서 같은 테스트가 통과한 실행을 확인한 뒤 종료한다.

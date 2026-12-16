@@ -41,12 +41,19 @@ F의 일간·주간 자동 실행은 추가 보장이 없어 미채택이며 이
 [제한된 실측](ci-commit-measurements.md)을 따른다. 기능 지원과 프로젝트의 재사용
 선언 채택, 원격 보호 설정, 과거 관찰은 각각 별개다.
 
-관찰 기준은 TASK-608의 기준 revision `a19ee6569d172dd2fba41236368965ba36dc0e17`이다.
+현재 [표준 CI 계약](ci-standard.md)에서 이 저장소의 `dev`는 정적 검사·빌드와 빠른 CI 도우미 테스트를,
+`commit`은 스테이징된 파일의 무결성과 형식을 검사한다. `integrate`와 선택 프로필
+`affected`는 `DVA_BASE` 기준 변경 패키지와 역의존성을 검사한다. 단계 정의는
+[dva.yml](../dva.yml)에서 관리한다.
+
+### TASK-608 당시 관찰
+
+아래 표의 기준 revision `a19ee6569d172dd2fba41236368965ba36dc0e17`이다.
 아래는 선언을 읽은 결과이며 원격 CI 실행 성공이나 branch protection 설정의 증거가 아니다.
 
-| 이벤트 | 현재 연결과 검사 대상 | 상태·차단 범위 |
+| 이벤트 | 당시 연결과 검사 대상 | 당시 상태·차단 범위 |
 |---|---|---|
-| 편집 중 | [dva.yml](../dva.yml)의 `dev`; `DVA_BASE`로 영향 패키지 선택 | 수동, 해당 실행 실패 |
+| 편집 중 | [dva.yml](../dva.yml)의 당시 `dev`가 `DVA_BASE`로 영향 패키지 선택 | 수동, 해당 실행 실패 |
 | commit 전 | `commit`/`make ci`는 전체 core 검사이며 staged 전용이 아님 | 수동; 빠른 commit 목표는 미적용 |
 | commit 메시지 | [.githooks/commit-msg](../.githooks/commit-msg) | hook 설정 시 자동, 잘못된 subject의 commit 차단 |
 | 로컬 push 전 | 저장소 전용 pre-push hook 없음 | 미구현; host T2 규칙은 별도 적용 |

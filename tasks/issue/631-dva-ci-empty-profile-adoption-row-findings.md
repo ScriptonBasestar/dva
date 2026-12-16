@@ -62,3 +62,8 @@ F1 은 이 저장소의 CLI 코드, F2 는 이 저장소의 문서다. `ce` 에�
 
 - [ ] F1: `dva ci ""` 가 `dev` 기본값을 쓰거나 빈 프로필 이름을 분명한 메시지로 거절한다 | verify: human — `internal/cli/ci.go` 의 프로필 이름 처리와 그 시험을 확인한다
 - [ ] F2: `docs/ci-lifecycle-adoption.md` 의 «편집 중» 행이 지금의 `dev`(정적)·`affected`(시험) 구분과 맞거나 기준 revision 의 역사적 관찰임을 밝힌다 | verify: human — 그 행과 `dva.yml` 의 `dev`·`affected` 프로필을 비교한다
+
+## 확인 근거
+
+- F1은 `internal/cli/ci.go`의 명시적 공백 검사와 `internal/cli/ci_history_routing_test.go`의 거부 사례로 확인한다.
+- F2는 [현행 계약과 TASK-608 당시 관찰](../../docs/ci-lifecycle-adoption.md)을 분리했다.
