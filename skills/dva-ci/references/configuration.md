@@ -1,5 +1,45 @@
 # CI configuration
 
+The shared CI standard keeps its four required entrypoints at the root of `ci`,
+separate from reusable `checks` and optional named `profiles`. The portable
+[standard contract reference](standard-contract.md) defines their names and
+evidence semantics. A project can add check names and profiles freely; common
+profile names below are suggestions.
+
+```yaml
+ci:
+  contract: standard
+  checks:
+    lint: {run: golangci-lint run}
+    build: {run: go build ./...}
+    unit: {run: go test ./...}
+    integration: {run: go test -tags=integration ./...}
+    docs: {run: make docs-check}
+  dev:
+    steps: [{uses: lint}, {uses: build}]
+  commit:
+    steps: [{uses: lint}, {uses: build}, {uses: unit}]
+  integrate:
+    steps: [{uses: lint}, {uses: build}, {uses: unit}, {uses: integration}]
+  full:
+    steps: [{uses: lint}, {uses: build}, {uses: unit}, {uses: integration}, {uses: docs}]
+  profiles:
+    smoke:
+      steps:
+        - name: lint
+          run: go test ./... -run Smoke
+```
+
+Use `dva ci --list --json` to discover declared entrypoints and
+`dva ci <name> --plan --json` to inspect their resolved checks. The root-level
+entrypoints are required by the shared contract; `profiles` remain reusable
+implementation units. Existing configurations that only declare `profiles`
+remain valid for legacy operation.
+
+## Legacy profile-only configuration
+
+The following example documents reusable profile settings and remains valid
+without adopting the shared standard.
 
 ```yaml
 ci:

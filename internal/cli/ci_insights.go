@@ -144,15 +144,20 @@ func printTimingStats(w io.Writer, s cirun.TimingStats) error {
 }
 
 type ciDetail struct {
-	ID        string                        `json:"id"`
-	Profile   string                        `json:"profile"`
-	Status    string                        `json:"status"`
-	Duration  *string                       `json:"duration"`
-	Admission *cirun.AdmissionObservation   `json:"admission"`
-	Native    *cirun.NativeStageObservation `json:"native_stages"`
-	Steps     []cirun.HistoryStep           `json:"steps"`
-	Path      *cirun.PathTiming             `json:"dependency_path"`
-	reuse     map[string]*cirun.ReuseReport
+	ID               string                        `json:"id"`
+	Profile          string                        `json:"profile"`
+	Status           string                        `json:"status"`
+	Contract         string                        `json:"contract,omitempty"`
+	ContractRevision string                        `json:"contract_revision,omitempty"`
+	Entrypoint       string                        `json:"entrypoint,omitempty"`
+	Scope            string                        `json:"scope,omitempty"`
+	Satisfied        *bool                         `json:"satisfied,omitempty"`
+	Duration         *string                       `json:"duration"`
+	Admission        *cirun.AdmissionObservation   `json:"admission"`
+	Native           *cirun.NativeStageObservation `json:"native_stages"`
+	Steps            []cirun.HistoryStep           `json:"steps"`
+	Path             *cirun.PathTiming             `json:"dependency_path"`
+	reuse            map[string]*cirun.ReuseReport
 }
 
 func describeRun(r cirun.Report) ciDetail {
@@ -163,7 +168,13 @@ func describeRun(r cirun.Report) ciDetail {
 			reuse[step.Name] = step.Reuse
 		}
 	}
-	return ciDetail{r.ID, r.Profile, r.Status, h.Duration, r.Admission, r.NativeStages, h.Steps, cirun.DependencyPath(r), reuse}
+	return ciDetail{
+		ID: r.ID, Profile: r.Profile, Status: r.Status,
+		Contract: r.Contract, ContractRevision: r.ContractRevision,
+		Entrypoint: r.Entrypoint, Scope: r.Scope, Satisfied: r.Satisfied,
+		Duration: h.Duration, Admission: r.Admission, Native: r.NativeStages,
+		Steps: h.Steps, Path: cirun.DependencyPath(r), reuse: reuse,
+	}
 }
 
 func ciDetailCommand(compare bool) *cobra.Command {

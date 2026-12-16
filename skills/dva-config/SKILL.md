@@ -30,6 +30,13 @@ structure, section shapes, critical schema rules, or the canonical section/field
 Read **`references/project-local-tooling.md`** for missing build/quality tools,
 project-local preparation ownership, and bootstrap versus quality-gate results.
 
+For CI configuration or migration, read the sibling
+[`dva-ci` skill](../dva-ci/SKILL.md) and its
+[configuration reference](../dva-ci/references/configuration.md). The shared
+standard keeps required `dev`, `commit`, `integrate`, and `full` entrypoints at
+the root of `ci`, separately from reusable `profiles`; optional entrypoints,
+profiles, and checks remain product-owned.
+
 For CLI execution (build/test/run/lifecycle), use the sibling `dva` skill; this skill owns
 configuration authoring, migration, and defect attribution.
 

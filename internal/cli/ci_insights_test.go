@@ -2,12 +2,52 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 )
+
+func TestCIDetailJSONPreservesStandardEvidenceAndLegacyOmission(t *testing.T) {
+	passed := false
+	r := cirun.Report{
+		ID: "run", Profile: "commit", Status: "failed",
+		Contract: "engineering-ci/1", ContractRevision: "rev-123",
+		Entrypoint: "commit", Scope: "partial", Satisfied: &passed,
+	}
+	data, err := json.Marshal(describeRun(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{
+		"contract": "engineering-ci/1", "contract_revision": "rev-123",
+		"entrypoint": "commit", "scope": "partial", "satisfied": false,
+	} {
+		if got[key] != want {
+			t.Errorf("%s = %#v, want %#v", key, got[key], want)
+		}
+	}
+
+	legacy, err := json.Marshal(describeRun(cirun.Report{ID: "legacy", Profile: "full", Status: "passed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	if err := json.Unmarshal(legacy, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"contract", "contract_revision", "entrypoint", "scope", "satisfied"} {
+		if _, ok := got[key]; ok {
+			t.Errorf("legacy JSON unexpectedly contains %q: %s", key, legacy)
+		}
+	}
+}
 
 func TestCIHistoryFilterValidationBeforeRead(t *testing.T) {
 	for _, args := range [][]string{{"--status", "faield"}, {"--limit", "10001"}, {"--limit", "0"}, {"--since", "-1h"}, {"--since", "xd"}, {"--status="}, {"--root", "/a", "--repository-local-id", "current"}} {

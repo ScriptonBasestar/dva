@@ -13,6 +13,10 @@
 커밋·전체 검증은 `dva ci commit` / `dva ci full`(long run: agents do not run; idle/CI/user only)을 사용합니다.
 에이전트는 개발 호스트에서 허용되는 검사와 시간 예산을 함께 확인합니다.
 CI 조회 명령과 호스트 실행 규칙은 [CI 프로필](docs/53-ci-profiles.md)을 참조하세요.
+표준 계약 채택 시 `dva ci --list --json`으로 진입점을 찾고
+`dva ci <name> --plan --json`으로 확장된 실행 범위를 확인합니다. 필수 진입점,
+선택 프로필과 결과 증거는 [DVA 표준 CI 계약](docs/ci-standard.md)을 따릅니다.
+제품별 선행 조건과 기존 필수 검사는 제품 지침에 유지합니다.
 로컬 실행별 시간과 느린 단계는 [CI 이력 분석](docs/ci-history-analysis.md)을 참조하세요.
 
 ## 버전과 지원 범위

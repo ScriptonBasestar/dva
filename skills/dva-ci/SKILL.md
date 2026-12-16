@@ -12,17 +12,20 @@ Check selection and scope belong to `quality:verification-workflow` and the
 project's acceptance contract. Use [scope routing](references/languages.md)
 when a technical verification method is needed.
 
-When mapping commit, push, PR/MR, scheduled or release-check events, read the
-[event contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-lifecycle.md)
-and its linked adoption status first. Map events to existing declared profiles;
-event names are not built-in profiles or automatic hooks. A bare `dva ci` shows help. Name the profile explicitly in scripts and hooks.
+When a project adopts the shared CI standard, follow the portable
+[standard CI reference](references/standard-contract.md) for required
+entrypoints and machine-readable evidence. Discover available entrypoints with
+`dva ci --list --json`; use `dva ci <name> --plan --json` to inspect resolved
+scope before execution. Preserve product-specific prerequisites and gates.
+Event names are not automatic hooks. A bare `dva ci` shows help. Name the
+entrypoint or profile explicitly in scripts and hooks.
 Use `dva ci history --summary` for recorded timings and `dva ci stats` for descriptive distributions.
 Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. Pass `--json` for automation. Keep current required
 gates until the project's acceptance contract adopts a split.
 
 ## Discover and execute
 
-Check `dva ci <profile> --plan --json` for `dispatch` and host policy before
+Check `dva ci <entrypoint-or-profile> --plan --json` for `dispatch` and host policy before
 running. Managed direct calls can wait for device capacity and join an identical
 live request. See [device admission and queued runs](../../docs/ci-queue.md).
 Do not enqueue a second copy while waiting.
@@ -47,7 +50,7 @@ out: report "not verified", never a pass. See
 Use `dva ci <profile> --lookup` to inspect current per-step coverage without
 executing checks or writing CI state. A successful query is not a passing gate:
 inspect `covered` and every step's state. Read the
-[lookup and worktree contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-reuse-lookup.md)
+[lookup and worktree contract](../../docs/ci-reuse-lookup.md)
 before adopting explicit repository-scope reuse; checkout isolation remains the default.
 
 1. Run `dva version` and `dva manifest -f json`. Select an entry from
@@ -66,7 +69,7 @@ before adopting explicit repository-scope reuse; checkout isolation remains the 
    point when the selected profile includes tests. Check its effective timeout in
    the plan or manifest and record evidence for the scope that actually ran.
    For a registered host provider, see
-   [static-only execution](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-static-provider.md).
+   [static-only execution](../../docs/ci-static-provider.md).
 4. `dva ci --project <child> <profile>` uses that child's config and environment.
    `dva ci --subproject <child> <profile>` keeps the root's profile and exports
    the declared child name as `DVA_CI_SUBPROJECT` for root steps that scope a
@@ -80,8 +83,12 @@ before adopting explicit repository-scope reuse; checkout isolation remains the 
 
 ## Configure or migrate
 
-Declare steps and dependencies under `ci.profiles` using the
-[configuration reference](references/configuration.md). Keep leaf tool
+For standard CI, declare the required entrypoints at `ci.dev`, `ci.commit`,
+`ci.integrate`, and `ci.full`, then select reusable `ci.checks` in those
+entries. Optional named groups belong under `ci.profiles`. See the
+[standard contract](references/standard-contract.md) and
+[configuration reference](references/configuration.md). Legacy profile-only
+configuration remains supported. Keep leaf tool
 commands in their owning project; move workflow ordering into DVA. Make aliases
 point to DVA, never back into the same alias. Existing native receipt protocols
 may require a temporary adapter: document that limitation and retain their
