@@ -567,7 +567,7 @@ suggestion_ignore:
     max_matches: 2
 ```
 
-Interaction metadata can declare `intentional_shadow: true` only to acknowledge a local root literal `child:command` key shadowing a declared subproject route; stale declarations warn and reserved keys remain errors. `suggestion_aliases: {makefile: [target]}` links a runnable local interaction to a documented root Makefile target for suggestion coverage. It creates no runtime alias, cannot claim coverage through an imported child, and duplicate target ownership fails validation. Preserve these fields when rewriting config; see [validation reference](../../../USAGE.md#config-validate).
+Interaction metadata can declare `intentional_shadow: true` only to acknowledge a local root literal `child:command` key shadowing a declared subproject route; stale declarations warn and reserved keys remain errors. `suggestion_aliases: {makefile: [target]}` links a runnable local interaction to a documented root Makefile target for suggestion coverage. It creates no runtime alias, cannot claim coverage through an imported child, and duplicate target ownership fails validation. Preserve these fields when rewriting config; see [validation reference](https://github.com/ScriptonBasestar/dva/blob/master/USAGE.md#config-validate).
 
 Compose profile selection belongs to plans.<name>.entries[].profiles.
 

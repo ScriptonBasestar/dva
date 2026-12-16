@@ -39,7 +39,7 @@ shared resource. An unmanaged lock conflict returns `busy`. Managed direct
 requests wait within the total budget and can join identical live work. A
 superseded request provides no passing evidence. For scheduled work, `--queue`
 submits a request and `--queue --wait <duration>` waits synchronously under
-the schedule. See [device admission](../../../docs/ci-device.md).
+the schedule. See [device admission](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-device.md).
 
 Do not delete lock files or kill another session's processes. The files are
 durable lock locations, not evidence that a lock is held. By default a CI step cannot start
@@ -51,7 +51,7 @@ steps as leaf tool invocations unless a native step explicitly adopts
 the parent step deadline and cooperative worker ceiling, one live direct child
 at a time. All ancestor locks and the issued scope are verified. Do not erase
 tokens, retry busy results, or copy child checks into the parent.
-See the [composition contract](../../../docs/ci-child-composition-proposal.md)
+See the [composition contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-child-composition-proposal.md)
 for cancellation, OCI leaves, receipt edges and old/new compatibility.
 
 ## Parallel work

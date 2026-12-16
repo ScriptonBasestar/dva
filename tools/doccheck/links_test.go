@@ -1,9 +1,37 @@
 package main
 
 import (
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	bundledSkills "github.com/ScriptonBasestar/dva/skills"
 )
+
+func readEmbeddedSkillFiles() (map[string]string, error) {
+	files := make(map[string]string)
+	for _, name := range bundledSkills.Names {
+		err := fs.WalkDir(bundledSkills.Files, name, func(filePath string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			content, err := bundledSkills.Files.ReadFile(filePath)
+			if err != nil {
+				return err
+			}
+			files[filePath] = string(content)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
 
 // Given a valid relative link target in inventory, When links are checked, Then OK.
 func TestLinks_acceptsValidRelativeTarget(t *testing.T) {
@@ -164,6 +192,74 @@ func TestLinks_ignoresExternalAndMailto(t *testing.T) {
 	}
 	if res.LinksChecked != 1 {
 		t.Fatalf("links_checked=%d want 1 (only relative)", res.LinksChecked)
+	}
+}
+
+func TestSkillBundleLinksResolveAndMatchEmbeddedFiles(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := LoadInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := targetSkillFiles(root, inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	embedded, err := readEmbeddedSkillFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(source) == 0 || len(source) != len(embedded) {
+		t.Fatalf("source skill inventory has %d files, embedded bundle has %d", len(source), len(embedded))
+	}
+	for path, contents := range source {
+		if got, ok := embedded[path]; !ok || got != contents {
+			t.Errorf("embedded skill file %s differs from source", path)
+		}
+	}
+	checked, broken := checkSkillBundleLinks(source)
+	if checked == 0 {
+		t.Fatal("skill bundle link check was vacuous")
+	}
+	if len(broken) != 0 {
+		t.Fatalf("skill links do not resolve in the installed bundle: %v", broken)
+	}
+}
+
+func TestTargetSkillLinkCheckSkipsRootsWithoutBundledSkills(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "README.md", "# Fixture\n")
+	inventory := mustInventory(t, root, "README.md")
+	checked, broken, err := checkTargetSkillLinks(root, inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked != 0 || len(broken) != 0 {
+		t.Fatalf("skill link check = (%d, %v), want an empty check for a root without bundled skills", checked, broken)
+	}
+}
+
+func TestEmbeddedSkillLinkCheckRejectsCheckoutEscapes(t *testing.T) {
+	files := map[string]string{
+		"dva-ci/references/execution.md": "See [device admission](../../../docs/ci-device.md).\n",
+	}
+	checked, broken := checkSkillBundleLinks(files)
+	if checked != 1 || len(broken) != 1 || !strings.Contains(broken[0], "escapes repository") {
+		t.Fatalf("embedded link check = (%d, %v), want one rejected escaping link", checked, broken)
+	}
+}
+
+func TestEmbeddedSkillLinkCheckAcceptsShippedSiblingAndCanonicalLinks(t *testing.T) {
+	files := map[string]string{
+		"dva-ci/SKILL.md":                "See [execution](references/execution.md#budget) and [budget](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-budget.md).\n",
+		"dva-ci/references/execution.md": "## Budget\n",
+	}
+	checked, broken := checkSkillBundleLinks(files)
+	if checked != 1 || len(broken) != 0 {
+		t.Fatalf("embedded link check = (%d, %v), want one shipped relative link and no errors", checked, broken)
 	}
 }
 

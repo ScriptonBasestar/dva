@@ -57,13 +57,9 @@ func boundDetail(detail string) string {
 	return detail[:cut]
 }
 
-// noteDrainAttempt appends one drain decision. A decision with the same reason
-// as the last line updates that line's time, count and detail instead, so a
-// request held for hours keeps one line; the log keeps the latest 20 lines.
-func (r *QueueRequestRecord) noteDrainAttempt(at time.Time, reason, detail string, env map[string]string) {
-	r.recordDecision(at, reason, detail, env, "")
-}
-
+// recordDecision appends one drain decision. A decision with the same reason
+// and preclaim hold as the last line updates its time, count and detail instead,
+// so a request held for hours keeps one line; the log keeps the latest 20 lines.
 func (r *QueueRequestRecord) recordDecision(at time.Time, reason, detail string, env map[string]string, hold string) {
 	detail = boundDetail(detail)
 	if n := len(r.DrainAttempts); n > 0 && r.DrainAttempts[n-1].Reason == reason && r.DrainAttempts[n-1].PreclaimHold == hold {

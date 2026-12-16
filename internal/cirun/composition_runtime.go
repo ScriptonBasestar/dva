@@ -150,10 +150,6 @@ func compositionWorkerEnvironment(inherited []string, grant compositionGrant, ex
 	return out
 }
 
-func finishCompositionChild(scope compositionScope, state string, report Report, retErr error) error {
-	return errors.Join(retErr, writeCompositionChild(scope, state, report, retErr))
-}
-
 func writeCompositionChild(scope compositionScope, state string, report Report, retErr error) error {
 	child := compositionChild{RunID: report.ID, Root: report.Root, State: state, Finished: true}
 	if retErr != nil {

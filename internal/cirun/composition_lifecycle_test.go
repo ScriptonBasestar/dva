@@ -57,7 +57,7 @@ func TestCompositionScopeAdmissionClosure(t *testing.T) {
 	}
 	first.release()
 	firstHeld = false
-	if err := finishCompositionChild(scope, state, Report{ID: firstID, Root: firstRoot}, nil); err != nil {
+	if err := writeCompositionChild(scope, state, Report{ID: firstID, Root: firstRoot}, nil); err != nil {
 		t.Fatal(err)
 	}
 	second, _, err := acquireComposition(context.Background(), state, secondRoot, secondID, state, parent, value, nil)

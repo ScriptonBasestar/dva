@@ -10,6 +10,9 @@ severity: medium
 discovered-in: "DVA manifest-freshness automatic CI run 49785866962 on 0101d49"
 discovered-at: 2026-12-16
 created: 2026-12-16
+resolution: fixed
+resolved-at: 2026-12-16T12:17:40Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary

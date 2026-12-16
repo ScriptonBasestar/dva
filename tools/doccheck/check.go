@@ -17,12 +17,15 @@ type CheckInput struct {
 
 // Result is the structured outcome of a documentation gate run.
 type Result struct {
-	OK                 bool
-	MarkdownCandidates int
-	MarkdownChecked    int
-	LinksChecked       int
-	SymlinksSkipped    int
-	BrokenLinks        int
+	OK                      bool
+	MarkdownCandidates      int
+	MarkdownChecked         int
+	LinksChecked            int
+	SkillBundleLinksChecked int
+	BrokenSkillBundleLinks  int
+	SkillBundleLinkDetail   []string
+	SymlinksSkipped         int
+	BrokenLinks             int
 	// StaleLinkPaths counts task-card links that resolve by their stable basename while the
 	// relative path written in the document no longer exists in the inventory. This is a
 	// maintenance signal, not a broken link: state-directory moves are intentional (TASK-143).

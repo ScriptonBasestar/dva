@@ -77,7 +77,7 @@ ci:
 | 필드 | 의미 |
 | --- | --- |
 | `profiles.<name>.description` | 목적 |
-| `ci.family`, `profiles.<name>.kind` | 제품군·검사 종류의 예산 선택. [예산 상속](../../../docs/ci-budget.md) 참조 |
+| `ci.family`, `profiles.<name>.kind` | 제품군·검사 종류의 예산 선택. [예산 상속](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-budget.md) 참조 |
 | `timeout` | 준비와 검사를 포함한 전체 실행 제한 |
 | `warn_after` | 권장 시간 초과 경고 시점 |
 | `max_parallel` | 동시에 실행할 준비 완료 단계 수, 기본 1 |
@@ -91,7 +91,7 @@ ci:
 | `steps[].environment` | 단계 환경 변수 |
 | `steps[].timeout` | 전체 제한보다 작거나 같은 개별 제한. 단계 명령에만 걸리고, 조건 평가·재사용 조회와 검증·`host_slot` 대기 같은 DVA의 준비 작업은 profile 제한, 호출자 기한(`DVA_DEADLINE`, 상위 CI의 composition 기한 포함)과 기존 상한(probe·`mise which` 10초, resource provider 대기 5분)이 제한한다 |
 | `steps[].child_ci` | native run에서만 `independent-root` 허용. 생략하면 중첩 CI 거절 |
-| `steps[].condition` | native 단계의 읽기 전용 선택. `run`과 양의 유한 `timeout`을 명시하며 [조건 계약](../../../docs/ci-step-conditions.md)을 따른다 |
+| `steps[].condition` | native 단계의 읽기 전용 선택. `run`과 양의 유한 `timeout`을 명시하며 [조건 계약](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-step-conditions.md)을 따른다 |
 | `steps[].host_slot` | `true`면 native run 단계에 호스트 자원 슬롯을 사용한다. 정책 유무에 따른 호환·공유 규칙은 아래를 따른다. OCI 단계와 함께 쓸 수 없다 |
 
 독립 단계는 `max_parallel` 범위에서 병렬 실행할 수 있다. 목록 순서로 선행 관계를
@@ -122,7 +122,7 @@ composition 기한 포함)과 외부 취소다.
 실행 내내 슬롯을 잡는데, 자식이 다시 `host_slot`을 선언하면 구성 ancestry 검사가
 조상 점유로 즉시 실패시켜 자기 부모를 기다리는 교착에 빠지지 않는다. 그 외 조상이
 스핀을 잡은 상태의 재선언도 같은 검사로 즉시 실패한다. 근거는
-[결정 기록 621](../../../decisions/621-host-slot-serialization.md)에 있다.
+[결정 기록 621](https://github.com/ScriptonBasestar/dva/blob/master/decisions/621-host-slot-serialization.md)에 있다.
 
 `DVA_RESOURCE_POLICY`가 선언되면 `host_slot`은 공용 admission provider의
 `heavy`/`normal` 요청으로 바뀐다. 정책의 `max_heavy`는 정확히 1이어야 한다.
@@ -145,4 +145,4 @@ composition 기한 포함)과 외부 취소다.
 `history`는 조회 선택자 없이 부르면 같은 이름으로 선언한 프로필을 실행한다.
 
 `child_ci`는 검사 목록을 복제하지 않고 child의 고유 profile을 실행할 때만 채택한다.
-부모 예산·전체 ancestor 검증·취소·구버전 호환은 [구성 계약](../../../docs/ci-child-composition-proposal.md)을 따른다.
+부모 예산·전체 ancestor 검증·취소·구버전 호환은 [구성 계약](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-child-composition-proposal.md)을 따른다.

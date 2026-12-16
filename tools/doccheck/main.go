@@ -60,6 +60,17 @@ func main() {
 	}
 
 	res := Check(CheckInput{Root: root, Inventory: inv})
+	skillLinksChecked, skillLinkErrors, err := checkTargetSkillLinks(root, inv)
+	if err != nil {
+		fail(err)
+	}
+	res.SkillBundleLinksChecked = skillLinksChecked
+	res.BrokenSkillBundleLinks = len(skillLinkErrors)
+	res.SkillBundleLinkDetail = skillLinkErrors
+	if len(skillLinkErrors) > 0 {
+		res.Errors = append(res.Errors, fmt.Sprintf("%d broken bundled skill link(s)", len(skillLinkErrors)))
+		res.OK = false
+	}
 	printReport(res)
 	if !res.OK {
 		os.Exit(1)
@@ -70,6 +81,8 @@ func printReport(res Result) {
 	fmt.Printf("markdown_candidates: %d\n", res.MarkdownCandidates)
 	fmt.Printf("markdown_checked:    %d\n", res.MarkdownChecked)
 	fmt.Printf("links_checked:       %d\n", res.LinksChecked)
+	fmt.Printf("bundled_skill_links_checked: %d\n", res.SkillBundleLinksChecked)
+	fmt.Printf("broken_bundled_skill_links: %d\n", res.BrokenSkillBundleLinks)
 	fmt.Printf("symlinks_skipped:    %d\n", res.SymlinksSkipped)
 	fmt.Printf("broken_links:        %d\n", res.BrokenLinks)
 	fmt.Printf("stale_link_paths:   %d\n", res.StaleLinkPaths)
@@ -109,6 +122,9 @@ func printReport(res Result) {
 	}
 	for _, d := range res.BrokenDetail {
 		fmt.Printf("  BROKEN   %s\n", d)
+	}
+	for _, d := range res.SkillBundleLinkDetail {
+		fmt.Printf("  SKILL-BUNDLE %s\n", d)
 	}
 	for _, d := range res.StaleLinkPathDetail {
 		fmt.Printf("  STALE    %s\n", d)
