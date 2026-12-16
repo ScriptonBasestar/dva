@@ -809,9 +809,35 @@ func TestPlanChildIsUpRejectsMalformedComposeStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	entry := &config.LifecycleEntry{Name: "db", Compose: &config.ComposePluginConfig{Files: []string{"compose.yml"}}}
-	cfg := newTestConfig(map[string]*config.LifecycleEntry{"db": entry})
-	plan := &ExecutionPlan{Name: "dev", Entries: []ResolvedEntry{{Name: "db", StackEntry: entry, Runner: "compose", RunnerConfig: entry.Compose}}}
+	configYAML := `version: "0.1.44"
+stack:
+  db:
+    default_runner: compose
+    runners:
+      compose:
+        files: [compose.yml]
+        services:
+          db: {}
+plans:
+  dev:
+    entries:
+      - name: db
+        runner: compose
+`
+	if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(configYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compose.yml"), []byte("services:\n  db:\n    image: busybox\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := ResolvePlan(cfg, "dev", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	exec := &PlanChildExecutor{Environment: func(*ExecutionPlan) (*config.Config, *config.Environment, error) {
 		return cfg, config.NewEnvironment(nil, dir, dir), nil
 	}}
