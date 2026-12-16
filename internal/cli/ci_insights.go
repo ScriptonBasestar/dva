@@ -152,11 +152,18 @@ type ciDetail struct {
 	Native    *cirun.NativeStageObservation `json:"native_stages"`
 	Steps     []cirun.HistoryStep           `json:"steps"`
 	Path      *cirun.PathTiming             `json:"dependency_path"`
+	reuse     map[string]*cirun.ReuseReport
 }
 
 func describeRun(r cirun.Report) ciDetail {
 	h := cirun.AnalyzeHistory([]cirun.Report{r}, r.Root, r.Profile).Runs[0]
-	return ciDetail{r.ID, r.Profile, r.Status, h.Duration, r.Admission, r.NativeStages, h.Steps, cirun.DependencyPath(r)}
+	reuse := make(map[string]*cirun.ReuseReport)
+	for _, step := range r.Steps {
+		if step.Reuse != nil {
+			reuse[step.Name] = step.Reuse
+		}
+	}
+	return ciDetail{r.ID, r.Profile, r.Status, h.Duration, r.Admission, r.NativeStages, h.Steps, cirun.DependencyPath(r), reuse}
 }
 
 func ciDetailCommand(compare bool) *cobra.Command {
@@ -189,9 +196,9 @@ func ciDetailCommand(compare bool) *cobra.Command {
 			t := newReceiptTable(cmd.OutOrStdout())
 			t.printf("%.12s (%s, %s) → %.12s (%s, %s)\n", runs[0].ID, receiptText(runs[0].Status), timingText(runs[0].Duration), runs[1].ID, receiptText(runs[1].Status), timingText(runs[1].Duration))
 			t.println("Recorded only · includes reused results where present")
-			t.println("STEP\tBEFORE\tAFTER\tCHANGE")
+			t.println("STEP\tBEFORE\tAFTER\tCHANGE\tREUSE KEY\tDVA ENGINE\tAFTER REUSE")
 			for _, v := range delta {
-				t.printf("%s\t%s\t%s\t%s\n", receiptText(v.Name), timingText(v.Before), timingText(v.After), timingText(v.Delta))
+				t.printf("%s\t%s\t%s\t%s\t%s\t%s\t%s\n", receiptText(v.Name), timingText(v.Before), timingText(v.After), timingText(v.Delta), v.ReuseKey, v.Engine, v.AfterReuse)
 			}
 			return t.Flush()
 		}
@@ -204,10 +211,49 @@ func ciDetailCommand(compare bool) *cobra.Command {
 }
 
 type stepChange struct {
-	Name   string  `json:"name"`
-	Before *string `json:"before"`
-	After  *string `json:"after"`
-	Delta  *string `json:"delta"`
+	Name       string  `json:"name"`
+	Before     *string `json:"before"`
+	After      *string `json:"after"`
+	Delta      *string `json:"delta"`
+	ReuseKey   string  `json:"reuse_key_comparison,omitempty"`
+	Engine     string  `json:"dva_engine_comparison,omitempty"`
+	AfterReuse string  `json:"after_reuse,omitempty"`
+}
+
+func compareDigest(a, b string) string {
+	if !validSHA256(a) || !validSHA256(b) {
+		return "unknown"
+	}
+	if a == b {
+		return "same"
+	}
+	return "changed"
+}
+
+// Only render known outcomes. Older receipts and bypassed checks may lack
+// either digest. A matching key alone does not establish a cache hit.
+func (v *stepChange) compareReuse(before, after *cirun.ReuseReport) {
+	if before == nil && after == nil {
+		return
+	}
+	v.ReuseKey, v.Engine, v.AfterReuse = "unknown", "unknown", "unknown"
+	if after == nil {
+		return
+	}
+	if before != nil {
+		v.ReuseKey = compareDigest(before.Key, after.Key)
+		v.Engine = compareDigest(before.EngineSHA256, after.EngineSHA256)
+	}
+	switch after.Disposition {
+	case "reused", "bypassed":
+		v.AfterReuse = after.Disposition
+	case "executed":
+		v.AfterReuse = "executed"
+		switch after.Reason {
+		case "miss", "expired cache", "malformed cache", "unreadable cache", "future cache timestamp", "output mismatch":
+			v.AfterReuse += ": " + after.Reason
+		}
+	}
 }
 
 func compareSteps(a, b ciDetail) []stepChange {
@@ -231,6 +277,7 @@ func compareSteps(a, b ciDetail) []stepChange {
 	}
 	result := make([]stepChange, 0, len(rows))
 	for _, v := range rows {
+		v.compareReuse(a.reuse[v.Name], b.reuse[v.Name])
 		result = append(result, v)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })

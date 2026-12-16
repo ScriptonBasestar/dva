@@ -96,12 +96,12 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		}
 		_, _ = fmt.Fprintf(out, "ci step %s reuse=REUSED original_run=%s\n", step.Name, record.RunID)
 		finishedAt := time.Now()
-		return StepReport{Name: step.Name, Status: "succeeded", StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt), Reuse: &ReuseReport{Key: plan.key, Disposition: "reused", OriginalRunID: record.RunID, FinishedAt: record.FinishedAt}}, nil
+		return StepReport{Name: step.Name, Status: "succeeded", StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt), Reuse: &ReuseReport{Key: plan.key, EngineSHA256: plan.engineSHA256, Disposition: "reused", OriginalRunID: record.RunID, FinishedAt: record.FinishedAt}}, nil
 	}
 	_, _ = fmt.Fprintf(out, "ci step %s reuse=EXECUTED reason=%s\n", step.Name, reason)
 	r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
 	if r.Reuse == nil {
-		r.Reuse = &ReuseReport{Key: plan.key, Disposition: "executed", Reason: reason}
+		r.Reuse = &ReuseReport{Key: plan.key, EngineSHA256: plan.engineSHA256, Disposition: "executed", Reason: reason}
 	}
 	if ret != nil {
 		return r, ret

@@ -137,6 +137,8 @@ type ConditionReport struct {
 // ReuseReport distinguishes a command that ran from a valid prior PASS. A
 // reused step remains succeeded so dependency handling stays unchanged.
 type ReuseReport struct {
+	// EngineSHA256 identifies the DVA executable already measured for this key.
+	EngineSHA256  string    `json:"engine_sha256,omitempty"`
 	Key           string    `json:"key,omitempty"`
 	Disposition   string    `json:"disposition"`
 	OriginalRunID string    `json:"original_run_id,omitempty"`

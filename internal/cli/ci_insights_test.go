@@ -31,6 +31,30 @@ func TestCICompareAlignsMissingAndChangedSteps(t *testing.T) {
 	}
 }
 
+func TestCICompareReuseEvidence(t *testing.T) {
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	run := func(key, engine, reason string) ciDetail {
+		return describeRun(cirun.Report{Steps: []cirun.StepReport{{Name: "lint", Reuse: &cirun.ReuseReport{
+			Key: key, EngineSHA256: engine, Disposition: "executed", Reason: reason,
+		}}}})
+	}
+	before := run(a, a, "miss")
+	for _, tc := range []struct {
+		after                ciDetail
+		key, engine, outcome string
+	}{
+		{run(b, b, "miss"), "changed", "changed", "executed: miss"},
+		{run(b, "", "miss"), "changed", "unknown", "executed: miss"},
+		{run(a, a, "expired cache"), "same", "same", "executed: expired cache"},
+		{run("invalid", a, "private payload"), "unknown", "same", "executed"},
+	} {
+		got := compareSteps(before, tc.after)[0]
+		if got.ReuseKey != tc.key || got.Engine != tc.engine || got.AfterReuse != tc.outcome {
+			t.Errorf("comparison = %+v", got)
+		}
+	}
+}
+
 func TestCIDetailTableOmitsRawErrors(t *testing.T) {
 	r := cirun.Report{ID: "id", Profile: "full", Error: "hidden failure payload", Steps: []cirun.StepReport{{Name: "lint\033[2J", Status: "running"}}}
 	var buf bytes.Buffer

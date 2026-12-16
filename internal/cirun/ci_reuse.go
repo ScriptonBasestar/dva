@@ -48,14 +48,15 @@ type reuseRecord struct {
 // measurement prevents a successful command which changed its own declared
 // inputs from becoming a false cache hit for a later run.
 type reusePlan struct {
-	key         string
-	categories  map[string]string
-	pathEntries [][32]byte
-	tools       []reuseToolDetail
-	cache       string
-	outputs     []string
-	stepName    string
-	oci         *ociexec.ReuseIdentity
+	engineSHA256 string
+	key          string
+	categories   map[string]string
+	pathEntries  [][32]byte
+	tools        []reuseToolDetail
+	cache        string
+	outputs      []string
+	stepName     string
+	oci          *ociexec.ReuseIdentity
 }
 
 // Only hashes and safe labels are retained for diagnostics. Values remain
@@ -240,7 +241,7 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	for i, entry := range pathEntries {
 		pathDetails[i] = sha256.Sum256([]byte(entry))
 	}
-	return reusePlan{key: key, categories: categories, pathEntries: pathDetails, tools: toolDetails, cache: filepath.Join(cacheDir, key+".json"), outputs: outputs, stepName: step.Name}, nil
+	return reusePlan{key: key, engineSHA256: engineHash, categories: categories, pathEntries: pathDetails, tools: toolDetails, cache: filepath.Join(cacheDir, key+".json"), outputs: outputs, stepName: step.Name}, nil
 }
 
 // Tool declarations may contain paths or private values. Only ordinary

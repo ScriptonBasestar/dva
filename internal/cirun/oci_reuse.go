@@ -38,5 +38,5 @@ func ociReuseFor(ctx context.Context, root string, step config.CIStep) (reusePla
 		return reusePlan{}, fmt.Errorf("OCI reuse repository: %w", err)
 	}
 	return reusePlan{key: key, cache: filepath.Join(common, "dva-ci-cache", "v3", "oci", key+".json"),
-		stepName: step.Name, oci: &identity}, nil
+		engineSHA256: engineHash, stepName: step.Name, oci: &identity}, nil
 }
