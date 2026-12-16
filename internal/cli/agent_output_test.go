@@ -21,15 +21,43 @@ func TestManualAgentArgsBeforeRouting(t *testing.T) {
 		{"plan --llm=false --dry-run", "plan --dry-run", false, defaultAgentRows},
 		{"ps --llm -- --limit 2 --llm", "ps -- --limit 2 --llm", true, defaultAgentRows},
 		{"ps --limit 4", "ps --limit 4", false, defaultAgentRows},
+		{"ps --limit 4 -- --llm", "ps --limit 4 -- --llm", false, defaultAgentRows},
+		{"ps --llm --json -- --limit 2", "ps --json -- --limit 2", false, defaultAgentRows},
 	} {
-		got, limit, err := manualAgentArgs(strings.Fields(tc.argv), tc.enabled)
+		got, limit, err := manualAgentArgs(strings.Fields(tc.argv), tc.enabled, false)
 		if err != nil || limit != tc.limit || !slices.Equal(got, strings.Fields(tc.want)) {
 			t.Fatalf("%s: %v %d %v", tc.argv, got, limit, err)
 		}
 	}
 	for _, bad := range []string{"--llm=bad", "--llm --limit --dry-run", "--llm --limit -- 1", "--limit=-1"} {
-		if _, _, err := manualAgentArgs(strings.Fields(bad), true); err == nil {
+		if _, _, err := manualAgentArgs(strings.Fields(bad), true, false); err == nil {
 			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
+
+func TestMixedAgentLimitNeverReachesExternalCommand(t *testing.T) {
+	oldArgs, oldMode := os.Args, llmOutput
+	defer func() { os.Args, llmOutput = oldArgs, oldMode }()
+	llmOutput = false
+	for _, line := range []string{
+		"compose ps --llm --limit 2 --json",
+		"up plan --limit=2 --json --llm --dry-run",
+		"compose ps --llm=false --limit 2",
+		"--llm compose ps --limit 2 --json",
+	} {
+		os.Args = append([]string{"dva"}, strings.Fields(line)...)
+		cmd := &cobra.Command{RunE: func(_ *cobra.Command, args []string) error {
+			t.Fatalf("dispatched %q as %v", line, args)
+			return nil
+		}}
+		wrapAgentFlags(cmd)
+		args := os.Args[2:]
+		if os.Args[1] == "--llm" {
+			args = args[1:]
+		}
+		if err := cmd.RunE(cmd, args); err == nil || !strings.Contains(err.Error(), "--limit requires agent output") {
+			t.Fatalf("%q: %v", line, err)
 		}
 	}
 }

@@ -17,7 +17,8 @@ const defaultAgentRows = 5
 func wrapAgentFlags(cmd *cobra.Command) {
 	run := cmd.RunE
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		filtered, limit, err := manualAgentArgs(args, llmOutput)
+		// A root flag before the subcommand can be absent from its local argv.
+		filtered, limit, err := manualAgentArgs(args, llmOutput, hasAgentFlag(os.Args[1:]))
 		if err != nil {
 			return err
 		}
@@ -28,8 +29,20 @@ func wrapAgentFlags(cmd *cobra.Command) {
 	}
 }
 
-func manualAgentArgs(args []string, enabled bool) ([]string, int, error) {
+func hasAgentFlag(args []string) bool {
+	for _, arg := range args[:dvaFlagEnd(args)] {
+		if name, _, _ := splitFlagToken(arg); name == "--llm" {
+			return true
+		}
+	}
+	return false
+}
+
+func manualAgentArgs(args []string, enabled, explicit bool) ([]string, int, error) {
 	end := dvaFlagEnd(args)
+	// Ownership is independent of flag order and final output mode. In
+	// particular --json overrides --llm but cannot pass its limit to Docker.
+	explicit = explicit || hasAgentFlag(args)
 	limit := defaultAgentRows
 	filtered := make([]string, 0, len(args))
 	for i := 0; i < end; i++ {
@@ -39,7 +52,10 @@ func manualAgentArgs(args []string, enabled bool) ([]string, int, error) {
 			if _, ok := flagBoolValue(value, inline); !ok {
 				return nil, 0, fmt.Errorf("invalid boolean value %q for --llm", value)
 			}
-		case name == "--limit" && enabled:
+		case name == "--limit" && (enabled || explicit):
+			if !enabled {
+				return nil, 0, fmt.Errorf("--limit requires agent output and a positive row count")
+			}
 			if !inline {
 				i++
 				if i >= end {
