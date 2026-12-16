@@ -81,7 +81,8 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 			review.RepositoryLocalID = localCloneID(r.CommonDir)
 		}
 		out[r.ID] = review
-		if !r.unattempted() && !(r.QueuePurpose == "optional" && r.unjoinedBeforeClaim()) {
+		optionalBeforeClaim := r.QueuePurpose == "optional" && r.unjoinedBeforeClaim()
+		if !r.unattempted() && !optionalBeforeClaim {
 			continue
 		}
 		k := r.reviewScope()
