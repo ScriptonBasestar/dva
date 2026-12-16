@@ -52,5 +52,5 @@ DVA 저장소의 CLI 테스트가 자식 프로세스 환경과 stderr 검증을
 ## Resolution evidence
 
 - `internal/cli/agent_contract_test.go` assigns a fresh `GOCOVERDIR` under `t.TempDir()` to each helper process, preserving the empty-stderr assertion.
-- The inherited source fix is unchanged in candidate `e567570850b6c0034a85969fdb76e3fa451a5570`; its Develop checks, including Linux test coverage, passed in run [49778539383](https://github.com/ScriptonBasestar/dva/actions/runs/49778539383).
+- The inherited source fix is present at `e1743fbfa83a601ca3f59c20a5a2dd08c5f61383`; full CI run [49762283641](https://github.com/ScriptonBasestar/dva/actions/runs/49762283641) passed, including the Linux coverage job. Separate Develop checks for the issue-closure candidate passed in run [49778539383](https://github.com/ScriptonBasestar/dva/actions/runs/49778539383); that workflow is not the coverage proof.
 - `TASK-639` is a separate task card and was not modified.
