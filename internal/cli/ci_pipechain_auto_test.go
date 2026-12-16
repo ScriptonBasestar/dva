@@ -38,3 +38,21 @@ func TestAutomaticReuseRequiresExternalPolicyAndProfile(t *testing.T) {
 		t.Fatalf("repository policy accepted: %v", err)
 	}
 }
+
+func TestStandardContractDeclinesAutomaticReuseWithoutMatchingEvidence(t *testing.T) {
+	if standardContractAllowsAutomaticReuse(config.StandardCIContract, true) {
+		t.Fatal("standard CI must run locally when the automatic reuse receipt cannot attest the contract")
+	}
+	if !standardContractAllowsAutomaticReuse("", true) {
+		t.Fatal("legacy automatic reuse behavior changed")
+	}
+	if standardContractAllowsAutomaticReuse("", false) {
+		t.Fatal("ineligible legacy reuse must remain disabled")
+	}
+	if pipechainSubmitAllowedForContract(config.StandardCIContract) {
+		t.Fatal("submit-only Pipechain results cannot satisfy a standard CI entrypoint")
+	}
+	if !pipechainSubmitAllowedForContract("") {
+		t.Fatal("legacy submit-only behavior changed")
+	}
+}

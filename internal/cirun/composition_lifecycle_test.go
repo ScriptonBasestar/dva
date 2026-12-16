@@ -4,6 +4,7 @@ package cirun
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 func compositionScopeFixture(t *testing.T) (compositionScope, compositionGrant) {
@@ -77,6 +80,35 @@ func TestCompositionScopeAdmissionClosure(t *testing.T) {
 	}
 	if scope.canceled() == nil {
 		t.Fatal("cancel marker not observed")
+	}
+}
+
+func TestCompositionFinalizerFailureKeepsStandardReceiptUnsatisfied(t *testing.T) {
+	state := t.TempDir()
+	report := Report{
+		ID: strings.Repeat("e", 32), Root: compositionTestDir(t), Status: "succeeded",
+		Contract: config.StandardCIContract, ContractRevision: config.StandardCIContractRevision,
+		Entrypoint: "full", Scope: "full", Satisfied: new(bool),
+	}
+	*report.Satisfied = true
+	scope := compositionScope{dir: filepath.Join(t.TempDir(), "missing")}
+	err := finalizeCompositionChildReport(scope, state, &report, nil)
+	if err == nil || report.Status != "failed" || report.Satisfied == nil || *report.Satisfied {
+		t.Fatalf("finalizer failure left successful evidence: report=%+v err=%v", report, err)
+	}
+	if err := writeReport(state, report); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(state, report.ID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted Report
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Status != "failed" || persisted.Satisfied == nil || *persisted.Satisfied {
+		t.Fatalf("persisted receipt kept satisfied evidence: %s", data)
 	}
 }
 

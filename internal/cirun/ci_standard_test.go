@@ -56,3 +56,27 @@ func TestStandardCIReceiptCompletenessAndLegacyCompatibility(t *testing.T) {
 		t.Fatalf("legacy receipt was upgraded into standard evidence: %#v", old)
 	}
 }
+
+func TestJoinedStandardReceiptRequiresMatchingContractMetadata(t *testing.T) {
+	opts := Options{Contract: config.StandardCIContract, Entrypoint: "full", Scope: "full"}
+	passed := true
+	want := Report{Contract: config.StandardCIContract, ContractRevision: config.StandardCIContractRevision, Entrypoint: "full", Scope: "full", Satisfied: &passed}
+	if !matchesCIContractEvidence(want, opts) {
+		t.Fatal("matching standard receipt was rejected")
+	}
+	for name, mutate := range map[string]func(*Report){
+		"missing contract":  func(r *Report) { r.Contract = "" },
+		"wrong revision":    func(r *Report) { r.ContractRevision = "old" },
+		"wrong entrypoint":  func(r *Report) { r.Entrypoint = "commit" },
+		"wrong scope":       func(r *Report) { r.Scope = "partial" },
+		"missing satisfied": func(r *Report) { r.Satisfied = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := want
+			mutate(&got)
+			if matchesCIContractEvidence(got, opts) {
+				t.Fatalf("mismatching standard receipt was accepted: %+v", got)
+			}
+		})
+	}
+}

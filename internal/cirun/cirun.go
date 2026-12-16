@@ -438,14 +438,20 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		done := monitorComposition(ctx, cancel, lockState, *grant)
 		stopMonitor = func() { cancel(context.Canceled); <-done }
 	}
-	defer func() {
+	compositionCleaned := false
+	finishComposition := func() {
+		if compositionCleaned {
+			return
+		}
+		compositionCleaned = true
 		stopMonitor()
 		locks.release()
 		if grant != nil {
 			scope := scopeFor(lockState, grant.Ancestry[len(grant.Ancestry)-1])
-			retErr = finishCompositionChild(scope, state, report, retErr)
+			retErr = finalizeCompositionChildReport(scope, state, &report, retErr)
 		}
-	}()
+	}
+	defer finishComposition()
 	if w := opts.directWait; w != nil {
 		w.stop()
 		if cause := context.Cause(w.ctx); cause != context.Canceled {
@@ -611,6 +617,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			retErr = errors.Join(cause, retErr)
 		}
 	}
+	finishComposition()
 	if retErr != nil {
 		report.Error = retErr.Error()
 	}

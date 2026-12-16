@@ -278,7 +278,7 @@ var ciCmd = &cobra.Command{
 				Selection *ciSelection `json:"selection,omitempty"`
 			}{report, selection})
 		}
-		if pipechainLookupEligible(selection, autoReuseFile, opts.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID")) {
+		if standardContractAllowsAutomaticReuse(c.CI.Contract, pipechainLookupEligible(selection, autoReuseFile, opts.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))) {
 			reused, err := automaticPipechainReuse(ctx, cmd, autoReuseFile, c.FileDir(), name, profile)
 			if err != nil {
 				return err

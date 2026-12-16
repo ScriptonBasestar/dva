@@ -542,7 +542,7 @@ func joinFlight(ctx context.Context, flight *os.File, root string, opts Options,
 	if err := json.Unmarshal(b, &r); err != nil {
 		return Report{}, false, fmt.Errorf("read joined ci receipt %s: %w", id, err)
 	}
-	if r.ID != id || r.Profile != opts.ProfileName || r.Subproject != opts.Subproject || r.Fresh != (opts.Fresh || opts.Profile.Fresh) || !joinableStatus(r.Status) {
+	if r.ID != id || r.Profile != opts.ProfileName || r.Subproject != opts.Subproject || r.Fresh != (opts.Fresh || opts.Profile.Fresh) || !joinableStatus(r.Status) || !matchesCIContractEvidence(r, opts) {
 		return Report{}, false, nil
 	}
 	if r.FinishedAt.Before(arrived) {

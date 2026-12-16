@@ -4,6 +4,7 @@ package cirun
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,6 +114,65 @@ func TestReadDrainConfigAcceptsTheRecordedProfile(t *testing.T) {
 	}
 	if estimate == nil || estimate.Class != "heavy" || estimate.Timeout != "1m" || estimate.WaitTimeout != "10s" {
 		t.Fatalf("estimate = %+v", estimate)
+	}
+}
+
+func TestReadDrainConfigCarriesStandardEvidenceIntoReceipt(t *testing.T) {
+	const standardConfig = `ci:
+  contract: standard
+  dev:
+    timeout: 1m
+    steps:
+      - name: unit
+        run: "true"
+  commit:
+    timeout: 1m
+    steps:
+      - name: unit
+        run: "true"
+  integrate:
+    timeout: 1m
+    steps:
+      - name: unit
+        run: "true"
+  full:
+    timeout: 1m
+    admission:
+      class: heavy
+      priority: normal
+      wait_timeout: 10s
+    steps:
+      - name: unit
+        run: "true"
+`
+	f := newIntakeFixture(t, map[string]string{config.FileName: standardConfig})
+	rec := f.recorded(t, IntakeRequest{})
+	tree := drainTree(t, rec)
+	dc, _, skip := readDrainConfig(context.Background(), rec, tree, drainTestPolicy())
+	if skip != nil {
+		t.Fatalf("read standard drain config: %v", skip)
+	}
+	if dc.opts.Contract != config.StandardCIContract || dc.opts.Entrypoint != "full" || dc.opts.Scope != "full" {
+		t.Fatalf("drain options omit standard evidence metadata: %+v", dc.opts)
+	}
+
+	report := Report{ID: strings.Repeat("f", 32), Status: "succeeded", Steps: []StepReport{{Name: "unit", Status: "succeeded"}}}
+	applyCIContractEvidence(&report, dc.opts)
+	completeCIContractEvidence(&report)
+	state := t.TempDir()
+	if err := writeReport(state, report); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(state, report.ID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Report
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Contract != config.StandardCIContract || got.ContractRevision != config.StandardCIContractRevision || got.Entrypoint != "full" || got.Scope != "full" || got.Satisfied == nil || !*got.Satisfied {
+		t.Fatalf("queued standard receipt lost evidence: %s", data)
 	}
 }
 

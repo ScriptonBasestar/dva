@@ -157,3 +157,16 @@ func finishCompositionChild(scope compositionScope, state string, report Report,
 	}
 	return errors.Join(retErr, scope.writeChild(child))
 }
+
+func finalizeCompositionChildReport(scope compositionScope, state string, report *Report, retErr error) error {
+	retErr = finishCompositionChild(scope, state, *report, retErr)
+	if retErr != nil {
+		report.Status = "failed"
+		report.Error = retErr.Error()
+		if report.Satisfied != nil {
+			passed := false
+			report.Satisfied = &passed
+		}
+	}
+	return retErr
+}

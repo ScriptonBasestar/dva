@@ -30,3 +30,14 @@ func completeCIContractEvidence(report *Report) {
 	}
 	report.Satisfied = &passed
 }
+
+func matchesCIContractEvidence(report Report, opts Options) bool {
+	if opts.Contract == "" {
+		return true
+	}
+	return report.Contract == opts.Contract &&
+		report.ContractRevision == config.StandardCIContractRevision &&
+		report.Entrypoint == opts.Entrypoint &&
+		report.Scope == opts.Scope &&
+		report.Satisfied != nil
+}

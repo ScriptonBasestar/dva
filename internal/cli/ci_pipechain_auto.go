@@ -107,6 +107,10 @@ func automaticPipechainReuse(ctx context.Context, cmd *cobra.Command, path, root
 	return withPipechainPolicy(ctx, cmd, path, root, name, profile, false)
 }
 
+func standardContractAllowsAutomaticReuse(contract string, otherwiseEligible bool) bool {
+	return otherwiseEligible && contract != config.StandardCIContract
+}
+
 func withPipechainPolicy(ctx context.Context, cmd *cobra.Command, path, root, name string, profile config.CIProfile, submit bool) (bool, error) {
 	if !filepath.IsAbs(path) || !filepath.IsAbs(root) {
 		return false, errors.New("automatic reuse requires absolute paths")

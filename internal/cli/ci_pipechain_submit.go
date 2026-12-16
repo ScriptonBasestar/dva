@@ -17,6 +17,10 @@ import (
 
 func init() { ciCmd.AddCommand(newPipechainSubmitCommand()) }
 
+func pipechainSubmitAllowedForContract(contract string) bool {
+	return contract != config.StandardCIContract
+}
+
 func newPipechainSubmitCommand() *cobra.Command {
 	var policy string
 	cmd := &cobra.Command{
@@ -35,6 +39,9 @@ func newPipechainSubmitCommand() *cobra.Command {
 			c, err := loadConfig(config.ForCI())
 			if err != nil {
 				return err
+			}
+			if !pipechainSubmitAllowedForContract(c.CI.Contract) {
+				return errors.New("submit-pipechain does not produce standard CI evidence; run the declared CI entrypoint")
 			}
 			profile, err := c.ResolveCIProfile(args[0])
 			if err != nil {
