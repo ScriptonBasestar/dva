@@ -51,6 +51,30 @@ func TestCIDiscoveryAndDryRunDoNotExecute(t *testing.T) {
 	}
 }
 
+func TestCIRejectsExplicitBlankProfileName(t *testing.T) {
+	oldList, oldTarget, oldStep := ciList, ciTarget, ciStep
+	oldQueue, oldStaticOnly := ciQueue, ciStaticOnly
+	oldProject, oldSubproject := ciProject, ciSubproject
+	oldPlan, oldLookup, oldFresh, oldDryRun := ciPlan, ciLookup, ciFresh, dryRun
+	stepFlag, targetFlag := ciCmd.Flags().Lookup("step"), ciCmd.Flags().Lookup("target")
+	oldStepChanged, oldTargetChanged := stepFlag.Changed, targetFlag.Changed
+	ciList, ciTarget, ciStep = false, "", ""
+	ciQueue, ciStaticOnly, ciProject, ciSubproject = false, false, "", ""
+	ciPlan, ciLookup, ciFresh, dryRun = false, false, false, false
+	stepFlag.Changed, targetFlag.Changed = false, false
+	t.Cleanup(func() {
+		ciList, ciTarget, ciStep = oldList, oldTarget, oldStep
+		ciQueue, ciStaticOnly, ciProject, ciSubproject = oldQueue, oldStaticOnly, oldProject, oldSubproject
+		ciPlan, ciLookup, ciFresh, dryRun = oldPlan, oldLookup, oldFresh, oldDryRun
+		stepFlag.Changed, targetFlag.Changed = oldStepChanged, oldTargetChanged
+	})
+
+	err := ciCmd.RunE(ciCmd, []string{"  \t "})
+	if err == nil || err.Error() != "CI profile must not be blank" {
+		t.Fatalf("explicit blank CI profile error = %v, want a clear blank-name error", err)
+	}
+}
+
 func TestCIManifestAndDryRunExposeLocks(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte("ci:\n  profiles:\n    commit:\n      locks: [integration-db]\n      steps:\n        - name: test\n          run: true\n          child_ci: independent-root\n"), 0o600); err != nil {

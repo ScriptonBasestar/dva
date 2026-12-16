@@ -176,7 +176,7 @@ func TestCommandHelpGroupsAndDiscoveryDescriptions(t *testing.T) {
 		}
 	}
 
-	// Keep the current public shape pinned: 1.15 adds profile admission cores.
+	// Keep the current public shape pinned: 1.15 adds standard CI entrypoint metadata.
 	manifest := buildManifest(&config.Config{})
 	if manifest.SchemaVersion != "1.15" {
 		t.Errorf("manifest schema version = %q, want 1.15 (standard CI entrypoint metadata)", manifest.SchemaVersion)
