@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/deadline"
+	"github.com/ScriptonBasestar/dva/internal/output"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 	"github.com/spf13/cobra"
 )
@@ -325,6 +326,9 @@ func newResourceCommand() *cobra.Command {
 		entries, err := resourceadmission.StatusForPolicy(ctx, dir, p, digest)
 		if err != nil {
 			return err
+		}
+		if llmOutput {
+			return output.PrintJSON(entries)
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(entries)
 	}}

@@ -52,11 +52,13 @@ intuitive shortcuts and uniform environments defined in 'dva.yml'.
 
 DVA ensures robust and reproducible development environments, 
 making it easy to onboard and manage projects.`,
-	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// DisableFlagParsing commands never let cobra parse root persistent
 		// flags. Pre-scan os.Args so --debug/--json reach logger.Init.
 		// Do not consume --dry-run here: composeCmd forwards it to docker.
-		applyRootPersistentFlagsFromArgs(os.Args[1:])
+		if err := configureAgentOutput(cmd); err != nil {
+			return err
+		}
 		runningCommand = cmd.Name()
 		logger.Init(debug, jsonOutput)
 		if debug {
@@ -64,6 +66,7 @@ making it easy to onboard and manage projects.`,
 			dvaexec.Debug = true
 			slog.Debug("debug mode enabled", "json", jsonOutput)
 		}
+		return nil
 	},
 	// When unknown command is invoked, treat as dynamic "run" command
 	SilenceUsage:  true,
@@ -79,7 +82,9 @@ var runningCommand string
 func init() {
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "Enable debug logging")
 	rootCmd.PersistentFlags().BoolVar(&dryRun, "dry-run", false, "Show execution plan without running")
-	rootCmd.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Output in JSON format (LLM-optimized)")
+	rootCmd.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Full JSON output")
+	rootCmd.PersistentFlags().BoolVar(&llmOutput, "llm", false, "Compact agent JSON (default with DVA_OUTPUT=llm)")
+	rootCmd.PersistentFlags().IntVar(&agentRows, "limit", defaultAgentRows, "Maximum rows in agent summaries")
 
 	coreGroup := &cobra.Group{ID: "core", Title: "Core Commands"}
 	projectGroup := &cobra.Group{ID: "project", Title: "Project Management"}
@@ -197,6 +202,8 @@ func wrapDirectHelp(cmd *cobra.Command) {
 
 // Execute is the main entry point for the CLI.
 func Execute() {
+	// Set the format for errors that precede Cobra's pre-run hook.
+	prepareAgentOutput(os.Args[1:])
 	// The relative DVA_TIME_BUDGET_SECONDS starts counting here, at this
 	// process's start, and becomes the absolute DVA_DEADLINE every child
 	// inherits; an invalid value fails before anything else runs.
@@ -387,6 +394,8 @@ func applyRootPersistentFlagsFromArgs(args []string) {
 			debug = v
 		case "--json":
 			jsonOutput = v
+		case "--llm":
+			llmOutput = v
 		}
 	}
 }
@@ -423,7 +432,7 @@ func consumeRootPersistentFlags(args []string) ([]string, error) {
 	for i := range end {
 		a := args[i]
 		name, value, hasValue := splitFlagToken(a)
-		if name != "--debug" && name != "--json" {
+		if name != "--debug" && name != "--json" && name != "--llm" {
 			filtered = append(filtered, a)
 			continue
 		}
@@ -431,9 +440,12 @@ func consumeRootPersistentFlags(args []string) ([]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid boolean value %q for %s", value, name)
 		}
-		if name == "--debug" {
+		switch name {
+		case "--debug":
 			debug = v
-		} else {
+		case "--llm":
+			llmOutput = v
+		default:
 			jsonOutput = v
 		}
 	}

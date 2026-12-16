@@ -268,6 +268,10 @@ var ciCmd = &cobra.Command{
 		if jsonOutput {
 			writer = cmd.ErrOrStderr()
 		}
+		var logTail agentLog
+		if llmOutput {
+			writer = &logTail
+		}
 		opts.Output = writer
 		var report cirun.Report
 		var runErr error
@@ -296,6 +300,14 @@ var ciCmd = &cobra.Command{
 			report, runErr = runCI(ctx, opts)
 		}
 		runErr = markExternalDeadline(report, runErr)
+		if llmOutput && runErr != nil && len(logTail.tail) > 0 {
+			if logTail.omitted > 0 {
+				_, err := fmt.Fprintf(cmd.ErrOrStderr(), "[%d bytes omitted, see log_path]\n", logTail.omitted)
+				runErr = errors.Join(runErr, err)
+			}
+			_, err := fmt.Fprintln(cmd.ErrOrStderr(), string(logTail.tail))
+			runErr = errors.Join(runErr, err)
+		}
 		if jsonOutput {
 			if err := output.PrintJSON(report); err != nil {
 				return err

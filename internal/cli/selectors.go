@@ -23,7 +23,7 @@ import (
 // nothing left doing it.
 var stackSelectorFlags = append(
 	append([]string{}, stackPathOnlySelectorFlags...),
-	"--dry-run", "--debug", "--json",
+	"--dry-run", "--debug", "--json", "--llm",
 )
 
 // stackPathOnlySelectorFlags are the entry-selecting flags whose acceptance depends on which

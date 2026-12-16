@@ -63,6 +63,9 @@ func printDocument(w io.Writer, s string) error {
 // what this function writes — and a writer resolved once at init would keep writing past
 // them to the real one.
 func PrintJSON(data any) error {
+	if agentLimit > 0 {
+		return PrintJSONLine(data)
+	}
 	bytes, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
 		return err
@@ -75,7 +78,13 @@ func PrintJSON(data any) error {
 // stdout with the same contract as PrintJSON. It is for documents whose consumer reads
 // stdout line by line, such as the scheduled runner reading `dva ci queue window --json`.
 func PrintJSONLine(data any) error {
-	bytes, err := json.Marshal(data)
+	var bytes []byte
+	var err error
+	if agentLimit > 0 {
+		bytes, err = marshalAgent(data, agentCommand, agentLimit)
+	} else {
+		bytes, err = json.Marshal(data)
+	}
 	if err != nil {
 		return err
 	}

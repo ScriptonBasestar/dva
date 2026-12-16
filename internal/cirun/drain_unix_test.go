@@ -218,6 +218,7 @@ func TestDrainDryRunOrdersRecoveredRetryAfterPending(t *testing.T) {
 // --dry-run shows the decision and writes no record, tree, lease or flight.
 func TestDrainDryRunChangesNothing(t *testing.T) {
 	d := newDrainFixture(t)
+	t.Setenv("DVA_CI_SUPERVISOR", "/agent/supervisor")
 	d.stubRun(t, "succeeded", false)
 	d.opts.DryRun = true
 	doc := d.drain(t, context.Background())
@@ -239,6 +240,26 @@ func TestDrainDryRunChangesNothing(t *testing.T) {
 	entries, err := os.ReadDir(d.paths.Claims)
 	if err == nil && len(entries) != 0 {
 		t.Fatalf("dry run left lease state: %v", entries)
+	}
+}
+
+func TestDrainDryRunStillRefusesOtherExecutionEnvironment(t *testing.T) {
+	for _, name := range drainDisqualifyingEnv {
+		if name == "DVA_CI_SUPERVISOR" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			d := newDrainFixture(t)
+			d.opts.DryRun = true
+			t.Setenv(name, "x")
+			doc := d.drain(t, context.Background())
+			if doc.State != DrainConfigError || doc.ExitCode != 2 {
+				t.Fatalf("document = %+v, want config_error 2", doc)
+			}
+			if rec := d.record(t); rec.State != RequestPending || rec.Attempts != 0 {
+				t.Fatalf("record after a refusal = %+v", rec)
+			}
+		})
 	}
 }
 

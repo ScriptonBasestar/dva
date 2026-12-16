@@ -1,0 +1,137 @@
+package output
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// SetAgentOutput applies to CLI stdout only. A zero limit restores full JSON.
+// Files, receipts and child process protocols use their own encoders.
+func SetAgentOutput(command string, limit int) {
+	agentCommand, agentLimit = command, limit
+}
+
+var (
+	agentCommand string
+	agentLimit   int
+)
+
+func marshalAgent(data any, command string, limit int) ([]byte, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var value any
+	if err := dec.Decode(&value); err != nil {
+		return nil, err
+	}
+	if doc, ok := value.(map[string]any); ok {
+		if _, failed := doc["error"]; failed && doc["attestation"] == nil {
+			return raw, nil
+		}
+		switch command {
+		case "dva ls":
+			return json.Marshal(agentNames(doc, limit))
+		case "dva manifest", "dva show":
+			for _, field := range []string{"static_commands", "dynamic_commands", "ci_profiles", "interaction_commands", "runners", "plans"} {
+				if entries, ok := doc[field].(map[string]any); ok {
+					doc[field] = agentNames(entries, limit)
+				}
+			}
+		case "dva ci queue list", "dva ci queue prune", "dva ci queue summary":
+			if summary, ok := agentQueue(doc, limit); ok {
+				return json.Marshal(summary)
+			}
+		case "dva ci logs":
+			if log, ok := doc["log"].(string); ok {
+				lines := strings.SplitAfter(log, "\n")
+				if lines[len(lines)-1] == "" {
+					lines = lines[:len(lines)-1]
+				}
+				if len(lines) > limit {
+					doc["omitted_lines"] = len(lines) - limit
+					doc["log"] = strings.Join(lines[len(lines)-limit:], "")
+					doc["full_output"] = "--json"
+				}
+			}
+		}
+	}
+	return json.Marshal(agentDocument(value, limit))
+}
+
+func agentNames(entries map[string]any, limit int) map[string]any {
+	names := slices.Sorted(maps.Keys(entries))
+	shown := min(len(names), limit)
+	return map[string]any{"names": names[:shown], "omitted": len(names) - shown, "full_output": "--json"}
+}
+
+// Never truncate diagnostics or silently drop rows. Keep the full fallback
+// for unfamiliar objects and summarize only known collection fields.
+func agentDocument(value any, limit int) any {
+	switch doc := value.(type) {
+	case []any:
+		rows, omitted := boundedAgentItems(doc, limit)
+		for i, item := range rows {
+			rows[i] = agentReport(item)
+		}
+		if omitted > 0 {
+			return map[string]any{"items": rows, "omitted": omitted, "full_output": "--json"}
+		}
+		return rows
+	case map[string]any:
+		if _, ok := doc["error"]; ok && doc["attestation"] == nil {
+			return doc
+		}
+		if _, ok := doc["attestation"]; ok && doc["steps"] != nil {
+			return agentReport(doc)
+		}
+		omitted := map[string]int{}
+		for _, key := range []string{"commands", "interactions", "plans", "services", "entries", "runs", "results", "decisions", "candidates", "items", "requests", "subprojects"} {
+			if items, ok := doc[key].([]any); ok {
+				rows, n := boundedAgentItems(items, limit)
+				for i, item := range rows {
+					rows[i] = agentReport(item)
+				}
+				doc[key] = rows
+				if n > 0 {
+					omitted[key] = n
+				}
+			}
+		}
+		if len(omitted) > 0 {
+			doc["omitted"] = omitted
+			doc["full_output"] = "--json"
+		}
+	}
+	return value
+}
+
+func agentReport(value any) any {
+	doc, ok := value.(map[string]any)
+	if !ok || doc["attestation"] == nil || doc["id"] == nil || doc["status"] == nil {
+		return value
+	}
+	out := copyAgentFields(doc, "id", "profile", "subproject", "status", "duration", "error", "skip_reason", "log_path", "conflict", "external_deadline", "request", "queue")
+	counts := map[string]int{}
+	var problems []any
+	steps, _ := doc["steps"].([]any)
+	for _, raw := range steps {
+		step, _ := raw.(map[string]any)
+		status := agentString(step, "status")
+		counts[status]++
+		if status != "succeeded" || step["error"] != nil {
+			problems = append(problems, copyAgentFields(step, "name", "status", "error", "skip_reason", "duration", "unverified_exit_code"))
+		}
+	}
+	out["step_counts"] = counts
+	if len(problems) > 0 {
+		out["steps"] = problems
+	}
+	out["full_output"] = "--json"
+	return out
+}

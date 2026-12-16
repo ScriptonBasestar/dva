@@ -1,0 +1,103 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"sync"
+
+	"github.com/ScriptonBasestar/dva/internal/output"
+	"github.com/spf13/cobra"
+)
+
+const defaultAgentRows = 5
+
+var llmOutput bool
+var agentRows int
+
+// Before command selection only format errors. Once Cobra resolves the
+// command, use parsed flags so option values aren't mistaken for switches.
+func prepareAgentOutput(args []string) {
+	jsonOutput, llmOutput = false, false
+	applyRootPersistentFlagsFromArgs(args)
+	llmOutput = selectAgentMode(llmOutput, jsonOutput, args, os.Getenv("DVA_OUTPUT"))
+	if llmOutput {
+		jsonOutput = true
+		output.SetAgentOutput("", defaultAgentRows)
+	}
+}
+
+func selectAgentMode(llm, full bool, args []string, env string) bool {
+	explicit := false
+	for _, a := range args[:dvaFlagEnd(args)] {
+		name, _, _ := splitFlagToken(a)
+		if name == "--json" || name == "--llm" {
+			explicit = true
+		}
+	}
+	if explicit {
+		return llm && !full
+	}
+	return env == "llm"
+}
+
+func configureAgentOutput(cmd *cobra.Command) error {
+	output.SetAgentOutput("", 0)
+	if cmd.DisableFlagParsing {
+		jsonOutput, llmOutput = false, false
+		applyRootPersistentFlagsFromArgs(os.Args[1:])
+		llmOutput = selectAgentMode(llmOutput, jsonOutput, os.Args[1:], os.Getenv("DVA_OUTPUT"))
+	} else {
+		jsonExplicit := cmd.Flags().Changed("json")
+		llmExplicit := cmd.Flags().Changed("llm")
+		jsonOutput = jsonExplicit && jsonOutput
+		llmOutput = llmExplicit && llmOutput && !jsonOutput
+		if !jsonExplicit && !llmExplicit {
+			llmOutput = os.Getenv("DVA_OUTPUT") == "llm"
+		}
+	}
+	if llmOutput && cmd.Flags().Changed("format") && !cmd.Flags().Changed("llm") {
+		llmOutput = false
+	}
+	if llmOutput {
+		jsonOutput = true
+		output.SetAgentOutput(cmd.CommandPath(), defaultAgentRows)
+	}
+	// A local history/stats limit remains a query filter.
+	limit := defaultAgentRows
+	if f := cmd.Flags().Lookup("limit"); f != nil && f.Changed && f == cmd.Root().PersistentFlags().Lookup("limit") {
+		if !llmOutput || agentRows < 1 {
+			return fmt.Errorf("--limit requires agent output and a positive row count")
+		}
+		limit = agentRows
+	}
+	if llmOutput {
+		output.SetAgentOutput(cmd.CommandPath(), limit)
+	}
+	return nil
+}
+
+// CI still owns the full log on disk. Keep only the failure tail in the
+// agent's terminal, even when several parallel steps stream at once.
+type agentLog struct {
+	mu      sync.Mutex
+	tail    []byte
+	omitted int
+}
+
+func (l *agentLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	const capacity = 4096
+	n := len(p)
+	if n >= capacity {
+		l.omitted += len(l.tail) + n - capacity
+		l.tail = append(l.tail[:0], p[n-capacity:]...)
+	} else {
+		if extra := len(l.tail) + n - capacity; extra > 0 {
+			l.omitted += extra
+			l.tail = l.tail[:copy(l.tail, l.tail[extra:])]
+		}
+		l.tail = append(l.tail, p...)
+	}
+	return n, nil
+}

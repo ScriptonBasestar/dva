@@ -58,7 +58,8 @@ func DrainStateExit(state string) int {
 
 // drainDisqualifyingEnv refuse a drain («drain 한 번» 1): the drain sets its
 // own bounds, never reads a config outside its work tree, and never runs
-// inside a supervisor, a resource-supervised run or a dva ci step.
+// inside a supervisor, a resource-supervised run or a dva ci step. A dry run
+// starts no requests and may inherit the supervisor setting.
 var drainDisqualifyingEnv = []string{deadline.Env, deadline.BudgetEnv, config.EnvFileKey, "DVA_CI_SUPERVISOR", "DVA_RESOURCE_SUPERVISED", config.CIParentRunEnv}
 
 // Test seams: the admission, the run and the flight record write.
@@ -173,6 +174,9 @@ type drainSetup struct {
 func readDrainSetup(opts DrainOptions) (drainSetup, error) {
 	var s drainSetup
 	for _, name := range drainDisqualifyingEnv {
+		if opts.DryRun && name == "DVA_CI_SUPERVISOR" {
+			continue
+		}
 		if _, set := os.LookupEnv(name); set {
 			return s, fmt.Errorf("%s is set; the drain sets its own bounds and reads its config only from its work trees", name)
 		}

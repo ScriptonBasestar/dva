@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/output"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 	"github.com/spf13/cobra"
 )
@@ -96,6 +97,9 @@ func newResourceRecoverCommand() *cobra.Command {
 					return err
 				}
 				candidates = append(candidates, recoveryCandidate{e.ID, e.Class, e.Priority, verdict, recoveryNext(e.ID, verdict)})
+			}
+			if llmOutput {
+				return output.PrintJSON(candidates)
 			}
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(candidates)
 		}
