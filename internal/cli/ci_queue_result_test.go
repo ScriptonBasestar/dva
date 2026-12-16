@@ -60,6 +60,30 @@ func TestQueueResultDocument(t *testing.T) {
 	if len(got) != 6 || got["version"] != 1.0 || got["request_id"] != rec.ID || got["binding"] != binding || binding == nil || got["outcome"] != "succeeded" || got["attempt_id"] != run || got["attempt"] != 1.0 {
 		t.Fatalf("result: %v", got)
 	}
+	if err = cmd.Flags().Set("standard", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(false); len(got) != 6 || got["version"] != 3.0 || got["standard"] != nil {
+		t.Fatalf("legacy standard result: %v", got)
+	}
+	pass := true
+	standard := cirun.Report{ID: run, Profile: rec.Profile, Status: "succeeded",
+		Contract: "standard", ContractRevision: strings.Repeat("c", 40), Entrypoint: "full", Scope: "full", Satisfied: &pass,
+		Request: &cirun.RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Attempt: 1},
+		Steps:   []cirun.StepReport{{Status: "succeeded"}}}
+	data, err = json.Marshal(standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(rec.Receipt, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(false); len(got) != 7 || got["version"] != 3.0 || got["standard"] == nil || got["attempt_id"] != run {
+		t.Fatalf("standard result: %v", got)
+	}
+	if err = cmd.Flags().Set("standard", "false"); err != nil {
+		t.Fatal(err)
+	}
 	rec.State = cirun.RequestFail
 	writeStoreRecord(t, store.Dir, rec)
 	failure := cirun.Report{ID: run, Profile: rec.Profile, Status: "failed", Request: &cirun.RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Attempt: 1},

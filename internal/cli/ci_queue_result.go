@@ -16,20 +16,33 @@ func queueResultCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueResult(cmd, args[0]) },
 	}
 	cmd.Flags().Bool("diagnostics", false, "Include unverified and other failed step counts plus available JUnit diagnostics (version 2)")
+	cmd.Flags().Bool("standard", false, "Include available bound standard CI evidence (version 3)")
+	cmd.MarkFlagsMutuallyExclusive("diagnostics", "standard")
 	return cmd
 }
 
 func runQueueResult(cmd *cobra.Command, id string) error {
 	var result cirun.QueueResult
 	var detail cirun.QueueDiagnostics
+	var standard cirun.QueueStandardResult
 	diagnostics, err := cmd.Flags().GetBool("diagnostics")
 	if err != nil {
 		return err
+	}
+	withStandard, err := cmd.Flags().GetBool("standard")
+	if err != nil {
+		return err
+	}
+	if diagnostics && withStandard {
+		return fmt.Errorf("--diagnostics and --standard cannot be combined")
 	}
 	store, err := requestStore()
 	if err == nil && diagnostics {
 		detail, err = store.ResultDiagnostics(id)
 		result = detail.QueueResult
+	} else if err == nil && withStandard {
+		standard, err = store.ResultStandard(id)
+		result = standard.QueueResult
 	} else if err == nil {
 		result, err = store.Result(id)
 	}
@@ -44,6 +57,9 @@ func runQueueResult(cmd *cobra.Command, id string) error {
 				}
 			}
 			return printRequestDocument(cmd.OutOrStdout(), detail, text, 0)
+		}
+		if withStandard {
+			return printRequestDocument(cmd.OutOrStdout(), standard, text, 0)
 		}
 		return printRequestDocument(cmd.OutOrStdout(), result, text, 0)
 	}

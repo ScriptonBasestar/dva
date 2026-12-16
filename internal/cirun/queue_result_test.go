@@ -54,6 +54,50 @@ func TestQueueResult(t *testing.T) {
 	if err != nil || got != (QueueResult{1, r.ID, binding, "succeeded", 2, id}) {
 		t.Fatalf("pass: %+v %v", got, err)
 	}
+	t.Run("standard evidence", func(t *testing.T) {
+		if v, err := s.ResultStandard(r.ID); err != nil || v.Version != 3 || v.Standard != nil {
+			t.Fatalf("legacy: %+v %v", v, err)
+		}
+		passed := true
+		standard := report
+		standard.Contract, standard.ContractRevision = "standard", strings.Repeat("e", 40)
+		standard.Entrypoint, standard.Scope, standard.Satisfied = r.Profile, "full", &passed
+		standard.Steps = []StepReport{{Status: "succeeded"}}
+		write(r, standard)
+		v, err := s.ResultStandard(r.ID)
+		if err != nil || v.Version != 3 || v.AttemptID != id || v.Binding != binding ||
+			v.Standard == nil || v.Standard.ContractRevision != standard.ContractRevision || !v.Standard.Satisfied {
+			t.Fatalf("standard: %+v %v", v, err)
+		}
+		for name, alter := range map[string]func(*Report){
+			"missing satisfied": func(p *Report) { p.Satisfied = nil },
+			"wrong contract":    func(p *Report) { p.Contract = "legacy" },
+			"private revision":  func(p *Report) { p.ContractRevision = "/private/path" },
+			"wrong entrypoint":  func(p *Report) { p.Entrypoint = "dev" },
+			"unknown scope":     func(p *Report) { p.Scope = "unknown" },
+			"partial satisfied": func(p *Report) { p.Scope = "partial" },
+			"empty success":     func(p *Report) { p.Steps = nil },
+		} {
+			t.Run(name, func(t *testing.T) {
+				changed := standard
+				alter(&changed)
+				write(r, changed)
+				v, err := s.ResultStandard(r.ID)
+				if err != nil || v.Standard != nil {
+					t.Fatalf("invalid evidence exposed: %+v %v", v, err)
+				}
+			})
+		}
+		partial := standard
+		notSatisfied := false
+		partial.Scope, partial.Satisfied = "partial", &notSatisfied
+		write(r, partial)
+		v, err = s.ResultStandard(r.ID)
+		if err != nil || v.Standard == nil || v.Standard.Scope != "partial" || v.Standard.Satisfied {
+			t.Fatalf("partial: %+v %v", v, err)
+		}
+		write(r, report)
+	})
 	t.Run("junit", func(t *testing.T) {
 		if detail, err := s.ResultDiagnostics(r.ID); err != nil || detail.JUnit != nil {
 			t.Fatal("legacy record")

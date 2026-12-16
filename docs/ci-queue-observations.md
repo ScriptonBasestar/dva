@@ -52,6 +52,8 @@ JSON 레코드의 `retry_queued_at`으로 [재시도 실행 순서](ci-queue-dra
 attempt(시도 번호), attempt_id(영수증 ID) 여섯 필드다. `queue show <요청 ID> --with-binding --json`의
 request_id·binding과 대조한다. 비교값은 권한을 부여하지 않는다. 기본 show는 그대로이며 상세의 계정·경로는 중계하지 않는다.
 
+[표준 CI 증거 조회](ci-queue-standard-result.md)는 선택형 버전 3 응답이다.
+
 `--diagnostics`는 버전 2로 미검증 단계 수(`unverified_steps`)와 그 외 실패·시간 초과 수(`other_failed_steps`)를
 추가한다. 두 수 모두 양수일 수 있다. 네이티브 단계에 `unverified_exit_codes: [3, 4]`처럼 1~123의
 서로 다른 정수를 선언한다(OCI·`child_ci` 제외). 해당 종료만 영수증에 `unverified_exit_code`를 남기며

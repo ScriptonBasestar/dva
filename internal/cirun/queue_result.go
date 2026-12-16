@@ -52,6 +52,22 @@ type QueueDiagnostics struct {
 	QueueResult
 	UnverifiedSteps  int `json:"unverified_steps"`
 	OtherFailedSteps int `json:"other_failed_steps"`
+	standard         *QueueStandardEvidence
+}
+
+// QueueStandardEvidence is the standard CI metadata from the bound receipt.
+type QueueStandardEvidence struct {
+	Contract         string `json:"contract"`
+	ContractRevision string `json:"contract_revision"`
+	Entrypoint       string `json:"entrypoint"`
+	Scope            string `json:"scope"`
+	Satisfied        bool   `json:"satisfied"`
+}
+
+// QueueStandardResult opts in to standard evidence without changing version 1.
+type QueueStandardResult struct {
+	QueueResult
+	Standard *QueueStandardEvidence `json:"standard,omitempty"`
 }
 
 // Result checks a single request without scanning the receipt directory.
@@ -64,6 +80,18 @@ func (s RequestStore) Result(id string) (QueueResult, error) {
 		result.Version = 1
 	}
 	return result, err
+}
+
+// ResultStandard returns only standard fields from the same verified snapshot.
+func (s RequestStore) ResultStandard(id string) (QueueStandardResult, error) {
+	var detail QueueDiagnostics
+	var binding string
+	_, err := s.bound(id, &binding, &detail)
+	if err != nil {
+		return QueueStandardResult{}, err
+	}
+	detail.Version = 3
+	return QueueStandardResult{QueueResult: detail.QueueResult, Standard: detail.standard}, nil
 }
 
 // ResultDiagnostics returns version 2 from the same locked receipt snapshot.
@@ -106,10 +134,45 @@ func (s RequestStore) bound(id string, binding *string, result *QueueDiagnostics
 		return QueueRequestRecord{}, ErrResultUnavailable
 	}
 	result.QueueResult = QueueResult{Version: 2, RequestID: id, Binding: *binding, Outcome: report.Status, Attempt: rec.Attempts, AttemptID: report.ID}
+	result.standard = standardEvidence(rec, report)
 	counts := report.Verification()
 	result.UnverifiedSteps = counts.UnverifiedSteps
 	result.OtherFailedSteps = counts.OtherFailedSteps
 	return rec, nil
+}
+
+func standardEvidence(rec QueueRequestRecord, report Report) *QueueStandardEvidence {
+	if report.Contract != "standard" || report.Entrypoint != rec.Profile || report.Satisfied == nil ||
+		(report.Scope != "full" && report.Scope != "partial") {
+		return nil
+	}
+	switch report.Entrypoint {
+	case "dev", "commit", "integrate", "full":
+	default:
+		return nil
+	}
+	// Revisions are Git object IDs. Validate before exposing receipt-controlled
+	// text to avoid leaking arbitrary private strings through this summary.
+	rev := report.ContractRevision
+	if (len(rev) != 40 && len(rev) != 64) || strings.ToLower(rev) != rev {
+		return nil
+	}
+	if _, err := hex.DecodeString(rev); err != nil {
+		return nil
+	}
+	if *report.Satisfied {
+		if report.Scope != "full" || report.Status != "succeeded" {
+			return nil
+		}
+		success := false
+		for _, step := range report.Steps {
+			success = success || step.Status == "succeeded"
+		}
+		if !success {
+			return nil
+		}
+	}
+	return &QueueStandardEvidence{Contract: report.Contract, ContractRevision: rev, Entrypoint: report.Entrypoint, Scope: report.Scope, Satisfied: *report.Satisfied}
 }
 
 func eligibleResult(r QueueRequestRecord) bool {
