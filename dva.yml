@@ -96,6 +96,100 @@ provision:
 # DVA owns profile ordering and budgets. Native Make targets also serve
 # hosted CI and recovery without invoking DVA.
 ci:
+  contract: standard
+  checks:
+    affected-test:
+      run: 'set -eu; packages=$(go run ./tools/affectedtests --base "${DVA_BASE:?DVA_BASE=<source-ref> is required}"); test -n "$packages" || { printf "%s\n" "affectedtests selected no packages" >&2; exit 1; }; go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 2m $packages'
+  dev:
+    purpose: feedback
+    queue_expire_after: 24h
+    queue_supersede_pending: true
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 3s}
+    description: Static checks, build and fast CI helper tests; affected covers changed packages
+    warn_after: 30s
+    timeout: 1m
+    max_parallel: 1
+    tool_jobs: 1
+    steps:
+      # Reuse keys (docs/75-ci-result-reuse.md). A key must name everything that can change the
+      # verdict, because a stale hit is a skipped check. Every Go package and every file a
+      # //go:embed can reach lives under cmd/, internal/, skills/ or tools/; "*.go" also catches
+      # a Go file added anywhere else. Tools are fingerprinted by the executable mise selects,
+      # so the Go toolchain and linter versions are part of the key. `mise` itself cannot be
+      # declared (DVA resolves it as a shim and asks `mise which mise`, which fails); .mise.toml
+      # stands in for its selection. Check a key change with `dva ci <profile> --lookup`.
+      - name: format
+        environment: &dev-static-env {GOMAXPROCS: "1", GOFLAGS: "-p=1", MAKEFLAGS: "-j1"}
+        run: 'bad=$(gofmt -s -l .); test -z "$bad" || { printf "%s\n" "$bad"; exit 1; }'
+        reuse: &reuse-format
+          inputs: ["*.go"]
+          tools: [gofmt]
+          environment: [GOFLAGS]
+          max_age: 12h
+      # The validators below each take under about two seconds warm, so the edit loop runs
+      # them too; core/full keep their own copies.
+      - name: check-generate
+        environment: *dev-static-env
+        run: make check-generate
+        depends_on: [format]
+      - name: docs
+        environment: *dev-static-env
+        run: make doc-check
+        depends_on: [check-generate]
+      - name: vet
+        environment: *dev-static-env
+        run: go vet ./...
+        depends_on: [docs]
+        reuse: &reuse-vet
+          inputs: [cmd, internal, skills, tools, "*.go", go.mod, go.sum, go.work, go.work.sum, vendor, .mise.toml]
+          tools: [go]
+          environment: &go-env [GOFLAGS, GOTOOLCHAIN, GOROOT, GOOS, GOARCH, CGO_ENABLED, GOEXPERIMENT, GOWORK, GOPROXY, GOSUMDB]
+          max_age: 12h
+      - name: archcheck
+        environment: *dev-static-env
+        run: go run ./tools/archcheck
+        depends_on: [vet]
+        # The import graph and the allowlist are covered by vet's Go inputs.
+        # Keep checkout isolation and rerun for explicit external Go settings.
+        reuse: &reuse-archcheck
+          <<: *reuse-vet
+          unless_environment: [GOWORK, GOENV, GOAMD64, GOARM, GOARM64, GO386, GOMIPS, GOMIPS64, GOPPC64, GORISCV64, GOWASM, GOFIPS140]
+      - name: lint-preflight
+        environment: *dev-static-env
+        run: sh scripts/ci-lint.sh preflight
+        depends_on: [vet, archcheck]
+      - name: commit-subjects
+        environment: *dev-static-env
+        run: go run ./tools/commitcheck
+        depends_on: [lint-preflight]
+      - name: build
+        environment: *dev-static-env
+        run: go build -trimpath -o bin/dva ./cmd/dva
+        depends_on: [commit-subjects]
+      - name: ci-helper-tests
+        environment: *dev-static-env
+        run: go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 10s ./tools/commitverify ./tools/affectedtests
+        depends_on: [build]
+        timeout: 15s
+  commit:
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 3s}
+    description: Staged integrity and formatting only; use affected or hosted CI for tests
+    warn_after: 10s
+    timeout: 30s
+    max_parallel: 1
+    steps:
+      - name: integrity
+        run: go run ./tools/commitverify --phase integrity
+        timeout: 30s
+  integrate:
+    purpose: integration
+    description: Test changed packages and reverse dependencies against DVA_BASE before integration
+    admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
+    timeout: 3m
+    warn_after: 2m
+    fresh: true
+    steps:
+      - uses: affected-test
   profiles:
     component-delivery:
       description: Check the dva CLI declaration and supplied delivery record offline
@@ -103,77 +197,6 @@ ci:
       steps:
         - name: component-delivery
           run: make check-component-delivery
-    dev:
-      purpose: feedback
-      queue_expire_after: 24h
-      queue_supersede_pending: true
-      admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 3s}
-      description: Static checks, build and fast CI helper tests; affected covers changed packages
-      warn_after: 30s
-      timeout: 1m
-      max_parallel: 1
-      tool_jobs: 1
-      steps:
-        # Reuse keys (docs/75-ci-result-reuse.md). A key must name everything that can change the
-        # verdict, because a stale hit is a skipped check. Every Go package and every file a
-        # //go:embed can reach lives under cmd/, internal/, skills/ or tools/; "*.go" also catches
-        # a Go file added anywhere else. Tools are fingerprinted by the executable mise selects,
-        # so the Go toolchain and linter versions are part of the key. `mise` itself cannot be
-        # declared (DVA resolves it as a shim and asks `mise which mise`, which fails); .mise.toml
-        # stands in for its selection. Check a key change with `dva ci <profile> --lookup`.
-        - name: format
-          environment: &dev-static-env {GOMAXPROCS: "1", GOFLAGS: "-p=1", MAKEFLAGS: "-j1"}
-          run: 'bad=$(gofmt -s -l .); test -z "$bad" || { printf "%s\n" "$bad"; exit 1; }'
-          reuse: &reuse-format
-            inputs: ["*.go"]
-            tools: [gofmt]
-            environment: [GOFLAGS]
-            max_age: 12h
-        # The validators below each take under about two seconds warm, so the edit loop runs
-        # them too; core/full keep their own copies.
-        - name: check-generate
-          environment: *dev-static-env
-          run: make check-generate
-          depends_on: [format]
-        - name: docs
-          environment: *dev-static-env
-          run: make doc-check
-          depends_on: [check-generate]
-        - name: vet
-          environment: *dev-static-env
-          run: go vet ./...
-          depends_on: [docs]
-          reuse: &reuse-vet
-            inputs: [cmd, internal, skills, tools, "*.go", go.mod, go.sum, go.work, go.work.sum, vendor, .mise.toml]
-            tools: [go]
-            environment: &go-env [GOFLAGS, GOTOOLCHAIN, GOROOT, GOOS, GOARCH, CGO_ENABLED, GOEXPERIMENT, GOWORK, GOPROXY, GOSUMDB]
-            max_age: 12h
-        - name: archcheck
-          environment: *dev-static-env
-          run: go run ./tools/archcheck
-          depends_on: [vet]
-          # The import graph and the allowlist are covered by vet's Go inputs.
-          # Keep checkout isolation and rerun for explicit external Go settings.
-          reuse: &reuse-archcheck
-            <<: *reuse-vet
-            unless_environment: [GOWORK, GOENV, GOAMD64, GOARM, GOARM64, GO386, GOMIPS, GOMIPS64, GOPPC64, GORISCV64, GOWASM, GOFIPS140]
-        - name: lint-preflight
-          environment: *dev-static-env
-          run: sh scripts/ci-lint.sh preflight
-          depends_on: [vet, archcheck]
-        - name: commit-subjects
-          environment: *dev-static-env
-          run: go run ./tools/commitcheck
-          depends_on: [lint-preflight]
-        - name: build
-          environment: *dev-static-env
-          run: go build -trimpath -o bin/dva ./cmd/dva
-          depends_on: [commit-subjects]
-        - name: ci-helper-tests
-          environment: *dev-static-env
-          run: go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 10s ./tools/commitverify ./tools/affectedtests
-          depends_on: [build]
-          timeout: 15s
     affected:
       warn_after: 2m
       admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
@@ -181,18 +204,7 @@ ci:
       timeout: 5m
       max_parallel: 1
       steps:
-        - name: affected-test
-          run: 'set -eu; packages=$(go run ./tools/affectedtests --base "${DVA_BASE:?DVA_BASE=<source-ref> is required}"); test -n "$packages" || { printf "%s\n" "affectedtests selected no packages" >&2; exit 1; }; go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 2m $packages'
-    commit:
-      admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 3s}
-      description: Staged integrity and formatting only; use affected or hosted CI for tests
-      warn_after: 10s
-      timeout: 30s
-      max_parallel: 1
-      steps:
-        - name: integrity
-          run: go run ./tools/commitverify --phase integrity
-          timeout: 30s
+        - uses: affected-test
     core:
       admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
       description: Former commit gates preserved in full (all core checks, no platform matrix)
@@ -273,12 +285,13 @@ ci:
               name: build
               run: go build -trimpath -o bin/dva ./cmd/dva
               depends_on: [test]
-    full:
+    audit:
       admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
-      description: Core gates plus integration and built-binary skill dogfood; Linux/release checks remain hosted, macOS uses its explicit local profile
+      description: Full checks with successful result reuse disabled
       timeout: 30m
       warn_after: 15m
       max_parallel: 2
+      fresh: true
       steps: &full-steps
         - *ci-format
         - *ci-docs
@@ -299,14 +312,6 @@ ci:
         - name: commit-subjects
           run: go run ./tools/commitcheck
           depends_on: [skill-dogfood]
-    audit:
-      admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
-      description: Full checks with successful result reuse disabled
-      timeout: 30m
-      warn_after: 15m
-      max_parallel: 2
-      fresh: true
-      steps: *full-steps
     macos-platform:
       admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
       description: Explicit native macOS platform checks with prepared SOPS floor/latest tools
@@ -333,3 +338,10 @@ ci:
           environment: *macos-go-env
           timeout: 5m
           depends_on: [integration-floor]
+  full:
+    admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
+    description: Core gates plus integration and built-binary skill dogfood; Linux/release checks remain hosted, macOS uses its explicit local profile
+    timeout: 30m
+    warn_after: 15m
+    max_parallel: 2
+    steps: *full-steps

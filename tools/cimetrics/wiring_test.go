@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 func TestLintPhasesPreserveGuardOrderAndFailure(t *testing.T) {
@@ -77,31 +77,34 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var d struct {
-		CI struct {
-			Profiles map[string]struct {
-				Timeout time.Duration
-				Fresh   bool
-				Steps   []struct {
-					Timeout time.Duration
-					Name    string
-					Run     string
-					Depends []string `yaml:"depends_on"`
-					Reuse   *struct {
-						Inputs, Tools, Environment []string
-						Unless                     []string      `yaml:"unless_environment"`
-						MaxAge                     time.Duration `yaml:"max_age"`
-						Scope                      string
-					}
-				}
-			}
-		}
-	}
-	if err := yaml.Unmarshal(b, &d); err != nil {
+	cfg, _, err := config.ValidateConfigBytes(b)
+	if err != nil {
 		t.Fatal(err)
 	}
+	resolve := func(name string) config.CIProfile {
+		t.Helper()
+		profile, err := cfg.ResolveCIProfile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return profile
+	}
+	duration := func(value string) time.Duration {
+		t.Helper()
+		parsed, err := time.ParseDuration(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	integrate, affected := resolve("integrate"), resolve("affected")
+	if !integrate.Fresh || integrate.Purpose != "integration" || len(integrate.Steps) != 1 ||
+		len(affected.Steps) != 1 || integrate.Steps[0].Name != "affected-test" ||
+		integrate.Steps[0].Run != affected.Steps[0].Run || !strings.Contains(integrate.Steps[0].Run, "DVA_BASE") {
+		t.Fatal("integrate must run fresh affected tests against the supplied base")
+	}
 	for _, name := range []string{"dev", "core", "full", "audit"} {
-		profile := d.CI.Profiles[name]
+		profile := resolve(name)
 		var found bool
 		for _, step := range profile.Steps {
 			if step.Name != "archcheck" {
@@ -109,9 +112,9 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 			}
 			found = true
 			r := step.Reuse
-			if r == nil || r.Scope != "" || r.MaxAge != 12*time.Hour ||
+			if r == nil || r.Scope != "" || duration(r.MaxAge) != 12*time.Hour ||
 				!slices.Contains(r.Tools, "go") || !slices.Contains(r.Environment, "GOFLAGS") ||
-				!slices.Contains(r.Unless, "GOWORK") {
+				!slices.Contains(r.UnlessEnvironment, "GOWORK") {
 				t.Fatalf("%s: invalid archcheck reuse contract: %+v", name, r)
 			}
 			for _, input := range []string{"cmd", "internal", "tools", "skills", "go.mod", "go.sum", "vendor", "*.go"} {
@@ -126,26 +129,28 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 	}
 	// Count even parallel steps serially. A slow analyzer must not consume the
 	// race suite's time on a saturated host where nothing overlaps.
-	core := d.CI.Profiles["core"]
+	core := resolve("core")
 	var total time.Duration
 	for _, step := range core.Steps {
-		if step.Timeout <= 0 {
+		limit := duration(step.Timeout)
+		if limit <= 0 {
 			t.Errorf("core/%s has no time limit", step.Name)
 		}
-		if step.Name == "test" && step.Timeout < 6*time.Minute {
+		if step.Name == "test" && limit < 6*time.Minute {
 			t.Error("core/test needs the 5m package timeout plus build overhead")
 		}
-		total += step.Timeout
+		total += limit
 	}
-	if total+time.Minute > core.Timeout || core.Timeout > 30*time.Minute {
-		t.Errorf("core steps %s need orchestration headroom within profile %s (max 30m)", total, core.Timeout)
+	budget := duration(core.Timeout)
+	if total+time.Minute > budget || budget > 30*time.Minute {
+		t.Errorf("core steps %s need orchestration headroom within profile %s (max 30m)", total, budget)
 	}
 	for _, profile := range []string{"core", "full", "audit"} {
-		steps := d.CI.Profiles[profile].Steps
+		steps := resolve(profile).Steps
 		depends := map[string][]string{}
 		commands := map[string]string{}
 		for _, s := range steps {
-			depends[s.Name], commands[s.Name] = s.Depends, s.Run
+			depends[s.Name], commands[s.Name] = s.DependsOn, s.Run
 		}
 		for name, required := range map[string]string{
 			"lint-preflight": "vet", "lint-golangci": "lint-preflight", "lint-gopls": "lint-golangci", "test": "lint-gopls",

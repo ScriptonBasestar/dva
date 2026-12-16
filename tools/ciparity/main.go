@@ -35,11 +35,16 @@ func main() {
 
 func validateDocsSteps(cfg *config.Config) error {
 	if cfg.CI == nil {
-		return errors.New("no ci.profiles declared")
+		return errors.New("no ci declared")
 	}
 	var findings []error
 	for _, name := range []string{"dev", "core", "full", "audit"} {
-		if err := validateDocsStep(name, cfg.CI.Profiles[name]); err != nil {
+		profile, err := cfg.ResolveCIProfile(name)
+		if err != nil {
+			findings = append(findings, err)
+			continue
+		}
+		if err := validateDocsStep(name, profile); err != nil {
 			findings = append(findings, err)
 		}
 	}

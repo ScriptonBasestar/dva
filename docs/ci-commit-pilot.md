@@ -20,6 +20,15 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 개발 장비에서 빠른 도구 테스트는 `dev`로 실행한다. [공용 큐](ci-queue.md)를 참고한다. 테스트 실행 결과가 없으면
 해당 검사는 미검증으로 기록한다.
 
+## 표준 진입점과 통합 대상
+
+저장소는 `ci.contract: standard`를 채택한다. `dev`, `commit`, `integrate`, `full`을
+직접 선언하고 `core`, `audit`, `affected` 등은 선택 프로필로 유지한다.
+`dva ci integrate`와 `affected`는 `ci.checks.affected-test`를 공유한다.
+호출자는 `DVA_BASE`에 대상 커밋을 지정해야 한다. 통합 진입점은 해당 기준에서
+바뀐 Go 패키지와 역의존 패키지를 매번 새로 검사한다. 대상과 후보의 일치 여부,
+승인 및 실제 통합은 CE가 판단한다. 이 진입점을 추가해도 CE가 자동 호출하지 않는다.
+
 ## staged 입력 계약
 
 `commit`은 Git index와 같은 작업 트리에서 실행하는 저장소 소유 검사다.
