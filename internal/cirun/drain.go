@@ -286,6 +286,7 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 
 // drainer is one drain's state after the lock is held.
 type drainer struct {
+	backfill backfillTurn
 	opts     DrainOptions
 	paths    drainPaths
 	dirs     drainDirs
@@ -413,7 +414,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		return d.stop(DrainDeferred, errDrainYield)
 	}
 	if !apply {
-		return d.dryRun(lost, now)
+		return d.dryRun(ctx, lost, now)
 	}
 	rechecked := false
 	for {
@@ -446,7 +447,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		}
 		priorHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
 		ran, waiting := false, 0
-		for _, rec := range orderPending(records, now.Add(-d.sched.RetentionPeriod())) {
+		for _, rec := range d.pendingTurn(ctx, records, now.Add(-d.sched.RetentionPeriod()), sampledAt, d.host) {
 			if d.excluded[rec.ID] {
 				waiting++
 				continue
@@ -455,6 +456,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				return d.stop(DrainDeferred, errDrainYield)
 			}
 			out := d.candidate(ctx, rec)
+			d.backfill.id = ""
 			switch out.kind {
 			case outcomeHeld:
 				waiting++
@@ -488,7 +490,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 
 // dryRun shows what a drain would decide from the records alone: nothing is
 // written, no work tree is made and no lease or flight lock is taken.
-func (d *drainer) dryRun(lost []QueueRequestRecord, started time.Time) DrainDocument {
+func (d *drainer) dryRun(ctx context.Context, lost []QueueRequestRecord, started time.Time) DrainDocument {
 	records, err := d.paths.Store.List(true)
 	if err != nil {
 		return d.stop(DrainStoreError, err)
@@ -504,7 +506,7 @@ func (d *drainer) dryRun(lost []QueueRequestRecord, started time.Time) DrainDocu
 			records[i] = r
 		}
 	}
-	for _, rec := range orderPending(records, started.Add(-d.sched.RetentionPeriod())) {
+	for _, rec := range d.pendingTurn(ctx, records, started.Add(-d.sched.RetentionPeriod()), now, host) {
 		est := rec.EffectiveEstimate()
 		c := DrainCandidate{Estimated: est, RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt, RetryQueuedAt: rec.RetryQueuedAt}
 		// The configured bound includes grace. It is not a runtime prediction.

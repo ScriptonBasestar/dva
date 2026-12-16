@@ -1,0 +1,77 @@
+//go:build darwin || linux || freebsd || netbsd || openbsd
+
+package cirun
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
+)
+
+func TestShortTurnUsesHeldHeavyLaneOnce(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "policy.json")
+	writeIntakeFile(t, file, drainTestPolicyJSON)
+	policy, digest, err := resourceadmission.ReadPolicy(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := drainer{policy: policy, digest: digest, sched: mustSchedule(t, adrSchedule), paths: drainPaths{Claims: filepath.Join(dir, "claims")}}
+	now := kst(t, "03:00")
+	request := func(id, class, limit string) QueueRequestRecord {
+		return QueueRequestRecord{ID: id, State: RequestPending, RequestedAt: now.Add(-time.Hour), Estimate: RequestEstimate{Class: class, WaitTimeout: "1m", Timeout: limit}}
+	}
+	order := func() string {
+		rows := []QueueRequestRecord{request("a", "heavy", "5m"), request("b", "light", "1m"), request("c", "light", "20s")}
+		return d.pendingTurn(t.Context(), rows, now.Add(-24*time.Hour), now, idleHost)[0].ID
+	}
+	if got := order(); got != "a" {
+		t.Fatal(got)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	lease, err := resourceadmission.Acquire(ctx, d.paths.Claims, policy, digest, "heavy", "normal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := lease.Complete(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	d.opts.FitBeforeYield = true
+	d.opts.YieldAt = now.Add(6*time.Minute + 30*time.Second)
+	if got := order(); got != "a" {
+		t.Fatal("head lost its yield reservation", got)
+	}
+	d.opts = DrainOptions{}
+	if got := order(); got != "c" {
+		t.Fatal("short request was not selected", got)
+	}
+	if d.backfill.fits(now, "heavy", time.Second) || d.backfill.fits(now.Add(50*time.Second), "light", 20*time.Second) {
+		t.Fatal("pinned estimate exceeded turn")
+	}
+	d.backfill.id = ""
+	if got := order(); got != "a" {
+		t.Fatal("second bypass", got)
+	}
+}
+
+func TestBackfillRefusesUncertainOrReservedCapacity(t *testing.T) {
+	p := resourceadmission.Policy{Capacity: 4, MaxRunning: 3, MaxHeavy: 1, Weights: map[string]int{"heavy": 2, "light": 1}}
+	h := resourceadmission.StatusEntry{Class: "heavy", State: "running", Liveness: "held"}
+	for _, extra := range []resourceadmission.StatusEntry{
+		{State: "waiting"}, {State: "running", Liveness: "unknown", Class: "light"}, {State: "running", Liveness: "held", Class: "light", Pool: "queue", Cores: 1},
+	} {
+		if busyHeavyLane(p, []resourceadmission.StatusEntry{h, extra}) {
+			t.Fatal(extra)
+		}
+	}
+	p.Capacity = 2
+	if busyHeavyLane(p, []resourceadmission.StatusEntry{h}) {
+		t.Fatal("no spare point")
+	}
+}

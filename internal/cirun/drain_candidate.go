@@ -221,6 +221,10 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 		note.Detail, note.preclaimHold = pick.Detail, pick.preclaimHold
 		return d.hold(rec, pick.Reason, note)
 	}
+	if rec.ID == d.backfill.id && d.backfill.id != "" && !d.backfill.fits(now, dc.class, pick.Remaining) {
+		d.removeTree(ctx, h)
+		return d.hold(rec, ReasonContended, note)
+	}
 	return d.flight(ctx, h, rec, dc, note, pick)
 }
 
@@ -317,7 +321,21 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		return stopWith(DrainStoreError, err)
 	}
 	heavy := dc.class == "heavy"
-	lease, state, err := d.admit(ctx, heavy, dc, pick)
+	short := d.backfill.id != "" && rec.ID == d.backfill.id
+	admissionCtx := ctx
+	if short {
+		var cancel context.CancelFunc
+		admissionCtx, cancel = context.WithTimeout(ctx, min(time.Second, d.backfill.until.Sub(queueNow())-pick.Remaining))
+		defer cancel()
+	}
+	lease, state, err := d.admit(admissionCtx, heavy, dc, pick)
+	if short && ctx.Err() == nil && ((lease == nil && errors.Is(err, context.DeadlineExceeded)) || (lease != nil && !d.backfill.fits(queueNow(), dc.class, pick.Remaining))) {
+		if lease != nil {
+			d.completeLease(ctx, lease)
+		}
+		d.removeTree(ctx, h)
+		return d.hold(rec, ReasonContended, note)
+	}
 	if lease == nil {
 		d.removeTree(ctx, h)
 		if err != nil {
@@ -365,6 +383,12 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		note.Detail = "execution and grace no longer fit before yield_at"
 		return d.revert(rec, reasonYieldFit, note, DrainDeferred, errors.New(note.Detail))
+	}
+	if short && !d.backfill.fits(queueNow(), dc.class, pick.Remaining) {
+		d.completeLease(ctx, lease)
+		d.removeTree(ctx, h)
+		note.Detail = "short turn expired before execution"
+		return d.revert(rec, ReasonContended, note, DrainContended, errors.New(note.Detail))
 	}
 	return d.execute(ctx, h, rec, running, dc, lease, flight, profileDigest, note)
 }
