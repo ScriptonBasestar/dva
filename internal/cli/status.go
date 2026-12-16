@@ -85,11 +85,12 @@ See USAGE.md's "named execution entry" section for status usage alongside up/dow
 
 				orch := lifecycle.NewOrchestrator(c, rootLoad.env)
 				status, statusErr := orch.Status(ctx)
-				if statusErr == nil || ctx.Err() != nil {
-					if status != nil {
-						stackStatus = status
-						statusData["stack"] = status.Entries
-					}
+				if status != nil {
+					stackStatus = status
+					statusData["stack"] = status.Entries
+				}
+				if statusErr != nil {
+					statusData["error"] = statusErr.Error()
 				}
 				if printErr := output.PrintJSON(statusData); printErr != nil {
 					return printErr
@@ -97,7 +98,7 @@ See USAGE.md's "named execution entry" section for status usage alongside up/dow
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return errors.Join(statusErr, ctxErr)
 				}
-				return lifecycle.StatusExitError(stackStatus)
+				return errors.Join(statusErr, lifecycle.StatusExitError(stackStatus))
 			}
 			if printErr := output.PrintJSON(statusData); printErr != nil {
 				return printErr
@@ -143,12 +144,13 @@ See USAGE.md's "named execution entry" section for status usage alongside up/dow
 		}
 		orch := lifecycle.NewOrchestrator(c, rootLoad.env)
 		status, statusErr := orch.Status(ctx)
-		if statusErr != nil && (ctx.Err() == nil || status == nil) {
-			fmt.Println("\nLifecycle: (error querying status)")
-		} else if status != nil {
+		if status != nil {
 			lifecycle.PrintStatus(status, c.FileDir())
 		} else {
 			fmt.Println("\nLifecycle: (no entries queried)")
+		}
+		if statusErr != nil {
+			return statusErr
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return errors.Join(statusErr, ctxErr)
@@ -162,10 +164,7 @@ See USAGE.md's "named execution entry" section for status usage alongside up/dow
 			}
 		}
 
-		if statusErr == nil {
-			return lifecycle.StatusExitError(status)
-		}
-		return nil
+		return lifecycle.StatusExitError(status)
 	},
 }
 
