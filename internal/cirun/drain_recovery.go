@@ -11,13 +11,40 @@ var recoveryTicks = func(period time.Duration) (<-chan time.Time, func()) {
 	return ticker.C, ticker.Stop
 }
 
+// A backlog in the summary's one-hour bucket warrants observing a full
+// load5 interval. Do not lengthen a deliberately shorter retry period.
+// This changes neither the sample thresholds nor the order of candidates.
+func (d *drainer) recoveryBudget(mode string, now time.Time, records []QueueRequestRecord) time.Duration {
+	short := min(time.Minute, d.sched.RetryPeriod())
+	if mode != modeLoad || short < time.Minute {
+		return short
+	}
+	for i := range records {
+		r := &records[i]
+		if r.State != RequestPending || d.excluded[r.ID] || r.timeoutRetryAt(now).After(now) {
+			continue
+		}
+		since := r.RequestedAt
+		if !r.RetryQueuedAt.IsZero() {
+			since = r.RetryQueuedAt
+		} else if r.Attempts > 0 {
+			// Old records may not tell us how long this retry has waited.
+			continue
+		}
+		if !since.IsZero() && now.Sub(since) >= time.Hour {
+			return 5 * time.Minute
+		}
+	}
+	return short
+}
+
 // Recheck a transient hold once per drain. No request, worktree or admission
 // lease is held here.
 // A successful observation only restarts selection; it never grants admission.
-func (d *drainer) recoverPressure(ctx context.Context, mode string) bool {
+func (d *drainer) recoverPressure(ctx context.Context, mode string, records []QueueRequestRecord) bool {
 	period := max(5*time.Second, d.sched.WatchdogPeriod())
-	budget := min(time.Minute, d.sched.RetryPeriod())
 	now := queueNow()
+	budget := d.recoveryBudget(mode, now, records)
 	if !d.opts.YieldAt.IsZero() {
 		budget = min(budget, d.opts.YieldAt.Sub(now))
 	}

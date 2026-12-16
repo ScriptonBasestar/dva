@@ -95,7 +95,7 @@ func TestDrainRecoveryCancelled(t *testing.T) {
 	d := drainer{sched: s}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if d.recoverPressure(ctx, modeOpen) {
+	if d.recoverPressure(ctx, modeOpen, nil) {
 		t.Fatal("cancelled recovery restarted selection")
 	}
 }
@@ -175,5 +175,40 @@ func TestDrainLoadRecoveryDoesNotWaitAcrossYield(t *testing.T) {
 	doc := d.drain(t, context.Background())
 	if doc.State != DrainLoadHigh || d.runCalls != 0 || d.record(t).State != RequestPending {
 		t.Fatalf("insufficient yield window proceeded: calls=%d document=%+v", d.runCalls, doc)
+	}
+}
+
+func TestLoadRecoveryBudgetRespectsBacklogAndRetryAge(t *testing.T) {
+	now := kst(t, "17:00")
+	d := drainer{sched: mustSchedule(t, adrSchedule), excluded: map[string]bool{"excluded": true}}
+	old := now.Add(-time.Hour)
+	recent := old.Add(time.Second)
+	for _, tc := range []struct {
+		name   string
+		record QueueRequestRecord
+		want   time.Duration
+	}{
+		{"one hour", QueueRequestRecord{State: RequestPending, RequestedAt: old}, 5 * time.Minute},
+		{"recent", QueueRequestRecord{State: RequestPending, RequestedAt: recent}, time.Minute},
+		{"unknown", QueueRequestRecord{State: RequestPending}, time.Minute},
+		{"future", QueueRequestRecord{State: RequestPending, RequestedAt: now.Add(time.Hour)}, time.Minute},
+		{"excluded", QueueRequestRecord{State: RequestPending, ID: "excluded", RequestedAt: old}, time.Minute},
+		{"completed", QueueRequestRecord{State: RequestPass, RequestedAt: old}, time.Minute},
+		{"recent retry", QueueRequestRecord{State: RequestPending, RequestedAt: old, Attempts: 1, RetryQueuedAt: recent}, time.Minute},
+		{"legacy retry", QueueRequestRecord{State: RequestPending, RequestedAt: old, Attempts: 1}, time.Minute},
+		{"old retry", QueueRequestRecord{State: RequestPending, RequestedAt: old.Add(-time.Hour), Attempts: 1, RetryQueuedAt: old}, 5 * time.Minute},
+		{"backoff", QueueRequestRecord{State: RequestPending, RequestedAt: old.Add(-time.Hour), Attempts: 2, RetryQueuedAt: old, Reason: "timed_out", Estimate: RequestEstimate{Timeout: "2h"}}, time.Minute},
+	} {
+		records := []QueueRequestRecord{{State: RequestPending, RequestedAt: now}, tc.record}
+		if got := d.recoveryBudget(modeLoad, now, records); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+		if got := d.recoveryBudget(modeOpen, now, records); got != time.Minute {
+			t.Errorf("%s: open recovery extended to %v", tc.name, got)
+		}
+	}
+	d.sched.retry = 30 * time.Second
+	if got := d.recoveryBudget(modeLoad, now, []QueueRequestRecord{{State: RequestPending, RequestedAt: old}}); got != 30*time.Second {
+		t.Fatalf("short custom interval changed to %v", got)
 	}
 }

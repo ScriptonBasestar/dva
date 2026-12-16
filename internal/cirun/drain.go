@@ -432,7 +432,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if gate := HostGate(d.sched, sampledAt, d.host); !gate.Start {
 			if !rechecked && d.canRecheckLoad(sampledAt, d.host, records) {
 				rechecked = true
-				if d.recoverPressure(ctx, modeLoad) {
+				if d.recoverPressure(ctx, modeLoad, records) {
 					continue
 				}
 				if ctx.Err() != nil {
@@ -473,7 +473,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			pressureHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
 			if !rechecked && pressureHolds > priorHolds && d.host.pressureReason != nil && pressureSupported() {
 				rechecked = true
-				if d.recoverPressure(ctx, modeOpen) {
+				if d.recoverPressure(ctx, modeOpen, nil) {
 					continue
 				}
 				if ctx.Err() != nil {
