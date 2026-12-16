@@ -4,12 +4,15 @@ title: "Context rollout findings for DVA coverage CI"
 type: bug
 priority: P1
 origin-key: "dva:agent-contract:coverage-stderr"
-status: todo
+status: done
 ownership: local
 severity: medium
 discovered-in: "dva-context-refs develop CI 49750558385"
 discovered-at: 2026-12-16
 created: 2026-12-16
+resolution: fixed
+resolved-at: 2026-12-16T10:48:25Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary
@@ -45,3 +48,9 @@ DVA 저장소의 CLI 테스트가 자식 프로세스 환경과 stderr 검증을
 
 각 자식 실행에 독립적인 임시 디렉터리를 지정했다. 성공 시 빈 stderr와 단일 JSON 문서라는
 기존 조건은 유지한다. Linux coverage 작업에서 같은 테스트가 통과한 실행을 확인한 뒤 종료한다.
+
+## Resolution evidence
+
+- `internal/cli/agent_contract_test.go` assigns a fresh `GOCOVERDIR` under `t.TempDir()` to each helper process, preserving the empty-stderr assertion.
+- The inherited source fix is unchanged in candidate `e567570850b6c0034a85969fdb76e3fa451a5570`; its Develop checks, including Linux test coverage, passed in run [49778539383](https://github.com/ScriptonBasestar/dva/actions/runs/49778539383).
+- `TASK-639` is a separate task card and was not modified.

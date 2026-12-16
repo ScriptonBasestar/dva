@@ -3,12 +3,15 @@ id: ISSUE-631
 title: "Findings: dva ci empty profile argument and the stale adoption-table dev row"
 type: bug
 priority: P2
-status: todo
+status: done
 severity: low
 ownership: local
 discovered-in: "TASK-644/TASK-646 review; run dev/claude/mst/fix/dva-doccheck-command-grep"
 discovered-at: 2026-12-07
 created: 2026-12-07
+resolution: fixed
+resolved-at: 2026-12-16T10:48:25Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary
@@ -65,5 +68,11 @@ F1 은 이 저장소의 CLI 코드, F2 는 이 저장소의 문서다. `ce` 에�
 
 ## 확인 근거
 
-- F1은 `internal/cli/ci.go`의 명시적 공백 검사와 `internal/cli/ci_history_routing_test.go`의 거부 사례로 확인한다.
-- F2는 [현행 계약과 TASK-608 당시 관찰](../../docs/ci-lifecycle-adoption.md)을 분리했다.
+- F1은 `internal/cli/ci.go`의 명시적 공백 검사와 `internal/cli/ci_test.go`의 직접 CLI 시험으로 확인한다.
+- F2는 [현행 계약과 TASK-608 당시 관찰](../../../docs/ci-lifecycle-adoption.md)을 분리했다.
+
+## Resolution evidence
+
+- F1: `TestCIRejectsExplicitBlankProfileName` verifies that a whitespace-only explicit profile is rejected with `CI profile must not be blank`; implementation is in `internal/cli/ci.go`.
+- F2: `docs/ci-lifecycle-adoption.md` separates the historical TASK-608 observation from the current contract.
+- Candidate `e567570850b6c0034a85969fdb76e3fa451a5570` passed Develop checks, run [49778539383](https://github.com/ScriptonBasestar/dva/actions/runs/49778539383).
