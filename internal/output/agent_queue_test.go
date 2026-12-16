@@ -44,12 +44,13 @@ func TestAgentQueueSummaryAndError(t *testing.T) {
 	doc := map[string]any{"pending": json.Number("2"), "pending_age_buckets": map[string]any{"unknown": json.Number("2")}, "warnings": []any{"unknown_age"}, "exit_code": json.Number("0")}
 	doc["current_host_gate"] = map[string]any{"status": "held", "reason": "load"}
 	doc["pending_purposes"] = map[string]any{"required": json.Number("2")}
+	doc["pending_history"] = map[string]any{"focus_hold_requests": json.Number("1")}
 	result, ok := agentQueue(doc, 2)
 	if !ok || result.(map[string]any)["warnings"].([]any)[0] != "unknown_age" {
 		t.Fatalf("warnings missing: %#v", result)
 	}
 	out := result.(map[string]any)
-	if out["current_host_gate"].(map[string]any)["reason"] != "load" || out["pending_purposes"].(map[string]any)["required"] != json.Number("2") {
+	if out["pending_history"].(map[string]any)["focus_hold_requests"] != json.Number("1") || out["current_host_gate"].(map[string]any)["reason"] != "load" || out["pending_purposes"].(map[string]any)["required"] != json.Number("2") {
 		t.Fatalf("host gate or purposes missing: %#v", out)
 	}
 	if _, ok := agentQueue(map[string]any{"error": "bad", "requests": []any{}, "exit_code": json.Number("1")}, 2); ok {

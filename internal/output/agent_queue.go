@@ -42,7 +42,7 @@ func agentPrune(doc map[string]any, limit int) map[string]any {
 
 func agentSummary(doc map[string]any) map[string]any {
 	out := copyAgentFields(doc, "as_of", "pending", "running", "pending_retries",
-		"current_host_gate", "pending_purposes", "pending_estimated_classes", "pending_last_drain_reasons", "pending_age_buckets",
+		"current_host_gate", "pending_history", "pending_purposes", "pending_estimated_classes", "pending_last_drain_reasons", "pending_age_buckets",
 		"pending_age_samples", "pending_age_unknown", "pending_age_p50_seconds",
 		"pending_age_p95_seconds", "oldest_pending_age_seconds", "retained_requested_24h",
 		"retained_finished_24h", "retained_24h_activity", "retained_superseded_by_final_state",
