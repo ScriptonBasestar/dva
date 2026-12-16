@@ -36,7 +36,11 @@ For CI configuration or migration, read the sibling
 standard keeps required `dev`, `commit`, `integrate`, and `full` entrypoints at
 the root of `ci`. Reusable command bodies belong in `ci.checks`; optional named
 groups belong in `ci.profiles`. Add product-specific checks and profiles as
-needed, without inventing extra root-level entrypoint keys.
+needed, without inventing extra root-level entrypoint keys. These four names are
+required only when `ci.contract: standard` is declared; they do not automatically
+include one another, and `full` does not implicitly run optional profiles. The
+contract is usable without adopting engineering-definer; see the sibling
+[`dva-ci` portable standard reference](../dva-ci/references/standard-contract.md).
 
 For CLI execution (build/test/run/lifecycle), use the sibling `dva` skill; this skill owns
 configuration authoring, migration, and defect attribution.

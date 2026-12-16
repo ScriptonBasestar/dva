@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/output"
 	"github.com/spf13/pflag"
 )
 
@@ -84,6 +85,12 @@ func TestCIListJSONCommandDoesNotExecuteChecks(t *testing.T) {
 	if len(result.RequiredEntrypoints) != 4 || result.RequiredEntrypoints[0] != "dev" || result.RequiredEntrypoints[3] != "full" || len(result.OptionalProfiles) != 1 || result.OptionalProfiles[0] != "quick" || len(result.Checks) != 1 || result.Checks[0] != "lint" || !json.Valid(result.Definition) {
 		t.Fatalf("unexpected CI list contents: %#v", result)
 	}
+	var definition struct {
+		Entrypoints []config.StandardCIEntrypoint `json:"entrypoints"`
+	}
+	if err := json.Unmarshal(result.Definition, &definition); err != nil || len(definition.Entrypoints) != 4 || definition.Entrypoints[0].Purpose == "" {
+		t.Fatalf("standard definition omits pinned entrypoint metadata: %#v, err %v", definition, err)
+	}
 	if _, err := os.Stat(dir + "/ci-list-executed"); !os.IsNotExist(err) {
 		t.Fatalf("CI list command ran a check: %v", err)
 	}
@@ -102,6 +109,31 @@ func TestCIListRequiresJSON(t *testing.T) {
 	}
 }
 
+func TestCIListJSONValidationErrorIsParseable(t *testing.T) {
+	output.ResetStdoutDocument()
+	t.Cleanup(output.ResetStdoutDocument)
+	oldJSON, oldList := jsonOutput, ciList
+	jsonOutput, ciList = true, true
+	jsonFlag := ciCmd.InheritedFlags().Lookup("json")
+	oldChanged := jsonFlag.Changed
+	jsonFlag.Changed = false
+	t.Cleanup(func() { jsonOutput, ciList = oldJSON, oldList; jsonFlag.Changed = oldChanged })
+	err := ciCmd.RunE(ciCmd, nil)
+	if err == nil {
+		t.Fatal("expected --list validation error")
+	}
+	data := captureStdout(t, func() { emitFailureJSONFor(err) })
+	var envelope struct {
+		Error struct {
+			Message  string `json:"message"`
+			ExitCode int    `json:"exit_code"`
+		} `json:"error"`
+	}
+	if decodeErr := json.Unmarshal([]byte(data), &envelope); decodeErr != nil || envelope.Error.Message != "--list requires --json" || envelope.Error.ExitCode == 0 {
+		t.Fatalf("CI list error is not a parseable JSON envelope: %q (decode err %v)", data, decodeErr)
+	}
+}
+
 func TestCIHelpPublishesListCapabilityLine(t *testing.T) {
 	oldOut, oldErr := ciCmd.OutOrStdout(), ciCmd.ErrOrStderr()
 	var out bytes.Buffer
@@ -116,7 +148,8 @@ func TestCIHelpPublishesListCapabilityLine(t *testing.T) {
 	}
 	lines := strings.Split(out.String(), "\n")
 	want := "Use --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands."
-	if !slices.Contains(lines, want) || !slices.Contains(lines, "Local receipt commands: history, show, compare, stats (read-only v1)") {
+	content := out.String()
+	if !slices.Contains(lines, want) || !strings.Contains(content, "When ci.contract is standard, these four entrypoints are required:") || !strings.Contains(content, "dev — Get fast feedback while editing") || !strings.Contains(content, "These entrypoints do not automatically include one another") || !strings.Contains(content, "Reusable command bodies belong in ci.checks") || !strings.Contains(content, "Legacy configurations without ci.contract: standard") || !slices.Contains(lines, "Local receipt commands: history, show, compare, stats (read-only v1)") {
 		t.Fatalf("help omits a standalone CI capability line:\n%s", out.String())
 	}
 }

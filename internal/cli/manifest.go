@@ -74,6 +74,7 @@ type Manifest struct {
 	CIContract         string                         `json:"ci_contract,omitempty" yaml:"ci_contract,omitempty"`
 	CIContractRevision string                         `json:"ci_contract_revision,omitempty" yaml:"ci_contract_revision,omitempty"`
 	CIEntrypoints      []string                       `json:"ci_required_entrypoints,omitempty" yaml:"ci_required_entrypoints,omitempty"`
+	CIEntrypointInfo   []config.StandardCIEntrypoint  `json:"ci_entrypoints,omitempty" yaml:"ci_entrypoints,omitempty"`
 	CIChecks           []string                       `json:"ci_checks,omitempty" yaml:"ci_checks,omitempty"`
 }
 
@@ -360,8 +361,8 @@ func buildManifest(c *config.Config) *Manifest {
 	m := &Manifest{
 		DvaVersion: config.Version,
 		// Schema 1.13 adds the optional profile admission mode; 1.14 adds the
-		// optional admission cores (dva TASK-638).
-		SchemaVersion:     "1.14",
+		// optional admission cores; 1.15 adds standard CI entrypoint metadata.
+		SchemaVersion:     "1.15",
 		GeneratedAt:       time.Now().Format(time.RFC3339),
 		ConfigFile:        c.FilePath(),
 		ProjectDir:        c.FileDir(),
@@ -549,6 +550,7 @@ func buildManifest(c *config.Config) *Manifest {
 			m.CIContract = c.CI.Contract
 			m.CIContractRevision = config.StandardCIContractRevision
 			m.CIEntrypoints = config.StandardCIEntrypointNames()
+			m.CIEntrypointInfo = config.StandardCIEntrypoints()
 			for name := range c.CI.Checks {
 				m.CIChecks = append(m.CIChecks, name)
 			}

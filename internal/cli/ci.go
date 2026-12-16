@@ -48,14 +48,34 @@ var replaceCIProcess = dvaexec.ReplaceProcessArgv
 
 const ciSupervisorEnv = "DVA_CI_SUPERVISOR"
 
+func ciHelpLong() string {
+	var b strings.Builder
+	b.WriteString("Without a profile, show help.\n\nUse --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands.\n\nWhen ci.contract is standard, these four entrypoints are required:\n")
+	allIndependent := true
+	for _, entrypoint := range config.StandardCIEntrypoints() {
+		fmt.Fprintf(&b, "  %s — %s. %s", entrypoint.Name, entrypoint.Purpose, entrypoint.Description)
+		if len(entrypoint.AutomaticallyIncludes) > 0 {
+			allIndependent = false
+			fmt.Fprintf(&b, " Automatically includes: %s.", strings.Join(entrypoint.AutomaticallyIncludes, ", "))
+		}
+		b.WriteByte('\n')
+	}
+	if allIndependent {
+		b.WriteString("These entrypoints do not automatically include one another; full covers its declared scope only.\n")
+	}
+	b.WriteString("Reusable command bodies belong in ci.checks and are selected with uses. Optional named groups belong in ci.profiles; standard entrypoints do not automatically run them. Legacy configurations without ci.contract: standard may continue using optional profiles.\n")
+	b.WriteString("\nUse dva ci dev or dva ci commit to run a declared profile, or dva ci history to inspect local receipts. Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. ")
+	b.WriteString("Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. ")
+	b.WriteString("Managed native profiles share device admission and wait for matching checks. Other lock conflicts return busy. ")
+	b.WriteString("--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.")
+	return b.String()
+}
+
 var ciCmd = &cobra.Command{
 	Use:   "ci [profile]",
 	Short: "List CI entrypoints or run an explicit profile",
-	Long: "Without a profile, show help.\n\nUse --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands.\n\nUse dva ci dev or dva ci commit to run a declared profile, or dva ci history to inspect local receipts. Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
-		"Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. " +
-		"Managed native profiles share device admission and wait for matching checks. Other lock conflicts return busy. " +
-		"--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.",
-	Args: cobra.MaximumNArgs(1),
+	Long:  ciHelpLong(),
+	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if ciList {
 			if !jsonOutput || !cmd.InheritedFlags().Changed("json") {

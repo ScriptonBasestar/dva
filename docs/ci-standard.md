@@ -1,23 +1,23 @@
 # DVA의 표준 CI 계약
 
 DVA는 제품 저장소가 채택한 `standard` CI 계약을 설정 검증, 명령 조회, 계획과 실행 결과에
-적용한다. 공통 의미와 권장 어휘의 정본은 engineering-definer의 `docs/ci-standard.md`와
-`ci-standard.json` 리비전 `d2942c9b296a1d7850f5dab664421121a76772c3`이다. DVA는 이 JSON을
-내장해 사용하므로 설정 검증 때 네트워크에서 최신 계약을 가져오지 않는다.
+적용한다. 이 문서는 DVA 사용자에게 필요한 계약을 자체적으로 설명한다. 계약 정의 리비전은
+`e0dae66f418d762b826f332ea1b2ee8048139eab`이며 DVA가 JSON을 내장하므로, 사용이나 설정
+검증에 engineering-definer 저장소나 네트워크 접근이 필요하지 않다.
 
 ## 설정
 
 `ci.contract: standard`를 선언하면 다음 네 진입점을 모두 `ci` 바로 아래에 선언한다.
 
-| 진입점 | 역할 |
-| --- | --- |
-| `dev` | 편집 중 빠른 피드백 |
-| `commit` | 커밋 후보 검증 |
-| `integrate` | 통합 후보 검증 |
-| `full` | 제품이 정의한 전체 품질 검사 |
+| 진입점 | 목적 | 의미 |
+| --- | --- | --- |
+| `dev` | 편집 중 빠른 피드백 | 개발 중 빠른 검사를 실행한다. |
+| `commit` | 커밋 후보 검증 | 다음 커밋에 포함할 변경을 검사한다. |
+| `integrate` | 통합 후보 검증 | 통합 대상에 비춘 후보를 검사한다. |
+| `full` | 전체 품질 게이트 | 제품이 정의한 전체 검사 범위를 실행한다. |
 
-진입점 간 자동 포함 관계는 없다. `full`은 모든 선택 프로필을 호출하지 않는다. 제품은
-각 진입점의 검사 범위, 실행 예산, 선행 조건과 실행 정책을 선언한다.
+네 진입점은 서로 자동 포함하지 않는다. `full`도 모든 선택 프로필을 호출하지 않는다.
+제품은 각 진입점의 검사 범위, 실행 예산, 선행 조건과 실행 정책을 선언한다.
 
 검사 본문은 `ci.checks`에 이름으로 등록하고, 진입점과 선택 프로필의 단계에서 `uses`로
 참조할 수 있다.
@@ -73,8 +73,10 @@ dva manifest --json
 요구하며 프로필 이름이나 실행·계획 플래그를 받을 수 없다.
 
 `dva manifest --json`에도 `ci_contract`, `ci_contract_revision`,
-`ci_required_entrypoints`, `ci_checks`가 표시된다. `ci_profiles`는 필수 진입점과 선택
-프로필 모두의 참조를 확장한 실행 단계로 채운다.
+`ci_required_entrypoints`, `ci_entrypoints`, `ci_checks`가 표시된다. `ci_entrypoints`는
+각 필수 진입점의 이름, 목적, 설명과 자동 포함 관계를 제공한다. `ci_profiles`는 필수
+진입점과 선택 프로필 모두의 참조를 확장한 실행 단계로 채운다. manifest 스키마는 이 필드
+추가와 함께 `1.15`다.
 
 `--plan --json`은 `contract_revision`, `entrypoint`, `scope`와 확장된 `profile`을
 제공한다. `profile_sha256`은 확장된 실행 단계와 정책을 기준으로 계산한다. 계획 조회는

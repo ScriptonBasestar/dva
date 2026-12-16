@@ -1,6 +1,32 @@
 {
   "contract": "standard",
   "required": ["dev", "commit", "integrate", "full"],
+  "entrypoints": [
+    {
+      "name": "dev",
+      "purpose": "Get fast feedback while editing",
+      "description": "Run the project's quick checks during development.",
+      "automatically_includes": []
+    },
+    {
+      "name": "commit",
+      "purpose": "Verify a commit candidate",
+      "description": "Check the changes intended for the next commit.",
+      "automatically_includes": []
+    },
+    {
+      "name": "integrate",
+      "purpose": "Verify an integration candidate",
+      "description": "Check the candidate against its intended target before integration.",
+      "automatically_includes": []
+    },
+    {
+      "name": "full",
+      "purpose": "Run the project's complete quality gate",
+      "description": "Run the full scope defined by the project. Optional profiles are not included automatically.",
+      "automatically_includes": []
+    }
+  ],
   "recommended": {
     "quality": ["format", "lint", "typecheck", "static"],
     "tests": ["unit", "integration", "e2e", "smoke", "test"],

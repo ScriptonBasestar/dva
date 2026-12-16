@@ -24,8 +24,8 @@ func TestManifestIncludesStandardCIEntrypoints(t *testing.T) {
 	if m.CIContract != config.StandardCIContract || m.CIContractRevision != config.StandardCIContractRevision {
 		t.Fatalf("manifest contract = %q revision %q", m.CIContract, m.CIContractRevision)
 	}
-	if len(m.CIEntrypoints) != 4 || len(m.CIChecks) != 1 || m.CIChecks[0] != "lint" {
-		t.Fatalf("manifest CI metadata = %#v, checks %#v", m.CIEntrypoints, m.CIChecks)
+	if len(m.CIEntrypoints) != 4 || len(m.CIEntrypointInfo) != 4 || m.CIEntrypointInfo[0].Name != "dev" || m.CIEntrypointInfo[0].Purpose == "" || len(m.CIChecks) != 1 || m.CIChecks[0] != "lint" {
+		t.Fatalf("manifest CI metadata = %#v, entrypoint info %#v, checks %#v", m.CIEntrypoints, m.CIEntrypointInfo, m.CIChecks)
 	}
 	for _, name := range append(config.StandardCIEntrypointNames(), "quick") {
 		if _, ok := m.CIProfiles[name]; !ok {
@@ -52,8 +52,8 @@ func TestBuildManifest_MinimalConfig(t *testing.T) {
 	if m.DvaVersion != config.Version {
 		t.Errorf("DvaVersion = %q, want %q", m.DvaVersion, config.Version)
 	}
-	if m.SchemaVersion != "1.14" {
-		t.Errorf("SchemaVersion = %q, want %q", m.SchemaVersion, "1.14")
+	if m.SchemaVersion != "1.15" {
+		t.Errorf("SchemaVersion = %q, want %q", m.SchemaVersion, "1.15")
 	}
 	if len(m.ComposeFiles) != 1 || m.ComposeFiles[0] != "compose.yml" {
 		t.Errorf("ComposeFiles = %v, want [compose.yml]", m.ComposeFiles)

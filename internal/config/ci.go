@@ -55,7 +55,7 @@ type CIConfig struct {
 
 const StandardCIContract = "standard"
 
-const StandardCIContractRevision = "d2942c9b296a1d7850f5dab664421121a76772c3"
+const StandardCIContractRevision = "e0dae66f418d762b826f332ea1b2ee8048139eab"
 
 var requiredCIEntrypoints = [...]string{"dev", "commit", "integrate", "full"}
 

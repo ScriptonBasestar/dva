@@ -44,8 +44,9 @@ merge나 배포의 성공 증거가 아니다. 원격 CI와 일정 실행은 해
 표준 계약을 채택한 프로젝트는 `dev`, `commit`, `integrate`, `full`을 고정 진입점으로
 제공한다. 각 진입점의 검사 범위와 포함 관계는 제품이 선언하며 자동 상속되지 않는다.
 `integration`은 검사 종류를 가리키는 선택 이름이고 `integrate`는 통합 전 진입점이다.
-공통 어휘와 의미의 원본은 engineering-definer의 `docs/ci-standard.md`와
-`ci-standard.json` 리비전 `d2942c9b296a1d7850f5dab664421121a76772c3`이다.
+공통 어휘와 의미는 내장된 표준 계약 리비전
+`e0dae66f418d762b826f332ea1b2ee8048139eab`에 정의하며, 자세한 내용은
+[DVA 표준 CI 계약](ci-standard.md)에 있다.
 
 선택 프로필은 프로젝트의 `ci.profiles`에 자유롭게 추가한다. 자주 쓰는 선택 이름으로
 `unit`, `integration`, `test`, `e2e`, `audit`을 제안한다. 제품은 실제 검사 범위와 실행

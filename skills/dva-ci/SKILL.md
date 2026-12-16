@@ -96,6 +96,10 @@ may require a temporary adapter: document that limitation and retain their
 evidence until the consumer accepts DVA receipts. Do not call an adapter a
 completed orchestration migration.
 
+The four names are required only when `ci.contract: standard` is declared.
+Their meanings and lack of automatic inclusion are in the shipped portable
+reference. This DVA contract does not require adopting engineering-definer.
+
 Preserve every required gate when splitting profiles. Moving a
 gate to full requires updating the project's acceptance contract, not silently
 skipping it to meet a budget. No tests should run in watch mode, wait for input,

@@ -14,8 +14,28 @@ import (
 //go:embed testdata/ci-standard.json
 var standardCIContractJSON []byte
 
+// StandardCIEntrypoint describes one required CI command from the pinned
+// standard contract. It is metadata only; DVA does not infer execution order
+// or automatic inclusion from these descriptions.
+type StandardCIEntrypoint struct {
+	Name                  string   `json:"name"`
+	Purpose               string   `json:"purpose"`
+	Description           string   `json:"description"`
+	AutomaticallyIncludes []string `json:"automatically_includes" yaml:"automatically_includes"`
+}
+
 func StandardCIContractDefinition() []byte {
 	return append([]byte(nil), standardCIContractJSON...)
+}
+
+func StandardCIEntrypoints() []StandardCIEntrypoint {
+	var definition struct {
+		Entrypoints []StandardCIEntrypoint `json:"entrypoints"`
+	}
+	if err := json.Unmarshal(standardCIContractJSON, &definition); err != nil {
+		panic(fmt.Errorf("decode embedded standard CI contract: %w", err))
+	}
+	return definition.Entrypoints
 }
 
 func (c *Config) warnCIStandard() []string {

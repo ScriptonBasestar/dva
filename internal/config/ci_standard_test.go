@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -134,15 +135,24 @@ func TestStandardCINameSuggestionsAndUnusedChecks(t *testing.T) {
 
 func TestEmbeddedStandardCIConformance(t *testing.T) {
 	var contract struct {
-		Contract    string            `json:"contract"`
-		Required    []string          `json:"required"`
-		Suggestions map[string]string `json:"suggestions"`
+		Contract    string                 `json:"contract"`
+		Required    []string               `json:"required"`
+		Entrypoints []StandardCIEntrypoint `json:"entrypoints"`
+		Suggestions map[string]string      `json:"suggestions"`
 	}
 	if err := json.Unmarshal(StandardCIContractDefinition(), &contract); err != nil {
 		t.Fatal(err)
 	}
-	if contract.Contract != StandardCIContract || !slices.Equal(contract.Required, StandardCIEntrypointNames()) || StandardCIContractRevision != "d2942c9b296a1d7850f5dab664421121a76772c3" {
+	if contract.Contract != StandardCIContract || !slices.Equal(contract.Required, StandardCIEntrypointNames()) || StandardCIContractRevision != "e0dae66f418d762b826f332ea1b2ee8048139eab" {
 		t.Fatalf("embedded standard contract does not match pinned revision: %#v, rev %s", contract, StandardCIContractRevision)
+	}
+	if !reflect.DeepEqual(contract.Entrypoints, StandardCIEntrypoints()) || len(contract.Entrypoints) != 4 {
+		t.Fatalf("entrypoint metadata does not match pinned definition: %#v", contract.Entrypoints)
+	}
+	for _, entrypoint := range contract.Entrypoints {
+		if entrypoint.Name == "" || entrypoint.Purpose == "" || entrypoint.Description == "" || entrypoint.AutomaticallyIncludes == nil {
+			t.Errorf("entrypoint metadata is incomplete: %#v", entrypoint)
+		}
 	}
 	for alias, canonical := range map[string]string{"unittest": "unit", "int-test": "integration", "end-to-end": "e2e", "type-check": "typecheck"} {
 		if contract.Suggestions[alias] != canonical {

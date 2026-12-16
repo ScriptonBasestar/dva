@@ -12,6 +12,7 @@
 [ROADMAP.md](ROADMAP.md)를 확인하세요.
 
 개발 소스의 CI 실행 방식과 같은 장비에서의 대기·결과 공유는 [CI 공용 큐](docs/ci-queue.md)를 참고하세요.
+표준 CI 진입점, 재사용 검사와 선택 프로필은 [DVA 표준 CI 계약](docs/ci-standard.md)을 참고하세요.
 
 ## Install
 
