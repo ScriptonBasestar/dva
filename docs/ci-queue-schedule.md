@@ -122,6 +122,8 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
 
 ## 현재 장비 조건 조회
 
+[요청별 부하 비교](ci-queue-projection.md)는 실행에 영향을 주지 않는다.
+
 `dva ci queue summary`는 대기 요청이 있으면 `current_host_gate`로 처리기가 후보를 검토하기 전의 공통 조건을
 한 번 조회한다. 예를 들어 `pending_last_drain_reasons`에 과거 `focus`가 남아 있어도
 현재 `status=held`, `reason=load`이면 CPU 부하로 보류된 상태다.

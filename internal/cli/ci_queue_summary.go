@@ -13,15 +13,16 @@ import (
 )
 
 type queueHostGate struct {
-	ObservedAt time.Time `json:"observed_at"`
-	Status     string    `json:"status"`
-	Mode       string    `json:"mode,omitempty"`
-	Reason     string    `json:"reason,omitempty"`
+	Projection *cirun.QueueProjection `json:"load_projection,omitempty"`
+	ObservedAt time.Time              `json:"observed_at"`
+	Status     string                 `json:"status"`
+	Mode       string                 `json:"mode,omitempty"`
+	Reason     string                 `json:"reason,omitempty"`
 }
 
 // Observe only the shared stop condition before the drain considers candidates.
 // Never copy config paths, probe errors or per-request details into the summary.
-func observeQueueHost() *queueHostGate {
+func observeQueueHost(records []cirun.QueueRequestRecord) *queueHostGate {
 	schedule, err := readQueueWindowSchedule(queueWindowRequest{})
 	view := &queueHostGate{ObservedAt: queueWindowNow(), Status: "unavailable"}
 	if err != nil {
@@ -31,6 +32,7 @@ func observeQueueHost() *queueHostGate {
 	host := queueWindowSample()
 	gate := cirun.HostGate(schedule, view.ObservedAt, host)
 	view.Mode = gate.Mode
+	view.Projection = cirun.ProjectQueue(schedule, view.ObservedAt, host, records)
 	switch {
 	case host.Err != nil:
 		view.Reason = "host_load_unreadable"
@@ -222,7 +224,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "pending %d running %d; retained last 24h requested %d finished %d", doc.Pending, doc.Running, doc.RetainedRequested24h, doc.RetainedFinished24h)
 	if doc.Pending > 0 {
-		doc.CurrentHostGate = observeQueueHost()
+		doc.CurrentHostGate = observeQueueHost(records)
 		g := doc.CurrentHostGate
 		fmt.Fprintf(&b, "\ncurrent host gate %s (before candidate checks)", g.Status)
 		if g.Mode != "" {

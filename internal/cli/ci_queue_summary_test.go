@@ -208,21 +208,24 @@ func TestQueueSummaryPurposesAndHostGate(t *testing.T) {
 	if !reflect.DeepEqual(d.PendingPurposes, want) {
 		t.Fatalf("purposes: %v", d.PendingPurposes)
 	}
-	g := observeQueueHost()
+	g := observeQueueHost(records)
 	if g.Status != "held" || g.Mode != "load" || g.Reason != "load" || !g.ObservedAt.Equal(at) {
 		t.Fatalf("current host: %+v", g)
 	}
+	if g.Projection == nil || g.Projection.Classes["unknown"].Outcomes["unknown"] != 4 {
+		t.Fatalf("missing projection: %+v", g)
+	}
 	queueWindowNow = func() time.Time { return windowKST(t, "12:00") }
 	queueWindowSample = func() cirun.HostSample { return cirun.HostSample{CPUs: 8} }
-	if g = observeQueueHost(); g.Status != "open" || g.Mode != "focus" {
+	if g = observeQueueHost(records); g.Status != "open" || g.Mode != "focus" || g.Projection != nil {
 		t.Fatalf("focus constrains heavy requests, not the whole host: %+v", g)
 	}
 	queueWindowSample = func() cirun.HostSample { return cirun.HostSample{Err: errors.New("/private/probe")} }
-	if g = observeQueueHost(); g.Status != "unavailable" || g.Reason != "host_load_unreadable" {
+	if g = observeQueueHost(records); g.Status != "unavailable" || g.Reason != "host_load_unreadable" {
 		t.Fatalf("probe failure: %+v", g)
 	}
 	t.Setenv(cirun.ScheduleEnv, "/private/missing-schedule")
-	if g = observeQueueHost(); g.Status != "unavailable" || g.Reason != cirun.ReasonConfigError {
+	if g = observeQueueHost(records); g.Status != "unavailable" || g.Reason != cirun.ReasonConfigError {
 		t.Fatalf("config failure: %+v", g)
 	}
 }
