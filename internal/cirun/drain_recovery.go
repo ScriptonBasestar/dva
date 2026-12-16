@@ -4,6 +4,8 @@ import (
 	"context"
 	"math"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 var recoveryTicks = func(period time.Duration) (<-chan time.Time, func()) {
@@ -44,14 +46,17 @@ func (d *drainer) recoveryBudget(mode string, now time.Time, records []QueueRequ
 func (d *drainer) recoverPressure(ctx context.Context, mode string, records []QueueRequestRecord) bool {
 	period := max(5*time.Second, d.sched.WatchdogPeriod())
 	now := queueNow()
-	budget := d.recoveryBudget(mode, now, records)
+	started := time.Now()
+	base := d.recoveryBudget(mode, now, records)
+	available := 2 * base
 	if !d.opts.YieldAt.IsZero() {
-		budget = min(budget, d.opts.YieldAt.Sub(now))
+		available = min(available, d.opts.YieldAt.Sub(now))
 	}
-	if budget < 2*period || d.sched.ModeAt(now) != mode || d.yieldDue() {
+	if min(base, available) < 2*period || d.sched.ModeAt(now) != mode || d.yieldDue() {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget)
+	budget := observationBudget(ctx, base, available, d.host.CPUs, resourceadmission.QueueCoreShare(), probeIdle)
+	ctx, cancel := context.WithDeadline(ctx, started.Add(budget))
 	defer cancel()
 	ticks, stopTicks := recoveryTicks(period)
 	defer stopTicks()
