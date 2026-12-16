@@ -146,6 +146,28 @@ func TestParseComposeServicesJSONServiceName(t *testing.T) {
 	}
 }
 
+func TestComposeNamesFormatsAndMalformedStatus(t *testing.T) {
+	for _, input := range []string{
+		`{"Service":"postgres","Names":"taskchain-postgres","State":"running"}`,
+		`[{"Service":"postgres","Names":"taskchain-postgres","State":"running"}]`,
+		`[{"Names":["taskchain-postgres"],"State":"running"}]`,
+	} {
+		got, err := parseComposeServicesJSON([]byte(input))
+		if err != nil || len(got) != 1 || got[0].State != "running" {
+			t.Fatalf("status %s: %+v %v", input, got, err)
+		}
+	}
+	for _, input := range []string{
+		`{"Service":"postgres","Names":42,"State":"running"}`,
+		`[{"Service":"postgres","Names":42,"State":"running"}]`,
+		"{\"Service\":\"ok\",\"Names\":\"ok\"}\n{\"Names\":42}",
+	} {
+		if got, err := parseComposeServicesJSON([]byte(input)); err == nil {
+			t.Fatalf("malformed status accepted %s: %+v", input, got)
+		}
+	}
+}
+
 // TestParseComposeServicesJSONServiceNameUnknownLabels binds TASK-627: a Labels value that is
 // neither an object of strings nor a k=v string is reported once on stderr by shape, the
 // record still parses, and the name falls back to the container name (kept by decision).

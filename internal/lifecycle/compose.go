@@ -331,12 +331,34 @@ func firstLine(s string) string {
 type composeServiceInfo struct {
 	Name       string             `json:"Name"`
 	Service    string             `json:"Service"`
-	Names      []string           `json:"Names"`
+	Names      composeNames       `json:"Names"`
 	Labels     composeLabels      `json:"Labels"`
 	State      string             `json:"State"`
 	ExitCode   int                `json:"ExitCode"`
 	Health     string             `json:"Health"`
 	Publishers []composePublisher `json:"Publishers"`
+}
+
+// composeNames accepts Docker Compose's scalar container name and Podman's list.
+// Unsupported forms return an error so a running container is never silently lost.
+type composeNames []string
+
+func (n *composeNames) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*n = nil
+		return nil
+	}
+	var name string
+	if err := json.Unmarshal(data, &name); err == nil {
+		*n = composeNames{name}
+		return nil
+	}
+	var names []string
+	if err := json.Unmarshal(data, &names); err != nil {
+		return fmt.Errorf("compose Names must be a string or string array: %w", err)
+	}
+	*n = names
+	return nil
 }
 
 // composeLabels holds the two label encodings the compose plugins emit: an object
@@ -506,8 +528,7 @@ func parseComposeServicesJSON(out []byte) ([]ServiceStatus, error) {
 			}
 			var info composeServiceInfo
 			if err := json.Unmarshal([]byte(line), &info); err != nil {
-				fmt.Fprintf(os.Stderr, "[warn] failed to parse compose service info: %v\n", err)
-				continue
+				return nil, fmt.Errorf("parse compose service info: %w", err)
 			}
 			infos = append(infos, info)
 		}
