@@ -185,3 +185,41 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 		}
 	}
 }
+
+func TestAffectedCommandHonorsFresh(t *testing.T) {
+	data, err := os.ReadFile("../../dva.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := config.ValidateConfigBytes(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Capture both invocations without running Go or accessing a checkout.
+	const stub = `go() {
+        case "$2" in
+            ./tools/affectedtests) test "$3" = --base && test "$4" = origin/develop || return 1
+                printf '%s\n' ./cmd/dva ./internal/config ;;
+            ./tools/cimetrics) printf '%s\n' "$@" ;;
+            *) return 1 ;;
+        esac
+    }
+`
+	for _, tc := range []struct{ profile, fresh, flag string }{
+		{"affected", "0", ""},
+		{"affected", "1", "-count=1\n"},
+		{"integrate", "1", "-count=1\n"},
+	} {
+		profile, err := cfg.ResolveCIProfile(tc.profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", "-c", stub+profile.Steps[0].Run)
+		cmd.Env = []string{"DVA_BASE=origin/develop", "DVA_CI_FRESH=" + tc.fresh}
+		got, err := cmd.CombinedOutput()
+		want := "run\n./tools/cimetrics\nrun\n--check\ndev-test\n--\ngo\ntest\n-json\n-timeout\n2m\n" + tc.flag + "./cmd/dva\n./internal/config\n"
+		if err != nil || string(got) != want {
+			t.Errorf("%s fresh=%s: got %q, %v; want %q", tc.profile, tc.fresh, got, err, want)
+		}
+	}
+}
