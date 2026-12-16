@@ -293,14 +293,24 @@ func (s RequestStore) purgeFinished(retention time.Duration, now time.Time, appl
 			continue
 		}
 		if apply {
-			if err := os.Remove(filepath.Join(s.Dir, r.ID+".junit.zip")); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return purged, storeError(err)
-			}
-			if err := os.Remove(filepath.Join(s.Dir, r.ID+".json")); err != nil {
-				return purged, storeError(err)
+			if err := s.removeQueueRecord(r.ID); err != nil {
+				return purged, err
 			}
 		}
 		purged++
 	}
 	return purged, nil
+}
+
+// removeQueueRecord must be called with the request-store exclusive lock held.
+// If record removal fails after evidence removal, the error identifies the
+// partial operation. CI receipts are stored elsewhere and are not removed.
+func (s RequestStore) removeQueueRecord(id string) error {
+	if err := os.Remove(filepath.Join(s.Dir, id+".junit.zip")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return storeError(fmt.Errorf("remove request %s JUnit: %w", id, err))
+	}
+	if err := os.Remove(filepath.Join(s.Dir, id+".json")); err != nil {
+		return storeError(fmt.Errorf("remove request %s record after JUnit removal: %w", id, err))
+	}
+	return nil
 }

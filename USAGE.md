@@ -130,6 +130,7 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 요청 수와 서로 다른 커밋 수를 보여 준다. 같은 그룹에 있어도 대체 가능하다는 뜻은 아니다.
 `omitted_groups`가 있으면 생략한 그룹 수다. 정리 계획은 digest와 후보 수를 보존한다.
 적용 판단 전에는 `dva ci queue prune --plan --json`으로 전체 ID를 확인한다.
+기간·목적 제한 없이 [수동 정리](docs/ci-queue-prune.md)할 때는 `dva ci queue clear --scope all --plan`으로 현재 로컬 저장소의 대상을 확인한다.
 CI 실행은 단계별 상태 집계와 실패 정보를 표시한다. 실패한 실행의 터미널 로그는 마지막
 4096바이트까지 표시하고 전체 기록은 `log_path`로 찾는다. `dva ci logs` 요약은 마지막 N줄이다.
 

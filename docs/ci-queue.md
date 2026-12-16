@@ -32,7 +32,7 @@ Pipechain 에이전트와 로컬 `pipechain run`이 제공하는 `PIPECHAIN_BUIL
 [비동기 CI 요청](ci-queue-requests.md)을 본다.
 
 [큐 요약과 요청별 설명](ci-queue-observations.md)은 `dva ci queue summary`와 `dva ci queue explain <요청 ID>`로 조회한다.
-재시도·대체 상태는 요약에서, [선택 검사 정리](ci-queue-prune.md)는 `dva ci queue prune --plan`으로 확인한다.
+재시도·대체 상태는 요약에서, [큐 정리](ci-queue-prune.md)는 `prune --plan` 또는 `clear --plan`으로 확인한다.
 
 ## 전제
 
