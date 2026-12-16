@@ -799,3 +799,27 @@ func reportDiff(got, want map[string]any) string {
 	}
 	return fmt.Sprintf("\n got: %s\nwant: %s", gotJSON, wantJSON)
 }
+
+// A malformed status row must never make an existing project appear unstarted.
+func TestPlanChildIsUpRejectsMalformedComposeStatus(t *testing.T) {
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "docker")
+	script := "#!/bin/sh\nprintf '%s\\n' '{\"Service\":\"db\",\"Names\":\"db\",\"State\":\"running\"}' '{\"Names\":42}'\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	entry := &config.LifecycleEntry{Name: "db", Compose: &config.ComposePluginConfig{Files: []string{"compose.yml"}}}
+	cfg := newTestConfig(map[string]*config.LifecycleEntry{"db": entry})
+	plan := &ExecutionPlan{Name: "dev", Entries: []ResolvedEntry{{Name: "db", StackEntry: entry, Runner: "compose", RunnerConfig: entry.Compose}}}
+	exec := &PlanChildExecutor{Environment: func(*ExecutionPlan) (*config.Config, *config.Environment, error) {
+		return cfg, config.NewEnvironment(nil, dir, dir), nil
+	}}
+	up, err := exec.IsUp(context.Background(), plan)
+	if err == nil || up {
+		t.Fatalf("IsUp malformed status = %v, %v; want an error", up, err)
+	}
+	if !strings.Contains(err.Error(), "compose service info") {
+		t.Fatalf("missing cause: %v", err)
+	}
+}

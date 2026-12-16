@@ -420,6 +420,8 @@ func (o *Orchestrator) Status(ctx context.Context) (*AggregatedStatus, error) {
 		services, err := plugin.Status(ctx, pctx)
 		if err != nil {
 			o.logger.Warn("plugin status query failed", "entry", entry.Name, "plugin", pluginType, "error", err)
+			status.Entries = append(status.Entries, EntryStatus{Name: entry.Name, Plugin: pluginType, Error: err.Error()})
+			return status, fmt.Errorf("entry %q status: %w", entry.Name, err)
 		}
 
 		es := EntryStatus{
