@@ -4,7 +4,7 @@ title: "Ubuntu gopls check flags Windows-target test-only helpers as unused"
 type: bug
 priority: P2
 origin-key: "dva:ci:gopls-windows-test-only-helpers-2026-12-16"
-status: todo
+status: done
 ownership: local
 severity: medium
 discovered-in: "DVA manifest-freshness automatic CI run 49785866962 on 0101d49"
