@@ -431,3 +431,18 @@ func TestPreloadedNamesScopedToProject(t *testing.T) {
 		t.Fatal("used another project's test names")
 	}
 }
+
+func TestAllowedTestsStatus(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	names := &testNames{root: "project", ready: make(chan struct{})}
+	ctx = context.WithValue(ctx, testNamesKey{}, names)
+	cancel()
+	if _, status := allowedTestsStatus(ctx, "project"); status != "canceled" {
+		t.Fatalf("got %s", status)
+	}
+	names.err = errors.New("sensitive detail")
+	close(names.ready)
+	if _, status := allowedTestsStatus(context.WithValue(context.Background(), testNamesKey{}, names), "project"); status != "error" {
+		t.Fatalf("got %s", status)
+	}
+}

@@ -39,6 +39,7 @@ type testNames struct {
 	root    string
 	ready   chan struct{}
 	allowed map[string]map[string]bool
+	err     error
 }
 
 // PreloadTestNames overlaps one source scan with commit package selection.
@@ -55,25 +56,32 @@ func scanTestNames(root string) *testNames {
 	names := &testNames{root: root, ready: make(chan struct{})}
 	go func() {
 		defer close(names.ready)
-		if allowed, err := LoadAllowed(root); err == nil {
-			names.allowed = allowed
-		}
+		names.allowed, names.err = LoadAllowed(root)
 	}()
 	return names
 }
 
 func allowedTests(ctx context.Context, root string) map[string]map[string]bool {
+	allowed, _ := allowedTestsStatus(ctx, root)
+	return allowed
+}
+
+func allowedTestsStatus(ctx context.Context, root string) (map[string]map[string]bool, string) {
 	names, _ := ctx.Value(testNamesKey{}).(*testNames)
 	if names == nil || names.root != root {
 		names = scanTestNames(root)
 	}
 	select {
 	case <-names.ready:
-		return names.allowed
+		if names.err != nil {
+			return nil, "error"
+		}
+		return names.allowed, "ready"
 	case <-time.After(100 * time.Millisecond):
+		return nil, "timeout"
 	case <-ctx.Done():
+		return nil, "canceled"
 	}
-	return nil
 }
 
 // Only use parser-sanitized labels. An open event is not a failed assertion.
@@ -121,7 +129,9 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 	allowed := map[string]map[string]bool(nil)
 	allowOK := !jsonEvents
 	if rootOK && jsonEvents {
-		allowed = allowedTests(ctx, root)
+		var status string
+		allowed, status = allowedTestsStatus(ctx, root)
+		_, _ = fmt.Fprintf(stderr, "ci-metrics: test identification=%s\n", status)
 		allowOK = allowed != nil
 	}
 	var c *collector

@@ -27,7 +27,6 @@ platform unit suite의 별도 원본·단계 관측 계약도 유지한다. 그 
 ## 결과와 시간의 의미
 
 수집기는 `ci-metrics: measurement=<ID>`를 기존 로그에 남긴다.
-DVA run ID를 임의로 만들거나 보호된 parent/composition 환경값을 해석하지 않는다.
 로그의 ID로 기록을 연결한다.
 
 | 필드 | 의미 |
@@ -120,3 +119,5 @@ GitHub에서는 `test-metrics-*`, `integration-metrics-*`의 요약을 기존
 
 성능 최적화·캐시·자동 timeout 조정은 이 수집과 별도다. 구현의 고장 fixture와
 실제 관측은 TASK-619에 기록하고 기존 TASK-617 timeout이 해결됐다고 해석하지 않는다.
+
+식별 상태 `test identification`은 ready, error, timeout, canceled 중 하나다.
