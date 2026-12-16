@@ -92,9 +92,9 @@ func TestCompositionFinalizerFailureKeepsStandardReceiptUnsatisfied(t *testing.T
 	}
 	*report.Satisfied = true
 	scope := compositionScope{dir: filepath.Join(t.TempDir(), "missing")}
-	err := finalizeCompositionChildReport(scope, state, &report, nil)
-	if err == nil || report.Status != "failed" || report.Satisfied == nil || *report.Satisfied {
-		t.Fatalf("finalizer failure left successful evidence: report=%+v err=%v", report, err)
+	err, publicationErr := finalizeCompositionChildReport(scope, state, &report, nil)
+	if err == nil || publicationErr == nil || report.Status != "failed" || report.Satisfied == nil || *report.Satisfied {
+		t.Fatalf("finalizer failure left successful evidence: report=%+v err=%v publicationErr=%v", report, err, publicationErr)
 	}
 	if err := writeReport(state, report); err != nil {
 		t.Fatal(err)
@@ -109,6 +109,22 @@ func TestCompositionFinalizerFailureKeepsStandardReceiptUnsatisfied(t *testing.T
 	}
 	if persisted.Status != "failed" || persisted.Satisfied == nil || *persisted.Satisfied {
 		t.Fatalf("persisted receipt kept satisfied evidence: %s", data)
+	}
+}
+
+func TestCompositionFinalizerPreservesCanceledAndTimedOutResults(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		err    error
+	}{{"canceled", context.Canceled}, {"timed_out", context.DeadlineExceeded}} {
+		t.Run(tc.status, func(t *testing.T) {
+			scope, _ := compositionScopeFixture(t)
+			report := Report{ID: strings.Repeat("d", 32), Root: compositionTestDir(t), Status: tc.status}
+			retErr, publicationErr := finalizeCompositionChildReport(scope, t.TempDir(), &report, tc.err)
+			if publicationErr != nil || !errors.Is(retErr, tc.err) || report.Status != tc.status || report.Satisfied != nil {
+				t.Fatalf("successful child publication changed terminal result: report=%+v err=%v publicationErr=%v", report, retErr, publicationErr)
+			}
+		})
 	}
 }
 

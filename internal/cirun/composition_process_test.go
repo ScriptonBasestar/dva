@@ -239,6 +239,27 @@ func TestCompositionRunProcessesSuccessAndDefaults(t *testing.T) {
 				if childReport.Steps[0].WorkerBudget.Source != "computed(cpu/max_parallel,composition)" {
 					t.Fatalf("misattributed child budget: %+v", childReport.Steps[0].WorkerBudget)
 				}
+				parentFrame := compositionFrame{RunID: childReport.Parent.RunID, Root: childReport.Parent.Root, Step: childReport.Parent.Step}
+				children, err := scopeFor(state, parentFrame).children()
+				if err != nil {
+					t.Fatal(err)
+				}
+				published := false
+				for _, record := range children {
+					if record.RunID == childReport.ID && record.Finished {
+						if err := verifyCompositionChild(record); err != nil {
+							t.Fatalf("finished child record precedes terminal receipt: %v", err)
+						}
+						published = true
+						break
+					}
+				}
+				if !published {
+					t.Fatalf("finished child record missing for %s", childReport.ID)
+				}
+				if owner, err := lockOwner(state, "root", childReport.Root); err != nil || owner != "" {
+					t.Fatalf("child lock retained after terminal completion: owner=%s err=%v", owner, err)
+				}
 			}
 			if !found {
 				t.Fatal("missing child receipt")

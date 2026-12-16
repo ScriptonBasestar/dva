@@ -439,17 +439,74 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		stopMonitor = func() { cancel(context.Canceled); <-done }
 	}
 	compositionCleaned := false
+	receiptWritten := false
 	finishComposition := func() {
 		if compositionCleaned {
 			return
 		}
 		compositionCleaned = true
+		runCause := context.Cause(ctx)
+		externalDeadline := externalDeadlineReport(ctx, retErr)
 		stopMonitor()
-		locks.release()
 		if grant != nil {
-			scope := scopeFor(lockState, grant.Ancestry[len(grant.Ancestry)-1])
-			retErr = finalizeCompositionChildReport(scope, state, &report, retErr)
+			if report.FinishedAt.IsZero() {
+				report.FinishedAt = time.Now()
+				report.Duration = report.FinishedAt.Sub(report.StartedAt)
+			}
+			if report.Status == "" || report.Status == "running" {
+				switch {
+				case errors.Is(retErr, context.DeadlineExceeded) || errors.Is(runCause, context.DeadlineExceeded):
+					report.Status = "timed_out"
+				case errors.Is(retErr, context.Canceled) || errors.Is(runCause, context.Canceled):
+					report.Status = "canceled"
+				case retErr != nil:
+					report.Status = "failed"
+				default:
+					report.Status = "failed"
+					retErr = errors.New("composition run ended before a terminal result was recorded")
+					report.Error = retErr.Error()
+				}
+			}
+			if retErr != nil {
+				report.Error = retErr.Error()
+			}
+			report.ExternalDeadline = externalDeadline
+			completeCIContractEvidence(&report)
+			if !receiptWritten {
+				if err := writeReport(state, report); err != nil {
+					retErr = errors.Join(retErr, fmt.Errorf("record ci report before composition completion: %w", err))
+					report.Status = "failed"
+					report.Error = retErr.Error()
+					if report.Satisfied != nil {
+						passed := false
+						report.Satisfied = &passed
+					}
+					if retryErr := writeReport(state, report); retryErr == nil {
+						receiptWritten = true
+					} else {
+						retErr = errors.Join(retErr, fmt.Errorf("retry ci report before composition completion: %w", retryErr))
+						report.Error = retErr.Error()
+					}
+				} else {
+					receiptWritten = true
+				}
+			}
+			if receiptWritten {
+				scope := scopeFor(lockState, grant.Ancestry[len(grant.Ancestry)-1])
+				var publicationErr error
+				retErr, publicationErr = finalizeCompositionChildReport(scope, state, &report, retErr)
+				if publicationErr != nil {
+					if err := writeReport(state, report); err != nil {
+						retErr = errors.Join(retErr, fmt.Errorf("record failed ci report after composition publication: %w", err))
+						report.Error = retErr.Error()
+						if removeErr := os.Remove(filepath.Join(state, report.ID+".json")); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+							retErr = errors.Join(retErr, fmt.Errorf("remove stale ci report after failed composition publication: %w", removeErr))
+						}
+					}
+				}
+			}
 		}
+		locks.release()
 	}
 	defer finishComposition()
 	if w := opts.directWait; w != nil {
@@ -617,7 +674,6 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			retErr = errors.Join(cause, retErr)
 		}
 	}
-	finishComposition()
 	if retErr != nil {
 		report.Error = retErr.Error()
 	}
@@ -634,6 +690,8 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		}
 		report.Error = errors.Join(retErr, fmt.Errorf("record ci report: %w", e)).Error()
 		retErr = errors.Join(retErr, fmt.Errorf("record ci report: %w", e))
+	} else {
+		receiptWritten = true
 	}
 	return report, retErr
 }

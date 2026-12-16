@@ -151,16 +151,21 @@ func compositionWorkerEnvironment(inherited []string, grant compositionGrant, ex
 }
 
 func finishCompositionChild(scope compositionScope, state string, report Report, retErr error) error {
+	return errors.Join(retErr, writeCompositionChild(scope, state, report, retErr))
+}
+
+func writeCompositionChild(scope compositionScope, state string, report Report, retErr error) error {
 	child := compositionChild{RunID: report.ID, Root: report.Root, State: state, Finished: true}
 	if retErr != nil {
 		child.Error = retErr.Error()
 	}
-	return errors.Join(retErr, scope.writeChild(child))
+	return scope.writeChild(child)
 }
 
-func finalizeCompositionChildReport(scope compositionScope, state string, report *Report, retErr error) error {
-	retErr = finishCompositionChild(scope, state, *report, retErr)
-	if retErr != nil {
+func finalizeCompositionChildReport(scope compositionScope, state string, report *Report, retErr error) (error, error) {
+	publicationErr := writeCompositionChild(scope, state, *report, retErr)
+	if publicationErr != nil {
+		retErr = errors.Join(retErr, publicationErr)
 		report.Status = "failed"
 		report.Error = retErr.Error()
 		if report.Satisfied != nil {
@@ -168,5 +173,5 @@ func finalizeCompositionChildReport(scope compositionScope, state string, report
 			report.Satisfied = &passed
 		}
 	}
-	return retErr
+	return retErr, publicationErr
 }
