@@ -12,7 +12,40 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 )
 
+type queueHostGate struct {
+	ObservedAt time.Time `json:"observed_at"`
+	Status     string    `json:"status"`
+	Mode       string    `json:"mode,omitempty"`
+	Reason     string    `json:"reason,omitempty"`
+}
+
+// Observe only the shared stop condition before the drain considers candidates.
+// Never copy config paths, probe errors or per-request details into the summary.
+func observeQueueHost() *queueHostGate {
+	schedule, err := readQueueWindowSchedule(queueWindowRequest{})
+	view := &queueHostGate{ObservedAt: queueWindowNow(), Status: "unavailable"}
+	if err != nil {
+		view.Reason = cirun.ReasonConfigError
+		return view
+	}
+	host := queueWindowSample()
+	gate := cirun.HostGate(schedule, view.ObservedAt, host)
+	view.Mode = gate.Mode
+	switch {
+	case host.Err != nil:
+		view.Reason = "host_load_unreadable"
+	case gate.Start:
+		view.Status = "open"
+	default:
+		view.Status = "held"
+		view.Reason = cirun.QueueReasonGroup(gate.Reason)
+	}
+	return view
+}
+
 type queueSummaryDocument struct {
+	CurrentHostGate      *queueHostGate                 `json:"current_host_gate,omitempty"`
+	PendingPurposes      map[string]int                 `json:"pending_purposes"`
 	PendingRetries       queueRetryCounts               `json:"pending_retries"`
 	ReplacementStates    map[string]int                 `json:"retained_superseded_by_final_state"`
 	AsOf                 time.Time                      `json:"as_of"`
@@ -97,6 +130,7 @@ func replacementStates(records []cirun.QueueRequestRecord) map[string]int {
 
 func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummaryDocument {
 	doc := queueSummaryDocument{AsOf: now, PendingClasses: map[string]int{}, PendingProfiles: map[string]int{}, PendingLastReasons: map[string]int{}, PendingAgeBuckets: map[string]int{"under_1h": 0, "1h_to_under_24h": 0, "24h_or_more": 0, "unknown": 0}, DelayedProfiles: map[string]queueDelayedProfile{}, Warnings: []string{}}
+	doc.PendingPurposes = map[string]int{}
 	doc.ReplacementStates = replacementStates(records)
 	ages := make([]int64, 0, len(records))
 	cutoff := now.Add(-24 * time.Hour)
@@ -112,6 +146,12 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 			doc.Running++
 		case cirun.RequestPending:
 			doc.Pending++
+			switch r.QueuePurpose {
+			case "required", "user", "optional":
+				doc.PendingPurposes[r.QueuePurpose]++
+			default:
+				doc.PendingPurposes["unknown"]++
+			}
 			doc.PendingRetries.observe(&r)
 			class := r.EffectiveEstimate().Class
 			if class == "" {
@@ -181,6 +221,18 @@ func runQueueSummary(cmd *cobra.Command) error {
 	doc := queueSummary(records, time.Now().UTC())
 	var b strings.Builder
 	fmt.Fprintf(&b, "pending %d running %d; retained last 24h requested %d finished %d", doc.Pending, doc.Running, doc.RetainedRequested24h, doc.RetainedFinished24h)
+	if doc.Pending > 0 {
+		doc.CurrentHostGate = observeQueueHost()
+		g := doc.CurrentHostGate
+		fmt.Fprintf(&b, "\ncurrent host gate %s (before candidate checks)", g.Status)
+		if g.Mode != "" {
+			fmt.Fprintf(&b, " mode=%s", g.Mode)
+		}
+		if g.Reason != "" {
+			fmt.Fprintf(&b, " reason=%s", g.Reason)
+		}
+		fmt.Fprintf(&b, "\npending purposes %v", doc.PendingPurposes)
+	}
 	fmt.Fprintf(&b, "\npending retries %d (timed out %d)\nretained superseded requests by final replacement state %v", doc.PendingRetries.Total, doc.PendingRetries.TimedOut, doc.ReplacementStates)
 	fmt.Fprintf(&b, "\npending estimated classes %v\npending profiles %v\npending last drain reasons %v", doc.PendingClasses, doc.PendingProfiles, doc.PendingLastReasons)
 	fmt.Fprintf(&b, "\npending age buckets %v\npending 24h or more by profile %v\nretained 24h activity %s", doc.PendingAgeBuckets, doc.DelayedProfiles, doc.RecentActivity)
@@ -304,7 +356,7 @@ func init() {
 		Use:   "summary",
 		Short: "Summarize retained CI queue records",
 		Long: `Read the local queue without waiting or starting work. Show pending ages,
-estimated classes, profiles, last drain reasons and retained request and finish
+purposes, current host gate, estimated classes, profiles, last drain reasons and retained request and finish
 counts for the last 24 hours. Use --json for machine-readable output.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runQueueSummary(cmd) },

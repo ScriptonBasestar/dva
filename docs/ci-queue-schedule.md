@@ -120,6 +120,16 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
 창에 닿을 때의 처리는 이 명령의 범위가 아니다. drain의 처리는
 [drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md)을 본다.
 
+## 현재 장비 조건 조회
+
+`dva ci queue summary`는 대기 요청이 있으면 `current_host_gate`로 처리기가 후보를 검토하기 전의 공통 조건을
+한 번 조회한다. 예를 들어 `pending_last_drain_reasons`에 과거 `focus`가 남아 있어도
+현재 `status=held`, `reason=load`이면 CPU 부하로 보류된 상태다.
+`open`이어도 heavy 집중 시간대 제한, 요청별 시간 한도, 자원 입장 결과는 별도로
+확인한다. 설정이나 장비 표본을 읽지 못하면 `unavailable`로 표시하며 기존 집계는 유지한다.
+`pending_purposes`는 최초 요청의 목적(required, user, optional, unknown)별 건수다.
+합류한 요청의 의무나 취소 가능 여부는 이 수치로 판단할 수 없다.
+
 ## 일시적 부하 재확인
 
 비동기 drain은 한 번 호출될 때 아래 두 경우를 합쳐 최대 한 번만 회복을 확인한다.

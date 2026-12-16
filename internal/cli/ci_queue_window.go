@@ -89,30 +89,8 @@ func decideQueueWindow(req queueWindowRequest) queueWindowDocument {
 		return queueWindowRejected(cirun.ReasonInvalidRequest, errors.New("--execution-timeout must be a positive duration"))
 	}
 
-	schedulePath := req.schedule
-	if schedulePath == "" {
-		schedulePath = os.Getenv(cirun.ScheduleEnv)
-	}
-	if schedulePath == "" {
-		return queueWindowRejected(cirun.ReasonConfigError, fmt.Errorf("no ci schedule: pass --schedule or set %s", cirun.ScheduleEnv))
-	}
-	schedule, err := cirun.ReadSchedule(schedulePath)
+	schedule, err := readQueueWindowSchedule(req)
 	if err != nil {
-		return queueWindowRejected(cirun.ReasonConfigError, err)
-	}
-	policyPath, err := resolveResourcePolicyPath(req.policy)
-	if err != nil {
-		return queueWindowRejected(cirun.ReasonConfigError, err)
-	}
-	policy, _, err := resourceadmission.ReadPolicy(policyPath)
-	if err != nil {
-		return queueWindowRejected(cirun.ReasonConfigError, fmt.Errorf("read resource policy: %w", err))
-	}
-	aging, err := time.ParseDuration(policy.AgingInterval)
-	if err != nil {
-		return queueWindowRejected(cirun.ReasonConfigError, fmt.Errorf("resource policy aging_interval: %w", err))
-	}
-	if err := schedule.CheckPolicy(aging); err != nil {
 		return queueWindowRejected(cirun.ReasonConfigError, err)
 	}
 	limit, err := schedule.EffectiveLimit(cirun.ProfileLimits{Timeout: execution, WaitTimeout: wait})
@@ -140,6 +118,36 @@ func decideQueueWindow(req queueWindowRequest) queueWindowDocument {
 		doc.ExitCode = queueWindowHeld
 	}
 	return doc
+}
+
+func readQueueWindowSchedule(req queueWindowRequest) (*cirun.Schedule, error) {
+	schedulePath := req.schedule
+	if schedulePath == "" {
+		schedulePath = os.Getenv(cirun.ScheduleEnv)
+	}
+	if schedulePath == "" {
+		return nil, fmt.Errorf("no ci schedule: pass --schedule or set %s", cirun.ScheduleEnv)
+	}
+	schedule, err := cirun.ReadSchedule(schedulePath)
+	if err != nil {
+		return nil, err
+	}
+	policyPath, err := resolveResourcePolicyPath(req.policy)
+	if err != nil {
+		return nil, err
+	}
+	policy, _, err := resourceadmission.ReadPolicy(policyPath)
+	if err != nil {
+		return nil, fmt.Errorf("read resource policy: %w", err)
+	}
+	aging, err := time.ParseDuration(policy.AgingInterval)
+	if err != nil {
+		return nil, fmt.Errorf("resource policy aging_interval: %w", err)
+	}
+	if err := schedule.CheckPolicy(aging); err != nil {
+		return nil, err
+	}
+	return schedule, nil
 }
 
 // queueWindowLine is the text form of the document.

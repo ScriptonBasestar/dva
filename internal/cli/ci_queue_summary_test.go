@@ -120,6 +120,13 @@ func TestQueueExplainObservesWindowWithoutChangingRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	output.ResetStdoutDocument()
+	var summaryErr error
+	summary := captureStdout(t, func() { summaryErr = runQueueSummary(&cobra.Command{Use: "queue"}) })
+	view := decodeDocument(t, summary)
+	if summaryErr != nil || view["current_host_gate"].(map[string]any)["reason"] != "load" || view["pending_last_drain_reasons"].(map[string]any)[cirun.QueueReasonGroup("focus")] != 1.0 {
+		t.Fatalf("summary history and current host: %s %v", summary, summaryErr)
+	}
+	output.ResetStdoutDocument()
 	var runErr error
 	data := captureStdout(t, func() { runErr = runQueueExplain(&cobra.Command{Use: "queue"}, testRequestID) })
 	doc := decodeDocument(t, data)
@@ -183,5 +190,39 @@ func TestQueueSummaryRetriesAndReplacementOutcomes(t *testing.T) {
 	}
 	if got := doc.ReplacementStates; len(got) != 2 || got["fail"] != 2 || got["unresolved"] != 3 {
 		t.Fatalf("replacement states: %v", got)
+	}
+}
+
+func TestQueueSummaryPurposesAndHostGate(t *testing.T) {
+	at := windowKST(t, "17:00")
+	withWindowSeams(t, at, cirun.HostSample{CPUs: 8, Load5: 4})
+	t.Setenv(cirun.ScheduleEnv, writeWindowFile(t, "schedule.json", windowSchedule))
+	t.Setenv("DVA_RESOURCE_POLICY", writeWindowFile(t, "policy.json", windowPolicy))
+	var records []cirun.QueueRequestRecord
+	for _, purpose := range []string{"", "user", "required", "optional"} {
+		records = append(records, cirun.QueueRequestRecord{State: cirun.RequestPending, QueueIntent: cirun.QueueIntent{QueuePurpose: purpose}})
+	}
+	records = append(records, cirun.QueueRequestRecord{State: cirun.RequestRunning})
+	d := queueSummary(records, at)
+	want := map[string]int{"unknown": 1, "user": 1, "required": 1, "optional": 1}
+	if !reflect.DeepEqual(d.PendingPurposes, want) {
+		t.Fatalf("purposes: %v", d.PendingPurposes)
+	}
+	g := observeQueueHost()
+	if g.Status != "held" || g.Mode != "load" || g.Reason != "load" || !g.ObservedAt.Equal(at) {
+		t.Fatalf("current host: %+v", g)
+	}
+	queueWindowNow = func() time.Time { return windowKST(t, "12:00") }
+	queueWindowSample = func() cirun.HostSample { return cirun.HostSample{CPUs: 8} }
+	if g = observeQueueHost(); g.Status != "open" || g.Mode != "focus" {
+		t.Fatalf("focus constrains heavy requests, not the whole host: %+v", g)
+	}
+	queueWindowSample = func() cirun.HostSample { return cirun.HostSample{Err: errors.New("/private/probe")} }
+	if g = observeQueueHost(); g.Status != "unavailable" || g.Reason != "host_load_unreadable" {
+		t.Fatalf("probe failure: %+v", g)
+	}
+	t.Setenv(cirun.ScheduleEnv, "/private/missing-schedule")
+	if g = observeQueueHost(); g.Status != "unavailable" || g.Reason != cirun.ReasonConfigError {
+		t.Fatalf("config failure: %+v", g)
 	}
 }

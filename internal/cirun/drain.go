@@ -347,11 +347,11 @@ func (d *drainer) warnf(format string, args ...any) {
 	_, _ = fmt.Fprintf(w, "dva ci queue drain: "+format+"\n", args...)
 }
 
-// hostGate is the loop's stop condition: no candidate can start while
+// HostGate is the loop's stop condition: no candidate can start while
 // swap is at its limit, the sample failed, or a load window is over its load.
 // It is Gate for work that is not heavy, which checks exactly those: a focus
 // window holds only heavy work, so it does not stop the drain.
-func hostGate(s *Schedule, now time.Time, host HostSample) GateDecision {
+func HostGate(s *Schedule, now time.Time, host HostSample) GateDecision {
 	return s.Gate(now, false, 0, host)
 }
 
@@ -429,7 +429,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		}
 		d.host = sampleHost()
 		sampledAt := queueNow()
-		if gate := hostGate(d.sched, sampledAt, d.host); !gate.Start {
+		if gate := HostGate(d.sched, sampledAt, d.host); !gate.Start {
 			if !rechecked && d.canRecheckLoad(sampledAt, d.host, records) {
 				rechecked = true
 				if d.recoverPressure(ctx, modeLoad) {
@@ -522,7 +522,7 @@ func (d *drainer) dryRun(lost []QueueRequestRecord, started time.Time) DrainDocu
 			ready = true
 		}
 	}
-	switch gate := hostGate(d.sched, now, host); {
+	switch gate := HostGate(d.sched, now, host); {
 	case !gate.Start:
 		return d.stop(DrainLoadHigh, errors.New(gate.Reason))
 	case len(d.doc.Candidates) == 0:
