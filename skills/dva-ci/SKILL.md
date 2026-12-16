@@ -27,11 +27,11 @@ gates until the project's acceptance contract adopts a split.
 
 Check `dva ci <entrypoint-or-profile> --plan --json` for `dispatch` and host policy before
 running. Managed direct calls can wait for device capacity and join an identical
-live request. See [device admission and queued runs](../../docs/ci-queue.md).
+live request. See the shipped [contention and admission rules](references/execution.md#contention).
 Do not enqueue a second copy while waiting.
 
 For opt-in native step PASS reuse and fresh runs, follow
-[the reuse contract](../../docs/75-ci-result-reuse.md). `full` evaluates the complete
+[the portable reuse evidence guidance](references/standard-contract.md#read-only-discovery-and-evidence). `full` evaluates the complete
 declared scope and may reuse valid PASS evidence. Use `full --fresh` for the
 same scope without result reuse. A project's declared `audit` may express that
 contract with `fresh: true`. `--fresh` exports
@@ -44,13 +44,13 @@ Every step runs under min(its own budget, the deadline); an expired value is
 refused before starting work (read-only commands such as `--lookup` still run,
 and interactive commands on a terminal are not supervised). A failure (exit 124) naming `DVA_DEADLINE` or
 `DVA_TIME_BUDGET_SECONDS` as the binding limit means the external budget ran
-out: report "not verified", never a pass. See
-[external deadline](../../docs/ci-budget.md#external-deadline).
+out: report "not verified", never a pass. See the shipped
+[budget and ownership rules](references/execution.md#budget-and-ownership).
 
 Use `dva ci <profile> --lookup` to inspect current per-step coverage without
 executing checks or writing CI state. A successful query is not a passing gate:
 inspect `covered` and every step's state. Read the
-[lookup and worktree contract](../../docs/ci-reuse-lookup.md)
+[portable lookup and evidence guidance](references/standard-contract.md#read-only-discovery-and-evidence)
 before adopting explicit repository-scope reuse; checkout isolation remains the default.
 
 1. Run `dva version` and `dva manifest -f json`. Select an entry from
@@ -68,8 +68,9 @@ before adopting explicit repository-scope reuse; checkout isolation remains the 
    build, compile, lint, format and static checks. Use a declared narrow entry
    point when the selected profile includes tests. Check its effective timeout in
    the plan or manifest and record evidence for the scope that actually ran.
-   For a registered host provider, see
-   [static-only execution](../../docs/ci-static-provider.md).
+   For registered host providers, use the same portable
+   [scope and evidence guidance](references/standard-contract.md#read-only-discovery-and-evidence);
+   static-only results do not establish a full gate.
 4. `dva ci --project <child> <profile>` uses that child's config and environment.
    `dva ci --subproject <child> <profile>` keeps the root's profile and exports
    the declared child name as `DVA_CI_SUBPROJECT` for root steps that scope a

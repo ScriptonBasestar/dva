@@ -37,13 +37,17 @@ ci:
 ```
 
 The example is structural only. Each product owns its real commands, scope,
-prerequisites, environment and acceptance evidence.
+prerequisites, environment and acceptance evidence. Add product-specific named
+checks and profiles as needed; keep the four root entrypoint names fixed.
 
-## Read and verify
+## Read-only discovery and evidence
 
 - `dva ci --list --json` discovers required entrypoints, optional profiles and
   reusable checks without running them.
 - `dva ci <name> --plan --json` shows the resolved scope and `contract_revision`.
+- `dva ci <profile> --lookup` inspects step reuse eligibility without running
+  checks. Review `covered` and every step state; a successful lookup is not a
+  passing gate. Checkout isolation remains the default for reuse.
 - `dva ci show <run-id> --json` includes `contract`, `contract_revision`,
   `entrypoint`, `scope` and `satisfied` when the receipt carries standard
   evidence. Legacy receipts omit these fields.
@@ -52,3 +56,7 @@ Treat `satisfied: false` as explicit failure evidence. A missing field is
 unknown, not `false` or `true`. A plan does not prove a check ran. Confirm the
 requested entrypoint and input match, successful execution, full scope, and
 `satisfied: true` before accepting a standard gate.
+
+A host static-only provider returns narrow check evidence and may explicitly
+leave a full gate required. Do not count its result as a standard `commit` or
+`full` pass.

@@ -1,10 +1,11 @@
 # CI configuration
 
 The shared CI standard keeps its four required entrypoints at the root of `ci`,
-separate from reusable `checks` and optional named `profiles`. The portable
+separate from reusable `checks` and optional `profiles`. The portable
 [standard contract reference](standard-contract.md) defines their names and
-evidence semantics. A project can add check names and profiles freely; common
-profile names below are suggestions.
+evidence semantics. Add product-specific reusable checks under `ci.checks` and
+optional profiles under `ci.profiles`; do not invent additional root-level
+entrypoint keys. Common profile names below are suggestions.
 
 ```yaml
 ci:

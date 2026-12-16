@@ -34,8 +34,9 @@ For CI configuration or migration, read the sibling
 [`dva-ci` skill](../dva-ci/SKILL.md) and its
 [configuration reference](../dva-ci/references/configuration.md). The shared
 standard keeps required `dev`, `commit`, `integrate`, and `full` entrypoints at
-the root of `ci`, separately from reusable `profiles`; optional entrypoints,
-profiles, and checks remain product-owned.
+the root of `ci`. Reusable command bodies belong in `ci.checks`; optional named
+groups belong in `ci.profiles`. Add product-specific checks and profiles as
+needed, without inventing extra root-level entrypoint keys.
 
 For CLI execution (build/test/run/lifecycle), use the sibling `dva` skill; this skill owns
 configuration authoring, migration, and defect attribution.
