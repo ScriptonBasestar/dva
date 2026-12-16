@@ -423,11 +423,12 @@ func TestPreloadedNamesScopedToProject(t *testing.T) {
 	close(names.ready)
 	ctx := context.WithValue(t.Context(), testNamesKey{}, names)
 	for range 2 {
-		if !allowedTests(ctx, "project")["pkg"]["TestKnown"] {
+		allowed, _ := allowedTestsStatus(ctx, "project")
+		if !allowed["pkg"]["TestKnown"] {
 			t.Fatal("shared scan unavailable")
 		}
 	}
-	if allowedTests(ctx, t.TempDir()) != nil {
+	if allowed, _ := allowedTestsStatus(ctx, t.TempDir()); allowed != nil {
 		t.Fatal("used another project's test names")
 	}
 }

@@ -61,11 +61,6 @@ func scanTestNames(root string) *testNames {
 	return names
 }
 
-func allowedTests(ctx context.Context, root string) map[string]map[string]bool {
-	allowed, _ := allowedTestsStatus(ctx, root)
-	return allowed
-}
-
 func allowedTestsStatus(ctx context.Context, root string) (map[string]map[string]bool, string) {
 	names, _ := ctx.Value(testNamesKey{}).(*testNames)
 	if names == nil || names.root != root {
@@ -86,7 +81,7 @@ func allowedTestsStatus(ctx context.Context, root string) (map[string]map[string
 
 // Only use parser-sanitized labels. An open event is not a failed assertion.
 func reportUnfinished(w io.Writer, id string, s Snapshot) {
-	if s.IncompleteCount == 0 {
+	if s.IncompleteCount == 0 && s.FailedPackageEvents == 0 {
 		return
 	}
 	labels := make([]string, 0, len(s.Incomplete))
@@ -94,8 +89,8 @@ func reportUnfinished(w io.Writer, id string, s Snapshot) {
 		labels = append(labels, fmt.Sprintf("%q/%q(%s)", e.Package, e.Test, e.Action))
 	}
 	slices.Sort(labels)
-	_, _ = fmt.Fprintf(w, "ci-metrics: measurement=%s unfinished=%d shown=%d %s\n",
-		id, s.IncompleteCount, min(5, len(labels)), strings.Join(labels[:min(5, len(labels))], " "))
+	_, _ = fmt.Fprintf(w, "ci-metrics: measurement=%s failed_package_events=%d unfinished=%d shown=%d %s\n",
+		id, s.FailedPackageEvents, s.IncompleteCount, min(5, len(labels)), strings.Join(labels[:min(5, len(labels))], " "))
 }
 
 // Run preserves the caller's stdin; the CI commit checker uses RunWithStdin

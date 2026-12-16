@@ -166,3 +166,13 @@ func TestParserEmptyAndInvalidOutput(t *testing.T) {
 		t.Fatal(p.Snapshot())
 	}
 }
+
+func TestFailedPackageEventsExcludeTestFailures(t *testing.T) {
+	p := NewParser(nil, nil)
+	_, _ = p.Write([]byte("{\"Action\":\"fail\",\"Package\":\"private/pkg\",\"Test\":\"TestPrivate\"}\n{\"Action\":\"fail\",\"Package\":\"private/pkg\"}\n"))
+	p.Finish()
+	s := p.Snapshot()
+	if s.FailedPackageEvents != 1 || s.Counts["fail"] != 2 {
+		t.Fatalf("counts: %+v", s)
+	}
+}

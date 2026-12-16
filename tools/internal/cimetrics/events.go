@@ -24,6 +24,7 @@ type Snapshot struct {
 	Status                  string         `json:"status"`
 	Reasons                 []string       `json:"reasons,omitempty"`
 	Counts                  map[string]int `json:"counts"`
+	FailedPackageEvents     int            `json:"failed_package_events"`
 	Completed               []Progress     `json:"completed,omitempty"`
 	Running                 []Progress     `json:"running,omitempty"`
 	Paused                  []Progress     `json:"paused,omitempty"`
@@ -223,6 +224,9 @@ func (p *Parser) consume(line []byte) {
 	event := Progress{Package: pkg, Test: test, Action: e.Action, ElapsedSeconds: e.Elapsed}
 	p.observed = true
 	p.snap.Counts[e.Action]++
+	if e.Action == "fail" && e.Test == "" {
+		p.snap.FailedPackageEvents++
+	}
 	key := pkg + "\x00" + test
 	if e.Action == "run" || e.Action == "start" || e.Action == "cont" || e.Action == "pause" {
 		if _, ok := p.active[key]; !ok && len(p.active) >= 16384 {
