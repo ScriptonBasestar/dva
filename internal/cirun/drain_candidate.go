@@ -169,7 +169,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 		heavy := est.Class == "heavy"
 		if now := queueNow(); !drainExceedsWindow(d.sched, now, heavy, limits) {
 			if pick, err := d.pick(now, heavy, limits, d.host); err == nil && !pick.Start {
-				note.Detail = pick.Detail
+				note.Detail, note.preclaimHold = pick.Detail, pick.preclaimHold
 				return d.hold(rec, pick.Reason, note)
 			}
 		}
@@ -218,7 +218,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	}
 	if !pick.Start {
 		d.removeTree(ctx, h)
-		note.Detail = pick.Detail
+		note.Detail, note.preclaimHold = pick.Detail, pick.preclaimHold
 		return d.hold(rec, pick.Reason, note)
 	}
 	return d.flight(ctx, h, rec, dc, note, pick)

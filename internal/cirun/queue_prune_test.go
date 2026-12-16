@@ -33,6 +33,15 @@ func TestPruneProtectsRequestsAndRecordsCancellation(t *testing.T) {
 		{"focus", func(r *QueueRequestRecord) {
 			r.DrainAttempts = []DrainAttempt{{Reason: focusHoldReason}}
 		}},
+		{"legacy boundary", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: legacyBoundaryExample}, {Reason: focusHoldReason}}
+		}},
+		{"admission boundary", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: ReasonWindowBoundary, PreclaimHold: holdFocusBoundary}}
+		}},
+		{"watchdog", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: ReasonWindowBoundary, Mode: modeFocus}}
+		}},
 	}
 	lock, err := s.lock(true)
 	if err != nil {
@@ -54,7 +63,11 @@ func TestPruneProtectsRequestsAndRecordsCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"20261201T000000Z-00000001", "20261201T000000Z-0000000c"}
+	want := []string{"20261201T000000Z-00000001", "20261201T000000Z-0000000c", "20261201T000000Z-0000000d", "20261201T000000Z-0000000e"}
+	if plan.RetentionDetails["other_drain_history"] != 1 || plan.RetentionDetails["joined_request"] != 1 ||
+		plan.RetentionDetails["join_history_unknown"] != 1 || plan.Excluded["joined_or_attempted"] != 6 {
+		t.Fatalf("lost retention details: %+v", plan)
+	}
 	if !reflect.DeepEqual(plan.Candidates, want) || len(plan.Digest) != 64 {
 		t.Fatalf("unexpected plan: %+v", plan)
 	}

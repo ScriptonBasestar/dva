@@ -71,7 +71,7 @@ func (r QueueRequestRecord) ReplacementRetentionReason() string {
 	return "requires_pair_verification"
 }
 
-// A focus-only hold never started work. Require explicit optional intent
+// A focus or focus-boundary hold never started work. Require explicit optional intent
 // before relaxing retention for branch requests with this history.
 func (r QueueRequestRecord) replaceableHistory() bool {
 	return r.unjoinedBeforeClaim() && (len(r.DrainAttempts) == 0 || r.QueuePurpose == "optional")

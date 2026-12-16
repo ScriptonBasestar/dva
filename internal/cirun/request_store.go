@@ -156,9 +156,12 @@ type RequestEstimate struct {
 
 // DrainAttempt is one drain decision about the request.
 type DrainAttempt struct {
-	Worker *QueueWorker `json:"worker,omitempty"`
-	At     time.Time    `json:"at"`
-	Reason string       `json:"reason"`
+	// Only scheduler decisions before a lease may set this. The watchdog
+	// can also report window_boundary after execution has already started.
+	PreclaimHold string       `json:"preclaim_hold,omitempty"`
+	Worker       *QueueWorker `json:"worker,omitempty"`
+	At           time.Time    `json:"at"`
+	Reason       string       `json:"reason"`
 	// Count is how many drain decisions in a row had Reason, absent for one.
 	Count int `json:"count,omitempty"`
 	// Detail is the error behind Reason when there is one, for example the

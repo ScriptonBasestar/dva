@@ -273,9 +273,10 @@ func SampleHost() HostSample {
 // GateDecision says whether a queued request may start now. When it may not,
 // Reason names the condition and the request waits within its --wait budget.
 type GateDecision struct {
-	Start  bool   `json:"start"`
-	Mode   string `json:"mode"`
-	Reason string `json:"reason,omitempty"`
+	preclaimHold string
+	Start        bool   `json:"start"`
+	Mode         string `json:"mode"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 // Gate is the one window decision both queue paths use (ADR-0013 §1–§3). A
@@ -288,12 +289,14 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 	mode := s.ModeAt(now)
 	d := GateDecision{Mode: mode}
 	if heavy && mode == modeFocus {
+		d.preclaimHold = holdFocus
 		d.Reason = focusHoldReason
 		return d
 	}
 	if heavy {
 		next := s.NextFocusStart(now)
 		if now.Add(limit).After(next) {
+			d.preclaimHold = holdFocusBoundary
 			d.Reason = fmt.Sprintf("now + effective limit %s reaches the focus window at %s", limit, next.In(s.location).Format("2006-01-02 15:04 MST"))
 			return d
 		}

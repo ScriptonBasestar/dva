@@ -56,7 +56,8 @@ func drainExceedsWindow(s *Schedule, now time.Time, heavy bool, limits ProfileLi
 // drainDecision is the pick of «drain 한 번» 4.3 at one instant, and what
 // admission needs from it.
 type drainDecision struct {
-	Start bool
+	preclaimHold string
+	Start        bool
 	// Mode is the window at At, from Gate.
 	Mode string
 	// Reason is the attempt line's reason when Start is false; Detail is
@@ -80,7 +81,7 @@ func drainPick(s *Schedule, now time.Time, heavy bool, limits ProfileLimits, hos
 		return drainDecision{}, err
 	}
 	g := s.Gate(now, heavy, l, host)
-	d := drainDecision{Start: g.Start, Mode: g.Mode, Reason: g.Reason, At: now, Remaining: r}
+	d := drainDecision{Start: g.Start, Mode: g.Mode, Reason: g.Reason, At: now, Remaining: r, preclaimHold: g.preclaimHold}
 	if !g.Start {
 		return d, nil
 	}
@@ -90,6 +91,7 @@ func drainPick(s *Schedule, now time.Time, heavy bool, limits ProfileLimits, hos
 		need, ok := addDurations(d.Wait, r)
 		if !ok || now.Add(need).After(b) {
 			d.Start, d.Reason, d.Wait = false, ReasonWindowBoundary, 0
+			d.preclaimHold = holdFocusBoundary
 			d.Detail = fmt.Sprintf("now + admission wait %s + run limit %s reaches the focus window at %s", max(limits.WaitTimeout, s.MinWaitPeriod()), r, b.In(s.location).Format("2006-01-02 15:04 MST"))
 			return d, nil
 		}

@@ -65,7 +65,7 @@ func TestFocusHoldRequiresOptionalSuccessor(t *testing.T) {
 
 func TestLatestDevelopFeedback(t *testing.T) {
 	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: feedback\n      queue_supersede_pending: true\n", 1)
-	for _, mode := range []string{"branch-pending", "series-running"} {
+	for _, mode := range []string{"branch-pending", "branch-running", "series-running"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
 			if err := runGit(f.root, "branch", "-M", "develop"); err != nil {
@@ -85,11 +85,14 @@ func TestLatestDevelopFeedback(t *testing.T) {
 				}
 				id := res.Record.ID
 				ids = append(ids, id)
-				if i == 0 && mode == "series-running" {
+				if i == 0 && mode != "branch-pending" {
 					if _, err := f.store.markRunning(id, "lease", drainNote{}, time.Now()); err != nil {
 						t.Fatal(err)
 					}
 				} else if i < 4 {
+					if err := f.store.noteAttempt(id, legacyBoundaryExample, drainNote{}, time.Now()); err != nil {
+						t.Fatal(err)
+					}
 					if err := f.store.noteAttempt(id, focusHoldReason, drainNote{}, time.Now()); err != nil {
 						t.Fatal(err)
 					}
@@ -101,7 +104,7 @@ func TestLatestDevelopFeedback(t *testing.T) {
 					t.Fatal(err)
 				}
 				switch {
-				case i == 0 && mode == "series-running":
+				case i == 0 && mode != "branch-pending":
 					if got.State != RequestRunning || got.LeaseClaim != "lease" {
 						t.Fatalf("changed running request: %+v", got)
 					}

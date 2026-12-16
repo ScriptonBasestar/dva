@@ -36,11 +36,13 @@ func (r *QueueRequestRecord) ReplacementID() string {
 // QueueReview describes local history only. Even a proven ancestor may need its
 // own receipt, since a request may explicitly pin a commit.
 type QueueReview struct {
-	RepositoryLocalID string    `json:"repository_local_id,omitempty"`
-	FinishedAt        time.Time `json:"finished_at,omitzero"`
-	Class             string    `json:"estimated_class,omitempty"`
-	NewerID           string    `json:"newer_request_id,omitempty"`
-	Relation          string    `json:"relation,omitempty"`
+	PruneBlocker               string    `json:"prune_blocker,omitempty"`
+	ReplacementRetentionReason string    `json:"replacement_retention_reason,omitempty"`
+	RepositoryLocalID          string    `json:"repository_local_id,omitempty"`
+	FinishedAt                 time.Time `json:"finished_at,omitzero"`
+	Class                      string    `json:"estimated_class,omitempty"`
+	NewerID                    string    `json:"newer_request_id,omitempty"`
+	Relation                   string    `json:"relation,omitempty"`
 }
 
 type reviewScope struct {
@@ -73,12 +75,13 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 			}
 			continue
 		}
-		review := QueueReview{Class: r.EffectiveEstimate().Class}
+		review := QueueReview{Class: r.EffectiveEstimate().Class,
+			PruneBlocker: r.pruneBlocker(), ReplacementRetentionReason: r.ReplacementRetentionReason()}
 		if filepath.IsAbs(r.CommonDir) {
 			review.RepositoryLocalID = localCloneID(r.CommonDir)
 		}
 		out[r.ID] = review
-		if !r.unattempted() {
+		if !r.unattempted() && !(r.QueuePurpose == "optional" && r.unjoinedBeforeClaim()) {
 			continue
 		}
 		k := r.reviewScope()

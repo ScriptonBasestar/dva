@@ -7,6 +7,16 @@
 제외한다. 실행 전 집중 시간대 보류만 허용한다. 후보에 최신 요청도 포함될 수 있으므로
 운영자는 각 ID의 검사 의무를 확인한다. 일부만 취소하려면 개별 `cancel`을 사용한다.
 
+집중 시간대 안에서 대기한 경우와 시작 전 남은 시간이 부족한 경우를
+`drain_attempts[].preclaim_hold`의 `focus`, `focus_boundary`로 구분한다.
+기존 기록에서는 정해진 집중 시간대 보류 문구와 실행 제한·경계 시각이 명시된
+기존 형식만 인정한다. `window_boundary`만으로는 실행 전 보류를 입증할 수 없다.
+
+`list --review --json`의 `review.prune_blocker`는 기간을 제외한 보호 사유다.
+이 값이 없어도 기간 조건을 확인해야 한다. 자동 대체 조건은 별도 필드
+`review.replacement_retention_reason`으로 표시한다. `prune --plan --json`의
+`retention_details`는 `excluded.joined_or_attempted`의 세부 집계이므로 합산하지 않는다.
+
 운영자가 전체 후보를 확인한 경우에만 같은 기간과 함께 `--apply`에 계획의 SHA-256
 값을 전달한다. 잠금 안에서 후보와 기록을 다시 계산하고 달라졌으면 변경 없이 종료한다
 (종료 2). 취소는 검사 통과가 아니다. 기록은 건별로 저장하므로 저장 오류(종료 5)가

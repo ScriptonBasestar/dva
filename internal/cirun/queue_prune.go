@@ -18,10 +18,22 @@ var ErrPrunePlanChanged = errors.New("queue prune plan changed")
 // PruneReport identifies the planned requests and records completed writes.
 // Cancelled can be nonempty when an apply encounters a store error.
 type PruneReport struct {
-	Digest     string         `json:"digest"`
-	Candidates []string       `json:"candidates"`
-	Excluded   map[string]int `json:"excluded"`
-	Cancelled  []string       `json:"cancelled"`
+	Digest           string         `json:"digest"`
+	Candidates       []string       `json:"candidates"`
+	Excluded         map[string]int `json:"excluded"`
+	RetentionDetails map[string]int `json:"retention_details,omitempty"`
+	Cancelled        []string       `json:"cancelled"`
+}
+
+// pruneBlocker omits the operator's age threshold, which is plan-specific.
+func (r QueueRequestRecord) pruneBlocker() string {
+	if r.UID != os.Getuid() {
+		return "different_owner"
+	}
+	if r.QueuePurpose != "optional" {
+		return "protected_or_unknown_purpose"
+	}
+	return r.retentionReason()
 }
 
 // Prune plans or applies cancellation of explicitly optional old requests.
@@ -49,19 +61,23 @@ func (s RequestStore) Prune(now time.Time, olderThan time.Duration, applyDigest 
 		if !r.Live() {
 			continue
 		}
-		reason := ""
-		switch {
-		case r.UID != os.Getuid():
-			reason = "different_owner"
-		case r.QueuePurpose != "optional":
-			reason = "protected_or_unknown_purpose"
-		case !r.unjoinedBeforeClaim():
-			reason = "joined_or_attempted"
-		case now.Before(r.RequestedAt.Add(olderThan)):
-			reason = "younger_than_threshold"
-		}
-		if reason != "" {
+		reason := r.pruneBlocker()
+		switch reason {
+		case "":
+			if now.Before(r.RequestedAt.Add(olderThan)) {
+				out.Excluded["younger_than_threshold"]++
+				continue
+			}
+		case "different_owner", "protected_or_unknown_purpose":
 			out.Excluded[reason]++
+			continue
+		default:
+			// Preserve the aggregate for existing consumers.
+			out.Excluded["joined_or_attempted"]++
+			if out.RetentionDetails == nil {
+				out.RetentionDetails = make(map[string]int)
+			}
+			out.RetentionDetails[reason]++
 			continue
 		}
 		eligible = append(eligible, r)

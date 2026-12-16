@@ -10,7 +10,7 @@ import (
 )
 
 func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
-	for _, mode := range []string{"eligible", "default", "pinned", "joined", "fresh", "rerun", "claimed", "held", "focus", "mixed", "before"} {
+	for _, mode := range []string{"eligible", "default", "pinned", "joined", "fresh", "rerun", "claimed", "held", "focus", "mixed", "before", "boundary", "watchdog"} {
 		t.Run(mode, func(t *testing.T) {
 			spec := intakeConfig
 			if mode != "default" {
@@ -32,6 +32,14 @@ func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
 				}
 			case "claimed":
 				if _, err := f.store.markRunning(res.Record.ID, "lease", drainNote{}, res.Record.RequestedAt); err != nil {
+					t.Fatal(err)
+				}
+			case "boundary", "watchdog":
+				note := drainNote{}
+				if mode == "boundary" {
+					note.preclaimHold = holdFocusBoundary
+				}
+				if err := f.store.noteAttempt(res.Record.ID, ReasonWindowBoundary, note, res.Record.RequestedAt); err != nil {
 					t.Fatal(err)
 				}
 			case "focus", "mixed":
@@ -64,7 +72,7 @@ func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
 				records[0].Reason != got.Reason || !records[0].FinishedAt.Equal(got.FinishedAt) {
 				t.Fatalf("drain snapshot differs from persisted decision: %+v vs %+v", records, got)
 			}
-			if mode == "eligible" || mode == "focus" {
+			if mode == "eligible" || mode == "focus" || mode == "boundary" {
 				if got.State != RequestCancelled || got.Reason != "expired" || !got.FinishedAt.Equal(at) {
 					t.Fatalf("expiration not recorded: %+v", got)
 				}

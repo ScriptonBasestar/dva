@@ -3,20 +3,75 @@ package cirun
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 )
 
-const focusHoldReason = "heavy work is held in the focus window"
+const (
+	focusHoldReason   = "heavy work is held in the focus window"
+	holdFocus         = "focus"
+	holdFocusBoundary = "focus_boundary"
+)
 
-// A focus hold precedes any claim. Ordinary branch review remains stricter.
-func (r QueueRequestRecord) unjoinedBeforeClaim() bool {
+// Older gates emitted prose. Accept only the canonical duration and timestamp
+// emitted by Schedule.Gate, never the generic watchdog reason or a prefix alone.
+func legacyFocusBoundary(reason string) bool {
+	body, ok := strings.CutPrefix(reason, "now + effective limit ")
+	if !ok {
+		return false
+	}
+	limit, stamp, ok := strings.Cut(body, " reaches the focus window at ")
+	if !ok {
+		return false
+	}
+	d, err := time.ParseDuration(limit)
+	if err != nil || d <= 0 || d.String() != limit {
+		return false
+	}
+	const layout = "2006-01-02 15:04 MST"
+	at, err := time.Parse(layout, stamp)
+	return err == nil && at.Format(layout) == stamp
+}
+
+func (a DrainAttempt) beforeFocusClaim() bool {
+	if a.Worker != nil || a.Mode != "" {
+		return false
+	}
+	switch a.PreclaimHold {
+	case holdFocus, holdFocusBoundary:
+		return true
+	case "":
+		return a.Reason == focusHoldReason || legacyFocusBoundary(a.Reason)
+	default:
+		return false
+	}
+}
+
+func (r QueueRequestRecord) retentionReason() string {
+	switch {
+	case r.LiveJoins == nil:
+		return "join_history_unknown"
+	case *r.LiveJoins != 0:
+		return "joined_request"
+	case r.Fresh:
+		return "fresh"
+	case r.State != RequestPending || !r.FirstClaimedAt.IsZero() || r.LeaseClaim != "":
+		return "claimed_or_running"
+	case r.Attempts != 0 || !r.RetryQueuedAt.IsZero():
+		return "attempted_or_retry"
+	case r.RequestedAt.IsZero():
+		return "missing_request_time"
+	}
 	for _, attempt := range r.DrainAttempts {
-		if attempt.Reason != focusHoldReason {
-			return false
+		if !attempt.beforeFocusClaim() {
+			return "other_drain_history"
 		}
 	}
-	r.DrainAttempts = nil // value receiver, preserve the audit trail in storage
-	return r.unattempted() && r.LiveJoins != nil && *r.LiveJoins == 0
+	return ""
+}
+
+func (r QueueRequestRecord) unjoinedBeforeClaim() bool {
+	return r.retentionReason() == ""
 }
 
 // drainSnapshot expires eligible requests and returns the resulting records

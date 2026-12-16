@@ -61,8 +61,12 @@ func boundDetail(detail string) string {
 // as the last line updates that line's time, count and detail instead, so a
 // request held for hours keeps one line; the log keeps the latest 20 lines.
 func (r *QueueRequestRecord) noteDrainAttempt(at time.Time, reason, detail string, env map[string]string) {
+	r.recordDecision(at, reason, detail, env, "")
+}
+
+func (r *QueueRequestRecord) recordDecision(at time.Time, reason, detail string, env map[string]string, hold string) {
 	detail = boundDetail(detail)
-	if n := len(r.DrainAttempts); n > 0 && r.DrainAttempts[n-1].Reason == reason {
+	if n := len(r.DrainAttempts); n > 0 && r.DrainAttempts[n-1].Reason == reason && r.DrainAttempts[n-1].PreclaimHold == hold {
 		last := &r.DrainAttempts[n-1]
 		last.At = at
 		last.Count = max(last.Count, 1) + 1
@@ -72,7 +76,7 @@ func (r *QueueRequestRecord) noteDrainAttempt(at time.Time, reason, detail strin
 		}
 		return
 	}
-	r.DrainAttempts = append(r.DrainAttempts, DrainAttempt{At: at, Reason: reason, Detail: detail, Env: maps.Clone(env)})
+	r.DrainAttempts = append(r.DrainAttempts, DrainAttempt{At: at, Reason: reason, Detail: detail, Env: maps.Clone(env), PreclaimHold: hold})
 	if extra := len(r.DrainAttempts) - maxDrainAttemptLines; extra > 0 {
 		r.DrainAttempts = append([]DrainAttempt(nil), r.DrainAttempts[extra:]...)
 	}
@@ -111,8 +115,9 @@ func (s RequestStore) update(id string, change func(*QueueRequestRecord) error) 
 // 레코드에 남긴다») and HOME, PATH and XDG_CONFIG_HOME of the drain that read
 // them. Both are empty before the candidate's config was read.
 type drainNote struct {
-	Estimate *RequestEstimate
-	Env      map[string]string
+	preclaimHold string
+	Estimate     *RequestEstimate
+	Env          map[string]string
 	// Detail is the attempt line's Detail.
 	Detail string
 	// Mode is the attempt line's Mode: the window the watchdog read when it
@@ -125,7 +130,7 @@ func (n drainNote) apply(r *QueueRequestRecord, at time.Time, reason string) {
 		est := *n.Estimate
 		r.DrainEstimate = &est
 	}
-	r.noteDrainAttempt(at, reason, n.Detail, n.Env)
+	r.recordDecision(at, reason, n.Detail, n.Env, n.preclaimHold)
 	r.DrainAttempts[len(r.DrainAttempts)-1].Mode = n.Mode
 }
 
