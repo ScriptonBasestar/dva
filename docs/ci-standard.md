@@ -37,6 +37,7 @@ ci:
   integrate:
     steps: [{uses: lint}, {uses: unit}]
   full:
+    admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
     steps: [{uses: lint}, {uses: unit}]
   profiles:
     quick:
@@ -57,6 +58,20 @@ DVA는 병합된 설정을 검증한다. 필수 진입점 누락과 빈 단계, 
 권장 검사 이름은 공통 정본에서 조회한다. `unittest`에서 `unit`, `int-test`에서
 `integration`, `end-to-end`에서 `e2e`, `type-check`에서 `typecheck`을 제안한다.
 DVA는 이름을 자동 변경하지 않는다. 사용하지 않는 check와 동일한 check 정의는 경고한다.
+
+## 전체 검사 예약과 manifest
+
+비동기 대기열에 표준 `full`을 제출하려면 `ci.full.admission`을 직접 선언한다. 기존
+프로필 전용 설정의 실행 의미는 바뀌지 않는다. 위 예시의 `when-policy-configured`는 자원
+정책이 없는 장비에서도 직접 `dva ci full` 실행을 허용하지만, 대기열 제출에는 실행 장비의
+자원 정책이 필요하다. `wait_timeout`은 입장 대기 예산이고 profile `timeout`은 검사 실행 예산이다.
+
+제품 루트에서 `dva ci full --plan --json`의 `profile.admission`을 확인한다. 이것이 제품의
+선언이며, DVA가 직접 실행용으로 보완할 수 있는 `dispatch.admission`은 대기열 제출 요건을
+대신하지 않는다. `dva manifest --json`은 명시된 값을 `ci_profiles.full.admission`에 표시한다.
+예약 접수나 대기는 성공 증거가 아니다. 자원 정책, 대기열과 결과 해석은
+[로컬 자원 입장](ci-resource-admission.md), [CI 대기열](ci-queue.md),
+[비동기 CI 요청](ci-queue-requests.md)을 따른다.
 
 ## 명령 조회와 계획
 
