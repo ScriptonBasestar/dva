@@ -10,15 +10,12 @@ import (
 )
 
 func TestSafeMonitorRequiresTrackedRegularFile(t *testing.T) {
-	root := t.TempDir()
-	old, err := os.Getwd()
+	t.Chdir(t.TempDir())
+	// Use the same spelling as packagesDevelop even when TMPDIR is a symlink.
+	root, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chdir(root); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(old) })
 	if err := os.Mkdir("monitors", 0755); err != nil {
 		t.Fatal(err)
 	}

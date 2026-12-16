@@ -7,8 +7,8 @@ DVA 저장소 전용이며 외부 모니터링 서비스가 아니다.
 
 | 경로 | 관측 방식 |
 |---|---|
-| commit 실제 test phase | 기존 선택기·75초 Go timeout·fresh 조건에 JSON 이벤트 수집 추가. compile의 `-exec /usr/bin/true`는 수집하지 않음 |
-| dev·core·full·audit | 실제 Go 검사 명령을 프로젝트 수집기로 실행. 기존 선택·race·coverage·integration·fresh 유지 |
+| commit | staged 정적 검사만 수행하며 테스트 메트릭은 생성하지 않음 |
+| dev·affected·core·full·audit | 실제 Go 검사 명령을 프로젝트 수집기로 실행. 기존 선택·race·coverage·integration·fresh 유지 |
 | Make test·integration·skill dogfood | 같은 수집기 사용. stdin과 검사 결과 유지, Go JSON은 아래 quiet 출력 정책 적용 |
 | native core/full/audit lint | preflight → golangci → gopls로 단계 분리. 기존 DVA receipt가 각 시간·상태를 기록하고 test는 모두 통과한 뒤 시작 |
 | Make lint | 기존 vet·format·archcheck 후 같은 lint 세 phase를 수집기로 실행 |
