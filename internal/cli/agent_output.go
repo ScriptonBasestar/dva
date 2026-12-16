@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"sync"
 
 	"github.com/ScriptonBasestar/dva/internal/output"
@@ -10,6 +11,53 @@ import (
 )
 
 const defaultAgentRows = 5
+
+// Manual commands must see the same argv for hook routing, plan selection
+// and final dispatch. Never consume an external operand after the terminator.
+func wrapAgentFlags(cmd *cobra.Command) {
+	run := cmd.RunE
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		filtered, limit, err := manualAgentArgs(args, llmOutput)
+		if err != nil {
+			return err
+		}
+		if llmOutput {
+			output.SetAgentOutput(cmd.CommandPath(), limit)
+		}
+		return run(cmd, filtered)
+	}
+}
+
+func manualAgentArgs(args []string, enabled bool) ([]string, int, error) {
+	end := dvaFlagEnd(args)
+	limit := defaultAgentRows
+	filtered := make([]string, 0, len(args))
+	for i := 0; i < end; i++ {
+		name, value, inline := splitFlagToken(args[i])
+		switch {
+		case name == "--llm":
+			if _, ok := flagBoolValue(value, inline); !ok {
+				return nil, 0, fmt.Errorf("invalid boolean value %q for --llm", value)
+			}
+		case name == "--limit" && enabled:
+			if !inline {
+				i++
+				if i >= end {
+					return nil, 0, fmt.Errorf("--limit requires a positive row count")
+				}
+				value = args[i]
+			}
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 1 {
+				return nil, 0, fmt.Errorf("--limit requires a positive row count")
+			}
+			limit = n
+		default:
+			filtered = append(filtered, args[i])
+		}
+	}
+	return append(filtered, args[end:]...), limit, nil
+}
 
 var llmOutput bool
 var agentRows int
@@ -47,12 +95,9 @@ func configureAgentOutput(cmd *cobra.Command) error {
 		applyRootPersistentFlagsFromArgs(os.Args[1:])
 		llmOutput = selectAgentMode(llmOutput, jsonOutput, os.Args[1:], os.Getenv("DVA_OUTPUT"))
 	} else {
-		jsonExplicit := cmd.Flags().Changed("json")
-		llmExplicit := cmd.Flags().Changed("llm")
-		jsonOutput = jsonExplicit && jsonOutput
-		llmOutput = llmExplicit && llmOutput && !jsonOutput
-		if !jsonExplicit && !llmExplicit {
-			llmOutput = os.Getenv("DVA_OUTPUT") == "llm"
+		// Preserve callers that request full JSON programmatically.
+		if jsonOutput || (cmd.Flags().Changed("json") && !cmd.Flags().Changed("llm")) {
+			llmOutput = false
 		}
 	}
 	if llmOutput && cmd.Flags().Changed("format") && !cmd.Flags().Changed("llm") {

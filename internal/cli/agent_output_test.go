@@ -1,11 +1,38 @@
 package cli
 
 import (
-	"github.com/ScriptonBasestar/dva/internal/output"
-	"github.com/spf13/cobra"
+	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ScriptonBasestar/dva/internal/output"
+	"github.com/spf13/cobra"
 )
+
+func TestManualAgentArgsBeforeRouting(t *testing.T) {
+	for _, tc := range []struct {
+		argv, want string
+		enabled    bool
+		limit      int
+	}{
+		{"plan --llm --limit 2 --dry-run", "plan --dry-run", true, 2},
+		{"ps --limit=2 --llm", "ps", true, 2},
+		{"plan --llm=false --dry-run", "plan --dry-run", false, defaultAgentRows},
+		{"ps --llm -- --limit 2 --llm", "ps -- --limit 2 --llm", true, defaultAgentRows},
+		{"ps --limit 4", "ps --limit 4", false, defaultAgentRows},
+	} {
+		got, limit, err := manualAgentArgs(strings.Fields(tc.argv), tc.enabled)
+		if err != nil || limit != tc.limit || !slices.Equal(got, strings.Fields(tc.want)) {
+			t.Fatalf("%s: %v %d %v", tc.argv, got, limit, err)
+		}
+	}
+	for _, bad := range []string{"--llm=bad", "--llm --limit --dry-run", "--llm --limit -- 1", "--limit=-1"} {
+		if _, _, err := manualAgentArgs(strings.Fields(bad), true); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
 
 func TestAgentOutputSelection(t *testing.T) {
 	oldJSON, oldLLM, oldLimit := jsonOutput, llmOutput, agentRows
@@ -30,7 +57,7 @@ func TestAgentOutputSelection(t *testing.T) {
 		f.BoolVar(&jsonOutput, "json", false, "")
 		f.BoolVar(&llmOutput, "llm", false, "")
 		f.IntVar(&agentRows, "limit", defaultAgentRows, "")
-		prepareAgentOutput(tc.args)
+		llmOutput = os.Getenv("DVA_OUTPUT") == "llm"
 		if err := cmd.ParseFlags(tc.args); err != nil {
 			t.Fatal(err)
 		}

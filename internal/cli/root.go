@@ -170,7 +170,9 @@ func init() {
 	}
 	for _, cmd := range manualFlagCommands {
 		wrapDirectHelp(cmd)
+		wrapAgentFlags(cmd)
 	}
+	wrapAgentFlags(configMonitorCmd)
 
 	cobra.AddTemplateFunc("colorTitle", func(s string) string {
 		if !jsonOutput && isTerminal(os.Stdout) && os.Getenv("NO_COLOR") == "" {
@@ -202,8 +204,8 @@ func wrapDirectHelp(cmd *cobra.Command) {
 
 // Execute is the main entry point for the CLI.
 func Execute() {
-	// Set the format for errors that precede Cobra's pre-run hook.
-	prepareAgentOutput(os.Args[1:])
+	// Environment defaults apply to the CLI entry point, not embedded calls.
+	llmOutput = os.Getenv("DVA_OUTPUT") == "llm"
 	// The relative DVA_TIME_BUDGET_SECONDS starts counting here, at this
 	// process's start, and becomes the absolute DVA_DEADLINE every child
 	// inherits; an invalid value fails before anything else runs.
@@ -290,6 +292,9 @@ func Execute() {
 			os.Exit(childExit.Code)
 		}
 		errMsg := err.Error()
+		if runningCommand == "" {
+			prepareAgentOutput(os.Args[1:])
+		}
 		emitFailureJSONFor(err)
 		fmt.Fprintf(os.Stderr, "\nERROR: %s\n", errMsg)
 		if externalDeadlineFailure(err) {
@@ -336,7 +341,7 @@ func shouldSurfaceDynamicRoutingConfigError(err error) bool {
 // PersistentPreRun, which normally sets them, never runs on this path: rootCmd.Execute() is
 // never reached, so cobra never gets a chance to parse anything.
 func reportDynamicRoutingConfigError(err error, args []string) {
-	applyRootPersistentFlagsFromArgs(args)
+	prepareAgentOutput(args)
 	emitFailureJSONFor(err)
 	fmt.Fprintf(os.Stderr, "\nERROR: %s\n", err.Error())
 	os.Exit(1)
@@ -432,7 +437,7 @@ func consumeRootPersistentFlags(args []string) ([]string, error) {
 	for i := range end {
 		a := args[i]
 		name, value, hasValue := splitFlagToken(a)
-		if name != "--debug" && name != "--json" && name != "--llm" {
+		if name != "--debug" && name != "--json" {
 			filtered = append(filtered, a)
 			continue
 		}
@@ -440,12 +445,9 @@ func consumeRootPersistentFlags(args []string) ([]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid boolean value %q for %s", value, name)
 		}
-		switch name {
-		case "--debug":
+		if name == "--debug" {
 			debug = v
-		case "--llm":
-			llmOutput = v
-		default:
+		} else {
 			jsonOutput = v
 		}
 	}

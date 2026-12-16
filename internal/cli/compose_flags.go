@@ -197,8 +197,6 @@ func parseDvaFlags(args []string) (env string, includeTags, excludeTags []string
 			takeBool(name, value, hasValue, &debug)
 		case "--json":
 			takeBool(name, value, hasValue, &jsonOutput)
-		case "--llm":
-			takeBool(name, value, hasValue, &llmOutput)
 		default:
 			filtered = append(filtered, a)
 		}
