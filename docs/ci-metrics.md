@@ -121,3 +121,4 @@ GitHub에서는 `test-metrics-*`, `integration-metrics-*`의 요약을 기존
 실제 관측은 TASK-619에 기록하고 기존 TASK-617 timeout이 해결됐다고 해석하지 않는다.
 
 식별 상태 `test identification`은 ready, error, timeout, canceled 중 하나다.
+실패 패키지 이벤트는 양수일 때 별도 `failed_package_events` 줄로 기록한다.

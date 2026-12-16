@@ -412,6 +412,16 @@ func TestUnfinishedNoticeUsesBoundedSafeLabels(t *testing.T) {
 		t.Fatalf("unexpected summary: %q", line)
 	}
 	out.Reset()
+	reportUnfinished(&out, "sample", Snapshot{FailedPackageEvents: 2, IncompleteCount: 1})
+	if !strings.Contains(out.String(), "measurement=sample failed_package_events=2\n") || !strings.Contains(out.String(), "measurement=sample unfinished=1 shown=0") {
+		t.Fatalf("both notices: %q", out.String())
+	}
+	out.Reset()
+	reportUnfinished(&out, "sample", Snapshot{FailedPackageEvents: 1})
+	if strings.Contains(out.String(), "unfinished=") {
+		t.Fatalf("unexpected unfinished notice: %q", out.String())
+	}
+	out.Reset()
 	reportUnfinished(&out, "sample", Snapshot{})
 	if out.Len() != 0 {
 		t.Fatal("reported nonexistent open events")
