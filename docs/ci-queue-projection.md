@@ -51,3 +51,19 @@
 `replacement_checks`는 기존 요청별 대체 보호 사유를 집계한다.
 `requires_pair_verification`도 후속 요청과의 일치 확인이 필요하다.
 [큐 정리](ci-queue-prune.md)의 연령 조건이나 취소 권한은 이 통계로 판단하지 않는다.
+
+## 최근 두 시간의 요청 흐름
+
+`dva ci queue summary --json`과 `--llm`의 `retained_flow`는 조회 시각을 기준으로
+최근 한 시간(`last_hour`)과 그 직전 한 시간(`previous_hour`)을 비교한다.
+각 구간은 시작 시각을 제외하고 끝 시각을 포함한다. 보존 중인 요청만 세므로 삭제된
+기록은 복원할 수 없으며 0은 해당 사건을 관측하지 못했다는 뜻이다.
+
+- `requested`는 최초 등록, `first_claims`는 처리기가 처음 요청을 가져간 시각으로 센다.
+  첫 인수까지의 대기는 유효한 두 시각이 있는 요청의 `first_claim_wait_samples`건에서
+  밀리초 단위로 계산한다. `first_claim_wait_p50_ms`와 `first_claim_wait_p95_ms`는
+  오름차순으로 표본 수에 비율을 곱해 올린 순번의 값이며 표본이 없으면 null이다.
+  인수 후 자원 입장 대기나 재시도는 여기에 포함되지 않는다.
+- `passed`, `failed`, `cancelled`, `skipped`, `unknown`은 종료 시각과 최종 상태로 센다.
+  검사 결과를 비교할 때는 통과와 실패를 따로 보고, 취소나 건너뜀을 처리 성공으로 세지 않는다.
+  시각별 모집단이 다르므로 두 시간의 등록·종료 수 차이만으로 실제 대기열 길이를 추정하지 않는다.
