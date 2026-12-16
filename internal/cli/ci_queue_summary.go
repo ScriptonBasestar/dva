@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 type queueHostGate struct {
@@ -20,9 +22,31 @@ type queueHostGate struct {
 	Reason     string                 `json:"reason,omitempty"`
 }
 
-// Observe only the shared stop condition before the drain considers candidates.
+func queueReservedCores(ctx context.Context) *int {
+	path, err := resolveResourcePolicyPath("")
+	if err != nil {
+		return nil
+	}
+	policy, digest, err := resourceadmission.ReadPolicy(path)
+	if err != nil {
+		return nil
+	}
+	dir, err := resourceStateDirectory()
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	entries, err := resourceadmission.StatusForPolicy(ctx, dir, policy, digest)
+	if err != nil {
+		return nil
+	}
+	return cirun.QueueReservations(entries)
+}
+
+// Observe the shared gate and independent workload estimates.
 // Never copy config paths, probe errors or per-request details into the summary.
-func observeQueueHost(records []cirun.QueueRequestRecord) *queueHostGate {
+func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *queueHostGate {
 	schedule, err := readQueueWindowSchedule(queueWindowRequest{})
 	view := &queueHostGate{ObservedAt: queueWindowNow(), Status: "unavailable"}
 	if err != nil {
@@ -32,7 +56,9 @@ func observeQueueHost(records []cirun.QueueRequestRecord) *queueHostGate {
 	host := queueWindowSample()
 	gate := cirun.HostGate(schedule, view.ObservedAt, host)
 	view.Mode = gate.Mode
-	view.Projection = cirun.ProjectQueue(schedule, view.ObservedAt, host, records)
+	if gate.Mode == "load" && host.Err == nil {
+		view.Projection = cirun.ProjectQueue(schedule, view.ObservedAt, host, records, queueReservedCores(ctx))
+	}
 	switch {
 	case host.Err != nil:
 		view.Reason = "host_load_unreadable"
@@ -46,6 +72,7 @@ func observeQueueHost(records []cirun.QueueRequestRecord) *queueHostGate {
 }
 
 type queueSummaryDocument struct {
+	History              cirun.PendingHistory           `json:"pending_history"`
 	CurrentHostGate      *queueHostGate                 `json:"current_host_gate,omitempty"`
 	PendingPurposes      map[string]int                 `json:"pending_purposes"`
 	PendingRetries       queueRetryCounts               `json:"pending_retries"`
@@ -155,6 +182,7 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 				doc.PendingPurposes["unknown"]++
 			}
 			doc.PendingRetries.observe(&r)
+			doc.History.Observe(&r)
 			class := r.EffectiveEstimate().Class
 			if class == "" {
 				class = "unknown"
@@ -224,7 +252,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "pending %d running %d; retained last 24h requested %d finished %d", doc.Pending, doc.Running, doc.RetainedRequested24h, doc.RetainedFinished24h)
 	if doc.Pending > 0 {
-		doc.CurrentHostGate = observeQueueHost(records)
+		doc.CurrentHostGate = observeQueueHost(cmd.Context(), records)
 		g := doc.CurrentHostGate
 		fmt.Fprintf(&b, "\ncurrent host gate %s (before candidate checks)", g.Status)
 		if g.Mode != "" {

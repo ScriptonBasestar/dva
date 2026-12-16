@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 func TestLoadComparison(t *testing.T) {
@@ -47,17 +49,68 @@ func TestProjectionWaitAndPressure(t *testing.T) {
 		{State: RequestPending, Estimate: e, Attempts: 2, RequestedAt: now.Add(-24 * time.Hour)},
 		{State: RequestRunning, Estimate: e},
 	}
-	p := ProjectQueue(s, now, host, records)
+	p := ProjectQueue(s, now, host, records, nil)
 	c := p.Classes["light"]
 	if count != 1 || c.Outcomes["inconclusive"] != 2 || c.Outcomes[reasonTimeoutBackoff] != 1 || c.NoRecordedAttempt != 1 || c.UnknownWait != 1 || *c.OldestWaitSeconds != 3600 {
 		t.Fatalf("class %+v probes %d", c, count)
 	}
 	host.pressureReason = nil
-	if ProjectQueue(s, now, host, records).Classes["light"].Outcomes["inconclusive"] != 2 {
+	if ProjectQueue(s, now, host, records, nil).Classes["light"].Outcomes["inconclusive"] != 2 {
 		t.Fatal("missing sample")
 	}
 	host.Load5 = math.NaN()
-	if ProjectQueue(s, now, host, records) != nil {
+	if ProjectQueue(s, now, host, records, nil) != nil {
 		t.Fatal("invalid load")
+	}
+}
+
+func TestIndependentCapacity(t *testing.T) {
+	s := mustSchedule(t, adrSchedule)
+	now := kst(t, "17:00")
+	e := RequestEstimate{Class: "heavy", WaitTimeout: "1m", Timeout: "15m"}
+	free := 0
+	p := QueueProjection{CoreShare: 4, Pressure: "clear", ReservedCores: &free}
+	sample := HostSample{CPUs: 8, Load5: 3}
+	if got := p.capacity(s, now, sample, e, 4); got != "fits_estimate" {
+		t.Fatal(got)
+	}
+	sample.Load5 = 4
+	if got := p.capacity(s, now, sample, e, 4); got != "load" {
+		t.Fatal(got)
+	}
+	free = 1
+	if got := p.capacity(s, now, sample, e, 4); got != "queue_busy" {
+		t.Fatal(got)
+	}
+	p.ReservedCores = nil
+	if got := p.capacity(s, now, sample, e, 4); got != "inconclusive" {
+		t.Fatal(got)
+	}
+	if s.Load.MaxLoad5PerCPU != 0.25 {
+		t.Fatal("policy changed")
+	}
+}
+
+func TestQueueClaimSnapshot(t *testing.T) {
+	entries := []resourceadmission.StatusEntry{{State: "waiting"}, {State: "running", Liveness: "held"}, {State: "running", Liveness: "held", Pool: "queue", Cores: 1}}
+	if n := QueueReservations(entries); n == nil || *n != 1 {
+		t.Fatal(n)
+	}
+	entries[2].State = "quarantined"
+	if QueueReservations(entries) != nil {
+		t.Fatal("quarantine treated as free")
+	}
+}
+
+func TestPreclaimHistory(t *testing.T) {
+	var h PendingHistory
+	r := QueueRequestRecord{State: RequestPending, QueueIntent: QueueIntent{QueuePurpose: "required"}, DrainAttempts: []DrainAttempt{{PreclaimHold: holdFocus, Reason: focusHoldReason, Count: 3}}}
+	h.Observe(&r)
+	r.Attempts = 1
+	h.Observe(&r)
+	r.State = RequestPass
+	h.Observe(&r)
+	if h.BeforeClaim != 1 || h.Repeated != 1 || h.Retention["protected_purpose"] != 2 {
+		t.Fatalf("%+v", h)
 	}
 }
