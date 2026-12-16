@@ -43,8 +43,24 @@ const CISubprojectEnv = "DVA_CI_SUBPROJECT"
 
 // CIConfig declares named CI gate profiles.
 type CIConfig struct {
-	Family   string               `yaml:"family,omitempty" json:"family,omitempty"`
-	Profiles map[string]CIProfile `yaml:"profiles" json:"profiles"`
+	Contract  string               `yaml:"contract,omitempty" json:"contract,omitempty"`
+	Family    string               `yaml:"family,omitempty" json:"family,omitempty"`
+	Checks    map[string]CIStep    `yaml:"checks,omitempty" json:"checks,omitempty"`
+	Dev       *CIProfile           `yaml:"dev,omitempty" json:"dev,omitempty"`
+	Commit    *CIProfile           `yaml:"commit,omitempty" json:"commit,omitempty"`
+	Integrate *CIProfile           `yaml:"integrate,omitempty" json:"integrate,omitempty"`
+	Full      *CIProfile           `yaml:"full,omitempty" json:"full,omitempty"`
+	Profiles  map[string]CIProfile `yaml:"profiles" json:"profiles"`
+}
+
+const StandardCIContract = "standard"
+
+const StandardCIContractRevision = "d2942c9b296a1d7850f5dab664421121a76772c3"
+
+var requiredCIEntrypoints = [...]string{"dev", "commit", "integrate", "full"}
+
+func StandardCIEntrypointNames() []string {
+	return slices.Clone(requiredCIEntrypoints[:])
 }
 
 // CIProfile declares the ordered gates and shared budget for a CI invocation.
@@ -117,6 +133,7 @@ type CIStep struct {
 	Reuse               *CIReuse          `yaml:"reuse,omitempty" json:"reuse,omitempty"`
 	ChildCI             string            `yaml:"child_ci,omitempty" json:"child_ci,omitempty"`
 	Name                string            `yaml:"name" json:"name"`
+	Uses                string            `yaml:"uses,omitempty" json:"uses,omitempty"`
 	Run                 string            `yaml:"run" json:"run"`
 	DependsOn           []string          `yaml:"depends_on" json:"depends_on"`
 	Workdir             string            `yaml:"workdir" json:"workdir"`
@@ -172,9 +189,13 @@ func (c *Config) resolveCIProfile(name string, includeSelectionOnly bool) (CIPro
 	if c == nil || c.CI == nil {
 		return CIProfile{}, undefinedCIProfileError(name, nil)
 	}
-	profile, ok := c.CI.Profiles[name]
+	profile, ok := c.CI.profile(name)
 	if !ok {
 		return CIProfile{}, undefinedCIProfileError(name, c.CI.Profiles)
+	}
+	profile, err := c.CI.expandChecks(name, profile)
+	if err != nil {
+		return CIProfile{}, err
 	}
 	profile.Steps = append([]CIStep(nil), profile.Steps...)
 	for _, selection := range profile.SelectionSteps {
@@ -183,7 +204,6 @@ func (c *Config) resolveCIProfile(name string, includeSelectionOnly bool) (CIPro
 		profile.Steps = append(profile.Steps, selection)
 	}
 	profile.SelectionSteps = nil
-	var err error
 	profile, err = c.resolveCIBudget(profile, c.CI.Family, name)
 	if err != nil {
 		return CIProfile{}, err
@@ -215,6 +235,26 @@ func (c *Config) validateCIProfiles() error {
 	if c == nil || c.CI == nil {
 		return nil
 	}
+	if err := c.CI.validateContract(); err != nil {
+		return err
+	}
+	checkNames := make([]string, 0, len(c.CI.Checks))
+	for name := range c.CI.Checks {
+		checkNames = append(checkNames, name)
+	}
+	sort.Strings(checkNames)
+	for _, name := range checkNames {
+		if err := validateCICheck(name, c.CI.Checks[name]); err != nil {
+			return err
+		}
+	}
+	if c.CI.Contract == StandardCIContract {
+		for _, name := range requiredCIEntrypoints {
+			if _, err := c.ResolveCIProfile(name); err != nil {
+				return err
+			}
+		}
+	}
 	names := make([]string, 0, len(c.CI.Profiles))
 	for name := range c.CI.Profiles {
 		names = append(names, name)
@@ -224,6 +264,112 @@ func (c *Config) validateCIProfiles() error {
 		if _, err := c.ResolveCIProfile(name); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (c *CIConfig) validateContract() error {
+	if c.Contract != "" && c.Contract != StandardCIContract {
+		return fmt.Errorf("ci contract %q is unsupported", c.Contract)
+	}
+	usesStandardFields := c.Dev != nil || c.Commit != nil || c.Integrate != nil || c.Full != nil || len(c.Checks) > 0
+	if c.Contract == "" && usesStandardFields {
+		return fmt.Errorf("ci.contract: standard is required when declaring standard entrypoints or checks")
+	}
+	if c.Contract != StandardCIContract {
+		return nil
+	}
+	for _, name := range requiredCIEntrypoints {
+		if c.entrypoint(name) == nil {
+			return fmt.Errorf("ci.%s is required by ci.contract: standard", name)
+		}
+		if _, conflict := c.Profiles[name]; conflict {
+			return fmt.Errorf("ci.profiles.%s conflicts with required ci.%s entrypoint", name, name)
+		}
+	}
+	return nil
+}
+
+func (c *CIConfig) entrypoint(name string) *CIProfile {
+	if c == nil {
+		return nil
+	}
+	switch name {
+	case "dev":
+		return c.Dev
+	case "commit":
+		return c.Commit
+	case "integrate":
+		return c.Integrate
+	case "full":
+		return c.Full
+	default:
+		return nil
+	}
+}
+
+func (c *CIConfig) setEntrypoint(name string, profile *CIProfile) {
+	switch name {
+	case "dev":
+		c.Dev = profile
+	case "commit":
+		c.Commit = profile
+	case "integrate":
+		c.Integrate = profile
+	case "full":
+		c.Full = profile
+	}
+}
+
+func (c *CIConfig) profile(name string) (CIProfile, bool) {
+	if entrypoint := c.entrypoint(name); entrypoint != nil {
+		return *entrypoint, true
+	}
+	profile, ok := c.Profiles[name]
+	return profile, ok
+}
+
+func (c *CIConfig) expandChecks(profileName string, profile CIProfile) (CIProfile, error) {
+	if c.Contract != StandardCIContract {
+		return profile, nil
+	}
+	steps := append([]CIStep(nil), profile.Steps...)
+	for i, step := range steps {
+		if step.Uses == "" {
+			continue
+		}
+		if step.Name != "" || strings.TrimSpace(step.Run) != "" || step.Condition != nil || step.Reuse != nil || step.OCI != nil || step.ChildCI != "" || step.HostSlot || step.Workdir != "" || len(step.Environment) > 0 || step.Timeout != "" || len(step.UnverifiedExitCodes) > 0 || step.TargetPattern != "" {
+			return CIProfile{}, fmt.Errorf("ci profile %q: step uses %q cannot override check fields", profileName, step.Uses)
+		}
+		check, ok := c.Checks[step.Uses]
+		if !ok {
+			return CIProfile{}, fmt.Errorf("ci profile %q: uses references undefined ci.checks.%s", profileName, step.Uses)
+		}
+		dependsOn := step.DependsOn
+		check.Name = step.Uses
+		check.Uses = ""
+		check.DependsOn = dependsOn
+		steps[i] = check
+	}
+	profile.Steps = steps
+	return profile, nil
+}
+
+func validateCICheck(name string, step CIStep) error {
+	if !validCIName(name) {
+		return fmt.Errorf("ci.checks key %q must match %s", name, ciNamePattern.String())
+	}
+	if step.Name != "" || step.Uses != "" || len(step.DependsOn) > 0 {
+		return fmt.Errorf("ci.checks.%s must be one step without name, uses, or depends_on", name)
+	}
+	if strings.TrimSpace(step.Run) == "" && step.OCI == nil {
+		return fmt.Errorf("ci.checks.%s requires a non-empty run or oci step", name)
+	}
+	if step.Selectable || step.SelectionOnly || step.TargetPattern != "" {
+		return fmt.Errorf("ci.checks.%s cannot declare selection fields", name)
+	}
+	if err := step.validateUnverifiedCodes(); err != nil {
+		return fmt.Errorf("ci.checks.%s: %w", name, err)
 	}
 	return nil
 }

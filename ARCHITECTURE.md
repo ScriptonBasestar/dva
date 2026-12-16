@@ -71,9 +71,11 @@ Config Loader → Schema/Semantic Validation → effective config
 
 ### CI verification
 
-`internal/cirun/`은 `ci.profiles`의 DAG를 감독하며, owning config의 canonical root 락과
+`internal/config/`는 선택적으로 채택한 `ci.contract: standard` 진입점을 검사하고,
+`ci.checks` 참조를 실행 DAG로 확장한다. 기존 `ci.profiles`도 같은 해석 경로를 쓴다.
+`internal/cirun/`은 확장된 DAG를 감독하며, owning config의 canonical root 락과
 명시적 공유 자원 락, deadline, process-group 취소, 로컬 결과 기록을 소유한다. CLI는
-프로필과 owning config를 선택한다. 같은 root는 항상 배타적이고, 다른 root는 같은
+진입점·프로필과 owning config를 선택하고 계획과 실행 증거를 JSON으로 제공한다. 같은 root는 항상 배타적이고, 다른 root는 같은
 `locks` 키를 선언했을 때만 충돌한다. 계약과 실행 규약은
 [CI 프로필](docs/53-ci-profiles.md)을 따른다.
 

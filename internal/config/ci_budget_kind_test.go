@@ -7,6 +7,7 @@ func TestEffectiveCIKind(t *testing.T) {
 		name, declared, wantKind, wantSource string
 	}{
 		{"dev", "", "dev", "name"},
+		{"integrate", "", "integration", "name"},
 		{"full", "", "full", "name"},
 		{"audit", "", "full", "name"},
 		{"commit", "", "", ""},

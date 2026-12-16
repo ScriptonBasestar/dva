@@ -35,6 +35,7 @@ func (c *Config) ValidateDiagnostics() []ValidationDiagnostic {
 	add(SeverityWarning, c.warnInertProvisionSteps())
 	add(SeverityWarning, c.warnIgnoredParallelSteps())
 	add(SeverityWarning, c.warnIgnoredPlanFilters())
+	add(SeverityWarning, c.warnCIStandard())
 	add(SeverityWarning, c.warnDuplicatePlanDeclarations())
 	add(SeverityWarning, c.warnMultiplePlansWithoutDefault())
 	add(SeverityWarning, c.warnPlanServicesNotDeclared())

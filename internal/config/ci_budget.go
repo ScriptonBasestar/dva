@@ -102,7 +102,10 @@ func EffectiveCIKind(name string, profile CIProfile) (kind, source string) {
 		return profile.Kind, "project"
 	}
 	switch name {
-	case "dev", "unit", "integration", "test", "e2e", "full":
+	case "dev", "unit", "integration", "integrate", "test", "e2e", "full":
+		if name == "integrate" {
+			return "integration", "name"
+		}
 		return name, "name"
 	case "audit":
 		return "full", "name"

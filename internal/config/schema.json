@@ -5,6 +5,701 @@
   "type": "object",
   "additionalProperties": false,
   "definitions": {
+    "ci_standard_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "feedback",
+            "integration",
+            "verification",
+            "release"
+          ]
+        },
+        "admission": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "class",
+            "priority",
+            "wait_timeout"
+          ],
+          "properties": {
+            "mode": {
+              "enum": [
+                "required",
+                "when-policy-configured"
+              ]
+            },
+            "class": {
+              "enum": [
+                "heavy",
+                "light"
+              ]
+            },
+            "priority": {
+              "enum": [
+                "interactive",
+                "normal",
+                "background"
+              ]
+            },
+            "wait_timeout": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cores": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Cores the profile declares for the queue CPU share (default: light 1, heavy the whole share)"
+            }
+          }
+        },
+        "fresh": {
+          "type": "boolean",
+          "description": "Disable step result reuse and export DVA_CI_FRESH=1"
+        },
+        "external_git_inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "base"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "base": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "queue_base_required": {
+          "type": "boolean",
+          "description": "Require an explicit comparison commit on asynchronous CI requests"
+        },
+        "queue_junit": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*/)*[A-Za-z0-9][A-Za-z0-9_.-]*[.]xml$"
+          },
+          "description": "Exact relative JUnit XML paths to retain privately after asynchronous queue execution"
+        },
+        "queue_prepare": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Native command run once per detached drain attempt under the admitted profile budget before all checks"
+        },
+        "queue_requires_docker": {
+          "type": "boolean",
+          "description": "Hold asynchronous execution until docker info succeeds in the drain host environment"
+        },
+        "queue_supersede_pending": {
+          "type": "boolean",
+          "description": "Allow a newer implicit branch head to cancel unclaimed, unshared pending ancestors of this profile (default false)"
+        },
+        "queue_allow_series": {
+          "type": "boolean",
+          "description": "Permit explicitly optional pinned queue series without enabling implicit branch replacement. Requires fresh false and unset or feedback purpose."
+        },
+        "queue_expire_after": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opt-in pending feedback request expiry duration, at most 720h"
+        },
+        "timeout": {
+          "type": "string",
+          "description": "Positive Go duration for the whole profile"
+        },
+        "warn_after": {
+          "type": "string",
+          "description": "Positive Go duration after which the profile warns"
+        },
+        "fail_fast": {
+          "type": "boolean",
+          "description": "Cancel other steps on the first step failure (default true). False continues independent steps and skips failed prerequisites' dependents; external cancellation and integrity failures always abort."
+        },
+        "max_parallel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "tool_jobs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Default tool workers supplied to each CI step"
+        },
+        "locks": {
+          "type": "array",
+          "description": "Named shared resources that must be exclusive across local CI runs",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+          }
+        },
+        "selection_steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "run"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+              },
+              "run": {
+                "type": "string",
+                "minLength": 1
+              },
+              "target_pattern": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reuse": {
+                "$ref": "#/definitions/ci_step_reuse"
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+                }
+              },
+              "workdir": {
+                "type": "string"
+              },
+              "environment": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "host_slot": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+              },
+              "run": {
+                "type": "string"
+              },
+              "condition": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "run",
+                  "timeout"
+                ],
+                "properties": {
+                  "run": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "timeout": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "reuse": {
+                "$ref": "#/definitions/ci_step_reuse"
+              },
+              "unverified_exit_codes": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 123
+                },
+                "description": "Native exits that leave verification incomplete. The gate still fails."
+              },
+              "child_ci": {
+                "type": "string",
+                "enum": [
+                  "independent-root"
+                ],
+                "description": "Opt in this native step to supervised independent-root child CI"
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+                }
+              },
+              "workdir": {
+                "type": "string"
+              },
+              "environment": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "oci": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "pattern": "^(sha256:[0-9a-f]{64}|[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64})$"
+                  },
+                  "argv": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "workdir": {
+                    "type": "string"
+                  },
+                  "environment": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "pids_limit": {
+                    "type": "integer",
+                    "minimum": 8,
+                    "maximum": 4096
+                  },
+                  "memory_bytes": {
+                    "type": "integer",
+                    "minimum": 16777216
+                  },
+                  "cpus": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 128
+                  },
+                  "output_limit_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 67108864
+                  }
+                },
+                "required": [
+                  "image",
+                  "argv",
+                  "source",
+                  "pids_limit",
+                  "memory_bytes",
+                  "cpus",
+                  "output_limit_bytes"
+                ]
+              },
+              "timeout": {
+                "type": "string",
+                "description": "Positive Go duration no greater than the profile timeout"
+              },
+              "host_slot": {
+                "type": "boolean",
+                "description": "Hold the host-wide advisory slot while this native step executes; waiting for the slot does not consume the step timeout"
+              },
+              "uses": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+                "description": "Reference one reusable check from ci.checks"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "uses"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "name"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "run"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "condition"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "reuse"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "unverified_exit_codes"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "child_ci"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "workdir"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "environment"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "oci"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "timeout"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "host_slot"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "required": [
+                  "name",
+                  "run"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "uses"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "oci"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "required": [
+                  "name",
+                  "oci",
+                  "timeout"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "uses"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "run"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "workdir"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "environment"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "child_ci"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "condition"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "condition",
+                    "child_ci"
+                  ]
+                },
+                {
+                  "required": [
+                    "host_slot",
+                    "oci"
+                  ]
+                },
+                {
+                  "required": [
+                    "unverified_exit_codes",
+                    "child_ci"
+                  ]
+                },
+                {
+                  "required": [
+                    "unverified_exit_codes",
+                    "oci"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "ci_standard_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "type": "string"
+        },
+        "condition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "run",
+            "timeout"
+          ],
+          "properties": {
+            "run": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "reuse": {
+          "$ref": "#/definitions/ci_step_reuse"
+        },
+        "unverified_exit_codes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 123
+          },
+          "description": "Native exits that leave verification incomplete. The gate still fails."
+        },
+        "child_ci": {
+          "type": "string",
+          "enum": [
+            "independent-root"
+          ],
+          "description": "Opt in this native step to supervised independent-root child CI"
+        },
+        "workdir": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "oci": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "type": "string",
+              "pattern": "^(sha256:[0-9a-f]{64}|[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64})$"
+            },
+            "argv": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "source": {
+              "type": "string"
+            },
+            "workdir": {
+              "type": "string"
+            },
+            "environment": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "pids_limit": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 4096
+            },
+            "memory_bytes": {
+              "type": "integer",
+              "minimum": 16777216
+            },
+            "cpus": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 128
+            },
+            "output_limit_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 67108864
+            }
+          },
+          "required": [
+            "image",
+            "argv",
+            "source",
+            "pids_limit",
+            "memory_bytes",
+            "cpus",
+            "output_limit_bytes"
+          ]
+        },
+        "timeout": {
+          "type": "string",
+          "description": "Positive Go duration no greater than the profile timeout"
+        },
+        "host_slot": {
+          "type": "boolean",
+          "description": "Hold the host-wide advisory slot while this native step executes; waiting for the slot does not consume the step timeout"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "run"
+          ],
+          "not": {
+            "required": [
+              "oci"
+            ]
+          }
+        },
+        {
+          "required": [
+            "oci",
+            "timeout"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "run"
+                ]
+              },
+              {
+                "required": [
+                  "workdir"
+                ]
+              },
+              {
+                "required": [
+                  "environment"
+                ]
+              },
+              {
+                "required": [
+                  "child_ci"
+                ]
+              },
+              {
+                "required": [
+                  "condition"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "condition",
+              "child_ci"
+            ]
+          },
+          {
+            "required": [
+              "host_slot",
+              "oci"
+            ]
+          },
+          {
+            "required": [
+              "unverified_exit_codes",
+              "child_ci"
+            ]
+          },
+          {
+            "required": [
+              "unverified_exit_codes",
+              "oci"
+            ]
+          }
+        ]
+      }
+    },
+
     "ci_step_reuse": {"type": "object", "additionalProperties": false, "required": ["inputs", "tools", "max_age"], "properties": {"scope": {"type": "string", "enum": ["checkout", "repository"], "description": "Explicit path-independent same-repository worktree sharing; default checkout"}, "inputs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "tools": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}, "environment": {"type": "array", "items": {"type": "string"}}, "outputs": {"type": "array", "items": {"type": "string", "minLength": 1}}, "unless_environment": {"type": "array", "items": {"type": "string", "minLength": 1}}, "max_age": {"type": "string", "minLength": 1}, "probes": {"type": "array", "items": {"type": "string", "minLength": 1}}}},
     "remote_secrets": {
       "type": "object",
@@ -1837,107 +2532,46 @@
       "description": "Named CI gate profiles. Every step is explicit and dependencies define their execution order.",
       "additionalProperties": false,
       "properties": {
-        "family": { "type": "string" },
+        "family": {
+          "type": "string"
+        },
         "profiles": {
           "type": "object",
           "patternProperties": {
             "^[A-Za-z0-9][A-Za-z0-9_.-]*$": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "description": { "type": "string" },
-                "kind": { "type": "string" },
-                "purpose": { "enum": ["feedback", "integration", "verification", "release"] },
-				"admission": { "type": "object", "additionalProperties": false, "required": ["class", "priority", "wait_timeout"], "properties": {"mode": {"enum": ["required", "when-policy-configured"]}, "class": {"enum": ["heavy", "light"]}, "priority": {"enum": ["interactive", "normal", "background"]}, "wait_timeout": {"type": "string", "minLength": 1}, "cores": {"type": "integer", "minimum": 1, "description": "Cores the profile declares for the queue CPU share (default: light 1, heavy the whole share)"}} },
-                "fresh": { "type": "boolean", "description": "Disable step result reuse and export DVA_CI_FRESH=1" },
-                "external_git_inputs": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["path", "base"], "properties": { "path": { "type": "string", "minLength": 1 }, "base": { "type": "string", "minLength": 1 } } } },
-                "queue_base_required": { "type": "boolean", "description": "Require an explicit comparison commit on asynchronous CI requests" },
-                "queue_junit": { "type": "array", "uniqueItems": true, "maxItems": 32, "items": { "type": "string", "maxLength": 512, "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*/)*[A-Za-z0-9][A-Za-z0-9_.-]*[.]xml$" }, "description": "Exact relative JUnit XML paths to retain privately after asynchronous queue execution" },
-                "queue_prepare": { "type": "string", "pattern": "\\S", "description": "Native command run once per detached drain attempt under the admitted profile budget before all checks" },
-                "queue_requires_docker": { "type": "boolean", "description": "Hold asynchronous execution until docker info succeeds in the drain host environment" },
-                "queue_supersede_pending": { "type": "boolean", "description": "Allow a newer implicit branch head to cancel unclaimed, unshared pending ancestors of this profile (default false)" },
-                "queue_allow_series": { "type": "boolean", "description": "Permit explicitly optional pinned queue series without enabling implicit branch replacement. Requires fresh false and unset or feedback purpose." },
-                "queue_expire_after": { "type": "string", "minLength": 1, "description": "Opt-in pending feedback request expiry duration, at most 720h" },
-                "timeout": { "type": "string", "description": "Positive Go duration for the whole profile" },
-                "warn_after": { "type": "string", "description": "Positive Go duration after which the profile warns" },
-                "fail_fast": {
-              "type": "boolean",
-              "description": "Cancel other steps on the first step failure (default true). False continues independent steps and skips failed prerequisites' dependents; external cancellation and integrity failures always abort."
-            },
-            "max_parallel": { "type": "integer", "minimum": 1, "maximum": 32 },
-                "tool_jobs": { "type": "integer", "minimum": 1, "description": "Default tool workers supplied to each CI step" },
-                "locks": {
-                  "type": "array",
-                  "description": "Named shared resources that must be exclusive across local CI runs",
-                  "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" }
-                },
-                "selection_steps": {
-                  "type": "array",
-                  "items": {
-                    "type": "object", "additionalProperties": false,
-                    "required": ["name", "run"],
-                    "properties": {
-                      "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
-                      "run": { "type": "string", "minLength": 1 },
-                      "target_pattern": { "type": "string", "minLength": 1 },
-                      "reuse": { "$ref": "#/definitions/ci_step_reuse" },
-                      "depends_on": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" } },
-                      "workdir": { "type": "string" },
-                      "environment": { "type": "object", "additionalProperties": { "type": "string" } },
-                      "timeout": { "type": "string" },
-                      "host_slot": { "type": "boolean" }
-                    }
-                  }
-                },
-                "steps": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                      "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
-                      "run": { "type": "string" },
-                      "condition": { "type": "object", "additionalProperties": false, "required": ["run", "timeout"], "properties": { "run": { "type": "string", "minLength": 1 }, "timeout": { "type": "string", "minLength": 1 } } },
-                      "reuse": { "$ref": "#/definitions/ci_step_reuse" },
-                      "unverified_exit_codes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 123 }, "description": "Native exits that leave verification incomplete. The gate still fails." },
-                      "child_ci": { "type": "string", "enum": ["independent-root"], "description": "Opt in this native step to supervised independent-root child CI" },
-                      "depends_on": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" } },
-                      "workdir": { "type": "string" },
-                      "environment": { "type": "object", "additionalProperties": { "type": "string" } },
-                      "oci": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                          "image": { "type": "string", "pattern": "^(sha256:[0-9a-f]{64}|[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64})$" },
-                          "argv": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-                          "source": { "type": "string" },
-                          "workdir": { "type": "string" },
-                          "environment": { "type": "object", "additionalProperties": { "type": "string" } },
-                          "pids_limit": { "type": "integer", "minimum": 8, "maximum": 4096 },
-                          "memory_bytes": { "type": "integer", "minimum": 16777216 },
-                          "cpus": { "type": "integer", "minimum": 1, "maximum": 128 },
-                          "output_limit_bytes": { "type": "integer", "minimum": 1024, "maximum": 67108864 }
-                        },
-                        "required": ["image", "argv", "source", "pids_limit", "memory_bytes", "cpus", "output_limit_bytes"]
-                      },
-                      "timeout": { "type": "string", "description": "Positive Go duration no greater than the profile timeout" },
-                      "host_slot": { "type": "boolean", "description": "Hold the host-wide advisory slot while this native step executes; waiting for the slot does not consume the step timeout" }
-                    },
-                    "required": ["name"],
-                    "oneOf": [
-                      { "required": ["run"], "not": { "required": ["oci"] } },
-                      { "required": ["oci", "timeout"], "not": { "anyOf": [{ "required": ["run"] }, { "required": ["workdir"] }, { "required": ["environment"] }, { "required": ["child_ci"] }, { "required": ["condition"] }] } }
-                    ],
-                    "not": { "anyOf": [{ "required": ["condition", "child_ci"] }, { "required": ["host_slot", "oci"] }, { "required": ["unverified_exit_codes", "child_ci"] }, { "required": ["unverified_exit_codes", "oci"] }] }
-                  }
-                }
-              }
+              "$ref": "#/definitions/ci_standard_profile"
             }
           },
           "additionalProperties": false
+        },
+        "contract": {
+          "type": "string",
+          "enum": [
+            "standard"
+          ]
+        },
+        "checks": {
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z0-9][A-Za-z0-9_.-]*$": {
+              "$ref": "#/definitions/ci_standard_check"
+            }
+          },
+          "additionalProperties": false
+        },
+        "dev": {
+          "$ref": "#/definitions/ci_standard_profile"
+        },
+        "commit": {
+          "$ref": "#/definitions/ci_standard_profile"
+        },
+        "integrate": {
+          "$ref": "#/definitions/ci_standard_profile"
+        },
+        "full": {
+          "$ref": "#/definitions/ci_standard_profile"
         }
-      },
-      "required": ["profiles"]
+      }
     },
     "checks": {
       "type": "array",

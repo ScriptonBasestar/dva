@@ -36,6 +36,7 @@
 ## CI와 증거
 
 - [CI 프로필](53-ci-profiles.md)
+- [표준 CI 계약의 DVA 구현](ci-standard.md)
 - [native 단계의 조건부 선택](ci-step-conditions.md)
 - [기록된 단계 시간 순위](ci-history-recorded-ranking.md)
 - [CI 이벤트별 검사 계약](ci-lifecycle.md), [채택 계획과 현재 적용 상태](ci-lifecycle-adoption.md)

@@ -67,14 +67,34 @@ func (c *Config) mergeFrom(other *Config) error {
 		}
 	}
 
-	// ci: profiles deep-merge by name; profile scalars replace when non-zero,
-	// maps merge, and dependency/step lists replace as a whole.
+	// ci: contract and family replace when non-empty; checks replace by key;
+	// profile scalars replace when non-zero, maps merge, and step lists replace.
 	if other.CI != nil {
 		if c.CI == nil {
 			c.CI = &CIConfig{Profiles: make(map[string]CIProfile)}
 		}
+		if other.CI.Contract != "" {
+			c.CI.Contract = other.CI.Contract
+		}
 		if other.CI.Family != "" {
 			c.CI.Family = other.CI.Family
+		}
+		if other.CI.Checks != nil {
+			if c.CI.Checks == nil {
+				c.CI.Checks = make(map[string]CIStep)
+			}
+			maps.Copy(c.CI.Checks, other.CI.Checks)
+		}
+		for _, name := range requiredCIEntrypoints {
+			if incoming := other.CI.entrypoint(name); incoming != nil {
+				if existing := c.CI.entrypoint(name); existing != nil {
+					merged := mergeCIProfile(*existing, *incoming)
+					c.CI.setEntrypoint(name, &merged)
+				} else {
+					copy := *incoming
+					c.CI.setEntrypoint(name, &copy)
+				}
+			}
 		}
 		if other.CI.Profiles != nil {
 			if c.CI.Profiles == nil {

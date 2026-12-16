@@ -16,6 +16,10 @@ type ciPlanDispatch struct {
 
 // printCIPlan reports declarations only. The output does not authorize execution.
 func printCIPlan(name string, profile config.CIProfile, selection ...*ciSelection) error {
+	return printCIPlanForContract(name, profile, "", selection...)
+}
+
+func printCIPlanForContract(name string, profile config.CIProfile, contract string, selection ...*ciSelection) error {
 	var digest string
 	hidden := false
 	for _, step := range profile.Steps {
@@ -43,19 +47,38 @@ func printCIPlan(name string, profile config.CIProfile, selection ...*ciSelectio
 	}
 	kind, source := config.EffectiveCIKind(name, profile)
 	var selected *ciSelection
+	scope := "full"
 	if len(selection) > 0 {
 		selected = selection[0]
+		if selected != nil {
+			scope = "partial"
+		}
 	}
 	dispatch := ciPlanDispatch{cirun.DirectPlan(name, profile), "invoking_host", pipechainLookupEligible(selected, os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE"), ciFresh || profile.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))}
 	return output.PrintJSON(struct {
-		Schema        string           `json:"schema"`
-		Name          string           `json:"name"`
-		ProfileSHA256 string           `json:"profile_sha256,omitempty"`
-		BudgetKind    ciPlanBudgetKind `json:"budget_kind"`
-		Profile       config.CIProfile `json:"profile"`
-		Dispatch      ciPlanDispatch   `json:"dispatch"`
-		Selection     *ciSelection     `json:"selection,omitempty"`
-	}{"dva-ci-plan/1", name, digest, ciPlanBudgetKind{kind, source}, profile, dispatch, selected})
+		Schema           string           `json:"schema"`
+		Name             string           `json:"name"`
+		Contract         string           `json:"contract,omitempty"`
+		ContractRevision string           `json:"contract_revision,omitempty"`
+		Entrypoint       string           `json:"entrypoint,omitempty"`
+		Scope            string           `json:"scope,omitempty"`
+		ProfileSHA256    string           `json:"profile_sha256,omitempty"`
+		BudgetKind       ciPlanBudgetKind `json:"budget_kind"`
+		Profile          config.CIProfile `json:"profile"`
+		Dispatch         ciPlanDispatch   `json:"dispatch"`
+		Selection        *ciSelection     `json:"selection,omitempty"`
+	}{
+		Schema: "dva-ci-plan/1", Name: name, Contract: contract,
+		ContractRevision: func() string {
+			if contract == config.StandardCIContract {
+				return config.StandardCIContractRevision
+			}
+			return ""
+		}(),
+		Entrypoint: name, Scope: scope, ProfileSHA256: digest,
+		BudgetKind: ciPlanBudgetKind{kind, source}, Profile: profile,
+		Dispatch: dispatch, Selection: selected,
+	})
 }
 
 // ciPlanBudgetKind shows the budget kind the profile resolves with, so a

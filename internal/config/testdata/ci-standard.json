@@ -1,0 +1,19 @@
+{
+  "contract": "standard",
+  "required": ["dev", "commit", "integrate", "full"],
+  "recommended": {
+    "quality": ["format", "lint", "typecheck", "static"],
+    "tests": ["unit", "integration", "e2e", "smoke", "test"],
+    "build": ["build", "package"],
+    "structure": ["architecture", "dependency", "schema"],
+    "documentation": ["docs", "links"],
+    "purpose": ["quick", "nightly", "audit", "release"],
+    "platform": ["linux", "macos", "windows"]
+  },
+  "suggestions": {
+    "unittest": "unit",
+    "int-test": "integration",
+    "end-to-end": "e2e",
+    "type-check": "typecheck"
+  }
+}

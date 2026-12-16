@@ -34,6 +34,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if opts.ProfileName == "" {
 		return report, errors.New("ci profile name is required")
 	}
+	if opts.Contract != "" && opts.Contract != config.StandardCIContract {
+		return report, fmt.Errorf("unsupported CI contract %q", opts.Contract)
+	}
+	if opts.Contract == config.StandardCIContract && (opts.Entrypoint == "" || (opts.Scope != "full" && opts.Scope != "partial")) {
+		return report, errors.New("standard CI evidence requires entrypoint and full or partial scope")
+	}
 	releaseWorktree, err := acquireCIWorktree(opts.Root)
 	if err != nil {
 		return report, err
@@ -165,6 +171,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				return report, fmt.Errorf("acquire waiting receipt lock: %w", rootErr)
 			}
 			admissionAttempt = &Report{Provenance: provenance, Request: opts.Request, ID: attemptID, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "waiting", StartedAt: time.Now(), Fresh: opts.Fresh || opts.Profile.Fresh, Admission: &AdmissionObservation{Class: admission.Class, Priority: admission.Priority, Outcome: "waiting", WaitingLock: true}}
+			applyCIContractEvidence(admissionAttempt, opts)
 			// Waiting may be the only receipt. Resolve clone identity before the
 			// first write, without creating step event directories before admission.
 			if repositoryID, err := RepositoryLocalID(parent, root); err == nil {
@@ -348,6 +355,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		startedAt, observation = admissionAttempt.StartedAt, admissionAttempt.Admission
 	}
 	report = Report{Provenance: provenance, ID: id, Root: root, Profile: opts.ProfileName, Subproject: opts.Subproject, Status: "running", StartedAt: startedAt, LogPath: filepath.Join(state, "logs", id+".log"), Fresh: fresh, Admission: observation, Request: opts.Request}
+	applyCIContractEvidence(&report, opts)
 	if admissionAttempt != nil {
 		report.Observability = admissionAttempt.Observability
 	}
@@ -607,10 +615,15 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		report.Error = retErr.Error()
 	}
 	report.ExternalDeadline = externalDeadlineReport(ctx, retErr)
+	completeCIContractEvidence(&report)
 	admissionFinalWritten = admissionAttempt != nil
 	if e := writeReport(state, report); e != nil {
 		if report.Status == "succeeded" || report.Status == "skipped" {
 			report.Status = "failed"
+		}
+		if report.Satisfied != nil {
+			passed := false
+			report.Satisfied = &passed
 		}
 		report.Error = errors.Join(retErr, fmt.Errorf("record ci report: %w", e)).Error()
 		retErr = errors.Join(retErr, fmt.Errorf("record ci report: %w", e))

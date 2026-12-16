@@ -9,6 +9,31 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
+func TestManifestIncludesStandardCIEntrypoints(t *testing.T) {
+	step := []config.CIStep{{Uses: "lint"}}
+	c := &config.Config{CI: &config.CIConfig{
+		Contract:  config.StandardCIContract,
+		Checks:    map[string]config.CIStep{"lint": {Run: "make lint"}},
+		Dev:       &config.CIProfile{Steps: step},
+		Commit:    &config.CIProfile{Steps: step},
+		Integrate: &config.CIProfile{Steps: step},
+		Full:      &config.CIProfile{Steps: step},
+		Profiles:  map[string]config.CIProfile{"quick": {Kind: "test", Steps: step}},
+	}}
+	m := buildManifest(c)
+	if m.CIContract != config.StandardCIContract || m.CIContractRevision != config.StandardCIContractRevision {
+		t.Fatalf("manifest contract = %q revision %q", m.CIContract, m.CIContractRevision)
+	}
+	if len(m.CIEntrypoints) != 4 || len(m.CIChecks) != 1 || m.CIChecks[0] != "lint" {
+		t.Fatalf("manifest CI metadata = %#v, checks %#v", m.CIEntrypoints, m.CIChecks)
+	}
+	for _, name := range append(config.StandardCIEntrypointNames(), "quick") {
+		if _, ok := m.CIProfiles[name]; !ok {
+			t.Errorf("manifest omits resolved CI entrypoint/profile %q", name)
+		}
+	}
+}
+
 func TestBuildManifest_MinimalConfig(t *testing.T) {
 	c := &config.Config{
 		Version: "0.1.22",

@@ -44,6 +44,7 @@ type Options struct {
 	directWait                  *directWait
 	deviceCheck                 func(context.Context, Attestation) error
 	Root, ProfileName, StateDir string
+	Contract, Entrypoint, Scope string
 	// Subproject is the declared child named by `dva ci --subproject`. Run is
 	// the only source of config.CISubprojectEnv for steps and records it in the
 	// receipt, so the receipt names the scope the steps actually received.
@@ -212,6 +213,9 @@ type Report struct {
 	Observability                      *Observability
 	NativeStages                       *NativeStageObservation
 	ID, Root, Profile, Status, LogPath string
+	Contract, ContractRevision         string
+	Entrypoint, Scope                  string
+	Satisfied                          *bool
 	Subproject                         string
 	Error                              string
 	SkipReason                         string
@@ -242,6 +246,11 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		Observability    *Observability          `json:"observability,omitempty"`
 		NativeStages     *NativeStageObservation `json:"native_stages,omitempty"`
 		ID               string                  `json:"id"`
+		Contract         string                  `json:"contract,omitempty"`
+		ContractRevision string                  `json:"contract_revision,omitempty"`
+		Entrypoint       string                  `json:"entrypoint,omitempty"`
+		Scope            string                  `json:"scope,omitempty"`
+		Satisfied        *bool                   `json:"satisfied,omitempty"`
 		Root             string                  `json:"root"`
 		Profile          string                  `json:"profile"`
 		Subproject       string                  `json:"subproject,omitempty"`
@@ -267,7 +276,14 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		value := r.Duration.String()
 		duration = &value
 	}
-	return json.Marshal(wire{r.Provenance, r.Admission, r.Observability, r.NativeStages, r.ID, r.Root, r.Profile, r.Subproject, r.Status, r.LogPath, r.Error, r.SkipReason, r.StartedAt, r.FinishedAt, duration, r.Steps, r.Attestation, r.Conflict, r.Parent, r.CompositionDepth, r.Fresh, r.ExternalDeadline, r.Queue, r.Request})
+	return json.Marshal(wire{
+		Provenance: r.Provenance, Admission: r.Admission, Observability: r.Observability, NativeStages: r.NativeStages,
+		ID: r.ID, Contract: r.Contract, ContractRevision: r.ContractRevision, Entrypoint: r.Entrypoint, Scope: r.Scope,
+		Satisfied: r.Satisfied, Root: r.Root, Profile: r.Profile, Subproject: r.Subproject, Status: r.Status,
+		LogPath: r.LogPath, Error: r.Error, SkipReason: r.SkipReason, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+		Duration: duration, Steps: r.Steps, Attestation: r.Attestation, Conflict: r.Conflict, Parent: r.Parent,
+		CompositionDepth: r.CompositionDepth, Fresh: r.Fresh, ExternalDeadline: r.ExternalDeadline, Queue: r.Queue, Request: r.Request,
+	})
 }
 
 func (r *Report) UnmarshalJSON(data []byte) error {
@@ -277,6 +293,11 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		Observability    *Observability          `json:"observability,omitempty"`
 		NativeStages     *NativeStageObservation `json:"native_stages,omitempty"`
 		ID               string                  `json:"id"`
+		Contract         string                  `json:"contract,omitempty"`
+		ContractRevision string                  `json:"contract_revision,omitempty"`
+		Entrypoint       string                  `json:"entrypoint,omitempty"`
+		Scope            string                  `json:"scope,omitempty"`
+		Satisfied        *bool                   `json:"satisfied,omitempty"`
 		Root             string                  `json:"root"`
 		Profile          string                  `json:"profile"`
 		Subproject       string                  `json:"subproject,omitempty"`
@@ -313,7 +334,12 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*r = Report{Provenance: in.Provenance, Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID, Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error, SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh, ExternalDeadline: in.ExternalDeadline, Queue: in.Queue, Request: in.Request}
+	*r = Report{Provenance: in.Provenance, Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID,
+		Contract: in.Contract, ContractRevision: in.ContractRevision, Entrypoint: in.Entrypoint, Scope: in.Scope, Satisfied: in.Satisfied,
+		Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error,
+		SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps,
+		Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh,
+		ExternalDeadline: in.ExternalDeadline, Queue: in.Queue, Request: in.Request}
 	return nil
 }
 

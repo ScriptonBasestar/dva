@@ -4,10 +4,10 @@
 
 [OCI 단계](ci-oci-steps.md)는 별도 격리·정리 계약을 따른다.
 
-이벤트는 [계약](ci-lifecycle.md), 자체 검사는 [파일럿](ci-commit-pilot.md)을 따른다.
+이벤트 [계약](ci-lifecycle.md)과 자체 검사 [파일럿](ci-commit-pilot.md)을 따른다.
 
-DVA는 `ci.profiles`의 검사와 시간 예산을 감독한다. 서비스 수명 주기와
-배포·릴리스·운영 환경 변경은 소유하지 않는다.
+DVA는 `ci.profiles`의 검사와 시간 예산을 감독한다. 서비스 수명 주기, 배포·릴리스와
+운영 환경 변경은 소유하지 않는다.
 
 ## 명령
 
@@ -15,9 +15,9 @@ DVA는 `ci.profiles`의 검사와 시간 예산을 감독한다. 서비스 수�
 dva manifest -f json          # ci_profiles 확인
 dva ci                       # 도움말 표시
 dva ci dev                   # 명시한 프로필 실행
-dva ci history               # 현재 저장소의 full 이력 조회
-dva ci history --summary     # 로컬 실행 시간 통계
-dva ci run history           # history라는 이름의 프로젝트 프로필 실행
+dva ci history               # 로컬 full 이력
+dva ci history --summary     # 실행 시간 통계
+dva ci run history           # 프로젝트의 history 프로필
 dva ci full                  # long run: agents do not run; idle/CI/user only
 dva ci --project api commit   # child 설정·환경·디렉터리 사용
 dva ci --subproject api predeploy  # root 프로필, 단계에 DVA_CI_SUBPROJECT=api
@@ -28,15 +28,19 @@ dva ci status               # 머신의 실행 기록 조회
 dva ci logs <run-id>
 ```
 
-`status`와 `logs`는 로컬 기록을 읽는다. `--json`으로 실행하면 검사 출력은 stderr,
-결과는 stdout에 쓴다. [이력](ci-history-analysis.md), [대기열](ci-queue.md),
-[실패 재시도](ci-failure-analysis.md), [호스트 정적 검사](ci-static-provider.md)는 각 계약을 따른다.
-`ci`를 interaction 이름으로 쓰던 설정은 그 이름을 바꾼다.
+`status`와 `logs`는 로컬 기록을 읽는다. `--json` 실행은 검사 출력을 stderr, 결과를
+stdout에 쓴다. [이력](ci-history-analysis.md), [대기열](ci-queue.md),
+[실패 재시도](ci-failure-analysis.md), [호스트 정적 검사](ci-static-provider.md)를 따른다.
+`ci`를 interaction 이름으로 쓰던 설정은 이름을 바꾼다.
 
 ## 선언한 단계 선택
 
 `dev`와 `commit`의 `selection_steps`에 선언한 단계만 선택할 수 있다. 사용법과
 범위는 [선택 단계 실행](ci-selection.md)을 따른다.
+
+## 표준 CI 계약
+
+선언 구조, 재사용 검사, 조회와 결과 필드는 [DVA 표준 CI 계약](ci-standard.md)을 따른다.
 
 ## subproject 범위 실행
 

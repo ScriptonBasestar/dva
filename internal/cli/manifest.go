@@ -61,16 +61,20 @@ type Manifest struct {
 	// GlobalFlags are the root persistent flags (--debug, --dry-run, --json, …), listed
 	// once rather than on every command (TASK-151). Derived from cobra; a new persistent
 	// flag appears here without editing this table.
-	GlobalFlags     []ManifestFlag                 `json:"global_flags" yaml:"global_flags"`
-	StaticCommands  map[string]ManifestCmd         `json:"static_commands" yaml:"static_commands"`
-	DynamicCommands map[string]ManifestDynCmd      `json:"dynamic_commands" yaml:"dynamic_commands"`
-	Runners         map[string]ManifestRunner      `json:"runners" yaml:"runners"`
-	Plans           map[string]ManifestPlan        `json:"plans,omitempty" yaml:"plans,omitempty"`
-	Subprojects     map[string]ManifestSubproject  `json:"subprojects,omitempty" yaml:"subprojects,omitempty"`
-	HealthChecks    map[string]ManifestHealthCheck `json:"health_checks,omitempty" yaml:"health_checks,omitempty"`
-	SecretTargets   map[string]config.SecretTarget `json:"secret_targets,omitempty" yaml:"secret_targets,omitempty"`
-	Jobs            map[string]config.JobConfig    `json:"jobs,omitempty" yaml:"jobs,omitempty"`
-	CIProfiles      map[string]config.CIProfile    `json:"ci_profiles,omitempty" yaml:"ci_profiles,omitempty"`
+	GlobalFlags        []ManifestFlag                 `json:"global_flags" yaml:"global_flags"`
+	StaticCommands     map[string]ManifestCmd         `json:"static_commands" yaml:"static_commands"`
+	DynamicCommands    map[string]ManifestDynCmd      `json:"dynamic_commands" yaml:"dynamic_commands"`
+	Runners            map[string]ManifestRunner      `json:"runners" yaml:"runners"`
+	Plans              map[string]ManifestPlan        `json:"plans,omitempty" yaml:"plans,omitempty"`
+	Subprojects        map[string]ManifestSubproject  `json:"subprojects,omitempty" yaml:"subprojects,omitempty"`
+	HealthChecks       map[string]ManifestHealthCheck `json:"health_checks,omitempty" yaml:"health_checks,omitempty"`
+	SecretTargets      map[string]config.SecretTarget `json:"secret_targets,omitempty" yaml:"secret_targets,omitempty"`
+	Jobs               map[string]config.JobConfig    `json:"jobs,omitempty" yaml:"jobs,omitempty"`
+	CIProfiles         map[string]config.CIProfile    `json:"ci_profiles,omitempty" yaml:"ci_profiles,omitempty"`
+	CIContract         string                         `json:"ci_contract,omitempty" yaml:"ci_contract,omitempty"`
+	CIContractRevision string                         `json:"ci_contract_revision,omitempty" yaml:"ci_contract_revision,omitempty"`
+	CIEntrypoints      []string                       `json:"ci_required_entrypoints,omitempty" yaml:"ci_required_entrypoints,omitempty"`
+	CIChecks           []string                       `json:"ci_checks,omitempty" yaml:"ci_checks,omitempty"`
 }
 
 // ManifestFlag is one flag: name + type + description. Per-command options stay a
@@ -536,8 +540,24 @@ func buildManifest(c *config.Config) *Manifest {
 		},
 	}
 	if c.CI != nil {
-		m.CIProfiles = make(map[string]config.CIProfile, len(c.CI.Profiles))
+		m.CIProfiles = make(map[string]config.CIProfile, len(c.CI.Profiles)+len(config.StandardCIEntrypointNames()))
+		names := make(map[string]struct{}, len(c.CI.Profiles)+len(config.StandardCIEntrypointNames()))
 		for name := range c.CI.Profiles {
+			names[name] = struct{}{}
+		}
+		if c.CI.Contract == config.StandardCIContract {
+			m.CIContract = c.CI.Contract
+			m.CIContractRevision = config.StandardCIContractRevision
+			m.CIEntrypoints = config.StandardCIEntrypointNames()
+			for name := range c.CI.Checks {
+				m.CIChecks = append(m.CIChecks, name)
+			}
+			sort.Strings(m.CIChecks)
+			for _, name := range m.CIEntrypoints {
+				names[name] = struct{}{}
+			}
+		}
+		for name := range names {
 			if profile, err := c.ResolveCIProfile(name); err == nil {
 				m.CIProfiles[name] = profile
 			}

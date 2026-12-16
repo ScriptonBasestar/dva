@@ -24,6 +24,7 @@ var ciProject, ciSubproject string
 var ciFresh bool
 var ciLookup bool
 var ciPlan bool
+var ciList bool
 var ciStep, ciTarget string
 var ciStaticOnly bool
 var (
@@ -49,13 +50,31 @@ const ciSupervisorEnv = "DVA_CI_SUPERVISOR"
 
 var ciCmd = &cobra.Command{
 	Use:   "ci [profile]",
-	Short: "Show CI commands or run an explicit profile",
-	Long: "Without a profile, show help. Use dva ci dev or dva ci commit to run a declared profile, or dva ci history to inspect local receipts. Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
+	Short: "List CI entrypoints or run an explicit profile",
+	Long: "Without a profile, show help.\n\nUse --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands.\n\nUse dva ci dev or dva ci commit to run a declared profile, or dva ci history to inspect local receipts. Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. " +
 		"Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. " +
 		"Managed native profiles share device admission and wait for matching checks. Other lock conflicts return busy. " +
 		"--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.",
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if ciList {
+			if !jsonOutput || !cmd.InheritedFlags().Changed("json") {
+				return errors.New("--list requires --json")
+			}
+			if len(args) != 0 {
+				return errors.New("--list cannot be combined with a profile name")
+			}
+			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "llm", "limit"} {
+				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
+					return fmt.Errorf("--list cannot be combined with --%s", name)
+				}
+			}
+			c, err := loadConfig(config.ForCI())
+			if err != nil {
+				return err
+			}
+			return printCIList(c)
+		}
 		if ciTarget != "" && ciStep == "" {
 			return errors.New("--target requires --step")
 		}
@@ -203,7 +222,7 @@ var ciCmd = &cobra.Command{
 			return fmt.Errorf("ci profile %q requires an asynchronous --queue request with --base", name)
 		}
 		if ciPlan {
-			return printCIPlan(name, profile, selection)
+			return printCIPlanForContract(name, profile, c.CI.Contract, selection)
 		}
 		owned := newOwnedConfigEnvironment(c)
 		if err := envIncompleteError(owned.report); err != nil {
@@ -211,7 +230,11 @@ var ciCmd = &cobra.Command{
 		}
 		// The preview prints the Options Run would receive, so the dry-run test
 		// also covers the flag-to-Options wiring.
-		opts := cirun.Options{ConfigPath: filepath.Base(c.FilePath()), Root: c.FileDir(), ProfileName: runName, Subproject: ciSubproject, Profile: profile, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh}
+		scope := "full"
+		if ciStep != "" || selection != nil {
+			scope = "partial"
+		}
+		opts := cirun.Options{ConfigPath: filepath.Base(c.FilePath()), Root: c.FileDir(), ProfileName: runName, Subproject: ciSubproject, Profile: profile, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh, Contract: c.CI.Contract, Entrypoint: name, Scope: scope}
 		if selection != nil {
 			filtered := opts.Env[:0]
 			for _, entry := range opts.Env {
@@ -364,6 +387,7 @@ func ciOwner(c *config.Config, project string) (*config.Config, error) {
 
 func init() {
 	ciCmd.GroupID = "core"
+	ciCmd.Flags().BoolVar(&ciList, "list", false, "List available CI entrypoints, profiles, and reusable checks as JSON; requires --json")
 	ciCmd.Flags().BoolVar(&ciLookup, "lookup", false, "Inspect current step reuse eligibility without executing checks or writing CI state")
 	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
 	ciCmd.Flags().StringVar(&ciStep, "step", "", "Run a declared selectable step and its prerequisites")

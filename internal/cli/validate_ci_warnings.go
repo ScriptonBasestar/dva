@@ -74,7 +74,7 @@ func detectCIEntrypointWarnings(c *config.Config) []string {
 			// A standalone application's test interaction need not be a CI
 			// wrapper. Report it when there is a profile to consolidate with.
 			explicit := name == "full-ci" || name == "dev-check" || name == "dev-tools-check" || name == "ci"
-			if (explicit || (c.CI != nil && len(c.CI.Profiles) > 0 && isCIEntrypointName(name))) && !isCanonicalCICommand(cmd.Command) {
+			if (explicit || (c.CI != nil && (len(c.CI.Profiles) > 0 || c.CI.Contract == config.StandardCIContract) && isCIEntrypointName(name))) && !isCanonicalCICommand(cmd.Command) {
 				add("interaction", path)
 			}
 			walk(path, cmd.Subcommands)

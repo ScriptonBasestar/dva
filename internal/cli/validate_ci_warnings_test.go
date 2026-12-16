@@ -44,3 +44,30 @@ func TestCIEntrypointWarningsAreAdvisoryAndDoNotExposeCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestCIEntrypointWarningsRecognizeStandardContractWithoutProfiles(t *testing.T) {
+	dir := t.TempDir()
+	manifest := `ci:
+  contract: standard
+  checks:
+    lint: {run: make lint}
+  dev: {steps: [{uses: lint}]}
+  commit: {steps: [{uses: lint}]}
+  integrate: {steps: [{uses: lint}]}
+  full: {steps: [{uses: lint}]}
+interaction:
+  unit-tests:
+    command: private-test-command
+`
+	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warnings := strings.Join(detectCIEntrypointWarnings(cfg), "\n")
+	if !strings.Contains(warnings, "Source: interaction\nName: unit-tests") || strings.Contains(warnings, "private-test-command") {
+		t.Fatalf("standard CI candidate warning = %q", warnings)
+	}
+}

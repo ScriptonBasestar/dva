@@ -41,22 +41,19 @@ merge나 배포의 성공 증거가 아니다. 원격 CI와 일정 실행은 해
 
 ## 재사용할 검사 묶음
 
-프로젝트는 목적이 같은 이벤트에 같은 프로필을 연결한다. 기존 필수 검사와 호출자를
-확인한 뒤 범위·예산·차단 대상이 달라지는 경우에만 프로필을 나눈다.
+표준 계약을 채택한 프로젝트는 `dev`, `commit`, `integrate`, `full`을 고정 진입점으로
+제공한다. 각 진입점의 검사 범위와 포함 관계는 제품이 선언하며 자동 상속되지 않는다.
+`integration`은 검사 종류를 가리키는 선택 이름이고 `integrate`는 통합 전 진입점이다.
+공통 어휘와 의미의 원본은 engineering-definer의 `docs/ci-standard.md`와
+`ci-standard.json` 리비전 `d2942c9b296a1d7850f5dab664421121a76772c3`이다.
 
-| 권장 이름 | 검사 목적 |
-|---|---|
-| `dev` | 변경 영향 범위의 빠른 개발 피드백 |
-| `unit` | 전체 단위 테스트 |
-| `integration` | 병합 후보의 관련 단위·통합·계약 검사 |
-| `test` | E2E를 제외한 전체 단위·통합·계약 테스트 |
-| `e2e` | 선택한 실제 사용자 시나리오 |
-| `full` | 필수 정적 검사와 빌드, `test` 범위, 필수 E2E |
+선택 프로필은 프로젝트의 `ci.profiles`에 자유롭게 추가한다. 자주 쓰는 선택 이름으로
+`unit`, `integration`, `test`, `e2e`, `audit`을 제안한다. 제품은 실제 검사 범위와 실행
+조건을 소유한다. 이름만으로 검증 범위를 추정하지 않는다.
 
-이름은 선택 기준이다. 프로젝트의 `ci.profiles` 선언이 검사 범위를 정하고,
-`dva ci`의 생략 기본값은 `dev`다. `dev`를 선언하지 않은 프로젝트에서 이름 없는 `dva ci`는
-선언된 프로필 이름을 보이며 실패하므로 프로필을 적어 부른다. 예산 선택은 [`kind`와 상속 규칙](ci-budget.md)이
-설명한다. DVA 저장소의 자체 이름은 [파일럿](ci-commit-pilot.md)을 참조한다.
+표준 계약이 없는 기존 설정에서 `dva ci`의 생략 기본값은 `dev`다. `dev`를 선언하지 않은
+프로젝트에서 이름 없는 `dva ci`는 선언된 프로필 이름을 보이며 실패하므로 프로필을 적어
+부른다. 예산 선택은 [`kind`와 상속 규칙](ci-budget.md)이 설명한다. DVA 저장소의 자체 이름은 [파일럿](ci-commit-pilot.md)을 참조한다.
 전체 검사를 다시 실행할 때는 `full --fresh`를 사용한다. 선언된 `audit`은 같은
 범위를 fresh로 실행하는 별칭으로 쓸 수 있다. 하위 도구 캐시는
 [fresh 계약](75-ci-result-reuse.md)에 따라 처리한다.
@@ -68,7 +65,9 @@ merge나 배포의 성공 증거가 아니다. 원격 CI와 일정 실행은 해
 명시적 `scope: repository`의 동일 Git 저장소 worktree 간 재사용은
 [조회 계약](ci-reuse-lookup.md)을 따른다. 조회 성공 자체는 CI 통과가 아니다.
 
-선언 조회와 호스트 정적 검사 provider의 계약은 [정적 검사 조회](ci-static-provider.md)를 따른다.
+표준 계약 채택 여부, 필수 진입점과 선택 프로필은 `dva ci --list --json` 또는
+`dva manifest --json`으로 조회한다. 선언 조회와 호스트 정적 검사 provider의 계약은
+[정적 검사 조회](ci-static-provider.md)를 따른다.
 
 ## commit 검사와 입력
 
