@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -91,6 +92,16 @@ func TestCIListJSONCommandDoesNotExecuteChecks(t *testing.T) {
 	if err := json.Unmarshal(result.Definition, &definition); err != nil || len(definition.Entrypoints) != 4 || definition.Entrypoints[0].Purpose == "" {
 		t.Fatalf("standard definition omits pinned entrypoint metadata: %#v, err %v", definition, err)
 	}
+	var emittedDefinition, pinnedDefinition any
+	if err := json.Unmarshal(result.Definition, &emittedDefinition); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(config.StandardCIContractDefinition(), &pinnedDefinition); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(emittedDefinition, pinnedDefinition) {
+		t.Fatalf("--list standard_definition drifted from the pinned CI contract:\nemitted: %#v\npinned:  %#v", emittedDefinition, pinnedDefinition)
+	}
 	if _, err := os.Stat(dir + "/ci-list-executed"); !os.IsNotExist(err) {
 		t.Fatalf("CI list command ran a check: %v", err)
 	}
@@ -149,6 +160,12 @@ func TestCIHelpPublishesListCapabilityLine(t *testing.T) {
 	lines := strings.Split(out.String(), "\n")
 	want := "Use --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands."
 	content := out.String()
+	for _, entrypoint := range config.StandardCIEntrypoints() {
+		wantEntry := entrypoint.Name + " — " + entrypoint.Purpose + ". " + entrypoint.Description
+		if !strings.Contains(content, wantEntry) {
+			t.Errorf("CI help entrypoint metadata drifted from the pinned CI contract; missing %q", wantEntry)
+		}
+	}
 	if !slices.Contains(lines, want) || !strings.Contains(content, "When ci.contract is standard, these four entrypoints are required:") || !strings.Contains(content, "dev — Get fast feedback while editing") || !strings.Contains(content, "These entrypoints do not automatically include one another") || !strings.Contains(content, "Reusable command bodies belong in ci.checks") || !strings.Contains(content, "Legacy configurations without ci.contract: standard") || !slices.Contains(lines, "Local receipt commands: history, show, compare, stats (read-only v1)") {
 		t.Fatalf("help omits a standalone CI capability line:\n%s", out.String())
 	}

@@ -176,10 +176,10 @@ func TestCommandHelpGroupsAndDiscoveryDescriptions(t *testing.T) {
 		}
 	}
 
-	// Keep the current public shape pinned: 1.15 adds standard CI entrypoint metadata.
+	// Keep the current public shape pinned: 1.16 adds config freshness evidence.
 	manifest := buildManifest(&config.Config{})
-	if manifest.SchemaVersion != "1.15" {
-		t.Errorf("manifest schema version = %q, want 1.15 (standard CI entrypoint metadata)", manifest.SchemaVersion)
+	if manifest.SchemaVersion != "1.16" {
+		t.Errorf("manifest schema version = %q, want 1.16 (config freshness evidence)", manifest.SchemaVersion)
 	}
 	for _, name := range []string{"manifest", "show", "status"} {
 		entry, ok := manifest.StaticCommands[name]

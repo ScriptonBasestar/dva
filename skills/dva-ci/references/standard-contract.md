@@ -58,7 +58,7 @@ Products may use this DVA contract without adopting engineering-definer.
 - `dva ci --help` explains the four standard entrypoints even when no project
   configuration is present.
 - `dva manifest --json` keeps `ci_required_entrypoints` and adds `ci_entrypoints`
-  metadata at manifest schema `1.15`.
+  metadata at manifest schema `1.15`; schema `1.16` adds `config_freshness`.
 - `dva ci <name> --plan --json` shows the resolved scope and `contract_revision`.
 - `dva ci <profile> --lookup` inspects step reuse eligibility without running
   checks. Review `covered` and every step state; a successful lookup is not a
@@ -75,3 +75,15 @@ requested entrypoint and input match, successful execution, full scope, and
 A host static-only provider returns narrow check evidence and may explicitly
 leave a full gate required. Do not count its result as a standard `commit` or
 `full` pass.
+
+`config_freshness` identifies the loaded root config relative to `project_dir`
+and reports a deterministic inventory of its root file, direct-child lowercase
+`.yml` candidates under `.sb/dva`, and a present override. It also probes the
+module directory and exact override path, including when either is absent.
+`files` contains POSIX relative paths and SHA-256 digests of raw bytes; it never
+contains YAML values, commands, environment values, or secret contents. The
+aggregate `digest` hashes sorted `path NUL lowercase-file-SHA256 LF` records
+using `sha256-path-nul-sha256-lf-v1`. `status: partial` omits `files` and
+`digest`; it means DVA could not safely verify the inventory or a loaded input
+changed after parsing. Older 1.14/1.15 and legacy manifests may omit this
+field, which means freshness evidence is unavailable.

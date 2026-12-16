@@ -75,8 +75,50 @@ dva manifest --json
 `dva manifest --json`에도 `ci_contract`, `ci_contract_revision`,
 `ci_required_entrypoints`, `ci_entrypoints`, `ci_checks`가 표시된다. `ci_entrypoints`는
 각 필수 진입점의 이름, 목적, 설명과 자동 포함 관계를 제공한다. `ci_profiles`는 필수
-진입점과 선택 프로필 모두의 참조를 확장한 실행 단계로 채운다. manifest 스키마는 이 필드
-추가와 함께 `1.15`다.
+진입점과 선택 프로필 모두의 참조를 확장한 실행 단계로 채운다. `ci_entrypoints`는 manifest
+스키마 `1.15`에서 추가됐고, 현재 스키마 `1.16`에는 `config_freshness`가 추가돼 있다.
+
+manifest 스키마 `1.16`은 최상위 `config_freshness`를 추가한다. 이 객체는 설정 파일의 내용을
+출력하지 않고, `config_file`과 `project_dir`를 기준으로 한 상대 경로 및 원본 바이트 SHA-256만
+표시한다. 파일 목록은 root 설정, `.sb/dva/`의 바로 아래 regular lowercase `.yml` 파일, 존재하는
+override를 포함한다. 참조되지 않은 module 후보도 포함해 후보 파일의 추가·삭제를 감지한다.
+`.sb/dva` 디렉터리와 정확한 override 경로는 파일이 없어도 `probes`에 기록한다.
+
+`digest`는 `algorithm` 값인 `sha256-path-nul-sha256-lf-v1`로 계산한다. UTF-8 경로 바이트순으로
+정렬한 각 파일마다 `경로 + NUL + 소문자 16진 SHA-256 + LF` 바이트를 이어 붙이고, 전체를
+SHA-256으로 해시한다. 예시:
+
+```json
+{
+  "schema": "dva-config-freshness/1",
+  "config_file": "dva.yml",
+  "status": "complete",
+  "algorithm": "sha256-path-nul-sha256-lf-v1",
+  "digest": "a42b489f1893eda4b3385936f35c563dbeb2689d5b039deed71e3465dc114e5a",
+  "files": [
+    {"path": ".sb/dva/ci.yml", "sha256": "387cc3057391f3b224f741472e0b1271fe31507d89b3ee89adf4aadc5ddbb244"},
+    {"path": "dva.yml", "sha256": "b79e7e6df3ba5805d42eabaaef480c5447996e1bd9c7111545fbc4288f4b1b0b"}
+  ],
+  "probes": [
+    {"path": ".sb/dva", "kind": "directory", "present": true},
+    {"path": "dva.override.yml", "kind": "file", "present": false}
+  ]
+}
+```
+
+`status: partial`은 project 경계나 입력 파일을 안전하게 확인할 수 없거나, 설정을 읽은 뒤
+manifest 생성 전에 root/module/override 입력이 바뀌었을 때 반환한다. 이때 `digest`와 `files`는
+생략하고, `reason`에는 안정된 원인 코드만 기록한다. 기존 1.14/1.15 및 legacy manifest 소비자는
+`config_freshness`가 없는 입력도 계속 읽을 수 있다.
+
+```json
+{
+  "schema": "dva-config-freshness/1",
+  "config_file": "dva.yml",
+  "status": "partial",
+  "reason": "loaded_input_changed_since_load"
+}
+```
 
 `--plan --json`은 `contract_revision`, `entrypoint`, `scope`와 확장된 `profile`을
 제공한다. `profile_sha256`은 확장된 실행 단계와 정책을 기준으로 계산한다. 계획 조회는

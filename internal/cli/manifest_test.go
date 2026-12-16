@@ -34,6 +34,24 @@ func TestManifestIncludesStandardCIEntrypoints(t *testing.T) {
 	}
 }
 
+func TestManifestKeepsLegacyCIContractMetadataOptional(t *testing.T) {
+	c := &config.Config{CI: &config.CIConfig{
+		Profiles: map[string]config.CIProfile{
+			"quick": {Kind: "test", Steps: []config.CIStep{{Name: "smoke", Run: "make smoke"}}},
+		},
+	}}
+	manifest := buildManifest(c)
+	if manifest.SchemaVersion != "1.16" {
+		t.Fatalf("manifest schema version = %q, want 1.16", manifest.SchemaVersion)
+	}
+	if manifest.CIContract != "" || manifest.CIContractRevision != "" || len(manifest.CIEntrypoints) != 0 || len(manifest.CIEntrypointInfo) != 0 || len(manifest.CIChecks) != 0 {
+		t.Fatalf("legacy manifest unexpectedly includes standard CI metadata: %#v", manifest)
+	}
+	if len(manifest.CIProfiles) != 1 || manifest.CIProfiles["quick"].Steps[0].Name != "smoke" {
+		t.Fatalf("legacy optional profile was not preserved: %#v", manifest.CIProfiles)
+	}
+}
+
 func TestBuildManifest_MinimalConfig(t *testing.T) {
 	c := &config.Config{
 		Version: "0.1.22",
@@ -52,8 +70,8 @@ func TestBuildManifest_MinimalConfig(t *testing.T) {
 	if m.DvaVersion != config.Version {
 		t.Errorf("DvaVersion = %q, want %q", m.DvaVersion, config.Version)
 	}
-	if m.SchemaVersion != "1.15" {
-		t.Errorf("SchemaVersion = %q, want %q", m.SchemaVersion, "1.15")
+	if m.SchemaVersion != "1.16" {
+		t.Errorf("SchemaVersion = %q, want %q", m.SchemaVersion, "1.16")
 	}
 	if len(m.ComposeFiles) != 1 || m.ComposeFiles[0] != "compose.yml" {
 		t.Errorf("ComposeFiles = %v, want [compose.yml]", m.ComposeFiles)

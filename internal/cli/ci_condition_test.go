@@ -34,8 +34,8 @@ func TestCIConditionPreviewAndLookupNeverExecuteSelection(t *testing.T) {
 	}
 	withEnvPolicyGlobals(t, c, true)
 	manifest := buildManifest(c)
-	if manifest.SchemaVersion != "1.15" || manifest.CIProfiles["verify"].Steps[0].Condition == nil {
-		t.Fatal("discovery must expose conditional selection under schema 1.15")
+	if manifest.SchemaVersion != "1.16" || manifest.CIProfiles["verify"].Steps[0].Condition == nil {
+		t.Fatal("discovery must expose conditional selection under schema 1.16")
 	}
 	oldContext := ciCmd.Context()
 	ciCmd.SetContext(t.Context())

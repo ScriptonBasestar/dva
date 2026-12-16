@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -150,6 +152,8 @@ func Load(workDir string, opts ...LoadOption) (*Config, error) {
 		cfg.setEnvBridgeOrigin(overCfg.EnvBridge, EnvBridgeOriginOverride, overrideFile)
 	} else if !isAbsentOverrideFile(overrideFile, err) {
 		return nil, fmt.Errorf("loading override: %w", err)
+	} else {
+		cfg.configInputSnapshots = append(cfg.configInputSnapshots, ConfigInputSnapshot{Path: overrideFile})
 	}
 
 	applyConfigDefaults(cfg)
@@ -482,5 +486,11 @@ func loadFile(path string) (*Config, error) {
 		return nil, err
 	}
 
-	return decodeConfig(data)
+	cfg, err := decodeConfig(data)
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(data)
+	cfg.configInputSnapshots = []ConfigInputSnapshot{{Path: path, SHA256: hex.EncodeToString(digest[:]), Present: true}}
+	return cfg, nil
 }

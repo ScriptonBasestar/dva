@@ -15,6 +15,7 @@ import (
 //
 // Returns an error if a restricted field override is attempted.
 func (c *Config) mergeFrom(other *Config) error {
+	c.configInputSnapshots = append(c.configInputSnapshots, other.configInputSnapshots...)
 	if err := c.mergeRemote(other); err != nil {
 		return err
 	}

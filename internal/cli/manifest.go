@@ -76,6 +76,7 @@ type Manifest struct {
 	CIEntrypoints      []string                       `json:"ci_required_entrypoints,omitempty" yaml:"ci_required_entrypoints,omitempty"`
 	CIEntrypointInfo   []config.StandardCIEntrypoint  `json:"ci_entrypoints,omitempty" yaml:"ci_entrypoints,omitempty"`
 	CIChecks           []string                       `json:"ci_checks,omitempty" yaml:"ci_checks,omitempty"`
+	ConfigFreshness    configFreshness                `json:"config_freshness" yaml:"config_freshness"`
 }
 
 // ManifestFlag is one flag: name + type + description. Per-command options stay a
@@ -361,8 +362,10 @@ func buildManifest(c *config.Config) *Manifest {
 	m := &Manifest{
 		DvaVersion: config.Version,
 		// Schema 1.13 adds the optional profile admission mode; 1.14 adds the
-		// optional admission cores; 1.15 adds standard CI entrypoint metadata.
-		SchemaVersion:     "1.15",
+		// optional admission cores; 1.15 adds standard CI entrypoint metadata;
+		// 1.16 adds deterministic config freshness evidence.
+		SchemaVersion:     "1.16",
+		ConfigFreshness:   buildConfigFreshness(c),
 		GeneratedAt:       time.Now().Format(time.RFC3339),
 		ConfigFile:        c.FilePath(),
 		ProjectDir:        c.FileDir(),

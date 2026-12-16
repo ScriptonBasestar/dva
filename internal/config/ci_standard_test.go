@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -158,5 +160,12 @@ func TestEmbeddedStandardCIConformance(t *testing.T) {
 		if contract.Suggestions[alias] != canonical {
 			t.Errorf("suggestion %q = %q, want %q", alias, contract.Suggestions[alias], canonical)
 		}
+	}
+}
+
+func TestEmbeddedStandardCIContractDigest(t *testing.T) {
+	digest := sha256.Sum256(standardCIContractJSON)
+	if got := hex.EncodeToString(digest[:]); got != "33982a4d867352172781eb4e6a9196cd42116bb890b587c7adae70a15d07d366" {
+		t.Fatalf("embedded ci-standard.json SHA-256 = %s, want pinned digest", got)
 	}
 }

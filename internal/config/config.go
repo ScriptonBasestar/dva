@@ -43,10 +43,11 @@ type Config struct {
 	Stack            map[string]*LifecycleEntry     `yaml:"stack"`
 
 	// Internal fields
-	filePath            string
-	ciBudgetSnapshot    *ciBudgetPolicy
-	ciBudgetError       error
-	ciBudgetInitialized bool
+	filePath             string
+	configInputSnapshots []ConfigInputSnapshot
+	ciBudgetSnapshot     *ciBudgetPolicy
+	ciBudgetError        error
+	ciBudgetInitialized  bool
 
 	// deferEntryProblems and loadProblems back the CollectEntryProblems load option:
 	// entry-shape errors that a strict load would return are recorded here instead.
@@ -60,6 +61,14 @@ type Config struct {
 	// the TASK-281 §3-2 origin check. Unexported for the same reason as
 	// envFileOrigin.
 	envBridgeOrigin EnvBridgeOrigin
+}
+
+// ConfigInputSnapshot captures the exact bytes read while loading one YAML
+// input. It supports read-only freshness reports without exposing the content.
+type ConfigInputSnapshot struct {
+	Path    string
+	SHA256  string
+	Present bool
 }
 
 // DoctorCheck defines a single environment check for `dva doctor`.
@@ -314,6 +323,16 @@ type InfraConfig struct {
 // FilePath returns the path to the loaded config file.
 func (c *Config) FilePath() string {
 	return c.filePath
+}
+
+// ConfigInputSnapshots returns a copy of the YAML file presence and digest
+// observations captured by Load. Callers can compare them with current disk
+// state; file contents are never retained or returned.
+func (c *Config) ConfigInputSnapshots() []ConfigInputSnapshot {
+	if c == nil {
+		return nil
+	}
+	return append([]ConfigInputSnapshot(nil), c.configInputSnapshots...)
 }
 
 // LoadProblems returns the stack-entry shape errors a load made with
