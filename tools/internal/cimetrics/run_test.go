@@ -457,3 +457,13 @@ func TestAllowedTestsStatus(t *testing.T) {
 		t.Fatalf("got %s", status)
 	}
 }
+
+func TestObservedWriterKeepsCompletedFailure(t *testing.T) {
+	w := &observedWriter{out: failOutput{}}
+	if _, err := w.Write([]byte("x")); err == nil {
+		t.Fatal("missing write error")
+	}
+	if err := w.failure(); err == nil || !strings.Contains(err.Error(), "fixture output failure") {
+		t.Fatalf("failure = %v", err)
+	}
+}

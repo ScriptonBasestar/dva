@@ -12,8 +12,32 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+// observedWriter retains a completed write error without waiting for an in-flight writer.
+type observedWriter struct {
+	out io.Writer
+	mu  sync.Mutex
+	err error
+}
+
+func (w *observedWriter) Write(p []byte) (int, error) {
+	n, err := w.out.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		w.mu.Lock()
+		if w.err == nil {
+			w.err = err
+		}
+		w.mu.Unlock()
+	}
+	return n, err
+}
+func (w *observedWriter) failure() error { w.mu.Lock(); defer w.mu.Unlock(); return w.err }
 
 func validCheck(check string) bool {
 	switch check {
@@ -149,16 +173,21 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 		}
 		parser = NewParser(allowed, emit)
 	}
+	outcomeWriter := &observedWriter{out: stdout}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stderr = stdin, stderr
 	if checkID == "commit-test" {
 		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	}
 	if parser != nil {
-		renderer = newOutputRenderer(parser, stdout, explicitVerbose(argv))
+		renderer = newOutputRenderer(parser, outcomeWriter, explicitVerbose(argv))
 		cmd.Stdout = io.MultiWriter(parser, renderer)
 	} else {
-		cmd.Stdout = stdout
+		if _, ok := stdout.(*os.File); ok {
+			cmd.Stdout = stdout
+		} else {
+			cmd.Stdout = outcomeWriter
+		}
 	}
 	// Limit Go's pipe wait once the child exits; outer DVA cancellation remains
 	// authoritative and no collector goroutine is joined without a bound. The
@@ -209,6 +238,9 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 	}
 	runErr = preserveCancellation(runErr, cancellation)
 	exitedOK := processDone && cmd.ProcessState != nil && cmd.ProcessState.Success()
+	if outputErr := outcomeWriter.failure(); outputErr != nil && cancellation == nil && (runErr == nil || errors.Is(runErr, exec.ErrWaitDelay)) {
+		runErr = outputErr
+	}
 	pipeCut, runErr := completedPipeCut(runErr, cancellation, exitedOK)
 	if pipeCut {
 		_, _ = fmt.Fprintln(stderr, "ci-metrics: output pipes not drained after the check exited successfully; output may be truncated")
