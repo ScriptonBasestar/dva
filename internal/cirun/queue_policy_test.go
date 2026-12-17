@@ -36,11 +36,12 @@ func TestQueueConfiguredReplacement(t *testing.T) {
 				}
 				id := result.Record.ID
 				ids = append(ids, id)
-				if i == 0 {
+				switch i {
+				case 0:
 					if _, err := f.store.markRunning(id, "lease", drainNote{}, time.Now()); err != nil {
 						t.Fatal(err)
 					}
-				} else if i == 1 {
+				case 1:
 					oldest = result.Record.RequestedAt
 					if dupe := f.submit(t, in); dupe.Intake != IntakeLive || dupe.Record.ID != id {
 						t.Fatalf("duplicate: %+v", dupe)

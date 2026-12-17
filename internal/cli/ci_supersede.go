@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+
 	"github.com/spf13/cobra"
 )
 
@@ -10,6 +11,7 @@ func init() {
 	var running bool
 	c := &cobra.Command{
 		Use: "supersede --keep REQUEST_ID [--include-running]", Short: "Replace eligible older optional ancestors, optionally requesting cooperative interruption", Args: cobra.NoArgs,
+		Long: "Keep the named pending optional request. Replace only unshared older ancestors in the same verification scope. With --include-running, ask the owning drain to interrupt eligible runs and wait for their cleanup before recording cancellation. Protected checks remain intact.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if dryRun {
 				return fmt.Errorf("supersede does not support dry-run; inspect queue list --review first")

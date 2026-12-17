@@ -293,12 +293,12 @@ type GateDecision struct {
 func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host HostSample) GateDecision {
 	mode := s.ModeAt(now)
 	d := GateDecision{Mode: mode}
-	if heavy && mode == modeFocus && !(s.asyncDrain && s.FocusHeavyWorkers > 0) {
+	if heavy && mode == modeFocus && (!s.asyncDrain || s.FocusHeavyWorkers == 0) {
 		d.preclaimHold = holdFocus
 		d.Reason = focusHoldReason
 		return d
 	}
-	if heavy && !(s.asyncDrain && s.FocusHeavyWorkers > 0 && mode == modeFocus) {
+	if heavy && !s.focusAdmission(mode) {
 		next := s.NextFocusStart(now)
 		if now.Add(limit).After(next) {
 			d.preclaimHold = holdFocusBoundary
@@ -326,7 +326,7 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 			return d
 		}
 	}
-	if mode == modeLoad || (mode == modeFocus && heavy && s.asyncDrain && s.FocusHeavyWorkers > 0) {
+	if mode == modeLoad || (heavy && s.focusAdmission(mode)) {
 		if host.CPUs < 1 {
 			d.Reason = "CPU count unreadable"
 			return d
@@ -482,4 +482,8 @@ func (s *Schedule) ForAsyncDrain() *Schedule {
 	copy := *s
 	copy.asyncDrain = true
 	return &copy
+}
+
+func (s *Schedule) focusAdmission(mode string) bool {
+	return mode == modeFocus && s.asyncDrain && s.FocusHeavyWorkers > 0
 }

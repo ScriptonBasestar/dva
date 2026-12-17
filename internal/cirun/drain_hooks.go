@@ -86,7 +86,7 @@ func drainPick(s *Schedule, now time.Time, heavy bool, limits ProfileLimits, hos
 		return d, nil
 	}
 	d.Wait = drainWaitLimit(s, now, g.Mode, heavy, limits, r)
-	if heavy && !(s.asyncDrain && s.FocusHeavyWorkers > 0 && g.Mode == modeFocus) {
+	if heavy && !s.focusAdmission(g.Mode) {
 		b := s.NextFocusStart(now)
 		need, ok := addDurations(d.Wait, r)
 		if !ok || now.Add(need).After(b) {
