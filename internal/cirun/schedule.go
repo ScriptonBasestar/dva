@@ -120,6 +120,10 @@ func ReadSchedule(path string) (*Schedule, error) {
 	if err := d.Decode(&s); err != nil {
 		return nil, fmt.Errorf("invalid ci schedule: %w", err)
 	}
+	var extra any
+	if err := d.Decode(&extra); err != io.EOF {
+		return nil, errors.New("ci schedule must contain one JSON value")
+	}
 	var fields struct {
 		Load map[string]json.RawMessage `json:"load"`
 	}
@@ -128,10 +132,6 @@ func ReadSchedule(path string) (*Schedule, error) {
 	}
 	if value, ok := fields.Load["max_light_load5_per_cpu"]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 		return nil, errors.New("invalid ci schedule: load.max_light_load5_per_cpu must be a number")
-	}
-	var extra any
-	if err := d.Decode(&extra); err != io.EOF {
-		return nil, errors.New("ci schedule must contain one JSON value")
 	}
 	if err := s.validate(); err != nil {
 		return nil, fmt.Errorf("invalid ci schedule: %w", err)
