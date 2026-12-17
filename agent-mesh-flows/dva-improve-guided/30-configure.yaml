@@ -178,6 +178,11 @@ steps:
       - detect_track
     agent: claude
     instruction: |
+      CI input analysis covers direct and indirect imports, dynamic loaders, fixtures,
+      configuration, tools and runtime. Explain broad inputs and verify relevant and
+      unrelated changes. Preserve full scope and approval gates. Reuse requires
+      matching inputs, tools, environment and evidence.
+
       # Stage 30: Configure DVA
 
       승인된 선택 계획에 따라 dva.yml을 생성/개선하라.
@@ -2086,8 +2091,6 @@ steps:
       - [ ] `dva config validate` exits with ERROR 0
 
       ### CI Initial Setup
-      - [ ] For each check enumerate direct and indirect imports, dynamic loaders, configuration, fixtures, generated inputs, tool versions and runtime environment. Explain directory-wide inputs and use conservative scope when evidence is incomplete.
-      - [ ] Validate both directions: a relevant change selects or invalidates its check and an unrelated change does not. Preserve required full scope, operation approvals and deployment gates. Treat a reusable result as valid only when all declared inputs, tools, environment and evidence match.
       - [ ] Read the declared profiles and their callers. Map each check to its event and input scope before choosing a name. Preserve existing required checks and callers when splitting a profile.
       - [ ] Use the [CI naming and event contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-lifecycle.md#재사용할-검사-묶음) when proposing new profiles. Keep E2E outside `test`, include project-required E2E in `full`, and keep any `audit` scope identical to `full --fresh`.
       - [ ] Check the merged declarations and compare profile names, step scopes and budgets with the actual callers. Use the manifest, or `dva ci <profile> --plan --json` on versions that support it.

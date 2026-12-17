@@ -280,6 +280,10 @@ steps:
     depends_on: [detect_basics, dva_cli_data, scan_project]
     json_mode: true
     instruction: |
+      Discover CI checks' direct and indirect inputs, dynamic imports, fixtures, tools
+      and runtime environment. Flag broad inputs and uncertain dependencies. Describe
+      relevant and unrelated change scenarios while preserving approval boundaries.
+
       프로젝트를 분석하여 DVA 설정 계획과 선택 가능한 옵션을 JSON으로 생성하라.
 
       후보는 아래 라이브러리 규칙 안에서만 제안한다. 규칙과 충돌하는 후보는 리포트에
@@ -492,10 +496,6 @@ steps:
           or credentials. Lifecycle startup belongs to plans.
       37. **Interaction boundary** — Interactions are one-shot developer commands,
           not alternate lifecycle wrappers.
-          For CI discovery, identify each check's direct and indirect inputs, dynamic
-          imports, fixtures, tools and runtime environment. Flag broad inputs and
-          uncertain dependencies. Describe relevant and unrelated change scenarios
-          for later verification, preserving required checks and approval boundaries.
       38. **Compose command reuse** — Container exec interactions should use
           `service:` + `command:`. Avoid repeating declared Compose file/project flags.
       39. **Preserve migration** — In preserve mode, report legacy ownership overlap
