@@ -254,6 +254,11 @@ func TestDetectComposeFiles(t *testing.T) {
 }
 
 func TestInitCommandMentionsImproveFlow(t *testing.T) {
+	for _, guidance := range []string{"dva ci --list --json", "dva ci commit --plan --json", "inputs, tools and environment", "unrelated changes"} {
+		if !strings.Contains(initCmd.Long, guidance) {
+			t.Errorf("init help omits CI guidance %q", guidance)
+		}
+	}
 	if !strings.Contains(initCmd.Long, "am run dva-improve") {
 		t.Fatalf("init long help should mention am run dva-improve, got: %s", initCmd.Long)
 	}
