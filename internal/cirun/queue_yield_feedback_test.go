@@ -1,0 +1,40 @@
+package cirun
+
+import (
+	"testing"
+	"time"
+)
+
+func TestYieldBudgetReplacementRequiresUnclaimedOptionalLatest(t *testing.T) {
+	zero := uint64(0)
+	base := QueueRequestRecord{State: RequestPending, QueueIntent: QueueIntent{QueuePurpose: "optional"}, QueuePolicy: "latest-pending", LiveJoins: &zero, RequestedAt: time.Unix(1, 0), DrainAttempts: []DrainAttempt{{Reason: reasonYieldFit}}}
+	tests := []struct {
+		name   string
+		change func(*QueueRequestRecord)
+		want   bool
+	}{
+		{"latest pending", func(*QueueRequestRecord) {}, true},
+		{"latest only", func(r *QueueRequestRecord) { r.QueuePolicy = "latest-only" }, true},
+		{"all", func(r *QueueRequestRecord) { r.QueuePolicy = "all" }, false},
+		{"legacy", func(r *QueueRequestRecord) { r.QueuePolicy = "" }, false},
+		{"required", func(r *QueueRequestRecord) { r.QueuePurpose = "required" }, false},
+		{"claimed", func(r *QueueRequestRecord) { r.FirstClaimedAt = time.Unix(2, 0) }, false},
+		{"attempted", func(r *QueueRequestRecord) { r.Attempts = 1 }, false},
+		{"joined", func(r *QueueRequestRecord) { n := uint64(1); r.LiveJoins = &n }, false},
+		{"worker", func(r *QueueRequestRecord) { r.DrainAttempts[0].Worker = &QueueWorker{} }, false},
+		{"other hold", func(r *QueueRequestRecord) { r.DrainAttempts = append(r.DrainAttempts, DrainAttempt{Reason: "other"}) }, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := base
+			r.DrainAttempts = append([]DrainAttempt(nil), base.DrainAttempts...)
+			tc.change(&r)
+			if got := r.replaceableHistory(); got != tc.want {
+				t.Fatalf("got %v want %v", got, tc.want)
+			}
+			if r.unjoinedBeforeClaim() {
+				t.Fatal("must not expand prune or expiration eligibility")
+			}
+		})
+	}
+}
