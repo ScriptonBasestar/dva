@@ -374,13 +374,6 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		return stopWith(DrainDeferred, errDrainYield)
 	}
-	if note.inputs != nil {
-		if err := note.inputs.materialize(ctx, rec.CommonDir, d.dirs.treePath(h)); err != nil {
-			d.completeLease(ctx, lease)
-			note.Detail = err.Error()
-			return d.skipTree(ctx, h, rec, ReasonConfigError, note, err)
-		}
-	}
 	// The claim: the pair file first (it guards the tree), then the record.
 	running, err := d.claim(h, rec, lease, note)
 	if err != nil {
@@ -470,6 +463,11 @@ func resultState(status string) string {
 func (d *drainer) execute(ctx context.Context, h string, rec, running QueueRequestRecord, dc drainConfig, lease *resourceadmission.Lease, flight *os.File, profileDigest string, note drainNote) candidateOutcome {
 	heavy := dc.class == "heavy"
 	opts := dc.opts
+	if note.inputs != nil {
+		opts.prepareSiblings = func(ctx context.Context) error {
+			return note.inputs.materialize(ctx, rec.CommonDir, d.dirs.treePath(h))
+		}
+	}
 	opts.HeldLease = &HeldLease{Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
 	if heavy && d.sched.ModeAt(queueNow()) == modeFocus {
 		opts.HeldLease.WorkerCap = d.sched.FocusHeavyWorkers
@@ -553,7 +551,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		}
 	}
 	// Only a finished verdict on the keyed commit is offered to waiters.
-	if report.ID != "" && joinableStatus(report.Status) && strings.EqualFold(report.Attestation.Commit, rec.Head) {
+	if note.inputs == nil && report.ID != "" && joinableStatus(report.Status) && strings.EqualFold(report.Attestation.Commit, rec.Head) {
 		record := flightRecord{State: "done", Receipt: filepath.Join(d.receipts, report.ID+".json"), Profile: profileDigest}
 		if err := drainWriteFlight(flight, record); err != nil {
 			d.warnf("%v; waiting requests will run the profile themselves", err)

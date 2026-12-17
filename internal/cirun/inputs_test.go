@@ -3,12 +3,40 @@
 package cirun
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestQueueInputPreparationUnderLease(t *testing.T) {
+	for _, uncertain := range []bool{false, true} {
+		t.Run(fmt.Sprintf("uncertain=%t", uncertain), func(t *testing.T) {
+			f := newHeldFixture(t)
+			opts := f.options(f.lease(t))
+			opts.Profile.Steps[0].Run = `test "$DVA_CI_FRESH" = 1`
+			called := false
+			opts.prepareSiblings = func(ctx context.Context) error {
+				called = true
+				if _, ok := ctx.Deadline(); !ok {
+					t.Fatal("missing profile deadline")
+				}
+				tracker, ok := ctx.Value(resourceCleanupKey{}).(*resourceCleanupTracker)
+				if !ok || tracker.lease != opts.HeldLease.Lease {
+					t.Fatal("missing lease tracker")
+				}
+				return runInputCheckout(ctx, requestGit(context.WithoutCancel(ctx), "", "--version"))
+			}
+			ctx := context.WithValue(t.Context(), resourceCleanupProbeKey{}, func(int) bool { return !uncertain })
+			r, err := Run(ctx, opts)
+			if !called || !r.Fresh || r.CleanupUncertain != uncertain || (err != nil) != uncertain || stepStarted(r) == uncertain {
+				t.Fatalf("called=%t fresh=%t cleanup=%t steps=%v err=%v", called, r.Fresh, r.CleanupUncertain, r.Steps, err)
+			}
+		})
+	}
+}
 
 func TestQueueInputContract(t *testing.T) {
 	oid := strings.Repeat("a", 40)

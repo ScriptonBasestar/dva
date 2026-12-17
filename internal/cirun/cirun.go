@@ -345,7 +345,8 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			return report, err
 		}
 	}
-	fresh := opts.Fresh || opts.Profile.Fresh
+	// A step's declared reuse inputs need not include the sibling lock.
+	fresh := opts.Fresh || opts.Profile.Fresh || opts.prepareSiblings != nil
 	startedAt := time.Now()
 	observation := unconfiguredAdmission
 	if heldObservation != nil {
@@ -552,6 +553,16 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		close(warnDone)
 	}
 	report.Attestation, retErr = fingerprint(ctx, root)
+	if retErr == nil && opts.prepareSiblings != nil {
+		if cleanupTracker == nil || opts.HeldLease == nil {
+			retErr = errors.New("sibling preparation requires a held queue lease")
+		} else {
+			retErr = opts.prepareSiblings(ctx)
+			if cleanupTracker.isUncertain() {
+				retErr = errors.Join(retErr, errors.New("sibling preparation cleanup unconfirmed"))
+			}
+		}
+	}
 	if retErr == nil && opts.deviceCheck != nil {
 		retErr = opts.deviceCheck(ctx, report.Attestation)
 	}

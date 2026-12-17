@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -137,10 +138,11 @@ func (q *QueueInputs) materialize(ctx context.Context, common, workspace string)
 		}
 		index := filepath.Join(workspace, ".index-"+name)
 		dir := siblingDir(common, name)
-		cmd := requestGit(ctx, "", "--no-lazy-fetch", "--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=false", "--git-dir="+dir, "--work-tree="+dest, "read-tree", "--reset", "-u", q.Siblings[name])
+		// Group supervision below owns cancellation, including filter children.
+		cmd := requestGit(context.WithoutCancel(ctx), "", "--no-lazy-fetch", "--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=false", "--git-dir="+dir, "--work-tree="+dest, "read-tree", "--reset", "-u", q.Siblings[name])
 		cmd.Dir = dest
 		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
-		if err := cmd.Run(); err != nil {
+		if err := runInputCheckout(ctx, cmd); err != nil {
 			return fmt.Errorf("prepare sibling %s: %w", name, err)
 		}
 		if err := os.Remove(index); err != nil {
@@ -148,4 +150,25 @@ func (q *QueueInputs) materialize(ctx context.Context, common, workspace string)
 		}
 	}
 	return nil
+}
+
+func runInputCheckout(ctx context.Context, cmd *exec.Cmd) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := startResourceProcess(ctx, cmd); err != nil {
+		return err
+	}
+	pid := cmd.Process.Pid
+	defer observeResourceCleanup(ctx, pid)
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	select {
+	case err := <-waited:
+		cleanupGroup(pid)
+		return errors.Join(err, ctx.Err())
+	case <-ctx.Done():
+		terminateProcessGroup(pid, waited)
+		return ctx.Err()
+	}
 }

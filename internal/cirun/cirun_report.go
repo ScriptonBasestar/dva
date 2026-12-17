@@ -39,6 +39,8 @@ func (e *BusyError) Error() string {
 func (e *BusyError) Unwrap() error { return ErrBusy }
 
 type Options struct {
+	// Only the drain supplies this after recording the lease and workspace.
+	prepareSiblings             func(context.Context) error
 	deviceManaged               bool
 	WaitReporter                *WaitReporter
 	directWait                  *directWait
