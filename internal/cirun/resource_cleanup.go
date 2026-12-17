@@ -70,11 +70,28 @@ func observeResourceCleanup(ctx context.Context, pid int) {
 	if testProbe, ok := ctx.Value(resourceCleanupProbeKey{}).(func(int) bool); ok {
 		probe = testProbe
 	}
-	if !probe(pid) {
+	if !confirmResourceGroupExit(pid, probe) {
 		tracker.mu.Lock()
 		tracker.uncertain = true
 		tracker.mu.Unlock()
 	}
+}
+
+// The final group sweep can return before the kernel has reaped every
+// descendant. Only observe the original group here, never signal it again.
+// The step context may already have expired. Bound this cleanup independently
+// and require positive evidence of disappearance even at the deadline.
+func confirmResourceGroupExit(pid int, gone func(int) bool) bool {
+	const grace = 250 * time.Millisecond
+	deadline := time.Now().Add(grace)
+	for !gone(pid) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false
+		}
+		time.Sleep(min(10*time.Millisecond, remaining))
+	}
+	return true
 }
 
 func (t *resourceCleanupTracker) isUncertain() bool {
