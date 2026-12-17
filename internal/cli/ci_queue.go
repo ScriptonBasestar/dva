@@ -23,13 +23,15 @@ import (
 // `--queue --wait` that runs out of waiting hands its request to the queue.
 
 var (
-	ciQueuePurpose, ciQueueSeries string
-	ciHead                        string
-	ciBase                        string
-	ciRerun                       bool
-	ciQueueAll                    bool
-	ciQueueReview                 bool
-	ciQueueCancelReason           string
+	ciQueuePurpose, ciQueueSeries  string
+	ciQueuePolicy, ciQueuePriority string
+	ciNoDebounce                   bool
+	ciHead                         string
+	ciBase                         string
+	ciRerun                        bool
+	ciQueueAll                     bool
+	ciQueueReview                  bool
+	ciQueueCancelReason            string
 )
 
 // Test seams: the store directory and the intake itself.
@@ -176,7 +178,7 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
 		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
-		IntakePath:  path,
+		IntakePath: path, Policy: ciQueuePolicy, Priority: ciQueuePriority, NoDebounce: ciNoDebounce,
 		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
 		Head:        ciHead, Base: ciBase, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})

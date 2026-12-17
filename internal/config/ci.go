@@ -65,6 +65,11 @@ func StandardCIEntrypointNames() []string {
 
 // CIProfile declares the ordered gates and shared budget for a CI invocation.
 type CIProfile struct {
+	QueuePolicy   string `yaml:"queue_policy,omitempty" json:"queue_policy,omitempty"`
+	QueuePriority string `yaml:"queue_priority,omitempty" json:"queue_priority,omitempty"`
+	QueueDebounce string `yaml:"queue_debounce,omitempty" json:"queue_debounce,omitempty"`
+	QueueMaxWait  string `yaml:"queue_max_wait,omitempty" json:"queue_max_wait,omitempty"`
+
 	QueueJUnit            []string             `yaml:"queue_junit,omitempty" json:"queue_junit,omitempty"`
 	ExternalGitInputs     []CIExternalGitInput `yaml:"external_git_inputs,omitempty" json:"external_git_inputs,omitempty"`
 	Purpose               string               `yaml:"purpose,omitempty" json:"purpose,omitempty"`
@@ -440,6 +445,9 @@ func validateCIProfile(name string, profile CIProfile) error {
 	if profile.ToolJobs != nil && *profile.ToolJobs < 1 {
 		return fmt.Errorf("ci profile %q: tool_jobs must be a positive integer", name)
 	}
+	if err := validateQueuePolicy(name, profile); err != nil {
+		return err
+	}
 	if profile.QueueAllowSeries != nil && *profile.QueueAllowSeries &&
 		(profile.Fresh || (profile.Purpose != "" && profile.Purpose != "feedback")) {
 		return fmt.Errorf("ci profile %q: queue_allow_series requires an unset or feedback purpose and fresh false", name)
@@ -691,6 +699,18 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	if other.QueueSupersedePending != nil {
 		base.QueueSupersedePending = other.QueueSupersedePending
 	}
+	if other.QueuePolicy != "" {
+		base.QueuePolicy = other.QueuePolicy
+	}
+	if other.QueuePriority != "" {
+		base.QueuePriority = other.QueuePriority
+	}
+	if other.QueueDebounce != "" {
+		base.QueueDebounce = other.QueueDebounce
+	}
+	if other.QueueMaxWait != "" {
+		base.QueueMaxWait = other.QueueMaxWait
+	}
 	if other.QueueAllowSeries != nil {
 		base.QueueAllowSeries = other.QueueAllowSeries
 	}
@@ -725,4 +745,39 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 		base.SelectionSteps = other.SelectionSteps
 	}
 	return base
+}
+
+func validateQueuePolicy(name string, p CIProfile) error {
+	switch p.QueuePolicy {
+	case "", "all":
+	case "latest-pending", "latest-only":
+		if p.Fresh || (p.Purpose != "" && p.Purpose != "feedback") {
+			return fmt.Errorf("ci profile %q: replaceable queue_policy requires non-fresh feedback", name)
+		}
+	default:
+		return fmt.Errorf("ci profile %q: invalid queue_policy %q", name, p.QueuePolicy)
+	}
+	if p.QueuePolicy != "" && (p.QueueSupersedePending != nil || p.QueuePolicy == "all" && p.QueueAllowSeries != nil && *p.QueueAllowSeries) {
+		return fmt.Errorf("ci profile %q: conflicting queue replacement settings", name)
+	}
+	switch p.QueuePriority {
+	case "", "urgent", "high", "normal", "low":
+	default:
+		return fmt.Errorf("ci profile %q: invalid queue_priority", name)
+	}
+	if p.QueueDebounce == "" && p.QueueMaxWait == "" {
+		return nil
+	}
+	d, err := parsePositiveCIDuration(name, "queue_debounce", p.QueueDebounce)
+	if err != nil {
+		return err
+	}
+	m, err := parsePositiveCIDuration(name, "queue_max_wait", p.QueueMaxWait)
+	if err != nil {
+		return err
+	}
+	if m < d || m > 24*time.Hour || p.QueuePolicy == "" || p.QueuePolicy == "all" {
+		return fmt.Errorf("ci profile %q: debounce requires latest-pending or latest-only and queue_debounce <= queue_max_wait <= 24h", name)
+	}
+	return nil
 }

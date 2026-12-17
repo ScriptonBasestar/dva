@@ -68,6 +68,7 @@ func queueWindowRejected(reason string, err error) queueWindowDocument {
 
 // queueWindowRequest is the query's input after flag parsing.
 type queueWindowRequest struct {
+	async                                    bool
 	class, wait, execution, schedule, policy string
 }
 
@@ -92,6 +93,9 @@ func decideQueueWindow(req queueWindowRequest) queueWindowDocument {
 	schedule, err := readQueueWindowSchedule(req)
 	if err != nil {
 		return queueWindowRejected(cirun.ReasonConfigError, err)
+	}
+	if req.async {
+		schedule = schedule.ForAsyncDrain()
 	}
 	limit, err := schedule.EffectiveLimit(cirun.ProfileLimits{Timeout: execution, WaitTimeout: wait})
 	if err != nil {

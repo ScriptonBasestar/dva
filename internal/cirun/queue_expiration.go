@@ -38,7 +38,7 @@ func (a DrainAttempt) beforeFocusClaim() bool {
 		return false
 	}
 	switch a.PreclaimHold {
-	case holdFocus, holdFocusBoundary:
+	case holdFocus, holdFocusBoundary, "debounce":
 		return true
 	case "":
 		return a.Reason == focusHoldReason || legacyFocusBoundary(a.Reason)

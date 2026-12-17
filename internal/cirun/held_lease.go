@@ -19,7 +19,11 @@ func applyHeldLease(opts *Options, held *HeldLease) (*AdmissionObservation, erro
 		return nil, errors.New("held resource lease cores must be a positive integer")
 	}
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_SUPERVISED", "1")
-	applyWorkerTotal(opts, resourceadmission.QueueWorkerLimit(held.Policy, held.Class, held.Cores))
+	total := resourceadmission.QueueWorkerLimit(held.Policy, held.Class, held.Cores)
+	if held.WorkerCap > 0 && (total < 1 || held.WorkerCap < total) {
+		total = held.WorkerCap
+	}
+	applyWorkerTotal(opts, total)
 	return &AdmissionObservation{Class: held.Class, Priority: "background", Outcome: "held", ClaimID: held.Lease.ID()}, nil
 }
 

@@ -16,7 +16,7 @@ type backfillTurn struct {
 }
 
 func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord, cutoff, now time.Time, host HostSample) []QueueRequestRecord {
-	pending := orderPending(records, cutoff)
+	pending := orderPendingAt(records, cutoff, now)
 	if !d.backfill.until.IsZero() || len(pending) < 2 || pending[0].EffectiveEstimate().Class != "heavy" || d.excluded[pending[0].ID] || !HostGate(d.sched, now, host).Start || d.sched.ModeAt(now) == modeFocus {
 		return pending
 	}
@@ -79,6 +79,9 @@ func (d *drainer) shortTurn(pending []QueueRequestRecord, now time.Time, host Ho
 	}
 	for i := 1; i < len(pending); i++ {
 		r := pending[i]
+		if queuePriorityAt(r, now) < queuePriorityAt(head, now) || queueDebounceUntil(r).After(now) {
+			continue
+		}
 		e := r.EffectiveEstimate()
 		if d.excluded[r.ID] || e.Class != "light" || e.Cores < 0 || r.timeoutRetryAt(now).After(now) {
 			continue

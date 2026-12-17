@@ -198,6 +198,7 @@ func readDrainSetup(opts DrainOptions) (drainSetup, error) {
 	if s.sched, err = ReadSchedule(schedulePath); err != nil {
 		return s, err
 	}
+	s.sched.asyncDrain = true
 	if s.policy.MaxHeavy < 1 {
 		return s, fmt.Errorf("resource policy max_heavy %d is below 1; the drain needs a heavy slot", s.policy.MaxHeavy)
 	}
@@ -455,6 +456,14 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			if d.yieldDue() {
 				return d.stop(DrainDeferred, errDrainYield)
 			}
+			if queueDebounceUntil(rec).After(sampledAt) {
+				out := d.hold(rec, "debounce", drainNote{preclaimHold: "debounce"})
+				if out.kind == outcomeStop {
+					return d.stop(out.state, out.err)
+				}
+				waiting++
+				continue
+			}
 			out := d.candidate(ctx, rec)
 			d.backfill.id = ""
 			switch out.kind {
@@ -541,6 +550,9 @@ func (d *drainer) dryRun(ctx context.Context, lost []QueueRequestRecord, started
 func (d *drainer) recordDecision(rec QueueRequestRecord, est RequestEstimate, now time.Time, host HostSample) string {
 	if _, ok := d.retainedAt[d.dirs.treePath(drainTreeHash(rec.CommonDir))]; ok {
 		return ReasonWorktreeRetained
+	}
+	if queueDebounceUntil(rec).After(now) {
+		return "debounce"
 	}
 	if rec.timeoutRetryAt(now).After(now) {
 		return reasonTimeoutBackoff

@@ -9,6 +9,10 @@ import (
 // waiting at completion. Rebuild from the same locked snapshot as the queue
 // so the turn survives scheduler restarts without another state file.
 func orderPending(records []QueueRequestRecord, cutoff time.Time) []QueueRequestRecord {
+	return orderPendingAt(records, cutoff, time.Now())
+}
+
+func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []QueueRequestRecord {
 	served := make(map[string]time.Time)
 	pending := records[:0]
 	for _, r := range records {
@@ -34,12 +38,22 @@ func orderPending(records []QueueRequestRecord, cutoff time.Time) []QueueRequest
 	records = pending
 	sort.SliceStable(records, func(i, j int) bool {
 		a, b := records[i], records[j]
+		ap, bp := queuePriorityAt(a, now), queuePriorityAt(b, now)
+		if ap != bp {
+			return ap > bp
+		}
 		at, bt := a.RetryQueuedAt, b.RetryQueuedAt
 		if at.IsZero() {
 			at = a.RequestedAt
+			if !a.FirstQueuedAt.IsZero() {
+				at = a.FirstQueuedAt
+			}
 		}
 		if bt.IsZero() {
 			bt = b.RequestedAt
+			if !b.FirstQueuedAt.IsZero() {
+				bt = b.FirstQueuedAt
+			}
 		}
 		aTurn, bTurn := at, bt
 		if last := served[a.CommonDir]; last.After(at) {
@@ -60,4 +74,42 @@ func orderPending(records []QueueRequestRecord, cutoff time.Time) []QueueRequest
 		return a.ID < b.ID
 	})
 	return records
+}
+
+// queuePriorityAt ages waiting requests while retaining repository fairness within a rank.
+func queuePriorityAt(r QueueRequestRecord, now time.Time) int {
+	rank := 1
+	switch r.QueuePriority {
+	case "low":
+		rank = 0
+	case "high":
+		rank = 2
+	case "urgent":
+		rank = 3
+	}
+	since := r.FirstQueuedAt
+	if since.IsZero() {
+		since = r.RequestedAt
+	}
+	if !since.IsZero() && now.After(since) {
+		rank += int(now.Sub(since) / (15 * time.Minute))
+	}
+	return min(rank, 3)
+}
+
+func queueDebounceUntil(r QueueRequestRecord) time.Time {
+	if r.QueuePriority == "urgent" || r.Attempts > 0 || !r.RetryQueuedAt.IsZero() || r.QueueDebounce <= 0 || r.RequestedAt.IsZero() {
+		return time.Time{}
+	}
+	until := r.RequestedAt.Add(r.QueueDebounce)
+	first := r.FirstQueuedAt
+	if first.IsZero() {
+		first = r.RequestedAt
+	}
+	if r.QueueMaxWait > 0 {
+		if limit := first.Add(r.QueueMaxWait); limit.Before(until) {
+			until = limit
+		}
+	}
+	return until
 }

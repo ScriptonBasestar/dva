@@ -215,13 +215,16 @@ func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at tim
 		}
 		r.Attempts++
 	}
+	if res.State == RequestCancelled && res.Reason == "superseded" {
+		r.SupersededBy = r.InterruptBy
+	}
 	r.LeaseClaim, r.Reason, r.Receipt = "", res.Reason, res.Receipt
 	r.JUnit = res.JUnit
 	r.State = res.State
 	if repeated {
 		res.Note.Detail = "retry stopped: repeated optional timeout; " + res.Note.Detail
 	}
-	if r.State == RequestUnknown && r.Attempts < maxAttempts && !repeated {
+	if r.State == RequestUnknown && r.Attempts < maxAttempts && !repeated && r.InterruptBy == "" {
 		r.State = RequestPending
 		if res.Counted {
 			r.RetryQueuedAt = at
@@ -252,7 +255,11 @@ func (s RequestStore) recoverLost(maxAttempts int, at time.Time, apply bool) ([]
 		if r.State != RequestRunning {
 			continue
 		}
-		applyResult(&r, drainResult{State: RequestUnknown, Reason: ReasonDrainLost, Counted: true}, maxAttempts, at)
+		limit := maxAttempts
+		if r.InterruptBy != "" {
+			limit = 0
+		}
+		applyResult(&r, drainResult{State: RequestUnknown, Reason: ReasonDrainLost, Counted: true}, limit, at)
 		if apply {
 			if err := s.writeRecord(r); err != nil {
 				return lost, err

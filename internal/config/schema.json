@@ -111,6 +111,10 @@
           "type": "boolean",
           "description": "Hold asynchronous execution until docker info succeeds in the drain host environment"
         },
+        "queue_policy": {"type": "string", "enum": ["latest-pending", "latest-only", "all"]},
+        "queue_priority": {"type": "string", "enum": ["urgent", "high", "normal", "low"]},
+        "queue_debounce": {"type": "string"},
+        "queue_max_wait": {"type": "string"},
         "queue_supersede_pending": {
           "type": "boolean",
           "description": "Allow a newer implicit branch head to cancel unclaimed, unshared pending ancestors of this profile (default false)"

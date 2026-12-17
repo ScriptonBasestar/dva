@@ -61,6 +61,12 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
+	QueuePolicy        string              `json:"queue_policy,omitempty"`
+	QueuePriority      string              `json:"queue_priority,omitempty"`
+	QueueDebounce      time.Duration       `json:"queue_debounce_ns,omitempty"`
+	QueueMaxWait       time.Duration       `json:"queue_max_wait_ns,omitempty"`
+	FirstQueuedAt      time.Time           `json:"first_queued_at,omitzero"`
+	InterruptBy        string              `json:"interrupt_by,omitempty"`
 	Submissions        []QueueSubmission   `json:"submissions,omitempty"`
 	SubmissionsDropped uint64              `json:"submissions_dropped,omitempty"`
 	JUnit              *QueueJUnitEvidence `json:"junit,omitempty"`
@@ -408,10 +414,13 @@ func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source 
 	}
 	for _, r := range same {
 		if r.Live() {
+			if r.InterruptBy != "" {
+				return submitResult{}, fmt.Errorf("request %s is interrupting for %s; cannot join", r.ID, r.InterruptBy)
+			}
 			// Repeating the same optional series is one obligation. A different
 			// intent sharing this execution must still pin it against replacement.
 			source.Outcome = "joined"
-			if rec.QueueSeries != "" && r.sameReplacementScope(rec) {
+			if rec.QueuePurpose == "optional" && r.QueuePurpose == "optional" && r.sameReplacementScope(rec) {
 				source.Outcome = "repeated"
 			} else if r.LiveJoins != nil {
 				*r.LiveJoins++

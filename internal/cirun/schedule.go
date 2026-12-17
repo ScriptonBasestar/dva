@@ -31,17 +31,19 @@ const minScheduleGrace = procgroup.TerminateGrace + 2*time.Second
 // synchronous `dva ci --queue --wait` and the asynchronous drain read the same
 // file through ReadSchedule and decide through the same Gate.
 type Schedule struct {
-	Version          int              `json:"version"`
-	Timezone         string           `json:"timezone"`
-	Windows          []ScheduleWindow `json:"windows"`
-	Load             ScheduleLoad     `json:"load"`
-	Grace            string           `json:"grace"`
-	MinWait          string           `json:"min_wait"`
-	TryWait          string           `json:"try_wait"`
-	RetryInterval    string           `json:"retry_interval"`
-	WatchdogInterval string           `json:"watchdog_interval"`
-	Retention        string           `json:"retention"`
-	MaxAttempts      int              `json:"max_attempts"`
+	Version           int              `json:"version"`
+	Timezone          string           `json:"timezone"`
+	Windows           []ScheduleWindow `json:"windows"`
+	Load              ScheduleLoad     `json:"load"`
+	Grace             string           `json:"grace"`
+	MinWait           string           `json:"min_wait"`
+	TryWait           string           `json:"try_wait"`
+	RetryInterval     string           `json:"retry_interval"`
+	WatchdogInterval  string           `json:"watchdog_interval"`
+	Retention         string           `json:"retention"`
+	MaxAttempts       int              `json:"max_attempts"`
+	FocusHeavyWorkers int              `json:"focus_heavy_workers,omitempty"`
+	asyncDrain        bool
 
 	location  *time.Location
 	grace     time.Duration
@@ -128,6 +130,9 @@ func ReadSchedule(path string) (*Schedule, error) {
 }
 
 func (s *Schedule) validate() error {
+	if s.FocusHeavyWorkers < 0 || s.FocusHeavyWorkers > 64 {
+		return errors.New("focus_heavy_workers must be between 0 and 64")
+	}
 	if s.Version != 1 {
 		return fmt.Errorf("version must be 1, not %d", s.Version)
 	}
@@ -288,12 +293,12 @@ type GateDecision struct {
 func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host HostSample) GateDecision {
 	mode := s.ModeAt(now)
 	d := GateDecision{Mode: mode}
-	if heavy && mode == modeFocus {
+	if heavy && mode == modeFocus && !(s.asyncDrain && s.FocusHeavyWorkers > 0) {
 		d.preclaimHold = holdFocus
 		d.Reason = focusHoldReason
 		return d
 	}
-	if heavy {
+	if heavy && !(s.asyncDrain && s.FocusHeavyWorkers > 0 && mode == modeFocus) {
 		next := s.NextFocusStart(now)
 		if now.Add(limit).After(next) {
 			d.preclaimHold = holdFocusBoundary
@@ -321,7 +326,7 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 			return d
 		}
 	}
-	if mode == modeLoad {
+	if mode == modeLoad || (mode == modeFocus && heavy && s.asyncDrain && s.FocusHeavyWorkers > 0) {
 		if host.CPUs < 1 {
 			d.Reason = "CPU count unreadable"
 			return d
@@ -470,4 +475,11 @@ func addDurations(terms ...time.Duration) (time.Duration, bool) {
 // ProfileLimits are the declared durations of a queued profile.
 type ProfileLimits struct {
 	Timeout, WaitTimeout time.Duration
+}
+
+// ForAsyncDrain returns a copy configured for the asynchronous queue's focus policy.
+func (s *Schedule) ForAsyncDrain() *Schedule {
+	copy := *s
+	copy.asyncDrain = true
+	return &copy
 }

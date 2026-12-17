@@ -84,7 +84,7 @@ var ciCmd = &cobra.Command{
 			if len(args) != 0 {
 				return errors.New("--list cannot be combined with a profile name")
 			}
-			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "llm", "limit"} {
+			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "llm", "limit"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--list cannot be combined with --%s", name)
 				}
@@ -418,6 +418,9 @@ func init() {
 	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m; when it ends first the request is queued asynchronously")
 	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue --wait, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
 	ciCmd.Flags().StringVar(&ciQueuePurpose, "queue-purpose", "", "Asynchronous queue intent: required, user, or optional. Required and user disable automatic expiry and replacement")
+	ciCmd.Flags().StringVar(&ciQueuePolicy, "policy", "", "Asynchronous queue policy: latest-pending, latest-only, all")
+	ciCmd.Flags().StringVar(&ciQueuePriority, "priority", "", "Asynchronous queue priority: urgent, high, normal, low")
+	ciCmd.Flags().BoolVar(&ciNoDebounce, "no-debounce", false, "Skip the configured quiet period for a new asynchronous request")
 	ciCmd.Flags().StringVar(&ciQueueSeries, "queue-series", "", "Explicit optional feedback series across worktrees; requires --head and profile opt-in")
 	ciCmd.Flags().StringVar(&ciHead, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")
 	ciCmd.Flags().StringVar(&ciBase, "base", "", "With --queue (no --wait), the full object name of the comparison commit")
@@ -488,7 +491,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		return errors.New("--queue=false is not supported")
 	}
 	if !ciQueue {
-		for _, name := range []string{"wait", "schedule", "head", "base", "rerun", "queue-purpose", "queue-series"} {
+		for _, name := range []string{"wait", "schedule", "head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce"} {
 			if changed(name) {
 				return fmt.Errorf("--%s applies only with --queue", name)
 			}
@@ -518,7 +521,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		}
 		return nil
 	}
-	for _, name := range []string{"head", "base", "rerun", "queue-purpose", "queue-series"} {
+	for _, name := range []string{"head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce"} {
 		if changed(name) {
 			return fmt.Errorf("--wait cannot be combined with --%s: --queue --wait runs the working copy", name)
 		}

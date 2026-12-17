@@ -39,7 +39,7 @@ func drainBounds(s *Schedule, limits ProfileLimits) (l, r time.Duration, err err
 // heavy, or whose resolved execution limit is 0, never exceeds the window;
 // limits EffectiveLimit refuses are left to the pick, which reports them.
 func drainExceedsWindow(s *Schedule, now time.Time, heavy bool, limits ProfileLimits) bool {
-	if !heavy || limits.Timeout <= 0 {
+	if !heavy || limits.Timeout <= 0 || (s.asyncDrain && s.FocusHeavyWorkers > 0) {
 		return false
 	}
 	l, r, err := drainBounds(s, limits)
@@ -86,7 +86,7 @@ func drainPick(s *Schedule, now time.Time, heavy bool, limits ProfileLimits, hos
 		return d, nil
 	}
 	d.Wait = drainWaitLimit(s, now, g.Mode, heavy, limits, r)
-	if heavy {
+	if heavy && !(s.asyncDrain && s.FocusHeavyWorkers > 0 && g.Mode == modeFocus) {
 		b := s.NextFocusStart(now)
 		need, ok := addDurations(d.Wait, r)
 		if !ok || now.Add(need).After(b) {

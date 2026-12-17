@@ -79,10 +79,11 @@ type Options struct {
 // HeldLease is a queue lease taken outside Run, with the class, core count
 // and policy it was admitted under (the policy holds worker_limits).
 type HeldLease struct {
-	Lease  *resourceadmission.Lease
-	Class  string
-	Cores  int
-	Policy resourceadmission.Policy
+	WorkerCap int
+	Lease     *resourceadmission.Lease
+	Class     string
+	Cores     int
+	Policy    resourceadmission.Policy
 }
 
 // RequestObservation ties a drain receipt to its queued request record.

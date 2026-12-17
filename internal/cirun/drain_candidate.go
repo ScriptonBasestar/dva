@@ -444,6 +444,9 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	heavy := dc.class == "heavy"
 	opts := dc.opts
 	opts.HeldLease = &HeldLease{Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
+	if heavy && d.sched.ModeAt(queueNow()) == modeFocus {
+		opts.HeldLease.WorkerCap = d.sched.FocusHeavyWorkers
+	}
 	opts.Request = &RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: running.Attempts + 1}
 	opts.Output = d.opts.Output
 	if d.paths.State != "" {
@@ -454,7 +457,13 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY", d.opts.PolicyPath)
 	capture := prepareJUnit(opts.Root, opts.Profile.QueueJUnit)
 	runCtx, watch := drainWatchdog(ctx, d.sched, heavy)
+	stopInterrupt := func() {}
+	if running.QueuePurpose == "optional" && running.replacementEnabled() && running.LiveJoins != nil && *running.LiveJoins == 0 {
+		runCtx, stopInterrupt = watchQueueInterrupt(runCtx, d.paths.Store, rec.ID, running.LeaseClaim)
+	}
 	report, runErr := drainRun(runCtx, opts)
+	interruptCause := context.Cause(runCtx)
+	stopInterrupt()
 	watch.stop()
 	// The watchdog can fire after the run returned and before stop: a cut
 	// counts only when the run did not settle on its own result.
@@ -482,6 +491,14 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	beforeSteps := !stepStarted(report)
 	var out candidateOutcome
 	switch {
+	case errors.Is(interruptCause, errSupersededRunning) && !quarantined && !drainRunSettled(report):
+		res := d.runResult(report, runErr, note)
+		res.State, res.Reason, res.Counted = RequestCancelled, "superseded", true
+		out = d.finish(rec, res, outcomeRan)
+	case errors.Is(interruptCause, errInterruptCheck):
+		res := d.runResult(report, runErr, note)
+		res.State, res.Reason, res.Counted = RequestUnknown, "interrupt_check_failed", true
+		out = d.finish(rec, res, outcomeRan)
 	case busy:
 		out = d.revert(rec, ReasonContended, note, DrainContended, runErr)
 	case beforeSteps && signaled:

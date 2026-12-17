@@ -55,6 +55,8 @@ var requestDisqualifyingEnv = []string{config.EnvFileKey, "DVA_CI_PARENT_RUN", "
 // IntakeRequest is one `dva ci [profile] --queue` submission, or the handoff
 // of a `--queue --wait` that ran out of waiting.
 type IntakeRequest struct {
+	Policy, Priority string
+	NoDebounce       bool
 	QueueIntent
 	// IntakePath is advisory provenance, never part of the request key.
 	IntakePath string
@@ -168,6 +170,10 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		// The new request is durable. Never report it as rejected on cleanup failure.
 		if err := store.supersedePending(ctx, submitted.Record); err != nil {
 			out.Detail = "request recorded; pending review incomplete: " + err.Error()
+		} else if submitted.Record.QueuePolicy == "latest-only" {
+			if _, err := store.SupersedeRunning(ctx, submitted.Record.ID); err != nil {
+				out.Detail = "request recorded; interruption incomplete: " + err.Error()
+			}
 		}
 	}
 	return out, nil
@@ -463,14 +469,49 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	}
 	wantsExpiry := profile.QueueExpireAfter != nil && profile.Purpose == "feedback"
 	wantsSupersede := profile.QueueSupersedePending != nil && *profile.QueueSupersedePending
-	allowSeries := (profile.QueueAllowSeries != nil && *profile.QueueAllowSeries) ||
-		(wantsSupersede && profile.Purpose == "feedback")
+	policy := profile.QueuePolicy
+	if in.Policy != "" {
+		policy = in.Policy
+	}
+	switch policy {
+	case "":
+	case "all":
+		wantsSupersede = false
+	case "latest-pending", "latest-only":
+		if in.protected() && in.Policy != "" {
+			return fail(rejected(ReasonInvalidRequest, errors.New("protected requests cannot be replaced")))
+		}
+		if !in.protected() && !in.Rerun && !rec.Fresh && in.IntakePath != IntakePathWaitHandoff {
+			if profile.Purpose != "" && profile.Purpose != "feedback" {
+				return fail(rejected(ReasonInvalidRequest, errors.New("profile does not allow replacement")))
+			}
+			in.QueuePurpose = "optional"
+			wantsSupersede = true
+		} else {
+			policy = "all"
+		}
+	default:
+		return fail(rejected(ReasonInvalidRequest, errors.New("invalid queue policy")))
+	}
+	rec.QueuePolicy = policy
+	rec.QueuePriority = profile.QueuePriority
+	if in.Priority != "" {
+		rec.QueuePriority = in.Priority
+	}
+	switch rec.QueuePriority {
+	case "", "low", "normal", "high", "urgent":
+	default:
+		return fail(rejected(ReasonInvalidRequest, errors.New("invalid queue priority")))
+	}
+	latest := policy == "latest-pending" || policy == "latest-only"
+	allowSeries := policy != "all" && (latest || (profile.QueueAllowSeries != nil && *profile.QueueAllowSeries) ||
+		(wantsSupersede && profile.Purpose == "feedback"))
 	if err := in.validate(in.Head != "", in.Rerun, rec.Fresh, allowSeries); err != nil {
 		return fail(rejected(ReasonInvalidRequest, err))
 	}
 	rec.QueueIntent = in.QueueIntent
-	if !in.protected() && (wantsSupersede || wantsExpiry) && in.CheckDirty &&
-		in.Head == "" && !in.Rerun && !rec.Fresh {
+	implicit := in.CheckDirty && in.Head == ""
+	if !in.protected() && (wantsSupersede || wantsExpiry) && in.QueueSeries == "" && (implicit || latest) && !in.Rerun && !rec.Fresh {
 		branch, err := requestGitOutput(ctx, loc.top, "symbolic-ref", "--quiet", "HEAD")
 		if err == nil && strings.HasPrefix(branch, "refs/heads/") {
 			ref := strings.TrimSpace(branch)
@@ -478,11 +519,15 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 				if wantsSupersede {
 					rec.SupersedeBranch = ref
 				}
-				if wantsExpiry {
+				if wantsExpiry && implicit {
 					rec.QueueExpireAfter = *profile.QueueExpireAfter
 				}
 			}
 		}
+	}
+	if latest && rec.replacementEnabled() && !in.NoDebounce {
+		rec.QueueDebounce, _ = time.ParseDuration(profile.QueueDebounce)
+		rec.QueueMaxWait, _ = time.ParseDuration(profile.QueueMaxWait)
 	}
 	return rec, nil, nil
 }

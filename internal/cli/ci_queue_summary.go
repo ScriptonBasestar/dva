@@ -53,6 +53,7 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 		view.Reason = cirun.ReasonConfigError
 		return view
 	}
+	schedule = schedule.ForAsyncDrain()
 	host := queueWindowSample()
 	gate := cirun.HostGate(schedule, view.ObservedAt, host)
 	view.Mode = gate.Mode
@@ -315,7 +316,7 @@ func explainCurrentWindow(r cirun.QueueRequestRecord) *queueExplainWindow {
 		observation.Reason = "estimate_unavailable"
 		return observation
 	}
-	doc := decideQueueWindow(queueWindowRequest{class: estimate.Class, wait: estimate.WaitTimeout, execution: estimate.Timeout})
+	doc := decideQueueWindow(queueWindowRequest{async: true, class: estimate.Class, wait: estimate.WaitTimeout, execution: estimate.Timeout})
 	if doc.State == cirun.RequestRejected {
 		// Config diagnostics may contain private host paths. The window command
 		// can be used locally for the complete refusal.

@@ -140,7 +140,7 @@ func supersededSeriesReplay(records []QueueRequestRecord, rec QueueRequestRecord
 // outside the lock. A concurrent join, claim or cancellation invalidates the
 // snapshot and preserves the old request.
 func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRecord) error {
-	if !next.replacementEnabled() || next.UID != os.Getuid() || !next.unattempted() {
+	if !next.replacementEnabled() || next.UID != os.Getuid() || !next.replaceableHistory() {
 		return nil
 	}
 	records, err := s.List(false)
@@ -193,6 +193,17 @@ func (s RequestStore) cancelAncestors(next QueueRequestRecord, proven []QueueReq
 		if !reflect.DeepEqual(prior, r) {
 			continue
 		}
+		// The successor must inherit the oldest wait before its predecessor disappears.
+		first := r.FirstQueuedAt
+		if first.IsZero() {
+			first = r.RequestedAt
+		}
+		if current.FirstQueuedAt.IsZero() || first.Before(current.FirstQueuedAt) {
+			current.FirstQueuedAt = first
+			if err := s.writeRecord(current); err != nil {
+				return err
+			}
+		}
 		r.State, r.Reason = RequestCancelled, "superseded"
 		r.SupersededBy = next.ID
 		r.CancelDetail = fmt.Sprintf("replaced by %s", next.ID)
@@ -219,4 +230,22 @@ func queueAncestry(ctx context.Context, older *QueueRequestRecord, head string) 
 		return "not_proven"
 	}
 	return "unknown"
+}
+
+// Supersede applies the same ownership, ancestry and scope checks as automatic replacement.
+func (s RequestStore) Supersede(ctx context.Context, id string, running bool) (int, error) {
+	r, err := s.Get(id)
+	if err != nil {
+		return 0, err
+	}
+	if r.QueuePurpose != "optional" || r.ReplacementRetentionReason() != "requires_pair_verification" {
+		return 0, ErrRequestNotCancellable
+	}
+	if err := s.supersedePending(ctx, r); err != nil {
+		return 0, err
+	}
+	if running {
+		return s.SupersedeRunning(ctx, id)
+	}
+	return 0, nil
 }
