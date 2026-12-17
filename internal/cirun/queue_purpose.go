@@ -71,15 +71,18 @@ func (r QueueRequestRecord) ReplacementRetentionReason() string {
 	return "requires_pair_verification"
 }
 
-// A focus or focus-boundary hold never started work. Require explicit optional intent
-// before relaxing retention for branch requests with this history.
+const holdCPULoad = "cpu_load"
+
+// Only replacement can discount load or yield holds. Pruning and expiration
+// still inspect the complete history. Never infer a load hold from legacy text.
 func (r QueueRequestRecord) replaceableHistory() bool {
 	if r.QueuePurpose == "optional" && (r.QueuePolicy == "latest-pending" || r.QueuePolicy == "latest-only") {
 		// This scheduler hold is before claiming. Keep all other history and
 		// run the usual ownership, claim and join checks on an isolated copy.
 		attempts := make([]DrainAttempt, 0, len(r.DrainAttempts))
 		for _, a := range r.DrainAttempts {
-			if a.Reason == reasonYieldFit && a.Worker == nil && a.Mode == "" && a.PreclaimHold == "" {
+			yield := a.Reason == reasonYieldFit && a.PreclaimHold == ""
+			if a.Worker == nil && a.Mode == "" && (yield || a.PreclaimHold == holdCPULoad) {
 				continue
 			}
 			attempts = append(attempts, a)

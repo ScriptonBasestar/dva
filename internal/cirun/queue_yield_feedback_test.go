@@ -14,6 +14,16 @@ func TestYieldBudgetReplacementRequiresUnclaimedOptionalLatest(t *testing.T) {
 		want   bool
 	}{
 		{"latest pending", func(*QueueRequestRecord) {}, true},
+		{"typed load", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}} }, true},
+		{"legacy load", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: "5-minute load per CPU 0.586 is not below 0.500"}}
+		}, false},
+		{"load with worker", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad, Worker: &QueueWorker{}}}
+		}, false},
+		{"load with mode", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad, Mode: "load"}}
+		}, false},
 		{"latest only", func(r *QueueRequestRecord) { r.QueuePolicy = "latest-only" }, true},
 		{"all", func(r *QueueRequestRecord) { r.QueuePolicy = "all" }, false},
 		{"legacy", func(r *QueueRequestRecord) { r.QueuePolicy = "" }, false},

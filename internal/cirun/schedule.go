@@ -350,6 +350,7 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 			limit = *s.Load.MaxLightLoad5PerCPU
 		}
 		if perCPU >= limit {
+			d.preclaimHold = holdCPULoad
 			d.Reason = fmt.Sprintf("5-minute load per CPU %.3f is not below %.3f", perCPU, limit)
 			return d
 		}

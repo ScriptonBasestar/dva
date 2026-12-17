@@ -10,6 +10,10 @@ import (
 )
 
 func TestQueueConfiguredReplacement(t *testing.T) {
+	pick, err := drainPick(mustSchedule(t, adrSchedule), kst(t, "17:00"), true, heavyLimits(time.Minute), HostSample{CPUs: 4, Load5: 2})
+	if err != nil || pick.Start || pick.preclaimHold != holdCPULoad {
+		t.Fatalf("load hold: %+v, %v", pick, err)
+	}
 	for _, mode := range []string{"latest-pending", "latest-only", "all", "required", "user", "manual"} {
 		t.Run(mode, func(t *testing.T) {
 			policy := "latest-pending"
@@ -43,6 +47,9 @@ func TestQueueConfiguredReplacement(t *testing.T) {
 					}
 				case 1:
 					oldest = result.Record.RequestedAt
+					if err := f.store.noteUnclaimed(id, pick.Reason, drainNote{preclaimHold: pick.preclaimHold}, time.Now()); err != nil {
+						t.Fatal(err)
+					}
 					if dupe := f.submit(t, in); dupe.Intake != IntakeLive || dupe.Record.ID != id {
 						t.Fatalf("duplicate: %+v", dupe)
 					}
