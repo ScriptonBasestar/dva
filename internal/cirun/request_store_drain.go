@@ -111,6 +111,7 @@ func (s RequestStore) update(id string, change func(*QueueRequestRecord) error) 
 // 레코드에 남긴다») and HOME, PATH and XDG_CONFIG_HOME of the drain that read
 // them. Both are empty before the candidate's config was read.
 type drainNote struct {
+	inputs       *QueueInputs
 	preclaimHold string
 	Estimate     *RequestEstimate
 	Env          map[string]string
@@ -128,6 +129,9 @@ func (n drainNote) apply(r *QueueRequestRecord, at time.Time, reason string) {
 	}
 	r.recordDecision(at, reason, n.Detail, n.Env, n.preclaimHold)
 	r.DrainAttempts[len(r.DrainAttempts)-1].Mode = n.Mode
+	if n.inputs != nil {
+		r.DrainAttempts[len(r.DrainAttempts)-1].SiblingCommits = maps.Clone(n.inputs.Siblings)
+	}
 }
 
 // noteAttempt records a drain decision that leaves the request pending.

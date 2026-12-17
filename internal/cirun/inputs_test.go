@@ -1,0 +1,102 @@
+//go:build darwin || linux
+
+package cirun
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestQueueInputContract(t *testing.T) {
+	oid := strings.Repeat("a", 40)
+	for _, raw := range []string{
+		`{"schema":"ci-inputs/1","siblings":{}}`,
+		`{"schema":"ci-inputs/1","siblings":{"../bad":"` + oid + `"}}`,
+		`{"schema":"ci-inputs/1","siblings":{"lib":"main"}}`,
+		`{"schema":"ci-inputs/1","siblings":{"lib":"bad","lib":"` + oid + `"}}`,
+		`{"schema":"ci-inputs/1","siblings":{"lib":"` + oid + `"},"extra":true}`,
+	} {
+		if _, err := parseInputs([]byte(raw)); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+}
+
+func TestQueueInputsUsePinnedFiles(t *testing.T) {
+	ctx := t.Context()
+	common, _ := gitRepo(t)
+	source := filepath.Dir(common)
+	if got := InspectQueueInputs(ctx, source); got != nil {
+		t.Fatal(got)
+	}
+	libCommon, oid := gitRepo(t)
+	lib := filepath.Join(filepath.Dir(source), "demo-shared")
+	if err := os.Rename(filepath.Dir(libCommon), lib); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Rename(lib, filepath.Dir(libCommon)); err != nil {
+			t.Error(err)
+		}
+	})
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(lib, "a.txt"), "dirty")
+	lock := filepath.Join(source, inputLock)
+	write(lock, fmt.Sprintf(`{"schema":"ci-inputs/1","siblings":{"demo-shared":"%s"}}`, oid))
+	if got := InspectQueueInputs(ctx, source); got == nil || !got.Ready {
+		t.Fatalf("plan: %+v", got)
+	}
+	if err := runGit(source, "add", inputLock); err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(source, "-c", "user.name=test", "-c", "user.email=t@example.invalid", "commit", "-qm", "lock"); err != nil {
+		t.Fatal(err)
+	}
+	head, err := requestGitOutput(ctx, source, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(lock, "{}")
+	if got := InspectQueueInputs(ctx, source); got == nil || got.Ready {
+		t.Fatal(got)
+	}
+	rec := QueueRequestRecord{CommonDir: common, RelPath: ".", Head: strings.TrimSpace(head)}
+	q, err := queuedInputs(ctx, rec)
+	if err != nil || q == nil {
+		t.Fatalf("lock: %+v %v", q, err)
+	}
+	d := newTestDrainDirs(t)
+	h := drainTreeHash(common)
+	workspace := d.treePath(h)
+	if err := d.writePair(h, pairFile{CommonDir: common, Nested: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := addTree(ctx, common, filepath.Join(workspace, ".source"), rec.Head); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.materialize(ctx, common, workspace); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(workspace, "demo-shared", "a.txt"))
+	if err != nil || string(data) != "a\n" {
+		t.Fatalf("sibling: %q %v", data, err)
+	}
+	if why := d.removeTree(ctx, h); why != "" {
+		t.Fatal(why)
+	}
+	if _, err := os.Stat(workspace); !os.IsNotExist(err) {
+		t.Fatalf("workspace still present: %v", err)
+	}
+	data, err = os.ReadFile(filepath.Join(lib, "a.txt"))
+	if err != nil || string(data) != "dirty" {
+		t.Fatalf("changed original: %q %v", data, err)
+	}
+}

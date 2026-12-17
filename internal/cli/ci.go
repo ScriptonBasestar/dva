@@ -242,7 +242,7 @@ var ciCmd = &cobra.Command{
 			return fmt.Errorf("ci profile %q requires an asynchronous --queue request with --base", name)
 		}
 		if ciPlan {
-			return printCIPlanForContract(name, profile, c.CI.Contract, selection)
+			return printCIPlanWithInputs(name, profile, c.CI.Contract, cirun.InspectQueueInputs(cmd.Context(), c.FileDir()), selection)
 		}
 		owned := newOwnedConfigEnvironment(c)
 		if err := envIncompleteError(owned.report); err != nil {

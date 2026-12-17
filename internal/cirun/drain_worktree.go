@@ -53,6 +53,7 @@ func (d drainDirs) pairPath(h string) string { return filepath.Join(d.Worktrees,
 // pairFile is <h>.claim: the claim ID (empty until the lease is held), the
 // common directory and the request.
 type pairFile struct {
+	Nested    bool   `json:"nested,omitempty"`
 	ClaimID   string `json:"claim_id"`
 	CommonDir string `json:"common_dir"`
 	RequestID string `json:"request_id"`
@@ -208,9 +209,25 @@ func (d drainDirs) removeTree(ctx context.Context, h string) string {
 	}
 	gitErr := errors.New("no common directory")
 	if info, err := os.Stat(p.CommonDir); p.CommonDir != "" && err == nil && info.IsDir() {
-		gitErr = drainGit(ctx, "--git-dir="+p.CommonDir, "worktree", "remove", "--force", "--force", path)
+		checkout := path
+		if p.Nested {
+			info, err := os.Lstat(path)
+			if err == nil && !info.IsDir() {
+				return "invalid nested workspace"
+			}
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err.Error()
+			}
+			checkout = filepath.Join(path, ".source")
+			if child, err := os.Lstat(checkout); err == nil && !child.IsDir() {
+				return "invalid nested checkout"
+			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err.Error()
+			}
+		}
+		gitErr = drainGit(ctx, "--git-dir="+p.CommonDir, "worktree", "remove", "--force", "--force", checkout)
 	}
-	if gitErr != nil {
+	if gitErr != nil || p.Nested {
 		if err := d.removeDirect(path); err != nil {
 			return fmt.Sprintf("git worktree remove: %v; direct remove: %v", gitErr, err)
 		}

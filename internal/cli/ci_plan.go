@@ -20,6 +20,10 @@ func printCIPlan(name string, profile config.CIProfile, selection ...*ciSelectio
 }
 
 func printCIPlanForContract(name string, profile config.CIProfile, contract string, selection ...*ciSelection) error {
+	return printCIPlanWithInputs(name, profile, contract, nil, selection...)
+}
+
+func printCIPlanWithInputs(name string, profile config.CIProfile, contract string, inputs *cirun.QueueInputs, selection ...*ciSelection) error {
 	var digest string
 	hidden := false
 	for _, step := range profile.Steps {
@@ -56,17 +60,18 @@ func printCIPlanForContract(name string, profile config.CIProfile, contract stri
 	}
 	dispatch := ciPlanDispatch{cirun.DirectPlan(name, profile), "invoking_host", pipechainLookupEligible(selected, os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE"), ciFresh || profile.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))}
 	return output.PrintJSON(struct {
-		Schema           string           `json:"schema"`
-		Name             string           `json:"name"`
-		Contract         string           `json:"contract,omitempty"`
-		ContractRevision string           `json:"contract_revision,omitempty"`
-		Entrypoint       string           `json:"entrypoint,omitempty"`
-		Scope            string           `json:"scope,omitempty"`
-		ProfileSHA256    string           `json:"profile_sha256,omitempty"`
-		BudgetKind       ciPlanBudgetKind `json:"budget_kind"`
-		Profile          config.CIProfile `json:"profile"`
-		Dispatch         ciPlanDispatch   `json:"dispatch"`
-		Selection        *ciSelection     `json:"selection,omitempty"`
+		Schema           string             `json:"schema"`
+		Name             string             `json:"name"`
+		Contract         string             `json:"contract,omitempty"`
+		ContractRevision string             `json:"contract_revision,omitempty"`
+		Entrypoint       string             `json:"entrypoint,omitempty"`
+		Scope            string             `json:"scope,omitempty"`
+		ProfileSHA256    string             `json:"profile_sha256,omitempty"`
+		BudgetKind       ciPlanBudgetKind   `json:"budget_kind"`
+		Profile          config.CIProfile   `json:"profile"`
+		Dispatch         ciPlanDispatch     `json:"dispatch"`
+		Selection        *ciSelection       `json:"selection,omitempty"`
+		QueueInputs      *cirun.QueueInputs `json:"queue_inputs,omitempty"`
 	}{
 		Schema: "dva-ci-plan/1", Name: name, Contract: contract,
 		ContractRevision: func() string {
@@ -77,7 +82,7 @@ func printCIPlanForContract(name string, profile config.CIProfile, contract stri
 		}(),
 		Entrypoint: name, Scope: scope, ProfileSHA256: digest,
 		BudgetKind: ciPlanBudgetKind{kind, source}, Profile: profile,
-		Dispatch: dispatch, Selection: selected,
+		Dispatch: dispatch, Selection: selected, QueueInputs: inputs,
 	})
 }
 

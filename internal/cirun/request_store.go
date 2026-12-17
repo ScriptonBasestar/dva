@@ -162,6 +162,7 @@ type RequestEstimate struct {
 
 // DrainAttempt is one drain decision about the request.
 type DrainAttempt struct {
+	SiblingCommits map[string]string `json:"sibling_commits,omitempty"`
 	// Only scheduler decisions before a lease may set this. The watchdog
 	// can also report window_boundary after execution has already started.
 	PreclaimHold string       `json:"preclaim_hold,omitempty"`

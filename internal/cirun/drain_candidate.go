@@ -181,6 +181,21 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	if !reachable(ctx, rec.CommonDir, rec.Head) {
 		return d.skipTree(ctx, h, rec, ReasonUnreachable, note, fmt.Errorf("common directory %s or head %s is not reachable", rec.CommonDir, rec.Head))
 	}
+	inputs, inputErr := queuedInputs(ctx, rec)
+	if inputErr != nil {
+		note.Detail = inputErr.Error()
+		return d.skipTree(ctx, h, rec, ReasonConfigError, note, inputErr)
+	}
+	if inputs != nil {
+		note.inputs = inputs
+		if err := d.dirs.writePair(h, pairFile{CommonDir: rec.CommonDir, RequestID: rec.ID, Nested: true}); err != nil {
+			return stopWith(DrainStoreError, err)
+		}
+		if err := os.Mkdir(tree, 0700); err != nil {
+			return stopWith(DrainStoreError, err)
+		}
+		tree = filepath.Join(tree, ".source")
+	}
 	if err := addTree(ctx, rec.CommonDir, tree, rec.Head); err != nil {
 		d.removeTree(ctx, h)
 		if ctx.Err() != nil {
@@ -281,7 +296,12 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		return stopWith(DrainStoreError, fmt.Errorf("canonicalize ci root: %w", err))
 	}
-	joined, ok, err := joinFlight(ctx, flight, root, dc.opts, profileDigest, rec.RequestedAt, drainRekey(rec, dc.envFiles), rec.Key)
+	var joined Report
+	var ok bool
+	// Direct receipts cannot prove that isolated siblings were prepared.
+	if note.inputs == nil {
+		joined, ok, err = joinFlight(ctx, flight, root, dc.opts, profileDigest, rec.RequestedAt, drainRekey(rec, dc.envFiles), rec.Key)
+	}
 	if err != nil {
 		d.removeTree(ctx, h)
 		if ctx.Err() != nil {
@@ -354,6 +374,13 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		return stopWith(DrainDeferred, errDrainYield)
 	}
+	if note.inputs != nil {
+		if err := note.inputs.materialize(ctx, rec.CommonDir, d.dirs.treePath(h)); err != nil {
+			d.completeLease(ctx, lease)
+			note.Detail = err.Error()
+			return d.skipTree(ctx, h, rec, ReasonConfigError, note, err)
+		}
+	}
 	// The claim: the pair file first (it guards the tree), then the record.
 	running, err := d.claim(h, rec, lease, note)
 	if err != nil {
@@ -394,7 +421,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 }
 
 func (d *drainer) claim(h string, rec QueueRequestRecord, lease *resourceadmission.Lease, note drainNote) (QueueRequestRecord, error) {
-	if err := d.dirs.writePair(h, pairFile{ClaimID: lease.ID(), CommonDir: rec.CommonDir, RequestID: rec.ID}); err != nil {
+	if err := d.dirs.writePair(h, pairFile{ClaimID: lease.ID(), CommonDir: rec.CommonDir, RequestID: rec.ID, Nested: note.inputs != nil}); err != nil {
 		return QueueRequestRecord{}, storeError(err)
 	}
 	return d.paths.Store.markRunning(rec.ID, lease.ID(), note, queueNow())

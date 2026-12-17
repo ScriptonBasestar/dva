@@ -1,8 +1,10 @@
 # CI 프로필과 실행 규약
 
-[CLI 전달 계약 확인](cli-delivery.md)은 유통·설치 기록이 있을 때만 선택한다.
+[큐의 형제 입력](ci-sibling-inputs.md)
 
-[OCI 단계](ci-oci-steps.md)는 별도 격리·정리 계약을 따른다.
+[CLI 전달 계약](cli-delivery.md)은 유통·설치 기록이 있을 때 선택한다.
+
+[OCI 단계 격리와 정리](ci-oci-steps.md)
 
 이벤트 [계약](ci-lifecycle.md)과 자체 검사 [파일럿](ci-commit-pilot.md)을 따른다.
 
