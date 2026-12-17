@@ -11,8 +11,14 @@ claim은 감독자 PID, boot ID, 시작한 프로세스 그룹, 기록 전 launc
 claim을 스스로 해제하고 DVA가 작성한 근거를 영수증에 남긴다. 격리 claim만 입장을 막으면
 제한 시간을 기다리지 않고 claim ID와 함께 즉시 실패한다.
 
-`dva resource recover`를 flag 없이 실행하면 격리 claim마다 판정(`liveness`)과 실행할
-명령(`next`)을 그대로 출력한다. `--claim-id`만 주면 digest와 fingerprint를 DVA가 직접
+`dva resource recover`를 flag 없이 실행하면 격리 claim마다 판정(`liveness`)과
+다음 조치(`next`)를 출력한다. 목록 조회는 `resource status`와 같이 기록된
+`worker_limits`만 달라졌다고 검증할 수 있는 정책도 허용한다. 격리된 작업이 이런
+정책으로 시작됐다면 `required_policy_fingerprint`에 원래 정책의 지문을 표시한다.
+이때는 해당 지문과 일치하는 정책 파일을 `--policy`로 지정해 목록을 다시 확인한다.
+복구 계획과 해제에는 원래 정책과 정확하게 일치하는 지문이 필요하다.
+
+`--claim-id`만 주면 digest와 fingerprint를 DVA가 직접
 계산한다. 종료가 증명된 claim은 `--apply`만으로 해제된다. 증거 필드가 없는 기존 claim,
 launch 기록 전에 감독자가 죽은 claim(`needs_operator`)은 사람이 터미널에서 claim ID를
 입력해야 한다. 작업이 아직 남아 있으면 거부한다. 아래 근거 파일 경로는 이 자동 판정을

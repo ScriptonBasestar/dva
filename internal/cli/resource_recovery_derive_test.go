@@ -5,6 +5,8 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,5 +79,63 @@ func TestResourceRecoverDerivesEveryValue(t *testing.T) {
 		if b, _ := os.ReadFile(l); strings.Contains(string(b), id) {
 			t.Fatalf("generated evidence left behind: %s", l)
 		}
+	}
+}
+
+// Listing must see through a live worker-cap transition without turning
+// compatibility into authorization to release the other policy's claim.
+func TestResourceRecoveryWorkerPolicy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := resourceStateDirectory
+	resourceStateDirectory = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { resourceStateDirectory = old })
+	path := filepath.Join(dir, "policy")
+	writePolicy := func(capacity, limit int) (resourceadmission.Policy, string) {
+		t.Helper()
+		data := fmt.Sprintf(`{"capacity":%d,"max_running":2,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"1m","worker_limits":{"heavy":%d}}`, capacity, limit)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, fp, err := resourceadmission.ReadPolicy(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, fp
+	}
+	run := func(args ...string) (string, error) {
+		cmd := newResourceRecoverCommand()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetArgs(append([]string{"--policy", path}, args...))
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	p, original := writePolicy(2, 4)
+	lease, err := resourceadmission.Acquire(t.Context(), dir, p, original, "heavy", "normal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePolicy(2, 2)
+	if got, err := run(); err != nil || strings.TrimSpace(got) != "[]" {
+		t.Fatalf("live: %q %v", got, err)
+	}
+	if err := lease.Quarantine(); err != nil {
+		t.Fatal(err)
+	}
+	listing, err := run()
+	var rows []recoveryCandidate
+	if err != nil || json.Unmarshal([]byte(listing), &rows) != nil || len(rows) != 1 ||
+		rows[0].ClaimID != lease.ID() || rows[0].RequiredPolicy != original || strings.Contains(rows[0].Next, "--apply") {
+		t.Fatalf("quarantined: %s %v", listing, err)
+	}
+	if _, err := run("--claim-id", lease.ID()); err == nil {
+		t.Fatal("planned recovery under a different policy")
+	}
+	writePolicy(3, 2)
+	if _, err := run(); !errors.Is(err, resourceadmission.ErrPolicyMismatch) {
+		t.Fatalf("capacity change: %v", err)
 	}
 }

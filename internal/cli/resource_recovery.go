@@ -17,13 +17,14 @@ import (
 )
 
 // recoveryCandidate is one quarantined claim with the machine verdict and
-// the single command that recovers it; nothing in it needs operator lookup.
+// the next action under the selected policy.
 type recoveryCandidate struct {
-	ClaimID  string                          `json:"claim_id"`
-	Class    string                          `json:"class"`
-	Priority string                          `json:"priority"`
-	Liveness resourceadmission.ClaimLiveness `json:"liveness"`
-	Next     string                          `json:"next"`
+	RequiredPolicy string                          `json:"required_policy_fingerprint,omitempty"`
+	ClaimID        string                          `json:"claim_id"`
+	Class          string                          `json:"class"`
+	Priority       string                          `json:"priority"`
+	Liveness       resourceadmission.ClaimLiveness `json:"liveness"`
+	Next           string                          `json:"next"`
 }
 
 func recoveryNext(id string, verdict resourceadmission.ClaimLiveness) string {
@@ -58,13 +59,13 @@ func writeGeneratedEvidence(data []byte) (string, func() error, error) {
 func newResourceRecoverCommand() *cobra.Command {
 	var policyPath, claim, digest, fingerprint, evidence string
 	var apply, acceptUnknown bool
-	cmd := &cobra.Command{Use: "recover", Short: "Recover quarantined resource claims", Long: "Without --claim-id, list quarantined claims with a machine liveness verdict and the exact next command. With --claim-id, dva derives the claim digest and policy fingerprint itself (explicit values must match). --apply releases a claim whose recorded supervisor and process groups are proven gone, writing its own evidence; a claim from an older dva without process evidence needs a human to type the claim ID on the controlling terminal. A claim whose workload is still present is refused. --evidence-file supplies operator evidence instead, but any claim not machine-proven ended still needs that terminal confirmation. --accept-unknown-workload with unknown-workload --evidence-file releases accounting for a workload whose state is unknown after a human types RELEASE UNKNOWN and the claim ID. Recovery does not terminate processes or alter CI success records.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) (retErr error) {
+	cmd := &cobra.Command{Use: "recover", Short: "Recover quarantined resource claims", Long: "Without --claim-id, list quarantined claims with a machine liveness verdict and the next action. A compatible worker limit permits listing only; recovery requires the original policy. With --claim-id, dva derives the claim digest and policy fingerprint itself (explicit values must match). --apply releases a claim whose recorded supervisor and process groups are proven gone, writing its own evidence; a claim from an older dva without process evidence needs a human to type the claim ID on the controlling terminal. A claim whose workload is still present is refused. --evidence-file supplies operator evidence instead, but any claim not machine-proven ended still needs that terminal confirmation. --accept-unknown-workload with unknown-workload --evidence-file releases accounting for a workload whose state is unknown after a human types RELEASE UNKNOWN and the claim ID. Recovery does not terminate processes or alter CI success records.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) (retErr error) {
 		resolvedPolicy, err := resolveResourcePolicyPath(policyPath)
 		if err != nil {
 			return err
 		}
 		policyPath = resolvedPolicy
-		_, actual, err := resourceadmission.ReadPolicy(policyPath)
+		policy, actual, err := resourceadmission.ReadPolicy(policyPath)
 		if err != nil {
 			return err
 		}
@@ -82,7 +83,7 @@ func newResourceRecoverCommand() *cobra.Command {
 				return errors.New("--apply needs --claim-id; run without flags to list quarantined claims")
 			}
 			statusCtx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
-			entries, err := resourceadmission.Status(statusCtx, dir, actual)
+			entries, err := resourceadmission.StatusForPolicy(statusCtx, dir, policy, actual)
 			cancel()
 			if err != nil {
 				return err
@@ -96,7 +97,14 @@ func newResourceRecoverCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				candidates = append(candidates, recoveryCandidate{e.ID, e.Class, e.Priority, verdict, recoveryNext(e.ID, verdict)})
+				next := recoveryNext(e.ID, verdict)
+				if e.OriginalPolicy != "" {
+					next = "select the original policy with --policy and list again"
+				}
+				candidates = append(candidates, recoveryCandidate{
+					ClaimID: e.ID, Class: e.Class, Priority: e.Priority, Liveness: verdict,
+					RequiredPolicy: e.OriginalPolicy, Next: next,
+				})
 			}
 			if llmOutput {
 				return output.PrintJSON(candidates)

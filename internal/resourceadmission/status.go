@@ -19,12 +19,15 @@ func DefaultDirectory() (string, error) {
 }
 
 type StatusEntry struct {
-	ID       string `json:"id"`
-	Class    string `json:"class"`
-	Priority string `json:"priority"`
-	State    string `json:"state"`
-	Liveness string `json:"liveness"`
-	Reason   string `json:"reason,omitempty"`
+	// OriginalPolicy identifies a compatible, but not identical, policy.
+	// A recovery plan or release still requires this exact fingerprint.
+	OriginalPolicy string `json:"-"`
+	ID             string `json:"id"`
+	Class          string `json:"class"`
+	Priority       string `json:"priority"`
+	State          string `json:"state"`
+	Liveness       string `json:"liveness"`
+	Reason         string `json:"reason,omitempty"`
 	// Pool and Cores are the claim's queue share (Share), absent otherwise.
 	Pool  string `json:"pool,omitempty"`
 	Cores int    `json:"cores,omitempty"`
@@ -51,7 +54,7 @@ func Status(ctx context.Context, dir, digest string) ([]StatusEntry, error) {
 }
 
 // StatusForPolicy applies the same compatibility check as AcquireShare.
-// Recovery continues to use the exact fingerprint via Status.
+// A compatible worker cap is sufficient for observation only.
 func StatusForPolicy(ctx context.Context, dir string, p Policy, digest string) ([]StatusEntry, error) {
 	return policyStatus(ctx, dir, digest, &p)
 }
@@ -97,6 +100,9 @@ func policyStatus(ctx context.Context, dir, digest string, p *Policy) ([]StatusE
 				return ErrPolicyMismatch
 			}
 			item := StatusEntry{ID: e.ID, Class: e.Class, Priority: e.Priority, State: e.State, Pool: e.Pool, Cores: e.Cores}
+			if e.Policy != digest {
+				item.OriginalPolicy = e.Policy
+			}
 			f, err := openPrivateRegular(filepath.Join(dir, e.ID+".lock"), os.O_RDWR)
 			if err != nil {
 				item.Liveness = "unknown"
