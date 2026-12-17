@@ -9,6 +9,12 @@ allowed-tools: [Read, Edit, Bash, Grep, Glob]
 
 # DVA Config Authoring & Diagnosis
 
+For CI discovery, map direct and indirect dependencies, dynamic imports, fixtures,
+configuration, tool versions and runtime inputs. Explain broad directory inputs.
+Verify relevant changes invalidate the affected check and unrelated changes do not.
+Preserve required full scope and operation approval boundaries. Reuse evidence only
+when its declared inputs, tools, environment and contract match.
+
 Configure a consistent development environment, including encrypted inputs and the project's
 virtual and native execution/test paths, from current local evidence. Preserve working project
 structure, classify each finding

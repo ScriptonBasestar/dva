@@ -6,6 +6,12 @@ allowed-tools: [Bash, Read, Grep, Glob]
 
 # DVA CI
 
+For CI discovery, map direct and indirect dependencies, dynamic imports, fixtures,
+configuration, tool versions and runtime inputs. Explain broad directory inputs.
+Verify relevant changes invalidate the affected check and unrelated changes do not.
+Preserve required full scope and operation approval boundaries. Reuse evidence only
+when its declared inputs, tools, environment and contract match.
+
 Use project-owned checks through the supervised `dva ci` runtime. Read
 [execution rules](references/execution.md) for host eligibility, budgets, contention, and results.
 Check selection and scope belong to `quality:verification-workflow` and the
