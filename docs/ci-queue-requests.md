@@ -98,9 +98,10 @@ drain은 commit의 설정으로 실행하므로, 요청자가 읽은 설정 파�
 {"request_id": "20261205T010203Z-0123abcd", "intake": "recorded", "state": "pending", "exit_code": 0}
 ```
 
-`request_id`·`receipt`는 레코드가 있을 때만, `paths`는 `ignored_input`일 때만 있다. `reason`과
-`detail`은 거절이나 `rerun_limit`의 까닭이다. 텍스트 출력은 `request <ID>: <state> (<intake>)`
-뒤에 까닭을 붙인 한 줄이다.
+레코드가 있으면 `request_id`와 `receipt`를, 무시된 입력이면 `paths`를 포함한다.
+`warnings`의 `pending_review_incomplete` 또는 `interruption_incomplete`는 접수 후
+교체·중단이 미완료임을 뜻한다. 중복 제출을 멈춘다.
+종료 0의 pending·running은 통과가 아니다.
 
 | 종료 코드 | 경우 |
 |------|------|

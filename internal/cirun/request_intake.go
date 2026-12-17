@@ -79,7 +79,13 @@ type IntakeRequest struct {
 // IntakeResult is what a submission returned. Record is nil when the request
 // ended before a record was written or found; Paths lists the inputs of an
 // ignored_input result.
+const (
+	IntakeWarningPendingReviewIncomplete = "pending_review_incomplete"
+	IntakeWarningInterruptionIncomplete  = "interruption_incomplete"
+)
+
 type IntakeResult struct {
+	Warnings []string
 	Intake   string
 	Record   *QueueRequestRecord
 	State    string
@@ -170,9 +176,11 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		// The new request is durable. Never report it as rejected on cleanup failure.
 		if err := store.supersedePending(ctx, submitted.Record); err != nil {
 			out.Detail = "request recorded; pending review incomplete: " + err.Error()
+			out.Warnings = append(out.Warnings, IntakeWarningPendingReviewIncomplete)
 		} else if submitted.Record.QueuePolicy == "latest-only" {
 			if _, err := store.SupersedeRunning(ctx, submitted.Record.ID); err != nil {
 				out.Detail = "request recorded; interruption incomplete: " + err.Error()
+				out.Warnings = append(out.Warnings, IntakeWarningInterruptionIncomplete)
 			}
 		}
 	}

@@ -76,6 +76,10 @@ func TestRunQueueIntakeDocumentAndExit(t *testing.T) {
 	}{
 		{"recorded", []string{"--queue"}, cirun.IntakeResult{Intake: cirun.IntakeRecorded, Record: pending, State: cirun.RequestPending}, 0,
 			map[string]any{"request_id": testRequestID, "intake": "recorded", "state": "pending", "exit_code": 0.0}},
+		{"pending warning", []string{"--queue"}, cirun.IntakeResult{Intake: cirun.IntakeRecorded, Record: pending, State: cirun.RequestPending, Warnings: []string{cirun.IntakeWarningPendingReviewIncomplete}, Detail: "request recorded; pending review incomplete: failure"}, 0,
+			map[string]any{"detail": "request recorded; pending review incomplete: failure", "state": "pending", "exit_code": 0.0}},
+		{"interrupt warning", []string{"--queue"}, cirun.IntakeResult{Intake: cirun.IntakeRecorded, Record: pending, State: cirun.RequestPending, Warnings: []string{cirun.IntakeWarningInterruptionIncomplete}, Detail: "request recorded; interruption incomplete: failure"}, 0,
+			map[string]any{"detail": "request recorded; interruption incomplete: failure", "state": "pending", "exit_code": 0.0}},
 		{"finished fail", []string{"--queue", "--head", strings.Repeat("b", 40)}, cirun.IntakeResult{Intake: cirun.IntakeFinished, Record: failed, State: cirun.RequestFail, ExitCode: 1}, 1,
 			map[string]any{"request_id": testRequestID, "intake": "finished", "state": "fail", "receipt": "/receipts/r.json", "exit_code": 1.0}},
 		{"rerun limit", []string{"--queue", "--rerun"}, cirun.IntakeResult{Intake: cirun.IntakeFinished, Record: failed, State: cirun.RequestFail, Reason: cirun.ReasonRerunLimit, ExitCode: 1}, 1,
@@ -95,6 +99,14 @@ func TestRunQueueIntakeDocumentAndExit(t *testing.T) {
 				t.Fatalf("exit = %d (%v), want %d", got, err, tc.code)
 			}
 			doc := decodeDocument(t, data)
+			if len(tc.result.Warnings) > 0 {
+				got, ok := doc["warnings"].([]any)
+				if !ok || len(got) != 1 || got[0] != tc.result.Warnings[0] {
+					t.Fatalf("warnings = %#v", doc["warnings"])
+				}
+			} else if _, ok := doc["warnings"]; ok {
+				t.Fatalf("unexpected warnings in %s", data)
+			}
 			for k, v := range tc.want {
 				if doc[k] != v {
 					t.Errorf("%s = %#v, want %#v in %s", k, doc[k], v, data)

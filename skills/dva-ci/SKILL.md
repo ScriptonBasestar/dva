@@ -28,7 +28,12 @@ gates until the project's acceptance contract adopts a split.
 Check `dva ci <entrypoint-or-profile> --plan --json` for `dispatch` and host policy before
 running. Managed direct calls can wait for device capacity and join an identical
 live request. See the shipped [contention and admission rules](references/execution.md#contention).
-Do not enqueue a second copy while waiting.
+Do not enqueue a second copy while waiting. Read `state`, `intake`, `warnings`,
+`reason` and `detail` from the submission. Exit 0 with `pending` or `running`
+means no test result yet. If `warnings` contains `pending_review_incomplete` or
+`interruption_incomplete`, stop automatic resubmission and inspect the existing
+request and replacement state. Report the warning and keep the existing request
+ID. Use `dva ci queue result` to verify a completed result.
 
 For opt-in native step PASS reuse and fresh runs, follow
 [the portable reuse evidence guidance](references/standard-contract.md#read-only-discovery-and-evidence). `full` evaluates the complete
