@@ -37,6 +37,18 @@ func TestLoadComparison(t *testing.T) {
 	}
 }
 
+func TestLightCapacityUsesProjectedLimit(t *testing.T) {
+	s := mustSchedule(t, adrSchedule)
+	light := 0.6
+	s.Load.MaxLightLoad5PerCPU = &light
+	p := QueueProjection{CoreShare: 4, ReservedCores: new(int), Pressure: "clear"}
+	e := RequestEstimate{Class: "light", WaitTimeout: "1m", Timeout: "15m"}
+	host := HostSample{CPUs: 8, Load5: 4.4}
+	if got := p.capacity(s, kst(t, "17:00"), host, e, 4); got != "load" {
+		t.Fatalf("expected projected CPU limit to hold request, got %s", got)
+	}
+}
+
 func TestProjectionWaitAndPressure(t *testing.T) {
 	s := mustSchedule(t, adrSchedule)
 	now := kst(t, "17:00")

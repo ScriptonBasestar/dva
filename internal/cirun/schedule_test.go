@@ -33,6 +33,36 @@ const adrSchedule = `{
   "max_attempts": 3
 }`
 
+func TestLightLoadThreshold(t *testing.T) {
+	config := strings.Replace(adrSchedule, `"max_load5_per_cpu": 0.25`, `"max_load5_per_cpu": 0.25, "max_light_load5_per_cpu": 0.6`, 1)
+	s := mustSchedule(t, config)
+	host := HostSample{CPUs: 4, Load5: 2, SwapUsed: 0}
+	if !s.Gate(kst(t, "17:00"), false, time.Minute, host).Start {
+		t.Fatal("light request should pass its limit")
+	}
+	if s.Gate(kst(t, "17:00"), true, time.Minute, host).Start {
+		t.Fatal("heavy request should retain its limit")
+	}
+	if HostGate(s, kst(t, "17:00"), host).Start != true {
+		t.Fatal("initial host gate should allow eligible light requests")
+	}
+	host.Load5 = 2.4
+	if s.Gate(kst(t, "17:00"), false, time.Minute, host).Start {
+		t.Fatal("limit is exclusive")
+	}
+	legacy := mustSchedule(t, adrSchedule)
+	host.Load5 = 2
+	if legacy.Gate(kst(t, "17:00"), false, time.Minute, host).Start {
+		t.Fatal("omitted override should retain legacy limit")
+	}
+	for _, value := range []string{"null", "0", "0.2", `"0.6"`} {
+		input := strings.Replace(adrSchedule, `"max_load5_per_cpu": 0.25`, `"max_load5_per_cpu": 0.25, "max_light_load5_per_cpu": `+value, 1)
+		if _, err := ReadSchedule(writeSchedule(t, input)); err == nil {
+			t.Fatalf("accepted invalid light limit %s", value)
+		}
+	}
+}
+
 func writeSchedule(t *testing.T, data string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "schedule.json")

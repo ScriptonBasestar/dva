@@ -70,7 +70,7 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			if d.sched.ModeAt(now) != mode || d.yieldDue() {
 				return false
 			}
-			if samples.observe(d.sched, now, sampleHost()) {
+			if samples.observeClass(d.sched, now, sampleHost(), mode != modeLoad) {
 				return ctx.Err() == nil
 			}
 		}
@@ -101,9 +101,13 @@ type recoverySamples struct {
 }
 
 func (r *recoverySamples) observe(s *Schedule, now time.Time, h HostSample) bool {
+	return r.observeClass(s, now, h, true)
+}
+
+func (r *recoverySamples) observeClass(s *Schedule, now time.Time, h HostSample, heavy bool) bool {
 	if h.pressureReason == nil || h.SwapUsed < 0 ||
 		math.IsNaN(h.Load5) || math.IsInf(h.Load5, 0) || h.Load5 < 0 ||
-		!s.Gate(now, true, 0, h).Start || h.pressureReason() != "" {
+		!s.Gate(now, heavy, 0, h).Start || h.pressureReason() != "" {
 		*r = recoverySamples{}
 		return false
 	}

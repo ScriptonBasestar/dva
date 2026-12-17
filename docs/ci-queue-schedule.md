@@ -60,8 +60,10 @@
 | 호스트 부하를 읽을 수 없음 | 보류 |
 | swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류. 위 옵션을 켰고 장치 압박이 없는 light만 다음 조건으로 진행 |
 | heavy의 현재 장치 압박(macOS·Linux) | 스왑 한도 미만이어도 메모리 경고, 디스크·프로세스 여유 부족, 급격한 스왑 증가, 압박 조회 오류면 보류 |
-| `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` (모든 class) | 보류 |
+| `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` | 보류. light는 선택 한도 `max_light_load5_per_cpu`(기본 한도 이상)를 우선 적용 |
 | 그 밖 | 시작 |
+
+새 키를 쓰기 전에 DVA를 갱신한다. heavy만 부하로 막히면 light를 먼저 확인한다.
 
 유효 한도는 admission `wait_timeout` + 프로필 `timeout` + `grace`다. `--queue --wait`의 heavy
 요청은 지금부터 max(`--wait`, 7일) 안의 어느 시작 시각에서도 다음 `focus` 창 전까지 유효 한도를

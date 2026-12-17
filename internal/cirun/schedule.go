@@ -87,9 +87,10 @@ type ScheduleWindow struct {
 // windows only. The swap ceiling applies in every window unless a light
 // request qualifies for explicitly enabled pressure recovery.
 type ScheduleLoad struct {
-	MaxLoad5PerCPU             float64 `json:"max_load5_per_cpu"`
-	MaxSwapUsedBytes           int64   `json:"max_swap_used_bytes"`
-	AllowLightPressureRecovery bool    `json:"allow_light_pressure_recovery,omitempty"`
+	MaxLoad5PerCPU             float64  `json:"max_load5_per_cpu"`
+	MaxLightLoad5PerCPU        *float64 `json:"max_light_load5_per_cpu,omitempty"`
+	MaxSwapUsedBytes           int64    `json:"max_swap_used_bytes"`
+	AllowLightPressureRecovery bool     `json:"allow_light_pressure_recovery,omitempty"`
 }
 
 // Window modes. focus holds heavy work only; other work still starts there.
@@ -118,6 +119,15 @@ func ReadSchedule(path string) (*Schedule, error) {
 	d.DisallowUnknownFields()
 	if err := d.Decode(&s); err != nil {
 		return nil, fmt.Errorf("invalid ci schedule: %w", err)
+	}
+	var fields struct {
+		Load map[string]json.RawMessage `json:"load"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, fmt.Errorf("invalid ci schedule: %w", err)
+	}
+	if value, ok := fields.Load["max_light_load5_per_cpu"]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		return nil, errors.New("invalid ci schedule: load.max_light_load5_per_cpu must be a number")
 	}
 	var extra any
 	if err := d.Decode(&extra); err != io.EOF {
@@ -184,6 +194,9 @@ func (s *Schedule) validate() error {
 	}
 	if !(s.Load.MaxLoad5PerCPU > 0) {
 		return errors.New("load.max_load5_per_cpu must be positive")
+	}
+	if s.Load.MaxLightLoad5PerCPU != nil && !(*s.Load.MaxLightLoad5PerCPU >= s.Load.MaxLoad5PerCPU) {
+		return errors.New("load.max_light_load5_per_cpu must be at least max_load5_per_cpu")
 	}
 	if s.Load.MaxSwapUsedBytes <= 0 {
 		return errors.New("load.max_swap_used_bytes must be positive")
@@ -332,8 +345,12 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 			return d
 		}
 		perCPU := host.Load5 / float64(host.CPUs)
-		if perCPU >= s.Load.MaxLoad5PerCPU {
-			d.Reason = fmt.Sprintf("5-minute load per CPU %.3f is not below %.3f", perCPU, s.Load.MaxLoad5PerCPU)
+		limit := s.Load.MaxLoad5PerCPU
+		if !heavy && s.Load.MaxLightLoad5PerCPU != nil {
+			limit = *s.Load.MaxLightLoad5PerCPU
+		}
+		if perCPU >= limit {
+			d.Reason = fmt.Sprintf("5-minute load per CPU %.3f is not below %.3f", perCPU, limit)
 			return d
 		}
 	}

@@ -17,6 +17,22 @@ type backfillTurn struct {
 
 func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord, cutoff, now time.Time, host HostSample) []QueueRequestRecord {
 	pending := orderPendingAt(records, cutoff, now)
+	// When only the heavy load threshold is exceeded, examine light jobs first.
+	// Their own Gate and admission checks still run with a fresh sample.
+	if d.sched.ModeAt(now) == modeLoad && host.Err == nil && host.CPUs > 0 &&
+		host.Load5/float64(host.CPUs) >= d.sched.Load.MaxLoad5PerCPU &&
+		HostGate(d.sched, now, host).Start {
+		light := make([]QueueRequestRecord, 0, len(pending))
+		other := make([]QueueRequestRecord, 0, len(pending))
+		for _, rec := range pending {
+			if rec.EffectiveEstimate().Class == "light" {
+				light = append(light, rec)
+			} else {
+				other = append(other, rec)
+			}
+		}
+		return append(light, other...)
+	}
 	if !d.backfill.until.IsZero() || len(pending) < 2 || pending[0].EffectiveEstimate().Class != "heavy" || d.excluded[pending[0].ID] || !HostGate(d.sched, now, host).Start || d.sched.ModeAt(now) == modeFocus {
 		return pending
 	}

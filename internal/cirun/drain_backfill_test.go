@@ -5,11 +5,27 @@ package cirun
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
+
+func TestLightRunsBeforeLoadBlockedHeavy(t *testing.T) {
+	now := kst(t, "17:00")
+	config := strings.Replace(adrSchedule, `"max_load5_per_cpu": 0.25`, `"max_load5_per_cpu": 0.25, "max_light_load5_per_cpu": 0.6`, 1)
+	d := drainer{sched: mustSchedule(t, config)}
+	rows := []QueueRequestRecord{
+		{ID: "heavy", State: RequestPending, RequestedAt: now.Add(-time.Hour), Estimate: RequestEstimate{Class: "heavy", WaitTimeout: "1m", Timeout: "1m"}},
+		{ID: "light", State: RequestPending, RequestedAt: now.Add(-time.Minute), Estimate: RequestEstimate{Class: "light", WaitTimeout: "1m", Timeout: "1m"}},
+	}
+	host := HostSample{CPUs: 4, Load5: 2}
+	got := d.pendingTurn(t.Context(), rows, now.Add(-24*time.Hour), now, host)
+	if len(got) != 2 || got[0].ID != "light" || got[1].ID != "heavy" {
+		t.Fatalf("unexpected ordering: %+v", got)
+	}
+}
 
 func TestShortTurnUsesHeldHeavyLaneOnce(t *testing.T) {
 	dir := t.TempDir()
