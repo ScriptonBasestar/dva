@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
@@ -134,7 +136,9 @@ func TestResourceRecoveryWorkerPolicy(t *testing.T) {
 		return out.String(), err
 	}
 	p, original := writePolicy(2, 4)
-	lease, err := resourceadmission.Acquire(t.Context(), dir, p, original, "heavy", "normal")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	lease, err := resourceadmission.Acquire(ctx, dir, p, original, "heavy", "normal")
 	if err != nil {
 		t.Fatal(err)
 	}
