@@ -31,7 +31,7 @@ func TestResourceRecoverDerivesEveryValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := strings.Repeat("b", 32)
-	claim, _ := json.Marshal(map[string]any{"ID": id, "Policy": fingerprint, "Class": "heavy", "Priority": "normal", "State": "running", "QueuedAt": "2026-11-18T00:00:00Z"})
+	claim, _ := json.Marshal(map[string]any{"ID": id, "Policy": fingerprint, "WorkerLimits": map[string]int{}, "Class": "heavy", "Priority": "normal", "State": "running", "QueuedAt": "2026-11-18T00:00:00Z"})
 	for name, data := range map[string][]byte{id + ".json": claim, id + ".lock": nil, "state.lock": nil} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			t.Fatal(err)
@@ -79,6 +79,26 @@ func TestResourceRecoverDerivesEveryValue(t *testing.T) {
 		if b, _ := os.ReadFile(l); strings.Contains(string(b), id) {
 			t.Fatalf("generated evidence left behind: %s", l)
 		}
+	}
+	// Same unlocked claim and same valid preview as above, changing only the
+	// worker cap. Listing remains possible but the preview must reject it.
+	policy, _, err := resourceadmission.ReadPolicy(policyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.WorkerLimits = map[string]int{"heavy": 2}
+	updated, err := json.Marshal(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(policyPath, updated, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := run(); err != nil || !strings.Contains(got, fingerprint) {
+		t.Fatalf("compatible listing: %s %v", got, err)
+	}
+	if _, err := run("--claim-id", id); err == nil || !strings.Contains(err.Error(), "claim is not the expected running claim and policy") {
+		t.Fatalf("wrong policy preview: %v", err)
 	}
 }
 
@@ -130,9 +150,6 @@ func TestResourceRecoveryWorkerPolicy(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(listing), &rows) != nil || len(rows) != 1 ||
 		rows[0].ClaimID != lease.ID() || rows[0].RequiredPolicy != original || strings.Contains(rows[0].Next, "--apply") {
 		t.Fatalf("quarantined: %s %v", listing, err)
-	}
-	if _, err := run("--claim-id", lease.ID()); err == nil {
-		t.Fatal("planned recovery under a different policy")
 	}
 	writePolicy(3, 2)
 	if _, err := run(); !errors.Is(err, resourceadmission.ErrPolicyMismatch) {
