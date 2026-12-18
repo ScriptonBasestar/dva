@@ -85,11 +85,15 @@ func scanTestNames(root string) *testNames {
 	return names
 }
 
-func allowedTestsStatus(ctx context.Context, root string) (map[string]map[string]bool, string) {
+func namesForRoot(ctx context.Context, root string) *testNames {
 	names, _ := ctx.Value(testNamesKey{}).(*testNames)
 	if names == nil || names.root != root {
-		names = scanTestNames(root)
+		return scanTestNames(root)
 	}
+	return names
+}
+
+func (names *testNames) wait(ctx context.Context) (map[string]map[string]bool, string) {
 	select {
 	case <-names.ready:
 		if names.err != nil {
@@ -149,9 +153,14 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 	jsonEvents := hasJSONFlag(argv)
 	allowed := map[string]map[string]bool(nil)
 	allowOK := !jsonEvents
+	var late *testNames
 	if rootOK && jsonEvents {
 		var status string
-		allowed, status = allowedTestsStatus(ctx, root)
+		names := namesForRoot(ctx, root)
+		allowed, status = names.wait(ctx)
+		if status == "timeout" {
+			late = names
+		}
 		_, _ = fmt.Fprintf(stderr, "ci-metrics: test identification=%s\n", status)
 		allowOK = allowed != nil
 	}
@@ -260,7 +269,7 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 		s := parser.Snapshot()
 		events = &s
 		if runErr != nil {
-			reportUnfinished(stderr, id, s)
+			reportUnfinished(stderr, id, late.diagnosticSnapshot(parser, s))
 		}
 		if retry != nil && runErr != nil && cancellation == nil && processDone {
 			if err := retry.record(ctx, id, parser, s); err != nil {

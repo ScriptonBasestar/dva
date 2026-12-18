@@ -433,12 +433,12 @@ func TestPreloadedNamesScopedToProject(t *testing.T) {
 	close(names.ready)
 	ctx := context.WithValue(t.Context(), testNamesKey{}, names)
 	for range 2 {
-		allowed, _ := allowedTestsStatus(ctx, "project")
+		allowed, _ := namesForRoot(ctx, "project").wait(ctx)
 		if !allowed["pkg"]["TestKnown"] {
 			t.Fatal("shared scan unavailable")
 		}
 	}
-	if allowed, _ := allowedTestsStatus(ctx, t.TempDir()); allowed != nil {
+	if allowed, _ := namesForRoot(ctx, t.TempDir()).wait(ctx); allowed != nil {
 		t.Fatal("used another project's test names")
 	}
 }
@@ -448,12 +448,12 @@ func TestAllowedTestsStatus(t *testing.T) {
 	names := &testNames{root: "project", ready: make(chan struct{})}
 	ctx = context.WithValue(ctx, testNamesKey{}, names)
 	cancel()
-	if _, status := allowedTestsStatus(ctx, "project"); status != "canceled" {
+	if _, status := namesForRoot(ctx, "project").wait(ctx); status != "canceled" {
 		t.Fatalf("got %s", status)
 	}
 	names.err = errors.New("sensitive detail")
 	close(names.ready)
-	if _, status := allowedTestsStatus(context.WithValue(context.Background(), testNamesKey{}, names), "project"); status != "error" {
+	if _, status := names.wait(t.Context()); status != "error" {
 		t.Fatalf("got %s", status)
 	}
 }

@@ -106,19 +106,17 @@ byte 단위 동일성을 보장하는 수집기가 아니며 부가 관측 때�
 
 ## 조회와 기존 로그 요약
 
-기존 검사 진입점이 자동으로 수집한다.
-DVA의 `dva ci logs <run-id>`에서 measurement ID를 찾고 해당 JSON의 위 필드를 조회한다.
+`dva ci logs <run-id>`의 measurement ID로 JSON을 찾는다.
 GitHub에서는 `test-metrics-*`, `integration-metrics-*`의 요약을 기존
 `test-progress-*`, `integration-progress-*` 원본 JSONL·step 결과와 함께 읽는다.
 
 기존 JSONL을 다시 요약할 때는 DVA 저장소 root에서
 `go run ./tools/cimetrics summarize --check unit --input <기존-JSONL> --output <새-요약-경로>`를
-사용한다. 입력은 이미 있어야 하고 출력 부모 디렉터리도 존재해야 한다.
-기존 출력은 덮어쓰지 않는다. 이 명령은 검사를 다시 실행하거나 private state를 만들지 않는다.
-요약 실패는 명시하지만 검사 결과를 새로 판정하지 않으므로 종료 코드만으로 품질 PASS를 주장하지 않는다.
+사용한다. 입력과 출력 부모 디렉터리가 필요하다. 덮어쓰기, 재실행, private state 생성은 없다.
+요약 오류는 보고한다. 요약 성공은 검사 통과를 증명하지 않는다.
 
-성능 최적화·캐시·자동 timeout 조정은 이 수집과 별도다. 구현의 고장 fixture와
-실제 관측은 TASK-619에 기록하고 기존 TASK-617 timeout이 해결됐다고 해석하지 않는다.
+TASK-619는 수집을 다룬다. TASK-617의 시간 초과는 별도다.
 
-식별 상태 `test identification`은 ready, error, timeout, canceled 중 하나다.
-실패 패키지 이벤트는 양수일 때 별도 `failed_package_events` 줄로 기록한다.
+`test identification`은 ready, error, timeout, canceled 중 하나다. timeout 후에도 실패 시점에
+탐색이 끝났으면 미완료 진단에만 확인된 정적 이름을 쓴다. 추가 대기나 기록 변경은 없다.
+실패 패키지가 있으면 `failed_package_events`를 표시한다.
