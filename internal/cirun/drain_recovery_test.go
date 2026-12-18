@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+func (r *recoverySamples) observe(s *Schedule, now time.Time, h HostSample) bool {
+	return r.observeClass(s, now, h, true)
+}
+
 func TestHeavyRecoveryRequiresStableLiveSamples(t *testing.T) {
 	s := mustSchedule(t, adrSchedule)
 	start := kst(t, "03:00")

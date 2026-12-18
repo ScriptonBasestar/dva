@@ -100,10 +100,6 @@ type recoverySamples struct {
 	swap     int64
 }
 
-func (r *recoverySamples) observe(s *Schedule, now time.Time, h HostSample) bool {
-	return r.observeClass(s, now, h, true)
-}
-
 func (r *recoverySamples) observeClass(s *Schedule, now time.Time, h HostSample, heavy bool) bool {
 	if h.pressureReason == nil || h.SwapUsed < 0 ||
 		math.IsNaN(h.Load5) || math.IsInf(h.Load5, 0) || h.Load5 < 0 ||
