@@ -55,9 +55,19 @@ func TestQueueInputContract(t *testing.T) {
 
 func TestQueueInputsUsePinnedFiles(t *testing.T) {
 	ctx := t.Context()
-	common, _ := gitRepo(t)
-	source := filepath.Dir(common)
-	if got := InspectQueueInputs(ctx, source); got != nil {
+	rawCommon, _ := gitRepo(t)
+	source := filepath.Dir(rawCommon)
+	// Exercise an aliased checkout even on hosts where TMPDIR is canonical.
+	// Intake records the resolved common directory, not the caller's spelling.
+	alias := filepath.Join(t.TempDir(), "source")
+	if err := os.Symlink(source, alias); err != nil {
+		t.Fatal(err)
+	}
+	common, top, rel, err := KeyLocation(ctx, alias)
+	if err != nil || rel != "." || top != filepath.Dir(common) || top == alias {
+		t.Fatalf("queue location: %q %q %q %v", common, top, rel, err)
+	}
+	if got := InspectQueueInputs(ctx, alias); got != nil {
 		t.Fatal(got)
 	}
 	libCommon, oid := gitRepo(t)
@@ -79,7 +89,7 @@ func TestQueueInputsUsePinnedFiles(t *testing.T) {
 	write(filepath.Join(lib, "a.txt"), "dirty")
 	lock := filepath.Join(source, inputLock)
 	write(lock, fmt.Sprintf(`{"schema":"ci-inputs/1","siblings":{"demo-shared":"%s"}}`, oid))
-	if got := InspectQueueInputs(ctx, source); got == nil || !got.Ready {
+	if got := InspectQueueInputs(ctx, alias); got == nil || !got.Ready {
 		t.Fatalf("plan: %+v", got)
 	}
 	if err := runGit(source, "add", inputLock); err != nil {
@@ -93,10 +103,10 @@ func TestQueueInputsUsePinnedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(lock, "{}")
-	if got := InspectQueueInputs(ctx, source); got == nil || got.Ready {
+	if got := InspectQueueInputs(ctx, alias); got == nil || got.Ready {
 		t.Fatal(got)
 	}
-	rec := QueueRequestRecord{CommonDir: common, RelPath: ".", Head: strings.TrimSpace(head)}
+	rec := QueueRequestRecord{CommonDir: common, RelPath: rel, Head: strings.TrimSpace(head)}
 	q, err := queuedInputs(ctx, rec)
 	if err != nil || q == nil {
 		t.Fatalf("lock: %+v %v", q, err)
