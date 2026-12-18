@@ -46,7 +46,7 @@ func TestExternalDeadlineShortensStepAndIsReportedBinding(t *testing.T) {
 	setExternalDeadline(t, value)
 	root, state := t.TempDir(), t.TempDir()
 	started := time.Now()
-	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(config.CIStep{Name: "slow", Run: `printf %s "$DVA_DEADLINE" > seen; sleep 30`, Timeout: "4s"})})
+	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(config.CIStep{Name: "slow", Run: "sleep 30", Timeout: "4s"})})
 	if elapsed := time.Since(started); elapsed > 3*time.Second {
 		t.Fatalf("run took %v: DVA_DEADLINE did not shorten the 4s step budget", elapsed)
 	}
@@ -62,9 +62,6 @@ func TestExternalDeadlineShortensStepAndIsReportedBinding(t *testing.T) {
 	if r.ExternalDeadline == nil || !r.ExternalDeadline.Binding || r.ExternalDeadline.Value != value {
 		t.Fatalf("run receipt external_deadline = %#v", r.ExternalDeadline)
 	}
-	if seen, _ := os.ReadFile(filepath.Join(root, "seen")); string(seen) != value {
-		t.Fatalf("step saw DVA_DEADLINE=%q, want the caller's %q", seen, value)
-	}
 	// The receipt wire format carries the record.
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -76,6 +73,40 @@ func TestExternalDeadlineShortensStepAndIsReportedBinding(t *testing.T) {
 	}
 	if back.ExternalDeadline == nil || !back.ExternalDeadline.Binding || back.Steps[0].ExternalDeadline != value {
 		t.Fatalf("receipt round trip lost external_deadline: %s", b)
+	}
+}
+
+// A timed-out shell may be killed before its first write. Verify inheritance
+// with a completing step whose own timeout is longer than the caller's limit.
+func TestStepInheritsExternalDeadline(t *testing.T) {
+	for _, source := range []string{deadline.Env, deadline.BudgetEnv} {
+		t.Run(source, func(t *testing.T) {
+			root, state := t.TempDir(), t.TempDir()
+			value := time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339Nano)
+			setExternalDeadline(t, value)
+			if source == deadline.BudgetEnv {
+				if err := os.Unsetenv(deadline.Env); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv(deadline.BudgetEnv, "30")
+			}
+			p := profile(config.CIStep{Name: "observe", Run: `printf '%s|%s' "$DVA_DEADLINE" "${DVA_TIME_BUDGET_SECONDS-unset}" > seen`, Timeout: "1m"})
+			p.Timeout = "1m"
+			r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: p})
+			if err != nil || r.ExternalDeadline == nil || r.ExternalDeadline.Binding {
+				t.Fatalf("report=%#v err=%v", r, err)
+			}
+			if source == deadline.BudgetEnv {
+				value = r.ExternalDeadline.Value
+			}
+			seen, err := os.ReadFile(filepath.Join(root, "seen"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if value == "" || string(seen) != value+"|unset" {
+				t.Fatalf("step saw %q, want %q", seen, value+"|unset")
+			}
+		})
 	}
 }
 
@@ -124,7 +155,7 @@ func TestRelativeTimeBudgetBecomesInheritedDeadline(t *testing.T) {
 	os.Unsetenv(deadline.Env)
 	t.Setenv(deadline.BudgetEnv, "1")
 	root, state := t.TempDir(), t.TempDir()
-	step := config.CIStep{Name: "slow", Run: `printf '%s|%s' "$DVA_DEADLINE" "${DVA_TIME_BUDGET_SECONDS-unset}" > seen; sleep 30`, Timeout: "4s"}
+	step := config.CIStep{Name: "slow", Run: "sleep 30", Timeout: "4s"}
 	r, err := Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(step)})
 	if err == nil || len(r.Steps) != 1 || r.Steps[0].Status != "timed_out" {
 		t.Fatalf("report=%#v err=%v", r, err)
@@ -138,10 +169,6 @@ func TestRelativeTimeBudgetBecomesInheritedDeadline(t *testing.T) {
 	}
 	if _, left := os.LookupEnv(deadline.BudgetEnv); left {
 		t.Fatal("the relative budget stayed in the environment; a nested dva would restart the clock")
-	}
-	seen, _ := os.ReadFile(filepath.Join(root, "seen"))
-	if string(seen) != got.Value+"|unset" {
-		t.Fatalf("step saw %q, want %q", seen, got.Value+"|unset")
 	}
 }
 
