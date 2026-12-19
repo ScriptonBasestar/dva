@@ -137,12 +137,17 @@ func trackFixtureCollector(t *testing.T, c *collector) {
 // and before t.TempDir cleanup, without changing production's bounded finish.
 func observedRun(t *testing.T, ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	t.Helper()
+	return observedRunWithStdin(t, ctx, args, nil, stdout, stderr)
+}
+
+func observedRunWithStdin(t *testing.T, ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	t.Helper()
 	factory := func(root, check, id string, start time.Time) *collector {
 		c := newCollector(root, check, id, start)
 		trackFixtureCollector(t, c)
 		return c
 	}
-	return runWithStdin(ctx, "unit", args, nil, stdout, stderr, factory)
+	return runWithStdin(ctx, "unit", args, stdin, stdout, stderr, factory)
 }
 
 func TestMetricsRunPreservesCheckFailureWhenStorageFails(t *testing.T) {
@@ -219,8 +224,19 @@ func TestMetricsRunDoesNotSuppressOriginalOutputFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DVA_PROJECT_CI_METRICS_DIR", state)
-	var stderr bytes.Buffer
-	err := observedRun(t, context.Background(), []string{"/bin/sh", "-c", "printf hello"}, failOutput{}, &stderr)
+	// A child that exits immediately can hit WaitDelay before the first
+	// stdout copy on a busy host. Echo one byte back to the child from the
+	// same Write that exercises failOutput, so it cannot exit before copying.
+	in, ack, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	defer ack.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	args := []string{"/bin/sh", "-c", `printf '\n'; IFS= read -r line`}
+	err = observedRunWithStdin(t, ctx, args, in, io.MultiWriter(ack, failOutput{}), io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "fixture output failure") {
 		t.Fatalf("original stdout error hidden: %v", err)
 	}
