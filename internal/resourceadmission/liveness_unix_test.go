@@ -174,11 +174,11 @@ func exitedPID(t *testing.T) int {
 	return c.Process.Pid
 }
 
-// A supervisor that crashed after announcing a launch but before recording
-// its process group must not look ended, and must be handed to a person.
 func TestLaunchAccountingOutlivesStartContext(t *testing.T) {
 	dir := privateDir(t)
-	lease, err := Acquire(t.Context(), dir, livenessPolicy, "same", "heavy", "normal")
+	waitCtx, stopWait := context.WithTimeout(t.Context(), time.Second)
+	defer stopWait()
+	lease, err := Acquire(waitCtx, dir, livenessPolicy, "same", "heavy", "normal")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,6 +219,8 @@ func TestLaunchAccountingOutlivesStartContext(t *testing.T) {
 	check(0)
 }
 
+// A supervisor that crashed after announcing a launch but before recording
+// its process group must not look ended, and must be handed to a person.
 func TestUnrecordedLaunchIsNeverProvenEnded(t *testing.T) {
 	v := claimLiveness(entry{SupervisorPID: exitedPID(t), Boot: bootID(), Launching: 1})
 	if v.Ended || !v.NeedsOperator {
