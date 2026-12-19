@@ -106,7 +106,7 @@ func (l *Lease) TrackProcessGroup(ctx context.Context, pgid int) error {
 }
 
 func readClaim(dir, id string) (entry, []byte, error) {
-	data, err := readRecoveryClaim(dir, id)
+	data, err := readRecoveryFile(filepath.Join(dir, id+".json"), 8192)
 	if err != nil {
 		return entry{}, nil, err
 	}

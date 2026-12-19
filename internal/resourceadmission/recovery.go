@@ -189,9 +189,9 @@ func recoverClaim(ctx context.Context, dir, id, expected, policy, policyPath, ev
 				return errors.New("evidence does not attest to the exact ended workload")
 			}
 		}
-		claim, err := readRecoveryClaim(dir, id)
+		claim, err := readRecoveryFile(filepath.Join(dir, id+".json"), 8192)
 		if err != nil {
-			return err
+			return recoveryLookupError(dir, id, err)
 		}
 		if sha256Hex(claim) != expected {
 			return errors.New("claim digest changed")

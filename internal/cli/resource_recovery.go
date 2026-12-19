@@ -111,14 +111,12 @@ func newResourceRecoverCommand() *cobra.Command {
 			}
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(candidates)
 		}
-		if digest == "" {
-			if digest, err = resourceadmission.ClaimDigest(dir, claim); err != nil {
-				return err
-			}
-		}
-		verdict, err := resourceadmission.Liveness(dir, claim)
+		currentDigest, verdict, err := resourceadmission.InspectRecovery(dir, claim)
 		if err != nil {
 			return err
+		}
+		if digest == "" {
+			digest = currentDigest
 		}
 		if acceptUnknown && evidence == "" {
 			return errors.New("--accept-unknown-workload requires --evidence-file with unknown-workload evidence")

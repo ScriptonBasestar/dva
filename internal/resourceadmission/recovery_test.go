@@ -87,6 +87,9 @@ func TestRecoveryPlanAndReceiptBeforeExclusion(t *testing.T) {
 	if again, err := f.recover(true); err == nil || !strings.Contains(err.Error(), f.id+" already released") || again.Applied {
 		t.Fatalf("repeated recovery: %+v %v", again, err)
 	}
+	if _, err := Liveness(f.dir, f.id); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("queue drain needs a missing live claim to consult its receipt: %v", err)
+	}
 }
 
 func TestMissingRecoveryClaimNeedsMatchingReleaseRecords(t *testing.T) {
@@ -124,7 +127,7 @@ func TestMissingRecoveryClaimNeedsMatchingReleaseRecords(t *testing.T) {
 				must(err)
 				must(os.WriteFile(prefix+".json", data, 0600))
 			}
-			digest, err := ClaimDigest(f.dir, f.id)
+			digest, _, err := InspectRecovery(f.dir, f.id)
 			switch scenario {
 			case "live":
 				if err != nil || digest != f.digest {
