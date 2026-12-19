@@ -50,16 +50,23 @@ func newIntakeFixture(t *testing.T, files map[string]string) intakeFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runGit(root, "init", "-q"); err != nil {
+	if files == nil {
+		copyDefaultIntake(t, root)
+	} else {
+		buildIntakeRepo(t, root, files)
+	}
+	return intakeFixture{root: root, store: RequestStore{Dir: filepath.Join(t.TempDir(), "requests")}}
+}
+
+func buildIntakeRepo(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	if err := runGit(root, "init", "-q", "--template="); err != nil {
 		t.Skipf("git unavailable: %v", err)
 	}
 	// A host-wide ignore for .ce/ must not silently drop the declaration
 	// from the fixture commit. Keep project-local .gitignore rules active.
 	if err := runGit(root, "config", "--local", "core.excludesFile", os.DevNull); err != nil {
 		t.Fatalf("isolate fixture excludes: %v", err)
-	}
-	if files == nil {
-		files = map[string]string{}
 	}
 	if _, ok := files[config.FileName]; !ok {
 		files[config.FileName] = intakeConfig
@@ -71,7 +78,6 @@ func newIntakeFixture(t *testing.T, files map[string]string) intakeFixture {
 		writeTreeFile(t, filepath.Join(root, name), data)
 	}
 	commitIntakeFixture(t, root, "init")
-	return intakeFixture{root: root, store: RequestStore{Dir: filepath.Join(t.TempDir(), "requests")}}
 }
 
 func writeIntakeFile(t *testing.T, path, data string) {
