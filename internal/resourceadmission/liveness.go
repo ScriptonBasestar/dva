@@ -79,13 +79,27 @@ func (l *Lease) BeginLaunch(ctx context.Context) error {
 	return l.updateClaim(ctx, func(e *entry) { e.Launching++ })
 }
 
-// EndLaunch settles a BeginLaunch whose Start failed.
-func (l *Lease) EndLaunch(ctx context.Context) error {
-	return l.updateClaim(ctx, func(e *entry) {
+// settleLaunch is bookkeeping after Start has returned. A slow Start can
+// consume the entire BeginLaunch deadline. Cancellation must not prevent us
+// from recording an already running group (or a confirmed start failure).
+// Bound the state-lock wait independently. A failed update still leaves the
+// launch announced, so recovery cannot infer that the group is gone.
+func (l *Lease) settleLaunch(ctx context.Context, pgid int) error {
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	return l.updateClaim(recordCtx, func(e *entry) {
+		if pgid > 0 && !slices.Contains(e.PGIDs, pgid) {
+			e.PGIDs = append(e.PGIDs, pgid)
+		}
 		if e.Launching > 0 {
 			e.Launching--
 		}
 	})
+}
+
+// EndLaunch settles a BeginLaunch whose Start failed.
+func (l *Lease) EndLaunch(ctx context.Context) error {
+	return l.settleLaunch(ctx, 0)
 }
 
 // TrackProcessGroup records a started child process group on the claim and
@@ -95,14 +109,7 @@ func (l *Lease) TrackProcessGroup(ctx context.Context, pgid int) error {
 	if pgid <= 0 {
 		return errors.New("invalid process group")
 	}
-	return l.updateClaim(ctx, func(e *entry) {
-		if !slices.Contains(e.PGIDs, pgid) {
-			e.PGIDs = append(e.PGIDs, pgid)
-		}
-		if e.Launching > 0 {
-			e.Launching--
-		}
-	})
+	return l.settleLaunch(ctx, pgid)
 }
 
 func readClaim(dir, id string) (entry, []byte, error) {

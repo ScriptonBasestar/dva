@@ -176,6 +176,49 @@ func exitedPID(t *testing.T) int {
 
 // A supervisor that crashed after announcing a launch but before recording
 // its process group must not look ended, and must be handed to a person.
+func TestLaunchAccountingOutlivesStartContext(t *testing.T) {
+	dir := privateDir(t)
+	lease, err := Acquire(t.Context(), dir, livenessPolicy, "same", "heavy", "normal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lease.Complete(context.Background()) }()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// Two concurrent launches share the lease. Only one starts a group.
+	for range 2 {
+		if err := lease.BeginLaunch(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cancel()
+	if err := lease.BeginLaunch(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled launch was not refused: %v", err)
+	}
+	if err := lease.TrackProcessGroup(ctx, 0); err == nil {
+		t.Fatal("invalid group settled a launch")
+	}
+	if err := lease.TrackProcessGroup(ctx, os.Getpid()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		claim, _, err := readClaim(dir, lease.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if claim.Launching != want || len(claim.PGIDs) != 1 || claim.PGIDs[0] != os.Getpid() {
+			t.Fatalf("launching=%d groups=%v, want %d and only the recorded group", claim.Launching, claim.PGIDs, want)
+		}
+	}
+	check(1)
+	if err := lease.EndLaunch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+}
+
 func TestUnrecordedLaunchIsNeverProvenEnded(t *testing.T) {
 	v := claimLiveness(entry{SupervisorPID: exitedPID(t), Boot: bootID(), Launching: 1})
 	if v.Ended || !v.NeedsOperator {
