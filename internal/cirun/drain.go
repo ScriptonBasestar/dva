@@ -434,7 +434,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if gate := HostGate(d.sched, sampledAt, d.host); !gate.Start {
 			if !rechecked && d.canRecheckLoad(sampledAt, d.host, records) {
 				rechecked = true
-				if d.recoverPressure(ctx, modeLoad, records) {
+				if d.recoverPressure(ctx, modeLoad, records, d.heavyOnly(sampledAt, records)) {
 					continue
 				}
 				if ctx.Err() != nil {
@@ -446,9 +446,11 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			}
 			return d.stop(DrainLoadHigh, errors.New(gate.Reason))
 		}
+		priorLoad := d.doc.HoldReasons["load"]
 		priorHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
 		ran, waiting := false, 0
-		for _, rec := range d.pendingTurn(ctx, records, now.Add(-d.sched.RetentionPeriod()), sampledAt, d.host) {
+		pending := d.pendingTurn(ctx, records, now.Add(-d.sched.RetentionPeriod()), sampledAt, d.host)
+		for _, rec := range pending {
 			if d.excluded[rec.ID] {
 				waiting++
 				continue
@@ -482,9 +484,14 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		}
 		if waiting > 0 {
 			pressureHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
-			if !rechecked && pressureHolds > priorHolds && d.host.pressureReason != nil && pressureSupported() {
+			// HostGate admits light work between the two CPU limits. Only
+			// observe heavy recovery after giving every ready light job a turn.
+			mode := d.sched.ModeAt(sampledAt)
+			recoverLoad := !rechecked && d.doc.HoldReasons["load"] > priorLoad && d.canRecheckLoad(sampledAt, d.host, pending)
+			recoverOpen := mode == modeOpen && pressureHolds > priorHolds && d.host.pressureReason != nil && pressureSupported()
+			if !rechecked && (recoverLoad || recoverOpen) {
 				rechecked = true
-				if d.recoverPressure(ctx, modeOpen, nil) {
+				if d.recoverPressure(ctx, mode, pending, true) {
 					continue
 				}
 				if ctx.Err() != nil {

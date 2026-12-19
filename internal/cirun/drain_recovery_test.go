@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -99,37 +100,60 @@ func TestDrainRecoveryCancelled(t *testing.T) {
 	d := drainer{sched: s}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if d.recoverPressure(ctx, modeOpen, nil) {
+	if d.recoverPressure(ctx, modeOpen, nil, true) {
 		t.Fatal("cancelled recovery restarted selection")
 	}
 }
 
 func TestDrainLoadRecoveryRestartsSelection(t *testing.T) {
-	d := newDrainFixture(t)
-	d.stubRun(t, "succeeded", false)
-	now := kst(t, "16:30")
-	setNow := d.setClock(now)
-	oldTicks := recoveryTicks
-	t.Cleanup(func() { recoveryTicks = oldTicks })
-	recoveryTicks = func(time.Duration) (<-chan time.Time, func()) {
-		ticks := make(chan time.Time, 2)
-		ticks <- now
-		ticks <- now
-		return ticks, func() {}
-	}
-	var calls atomic.Int32
-	sampleHost = func() HostSample {
-		count := calls.Add(1)
-		setNow(now.Add(time.Duration(count) * 5 * time.Second))
-		load := 0.0
-		if count == 1 {
-			load = 2
+	for _, initial := range []float64{3, 2} {
+		d := newDrainFixture(t)
+		d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"max_load5_per_cpu": 0.25`, `"max_load5_per_cpu": 0.25, "max_light_load5_per_cpu": 0.6`, 1))
+		d.stubRun(t, "succeeded", false)
+		now := kst(t, "16:30")
+		setNow := d.setClock(now)
+		oldTicks := recoveryTicks
+		t.Cleanup(func() { recoveryTicks = oldTicks })
+		recoveryTicks = func(time.Duration) (<-chan time.Time, func()) {
+			ticks := make(chan time.Time, 4)
+			for range 4 {
+				ticks <- now
+			}
+			return ticks, func() {}
 		}
-		return HostSample{CPUs: 4, Load5: load, SwapUsed: 20, pressureReason: func() string { return "" }}
+		var calls atomic.Int32
+		sampleHost = func() HostSample {
+			count := calls.Add(1)
+			setNow(now.Add(time.Duration(count) * 5 * time.Second))
+			// Two light-only samples must not exhaust the single recovery
+			// observation before two genuinely heavy-ready ones arrive.
+			load := 0.0
+			switch count {
+			case 1:
+				load = initial
+			case 2, 3:
+				load = 2
+			}
+			return HostSample{CPUs: 4, Load5: load, SwapUsed: 20, pressureReason: func() string { return "" }}
+		}
+		doc := d.drain(t, context.Background())
+		if d.runCalls != 1 || d.record(t).State != RequestPass || doc.ExitCode != 0 {
+			t.Fatalf("load %v: calls=%d record=%+v document=%+v", initial, d.runCalls, d.record(t), doc)
+		}
 	}
-	doc := d.drain(t, context.Background())
-	if d.runCalls != 1 || d.record(t).State != RequestPass || doc.ExitCode != 0 {
-		t.Fatalf("recovery did not restart selection: calls=%d record=%+v document=%+v", d.runCalls, d.record(t), doc)
+}
+
+func TestRecoveryClassFollowsReadyRequests(t *testing.T) {
+	now := kst(t, "16:30")
+	d := drainer{excluded: map[string]bool{"skip": true}}
+	heavy := QueueRequestRecord{State: RequestPending, Estimate: RequestEstimate{Class: "heavy"}}
+	light := QueueRequestRecord{State: RequestPending, Estimate: RequestEstimate{Class: "light"}}
+	if d.heavyOnly(now, nil) || d.heavyOnly(now, []QueueRequestRecord{heavy, light}) {
+		t.Fatal("empty or mixed queue must not require heavy recovery")
+	}
+	light.ID = "skip"
+	if !d.heavyOnly(now, []QueueRequestRecord{heavy, light}) {
+		t.Fatal("excluded light work must not shorten heavy recovery")
 	}
 }
 

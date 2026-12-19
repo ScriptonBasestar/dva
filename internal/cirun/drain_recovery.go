@@ -40,10 +40,27 @@ func (d *drainer) recoveryBudget(mode string, now time.Time, records []QueueRequ
 	return short
 }
 
+// A light threshold is useful only if this snapshot has a light candidate.
+// Preserve the ordinary light-first restart for mixed queues and old records
+// whose class is not known until checkout.
+func (d *drainer) heavyOnly(now time.Time, records []QueueRequestRecord) bool {
+	found := false
+	for _, rec := range records {
+		if rec.State != RequestPending || d.excluded[rec.ID] || rec.timeoutRetryAt(now).After(now) || queueDebounceUntil(rec).After(now) {
+			continue
+		}
+		if rec.EffectiveEstimate().Class != "heavy" {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 // Recheck a transient hold once per drain. No request, worktree or admission
 // lease is held here.
 // A successful observation only restarts selection; it never grants admission.
-func (d *drainer) recoverPressure(ctx context.Context, mode string, records []QueueRequestRecord) bool {
+func (d *drainer) recoverPressure(ctx context.Context, mode string, records []QueueRequestRecord, heavy bool) bool {
 	period := max(5*time.Second, d.sched.WatchdogPeriod())
 	now := queueNow()
 	started := time.Now()
@@ -70,7 +87,7 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			if d.sched.ModeAt(now) != mode || d.yieldDue() {
 				return false
 			}
-			if samples.observeClass(d.sched, now, sampleHost(), mode != modeLoad) {
+			if samples.observeClass(d.sched, now, sampleHost(), heavy) {
 				return ctx.Err() == nil
 			}
 		}
