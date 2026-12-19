@@ -10,13 +10,15 @@ import (
 	"time"
 )
 
+const idleProbeTimeout = 4 * time.Second
+
 // Only an aged load hold can earn a second load5 interval. Idle CPU
 // never substitutes for the load gate or either stable host sample.
 func observationBudget(ctx context.Context, base, available time.Duration, cpus, share int, probe func(context.Context) (int, bool)) time.Duration {
 	if base != 5*time.Minute || available <= base || cpus < 1 || share < 1 || ctx.Err() != nil {
 		return min(base, available)
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, idleProbeTimeout)
 	defer cancel()
 	idle, ok := probe(probeCtx)
 	if ok && probeCtx.Err() == nil && idle <= 100 && idle*cpus >= 100*share {

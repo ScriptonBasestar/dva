@@ -8,6 +8,8 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
+var recoveryIdle = probeIdle
+
 var recoveryTicks = func(period time.Duration) (<-chan time.Time, func()) {
 	ticker := time.NewTicker(period)
 	return ticker.C, ticker.Stop
@@ -72,9 +74,19 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	if min(base, available) < 2*period || d.sched.ModeAt(now) != mode || d.yieldDue() {
 		return false
 	}
-	budget := observationBudget(ctx, base, available, d.host.CPUs, resourceadmission.QueueCoreShare(), probeIdle)
-	ctx, cancel := context.WithDeadline(ctx, started.Add(budget))
+	// Probe near the decision, not at the start of a five-minute wait.
+	// Early recovery needs no iostat process. Both deadlines include its cost.
+	parent := ctx
+	end := started.Add(min(base, available))
+	ctx, cancel := context.WithDeadline(parent, end)
 	defer cancel()
+	var probeAt <-chan time.Time
+	if limit, ok := parent.Deadline(); ok {
+		available = min(available, limit.Sub(started))
+	}
+	if base == 5*time.Minute && available > base {
+		probeAt = time.After(time.Until(end.Add(-idleProbeTimeout - time.Second)))
+	}
 	ticks, stopTicks := recoveryTicks(period)
 	defer stopTicks()
 	var samples recoverySamples
@@ -82,6 +94,17 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 		select {
 		case <-ctx.Done():
 			return false
+		case <-probeAt:
+			probeAt = nil
+			if ctx.Err() != nil || d.sched.ModeAt(queueNow()) != mode || d.yieldDue() {
+				return false
+			}
+			budget := observationBudget(ctx, base, available, d.host.CPUs, resourceadmission.QueueCoreShare(), recoveryIdle)
+			if budget > base && ctx.Err() == nil && time.Now().Before(end) {
+				extended, stop := context.WithDeadline(parent, started.Add(budget))
+				defer stop()
+				ctx = extended
+			}
 		case <-ticks:
 			now := queueNow()
 			if d.sched.ModeAt(now) != mode || d.yieldDue() {

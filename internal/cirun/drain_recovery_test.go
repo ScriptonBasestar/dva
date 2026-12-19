@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"math"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -238,5 +240,51 @@ func TestLoadRecoveryBudgetRespectsBacklogAndRetryAge(t *testing.T) {
 	d.sched.retry = 30 * time.Second
 	if got := d.recoveryBudget(modeLoad, now, []QueueRequestRecord{{State: RequestPending, RequestedAt: old}}); got != 30*time.Second {
 		t.Fatalf("short custom interval changed to %v", got)
+	}
+}
+
+func TestIdleExtensionUsesLateEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		idle            int
+		recoverAt, want time.Duration
+		wantProbes      int
+	}{
+		{"early recovery", 100, 0, 20 * time.Second, 0},
+		{"busy near deadline", 0, 6 * time.Minute, 5 * time.Minute, 1},
+		{"idle near deadline", 100, 6 * time.Minute, 6*time.Minute + 10*time.Second, 1},
+		{"idle cannot admit high load", 100, 11 * time.Minute, 10 * time.Minute, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				window := kst(t, "17:00")
+				oldNow, oldSample, oldIdle := queueNow, sampleHost, recoveryIdle
+				defer func() { queueNow, sampleHost, recoveryIdle = oldNow, oldSample, oldIdle }()
+				queueNow = func() time.Time { return window.Add(time.Since(start)) }
+				sampleHost = func() HostSample {
+					h := HostSample{CPUs: runtime.NumCPU(), pressureReason: func() string { return "" }}
+					if time.Since(start) < tc.recoverAt {
+						h.Load5 = float64(h.CPUs)
+					}
+					return h
+				}
+				probes := 0
+				recoveryIdle = func(context.Context) (int, bool) {
+					probes++
+					if elapsed := time.Since(start); elapsed < 4*time.Minute+55*time.Second || elapsed >= 5*time.Minute {
+						t.Fatalf("idle measured at %v", elapsed)
+					}
+					time.Sleep(2 * time.Second)
+					return tc.idle, true
+				}
+				d := drainer{sched: mustSchedule(t, adrSchedule), host: sampleHost()}
+				records := []QueueRequestRecord{{State: RequestPending, RequestedAt: window.Add(-time.Hour)}}
+				ok := d.recoverPressure(t.Context(), modeLoad, records, true)
+				if elapsed := time.Since(start); elapsed != tc.want || probes != tc.wantProbes || ok != (tc.recoverAt < tc.want) {
+					t.Fatalf("elapsed=%v probes=%d recovered=%v", elapsed, probes, ok)
+				}
+			})
+		})
 	}
 }
