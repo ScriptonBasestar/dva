@@ -7,6 +7,35 @@ import (
 	"testing"
 )
 
+func TestSlowCompletedDiagnosticIsBoundedAndSeparate(t *testing.T) {
+	p := NewParser(nil, nil)
+	names := &testNames{ready: make(chan struct{}), allowed: map[string]map[string]bool{"pkg": {"TestKnown": true}}}
+	close(names.ready)
+	pkg := p.opaque("pkg")
+	s := Snapshot{Incomplete: []Progress{{Package: pkg, Test: p.opaque("TestOpen")}}, IncompleteCount: 1, TimingsTruncated: true}
+	for i := range 7 {
+		seconds := float64(i)
+		s.Completed = append(s.Completed, Progress{Package: pkg, Test: p.opaque("TestKnown/private"), Action: "pass", ElapsedSeconds: &seconds})
+	}
+	long := 99.0
+	s.Completed = append(s.Completed,
+		Progress{Package: pkg, Test: p.opaque("TestKnown"), Action: "pass", ElapsedSeconds: &long},
+		Progress{Package: pkg, Action: "fail", ElapsedSeconds: &long},
+		Progress{Package: "other", Test: "TestUnknown", Action: "pass", ElapsedSeconds: &long},
+		Progress{Package: pkg, Test: "TestSkip", Action: "skip", ElapsedSeconds: &long},
+		Progress{Package: pkg, Test: "TestMissing", Action: "pass"})
+	before := slices.Clone(s.Completed)
+	got := names.diagnosticSnapshot(p, s)
+	var out strings.Builder
+	reportUnfinished(&out, "sample", got)
+	line := out.String()
+	if !slices.Equal(before, s.Completed) || len(got.Completed) != 5 || elapsedRank(got.Completed[4]) != 3 ||
+		strings.Count(line, "slow_completed=") != 5 || !strings.Contains(line, `slow_completed="pkg"/"TestKnown" elapsed_seconds=99.000 timings_truncated=true`) ||
+		strings.Contains(line, "private") || strings.Contains(line, "TestUnknown") || strings.Contains(line, "TestSkip") {
+		t.Fatal(line)
+	}
+}
+
 func TestLateNamesOnlyAffectUnfinishedDiagnostic(t *testing.T) {
 	names := &testNames{ready: make(chan struct{})}
 	allowed, status := names.wait(t.Context())

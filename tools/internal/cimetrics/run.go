@@ -121,6 +121,9 @@ func reportUnfinished(w io.Writer, id string, s Snapshot) {
 	}
 	slices.Sort(labels)
 	_, _ = fmt.Fprintf(w, "ci-metrics: measurement=%s unfinished=%d shown=%d %s\n", id, s.IncompleteCount, min(5, len(labels)), strings.Join(labels[:min(5, len(labels))], " "))
+	for _, e := range s.Completed {
+		_, _ = fmt.Fprintf(w, "ci-metrics: measurement=%s slow_completed=%q/%q elapsed_seconds=%.3f timings_truncated=%t\n", id, e.Package, e.Test, elapsedRank(e), s.TimingsTruncated)
+	}
 }
 
 // Run preserves the caller's stdin; the CI commit checker uses RunWithStdin

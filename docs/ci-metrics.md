@@ -1,7 +1,6 @@
 # DVA 자체 CI 실행 메트릭
 
-TASK-619는 [수집안](ci-metrics-proposal.md)을 DVA 저장소의 검사 도구에 적용한다.
-DVA 저장소 전용이며 외부 모니터링 서비스가 아니다.
+TASK-619의 [수집안](ci-metrics-proposal.md)은 DVA 저장소 전용이다.
 
 ## 실행 경로
 
@@ -118,5 +117,7 @@ GitHub에서는 `test-metrics-*`, `integration-metrics-*`의 요약을 기존
 TASK-619는 수집을 다룬다. TASK-617의 시간 초과는 별도다.
 
 `test identification`은 ready, error, timeout, canceled 중 하나다. timeout 후에도 실패 시점에
-탐색이 끝났으면 미완료 진단에만 확인된 정적 이름을 쓴다. 추가 대기나 기록 변경은 없다.
+탐색이 끝났으면 실패 진단에 확인된 정적 이름을 쓴다. 추가 대기나 기록 변경은 없다.
+`slow_completed`는 미완료 패키지의 완료 테스트 중 보존된 최장 5건이다.
+`timings_truncated=true`는 기록 누락을 뜻한다. 중첩 시간 합산과 실패 추정에 쓰지 않는다.
 실패 패키지가 있으면 `failed_package_events`를 표시한다.
