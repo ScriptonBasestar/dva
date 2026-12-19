@@ -189,8 +189,7 @@ func recoverClaim(ctx context.Context, dir, id, expected, policy, policyPath, ev
 				return errors.New("evidence does not attest to the exact ended workload")
 			}
 		}
-		path := filepath.Join(dir, id+".json")
-		claim, err := readRecoveryFile(path, 8192)
+		claim, err := readRecoveryClaim(dir, id)
 		if err != nil {
 			return err
 		}

@@ -104,6 +104,61 @@ func TestResourceRecoverDerivesEveryValue(t *testing.T) {
 	}
 }
 
+func TestResourceRecoveryRepeatDoesNotPrompt(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "policy")
+	if err := os.WriteFile(path, []byte(`{"capacity":2,"max_running":2,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"1m"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	policy, fp, err := resourceadmission.ReadPolicy(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	lease, err := resourceadmission.Acquire(ctx, dir, policy, fp, "heavy", "normal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := lease.ID()
+	if err := lease.Quarantine(); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := resourceadmission.ClaimDigest(dir, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := resourceadmission.MachineEvidence(id, digest, fp, "fixture with no child process")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := filepath.Join(dir, "evidence")
+	if err := os.WriteFile(evidence, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resourceadmission.Recover(ctx, dir, id, digest, fp, path, evidence, true); err != nil {
+		t.Fatal(err)
+	}
+	oldDir, oldTTY := resourceStateDirectory, bridgeOpenTTY
+	t.Cleanup(func() { resourceStateDirectory, bridgeOpenTTY = oldDir, oldTTY })
+	resourceStateDirectory = func() (string, error) { return dir, nil }
+	bridgeOpenTTY = func() (*os.File, error) {
+		t.Fatal("repeat reached terminal confirmation")
+		return nil, os.ErrNotExist
+	}
+	for _, extra := range [][]string{nil, {"--apply"}, {"--claim-sha256", digest, "--apply"}} {
+		cmd := newResourceRecoverCommand()
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		cmd.SetArgs(append([]string{"--policy", path, "--claim-id", id}, extra...))
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), id+" already released") {
+			t.Fatalf("repeat %v: %v", extra, err)
+		}
+	}
+}
+
 // Listing must see through a live worker-cap transition without turning
 // compatibility into authorization to release the other policy's claim.
 func TestResourceRecoveryWorkerPolicy(t *testing.T) {

@@ -84,8 +84,62 @@ func TestRecoveryPlanAndReceiptBeforeExclusion(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.dir, f.id+".json")); !os.IsNotExist(err) {
 		t.Fatalf("claim still present: %v", err)
 	}
-	if _, err := f.recover(true); err == nil {
-		t.Fatal("repeated recovery accepted")
+	if again, err := f.recover(true); err == nil || !strings.Contains(err.Error(), f.id+" already released") || again.Applied {
+		t.Fatalf("repeated recovery: %+v %v", again, err)
+	}
+}
+
+func TestMissingRecoveryClaimNeedsMatchingReleaseRecords(t *testing.T) {
+	for _, scenario := range []string{"unknown", "archive only", "receipt only", "mismatch", "symlink", "live"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newRecoveryFixture(t)
+			if _, err := f.recover(true); err != nil {
+				t.Fatal(err)
+			}
+			prefix := filepath.Join(f.dir, f.id)
+			archive := prefix + ".released"
+			receipt := prefix + ".recovery-receipt"
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch scenario {
+			case "unknown":
+				f.id = strings.Repeat("c", 32)
+			case "archive only":
+				must(os.Remove(receipt))
+			case "receipt only":
+				must(os.Remove(archive))
+			case "mismatch":
+				data, err := os.ReadFile(archive)
+				must(err)
+				must(os.WriteFile(archive, append(data, '\n'), 0600))
+			case "symlink":
+				must(os.Rename(receipt, receipt+".saved"))
+				must(os.Symlink(receipt+".saved", receipt))
+			case "live":
+				data, err := os.ReadFile(archive)
+				must(err)
+				must(os.WriteFile(prefix+".json", data, 0600))
+			}
+			digest, err := ClaimDigest(f.dir, f.id)
+			switch scenario {
+			case "live":
+				if err != nil || digest != f.digest {
+					t.Fatalf("live record lost precedence: %s %v", digest, err)
+				}
+			case "unknown":
+				if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), f.id+" not found") {
+					t.Fatalf("unknown claim: %v", err)
+				}
+			default:
+				if err == nil || !strings.Contains(err.Error(), "cannot verify release") {
+					t.Fatalf("invalid recovery records: %v", err)
+				}
+			}
+		})
 	}
 }
 

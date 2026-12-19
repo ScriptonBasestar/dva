@@ -106,7 +106,7 @@ func (l *Lease) TrackProcessGroup(ctx context.Context, pgid int) error {
 }
 
 func readClaim(dir, id string) (entry, []byte, error) {
-	data, err := readRecoveryFile(filepath.Join(dir, id+".json"), 8192)
+	data, err := readRecoveryClaim(dir, id)
 	if err != nil {
 		return entry{}, nil, err
 	}
@@ -132,12 +132,7 @@ func releaseClaim(ctx context.Context, dir, id string, claim, evidence []byte, o
 	if err != nil {
 		return "", err
 	}
-	payload := struct {
-		Schema   string    `json:"schema"`
-		Time     time.Time `json:"time"`
-		Claim    []byte    `json:"claim_base64"`
-		Evidence []byte    `json:"evidence_base64"`
-	}{"dva-resource-recovery/1", time.Now().UTC(), claim, evidence}
+	payload := recoveryReceipt{recoveryReceiptSchema, time.Now().UTC(), claim, evidence}
 	err = json.NewEncoder(receipt).Encode(payload)
 	if err == nil {
 		err = receipt.Chmod(0400)
