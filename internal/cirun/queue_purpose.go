@@ -76,12 +76,14 @@ const holdCPULoad = "cpu_load"
 // Only replacement can discount load or yield holds. Pruning and expiration
 // still inspect the complete history. Never infer a load hold from legacy text.
 func (r QueueRequestRecord) replaceableHistory() bool {
-	if r.QueuePurpose == "optional" && (r.QueuePolicy == "latest-pending" || r.QueuePolicy == "latest-only") {
+	latest := r.QueuePolicy == "latest-pending" || r.QueuePolicy == "latest-only"
+	series := r.QueuePolicy == "" && r.QueueSeries != "" && r.replacementEnabled()
+	if r.QueuePurpose == "optional" && (latest || series) {
 		// This scheduler hold is before claiming. Keep all other history and
 		// run the usual ownership, claim and join checks on an isolated copy.
 		attempts := make([]DrainAttempt, 0, len(r.DrainAttempts))
 		for _, a := range r.DrainAttempts {
-			yield := a.Reason == reasonYieldFit && a.PreclaimHold == ""
+			yield := latest && a.Reason == reasonYieldFit && a.PreclaimHold == ""
 			if a.Worker == nil && a.Mode == "" && (yield || a.PreclaimHold == holdCPULoad) {
 				continue
 			}

@@ -29,6 +29,15 @@ func TestReplacementRetentionReason(t *testing.T) {
 		{"different owner", "different_owner", func(r *QueueRequestRecord) { r.UID = os.Getuid() + 1 }},
 		{"attempted", "execution_or_hold_history", func(r *QueueRequestRecord) { r.Attempts = 1 }},
 		{"other hold", "execution_or_hold_history", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{Reason: "load"}} }},
+		{"series CPU hold", "requires_pair_verification", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}, {PreclaimHold: holdCPULoad}}
+		}},
+		{"series mixed holds", "execution_or_hold_history", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}, {Reason: reasonYieldFit}}
+		}},
+		{"series CPU with worker", "execution_or_hold_history", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad, Worker: &QueueWorker{}}}
+		}},
 		{"series focus", "requires_pair_verification", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{Reason: focusHoldReason}} }},
 		{"optional branch focus", "requires_pair_verification", func(r *QueueRequestRecord) {
 			r.QueueSeries = ""
@@ -261,6 +270,13 @@ func TestExplicitSeriesSharesOriginalProfile(t *testing.T) {
 	repeated := f.submit(t, in)
 	if repeated.Intake != IntakeLive || repeated.Record.ID != first.Record.ID || *repeated.Record.LiveJoins != 0 {
 		t.Fatalf("repeat: %+v", repeated)
+	}
+	if err := f.store.noteUnclaimed(first.Record.ID, "load", drainNote{preclaimHold: holdCPULoad}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	held, err := f.store.Get(first.Record.ID)
+	if err != nil || held.unjoinedBeforeClaim() {
+		t.Fatalf("CPU hold must still prevent pruning and expiration: %+v %v", held, err)
 	}
 	writeTreeFile(t, filepath.Join(f.root, "src/input"), "second")
 	commitIntakeFixture(t, f.root, "second")
