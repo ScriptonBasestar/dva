@@ -100,6 +100,9 @@ type Share struct {
 	// Cores is the declared core count; positive in the queue pool, zero
 	// otherwise.
 	Cores int
+	// RequireIdle restricts this acquisition to an idle host. It does not
+	// change the host policy or the fingerprint shared with other processes.
+	RequireIdle bool
 }
 
 func (s Share) check(p Policy, class string) error {

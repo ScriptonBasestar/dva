@@ -224,11 +224,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 					cancelWait()
 					return report, err
 				}
-				if limitedLight {
-					// Restrict this request's fit against all live claims under the
-					// existing state lock. Never create a second policy or pool.
-					p.MaxRunning = 1
-				}
+				share.RequireIdle = limitedLight
 			}
 			opts.directWait.phase("admission")
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))

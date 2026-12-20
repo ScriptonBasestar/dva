@@ -16,6 +16,12 @@ import (
 )
 
 func TestMemoryWarningAdmitsOnlyOneLightWorker(t *testing.T) {
+	t.Run("same policy", func(t *testing.T) { checkMemoryWarning(t, false) })
+	t.Run("different worker limits", func(t *testing.T) { checkMemoryWarning(t, true) })
+}
+
+func checkMemoryWarning(t *testing.T, changeWorkers bool) {
+	t.Helper()
 	f := newQueueFixture(t)
 	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
 	data := `{"capacity":4,"max_running":3,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"5m","worker_limits":{"heavy":4,"light":2}}`
@@ -31,6 +37,14 @@ func TestMemoryWarningAdmitsOnlyOneLightWorker(t *testing.T) {
 	lease, err := resourceadmission.Acquire(ctx, f.resource, p, digest, "light", "interactive")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if changeWorkers {
+		// Existing leases may have different per-process limits. This is
+		// compatible and must wait for capacity, not fail policy validation.
+		next := strings.Replace(data, `"heavy":4`, `"heavy":3`, 1)
+		if err := os.WriteFile(f.policy, []byte(next), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	pressureProbe = func(context.Context) (string, bool) { return memoryWarning, false }
 	opts := f.options(`test "$DVA_RESOURCE_WORKER_LIMIT" = 1`)

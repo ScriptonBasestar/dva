@@ -218,6 +218,12 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		return nil, err
 	}
 	coreShare, pointShare := QueueCoreShare(), QueuePointShare(p)
+	// Compatibility checks reconstruct other workers' fingerprints from p.
+	// Keep local device restrictions out of that shared policy.
+	fit := p
+	if share.RequireIdle {
+		fit.MaxRunning = 1
+	}
 	rank := map[string]int{"background": 0, "normal": 1, "interactive": 2}
 	if _, ok := rank[priority]; !ok {
 		return nil, errors.New("unknown resource priority")
@@ -407,7 +413,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 					if candidate.Class == "heavy" && now.Sub(candidate.QueuedAt) >= age && heavy < p.MaxHeavy && used+w > p.Capacity {
 						break
 					}
-					if used+w <= p.Capacity && running < p.MaxRunning && (candidate.Class != "heavy" || heavy < p.MaxHeavy) {
+					if used+w <= p.Capacity && running < fit.MaxRunning && (candidate.Class != "heavy" || heavy < p.MaxHeavy) {
 						selected = candidate.ID
 						break
 					}
@@ -436,7 +442,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				}
 				admitted = true
 			} else {
-				lastWaitReason = admissionWaitReason(entries, p, request, coreShare, pointShare)
+				lastWaitReason = admissionWaitReason(entries, fit, request, coreShare, pointShare)
 			}
 			return nil
 		})
