@@ -336,7 +336,7 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 			d.Reason = fmt.Sprintf("swap used %d bytes is not below %d", host.SwapUsed, s.Load.MaxSwapUsedBytes)
 			return d
 		}
-		if reason := host.pressureReason(); reason != "" && !(host.stableWarning && s.warningCandidate(host)) {
+		if reason := host.pressureReason(); reason != "" && (!host.stableWarning || !s.warningCandidate(host)) {
 			d.Reason = "swap at or above limit: " + reason
 			return d
 		}
