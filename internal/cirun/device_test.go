@@ -12,8 +12,47 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
+
+func TestDrainLightMemoryWarning(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		initial  string
+		final    string
+		critical bool
+	}{
+		{"idle only", memoryWarning, memoryWarning, false},
+		{"warning after admission", "", memoryWarning, false},
+		{"escalation", memoryWarning, "critical memory pressure", true},
+		{"disk pressure", memoryWarning, "low disk", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := strings.Replace(intakeConfig, "class: heavy", "class: light", 1)
+			spec = strings.Replace(spec, `run: "true"`, `run: 'test "$DVA_RESOURCE_WORKER_LIMIT" = 1'`, 1)
+			d := newDrainFixtureWith(t, map[string]string{config.FileName: spec})
+			pressureProbe = func(context.Context) (string, bool) { return tc.initial, false }
+			acquire := drainAcquire
+			drainAcquire = func(ctx context.Context, dir string, p resourceadmission.Policy, digest, class, priority string, share resourceadmission.Share) (*resourceadmission.Lease, error) {
+				if share.RequireIdle != (tc.initial == memoryWarning) {
+					t.Fatalf("unexpected acquisition constraints: %+v", share)
+				}
+				pressureProbe = func(context.Context) (string, bool) { return tc.final, tc.critical }
+				return acquire(ctx, dir, p, digest, class, priority, share)
+			}
+			doc := d.drain(t, t.Context())
+			rec := d.record(t)
+			if tc.initial == memoryWarning && tc.final == memoryWarning {
+				if rec.State != RequestPass || rec.Attempts != 1 || doc.Processed.Ran != 1 {
+					t.Fatalf("limited light run: %+v %+v", doc, rec)
+				}
+			} else if doc.State != DrainLoadHigh || rec.State != RequestPending || rec.Attempts != 0 || rec.LeaseClaim != "" || doc.Processed.Ran != 0 {
+				t.Fatalf("pre-launch hold: %+v %+v", doc, rec)
+			}
+		})
+	}
+}
 
 func TestMemoryWarningAdmitsOnlyOneLightWorker(t *testing.T) {
 	t.Run("same policy", func(t *testing.T) { checkMemoryWarning(t, false) })

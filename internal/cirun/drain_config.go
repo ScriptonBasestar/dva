@@ -20,11 +20,12 @@ import (
 // lease, the profile limits the window decides with, and the env files measured
 // again at the requester's location for the join key.
 type drainConfig struct {
-	opts     Options
-	class    string
-	cores    int
-	limits   ProfileLimits
-	envFiles []EnvFileState
+	limitedLight bool
+	opts         Options
+	class        string
+	cores        int
+	limits       ProfileLimits
+	envFiles     []EnvFileState
 }
 
 // drainEnvKeys are the variables user-level config and ci-budgets.yml come

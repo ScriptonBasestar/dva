@@ -348,6 +348,10 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		admissionCtx, cancel = context.WithTimeout(ctx, min(time.Second, d.backfill.until.Sub(queueNow())-pick.Remaining))
 		defer cancel()
 	}
+	if dc.class == "light" {
+		reason, critical := pressureProbe(admissionCtx)
+		dc.limitedLight = !critical && reason == memoryWarning
+	}
 	lease, state, err := d.admit(admissionCtx, heavy, dc, pick)
 	if short && ctx.Err() == nil && ((lease == nil && errors.Is(err, context.DeadlineExceeded)) || (lease != nil && !d.backfill.fits(queueNow(), dc.class, pick.Remaining))) {
 		if lease != nil {
@@ -469,6 +473,10 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		}
 	}
 	opts.HeldLease = &HeldLease{Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
+	if dc.limitedLight {
+		opts.HeldLease.limitedLight = true
+		opts.HeldLease.WorkerCap = 1
+	}
 	if heavy && d.sched.ModeAt(queueNow()) == modeFocus {
 		opts.HeldLease.WorkerCap = d.sched.FocusHeavyWorkers
 	}
@@ -494,7 +502,6 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	// counts only when the run did not settle on its own result.
 	fired, firedMode := watch.result()
 	fired = fired && !drainRunSettled(report)
-	d.doc.Processed.Ran++
 	quarantined := report.CleanupUncertain
 	var evidence *QueueJUnitEvidence
 	if capture != nil && stepStarted(report) && (report.Status == "succeeded" || report.Status == "failed") && !fired {
@@ -514,6 +521,12 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	signaled := ctx.Err() != nil
 	_, busy := errors.AsType[*BusyError](runErr)
 	beforeSteps := !stepStarted(report)
+	// A changed host sample before the first step is a scheduling hold,
+	// not a failed attempt. Preserve interruption and quarantine precedence.
+	deviceHeld := beforeSteps && !quarantined && interruptCause == nil && errors.Is(runErr, errDeviceHeld)
+	if !deviceHeld {
+		d.doc.Processed.Ran++
+	}
 	var out candidateOutcome
 	switch {
 	case errors.Is(interruptCause, errSupersededRunning) && !quarantined && !drainRunSettled(report):
@@ -531,6 +544,9 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	case beforeSteps && fired:
 		note.Mode = firedMode
 		out = d.revert(rec, ReasonContended, note, DrainContended, errors.New("the watchdog ended the run at the focus window before its first step"))
+	case deviceHeld:
+		note.Detail = runErr.Error()
+		out = d.revert(rec, DrainLoadHigh, note, DrainLoadHigh, runErr)
 	case fired && !signaled:
 		// Cut at B after a step started: a run across the focus boundary,
 		// counted, whatever the receipt says.
@@ -690,7 +706,7 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 // the deadline. A heavy deadline is never past B − R, so Gate's boundary
 // check with the time left + R holds throughout.
 func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick drainDecision) (*resourceadmission.Lease, string, error) {
-	share := resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: dc.cores}
+	share := resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight}
 	acquire := func(limit time.Duration) (*resourceadmission.Lease, error) {
 		actx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()

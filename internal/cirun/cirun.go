@@ -22,6 +22,8 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
+var errDeviceHeld = errors.New("CI held after admission")
+
 func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	defer func() {
 		if retErr != nil {
@@ -126,6 +128,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	var heldObservation *AdmissionObservation
 	var limitedLight bool
 	if held := opts.HeldLease; held != nil {
+		limitedLight = held.limitedLight && held.Class == "light" && held.WorkerCap == 1
 		heldObservation, err = applyHeldLease(&opts, held)
 		if err != nil {
 			return report, err
@@ -277,7 +280,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	ctx := parent
 	if opts.deviceManaged || opts.QueueShare || opts.HeldLease != nil {
 		if reason, critical := pressureProbe(ctx); reason != "" && (critical || !limitedLight || reason != memoryWarning) {
-			return report, fmt.Errorf("CI held after admission: %s", reason)
+			return report, fmt.Errorf("%w: %s", errDeviceHeld, reason)
 		}
 		var stop context.CancelCauseFunc
 		ctx, stop = context.WithCancelCause(ctx)
