@@ -91,3 +91,58 @@ func TestBackfillRefusesUncertainOrReservedCapacity(t *testing.T) {
 		t.Fatal("no spare point")
 	}
 }
+
+func TestOpenHeavyTurnRestoresRepositoryOrder(t *testing.T) {
+	now := kst(t, "03:00")
+	d := drainer{sched: mustSchedule(t, adrSchedule), paths: drainPaths{Claims: filepath.Join(t.TempDir(), "claims")}}
+	job := func(id, limit string, age time.Duration) QueueRequestRecord {
+		return QueueRequestRecord{ID: id, CommonDir: id, State: RequestPending, RequestedAt: now.Add(-age),
+			Estimate: RequestEstimate{Class: "heavy", WaitTimeout: "5m", Timeout: limit}}
+	}
+	last := job("previous", "50m", 3*time.Hour)
+	last.State, last.Attempts, last.FirstClaimedAt, last.FinishedAt = RequestFail, 1, now.Add(-25*time.Minute), now.Add(-time.Minute)
+	head := job("long", "30m", 2*time.Hour)
+	short := job("short", "10m", time.Hour)
+	first := func(at time.Time, rows ...QueueRequestRecord) string {
+		t.Helper()
+		return d.pendingTurn(t.Context(), rows, at.Add(-24*time.Hour), at, idleHost)[0].ID
+	}
+	if got := first(now, head, short, last); got != "short" || !d.backfill.fits(now, "heavy", 11*time.Minute) || d.backfill.fits(now, "heavy", 16*time.Minute) || d.backfill.fits(now, "light", time.Minute) {
+		t.Fatalf("invalid bounded turn %s %+v", got, d.backfill)
+	}
+	next := job("next", "2m", 50*time.Minute)
+	short.State, short.Attempts, short.FirstClaimedAt, short.FinishedAt = RequestPass, 1, now, now.Add(time.Minute)
+	if got := first(now.Add(time.Minute), last, head, short, next); got != "long" {
+		t.Fatalf("second short bypassed waiting head: %s", got)
+	}
+	if got := first(now, head, next); got != "long" {
+		t.Fatal("promoted without history")
+	}
+	d.opts.YieldAt = now.Add(time.Hour)
+	if got := first(now, last, head, next); got != "long" {
+		t.Fatal("ignored reserved yield")
+	}
+	d.opts = DrainOptions{}
+	head.QueuePriority = "urgent"
+	if got := first(now, last, head, next); got != "long" {
+		t.Fatal("bypassed urgent head")
+	}
+	head.QueuePriority = ""
+	next.CommonDir = head.CommonDir
+	if got := first(now, last, head, next); got != "long" {
+		t.Fatal("reordered one repository")
+	}
+	next.CommonDir = next.ID
+	if got := first(kst(t, "07:50"), last, head, next); got != "long" {
+		t.Fatal("crossed open window")
+	}
+	retry := job("retry", "30m", time.Hour)
+	retry.Attempts, retry.RetryQueuedAt = 1, now
+	if got := first(now, head, next, last, retry); got != "long" {
+		t.Fatal("reused an opportunity after retry")
+	}
+	next.DrainEstimate = &RequestEstimate{Class: "heavy", WaitTimeout: "5m", Timeout: "30m"}
+	if got := first(now, last, head, next); got != "long" {
+		t.Fatal("ignored pinned limit")
+	}
+}

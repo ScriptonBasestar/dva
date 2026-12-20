@@ -12,10 +12,16 @@ import (
 // provider still owns every grant, including its priority and aging rules.
 type backfillTurn struct {
 	id    string
+	class string
 	until time.Time
 }
 
 func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord, cutoff, now time.Time, host HostSample) []QueueRequestRecord {
+	// orderPendingAt compacts records in place. Read history first.
+	longFinished := lastLongTurn(records, cutoff)
+	if d.backfill.class == "heavy" {
+		d.backfill = backfillTurn{}
+	}
 	pending := orderPendingAt(records, cutoff, now)
 	// When only the heavy load threshold is exceeded, examine light jobs first.
 	// Their own Gate and admission checks still run with a fresh sample.
@@ -39,10 +45,17 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	entries, err := resourceadmission.StatusForPolicy(probe, d.paths.Claims, d.policy, d.digest)
-	if err != nil || !busyHeavyLane(d.policy, entries) {
+	if err != nil {
 		return pending
 	}
-	index, turn := d.shortTurn(pending, now, host)
+	var index int
+	var turn backfillTurn
+	switch {
+	case busyHeavyLane(d.policy, entries):
+		index, turn = d.shortTurn(pending, now, host)
+	case len(entries) == 0 && !longFinished.IsZero() && d.sched.ModeAt(now) == modeOpen:
+		index, turn = d.heavyTurn(pending, now, longFinished, host)
+	}
 	if index > 0 {
 		chosen := pending[index]
 		copy(pending[1:index+1], pending[:index])
@@ -111,7 +124,7 @@ func (d *drainer) shortTurn(pending []QueueRequestRecord, now time.Time, host Ho
 		}
 		pick, err := d.pick(now, false, light, host)
 		if err == nil && pick.Start && now.Add(pick.Remaining).Before(until) {
-			return i, backfillTurn{id: r.ID, until: until}
+			return i, backfillTurn{id: r.ID, class: "light", until: until}
 		}
 	}
 	return 0, none
@@ -120,5 +133,85 @@ func (d *drainer) shortTurn(pending []QueueRequestRecord, now time.Time, host Ho
 // The pinned profile can differ from the intake estimate. Never grant it a
 // longer turn. A contention race must not consume the head's admission wait.
 func (b backfillTurn) fits(now time.Time, class string, remaining time.Duration) bool {
-	return class == "light" && remaining > 0 && !now.Add(remaining).After(b.until)
+	return class != "" && class == b.class && remaining > 0 && !now.Add(remaining).After(b.until)
+}
+
+// Use the same quantum as queue priority aging. A retry or uncertain result
+// consumes the previous opportunity but cannot earn another one.
+const turnQuantum = 15 * time.Minute
+
+func lastLongTurn(records []QueueRequestRecord, cutoff time.Time) time.Time {
+	var latest time.Time
+	var last *QueueRequestRecord
+	for i := range records {
+		r := &records[i]
+		if r.Attempts == 0 || r.Reason == ReasonJoined {
+			continue
+		}
+		end := r.FinishedAt
+		if r.RetryQueuedAt.After(end) {
+			end = r.RetryQueuedAt
+		}
+		if end.IsZero() || end.Before(cutoff) || end.Before(latest) {
+			continue
+		}
+		// Ambiguous completion order cannot authorize a bypass.
+		last = nil
+		if end.After(latest) {
+			last = r
+		}
+		latest = end
+	}
+	if last == nil || (last.State != RequestPass && last.State != RequestFail) ||
+		last.Attempts != 1 || last.EffectiveEstimate().Class != "heavy" ||
+		last.FirstClaimedAt.IsZero() || latest.Sub(last.FirstClaimedAt) < turnQuantum {
+		return time.Time{}
+	}
+	limits, err := estimateLimits(last.EffectiveEstimate())
+	if err != nil || limits.Timeout <= turnQuantum {
+		return time.Time{}
+	}
+	return latest
+}
+
+// Spend at most one short turn between long jobs. Only consider the first
+// request per repository in the existing aged priority order.
+func (d *drainer) heavyTurn(rows []QueueRequestRecord, now, finished time.Time, host HostSample) (int, backfillTurn) {
+	head := rows[0]
+	none := backfillTurn{}
+	until := now.Add(turnQuantum)
+	limits, err := estimateLimits(head.EffectiveEstimate())
+	if err != nil || limits.Timeout <= turnQuantum || head.timeoutRetryAt(now).After(now) ||
+		queueDebounceUntil(head).After(now) || head.QueuePriority == "urgent" ||
+		head.CommonDir == "" || head.RequestedAt.After(finished) || finished.After(now) ||
+		!d.opts.YieldAt.IsZero() || d.sched.ModeAt(until) != modeOpen {
+		return 0, none
+	}
+	if pick, err := d.pick(until, true, limits, host); err != nil || !pick.Start {
+		return 0, none
+	}
+	seen := map[string]bool{head.CommonDir: true}
+	for i := 1; i < len(rows); i++ {
+		r := rows[i]
+		if queuePriorityAt(r, now) != queuePriorityAt(head, now) || r.EffectiveEstimate().Class != "heavy" {
+			break
+		}
+		if seen[r.CommonDir] || r.CommonDir == "" {
+			continue
+		}
+		seen[r.CommonDir] = true
+		if d.excluded[r.ID] || r.Attempts != 0 || r.RequestedAt.IsZero() ||
+			now.Sub(r.RequestedAt) < turnQuantum || r.RequestedAt.After(finished) || queueDebounceUntil(r).After(now) {
+			continue
+		}
+		short, err := estimateLimits(r.EffectiveEstimate())
+		if err != nil || short.Timeout > 10*time.Minute {
+			continue
+		}
+		pick, err := d.pick(now, true, short, host)
+		if err == nil && pick.Start && pick.Remaining < turnQuantum {
+			return i, backfillTurn{id: r.ID, class: "heavy", until: until}
+		}
+	}
+	return 0, none
 }
