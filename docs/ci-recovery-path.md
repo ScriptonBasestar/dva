@@ -8,6 +8,10 @@ DVA 저장소는 설치된 DVA CLI가 실행되지 않아도 수정·빌드·필
 사용한다. DVA가 검사 순서·시간 예산·영수증을 관리하고, GitHub의 스킬 설치 검사는
 같은 job의 Build 단계에서 만든 바이너리를 사용한다.
 
+`make lint`와 DVA의 각 lint 단계는 `scripts/ci-lint.sh`에서 mise 자동 설치를 끈다.
+Go, golangci-lint, gopls는 검사 전에 `.mise.toml`의 버전에 맞춰 준비한다.
+이 설정은 검사 프로세스와 자식에만 적용되며 사용자 설정 파일은 바꾸지 않는다.
+
 ```bash
 make recovery-check   # long run: agents do not run; idle/CI/user only
 ```

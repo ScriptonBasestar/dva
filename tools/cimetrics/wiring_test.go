@@ -29,7 +29,14 @@ func TestLintPhasesPreserveGuardOrderAndFailure(t *testing.T) {
 		}
 	}
 	write(filepath.Join(dir, "VERSION"), "go1.fixture\n")
-	write(filepath.Join(bin, "mise"), "#!/bin/sh\ncase \"$1\" in which) exit 0;; exec) shift; shift; exec \"$@\";; esac\nexit 2\n")
+	write(filepath.Join(bin, "mise"), `#!/bin/sh
+if [ "$MISE_AUTO_INSTALL" != false ]; then
+    echo unexpected-auto-install >> "$TRACE"
+    exit 1
+fi
+case "$1" in which) exit 0;; exec) shift; shift; exec "$@";; esac
+exit 2
+`)
 	write(filepath.Join(bin, "go"), "#!/bin/sh\ncase \"$1\" in version) echo 'go version go1.fixture fixture/fixture';; env) printf '%s\\n' \"$FAKE_ROOT\";; *) exit 2;; esac\n")
 	write(filepath.Join(bin, "golangci-lint"), "#!/bin/sh\necho golangci >> \"$TRACE\"\nexit \"${LINT_RC:-0}\"\n")
 	write(filepath.Join(bin, "gopls"), "#!/bin/sh\necho gopls >> \"$TRACE\"\nprintf '%s' \"${GOPLS_FINDING:-}\"\nexit \"${GOPLS_RC:-0}\"\n")
@@ -41,7 +48,7 @@ func TestLintPhasesPreserveGuardOrderAndFailure(t *testing.T) {
 		}
 		cmd := exec.Command("/bin/sh", filepath.Join(root, "scripts", "ci-lint.sh"), phase)
 		cmd.Dir = root
-		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "FAKE_ROOT=" + dir, "TRACE=" + trace,
+		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "FAKE_ROOT=" + dir, "TRACE=" + trace, "MISE_AUTO_INSTALL=true",
 			"GOLANGCI_LINT_CACHE=" + filepath.Join(dir, "cache"), "LINT_RC=" + lintRC,
 			"GOPLS_RC=" + goplsRC, "GOPLS_FINDING=" + finding}
 		out, err := cmd.CombinedOutput()

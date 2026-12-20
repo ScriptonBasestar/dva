@@ -2,6 +2,10 @@
 # Shared native lint gate used by Make and DVA CI.
 set -eu
 
+# Lint uses provisioned tools. In particular, mise exec must not install
+# unrelated tools from a developer's global configuration during preflight.
+export MISE_AUTO_INSTALL=false
+
 phase=${1:-all}
 case "$phase" in
 	all|preflight|golangci|gopls) ;;
