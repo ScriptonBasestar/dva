@@ -33,6 +33,22 @@ dva status local-dev
 
 체크아웃 루트는 plan 이름과 다른 축이며, 대상 선택 계약은 [USAGE.md](../USAGE.md)가 소유한다.
 
+### 환경 용어
+
+`environments.<name>`의 이름은 DVA 설정 계층을 선택하는 식별자다. 배포 환경의
+용도는 별도로 확인한다. 일반적인 배포 용도에는 `development`, `test`, `staging`,
+`production`이 있다. 개발 도구도 실제 사용자를 위한 production 배포를 가질 수 있다.
+모든 환경은 운영 관리의 대상이다.
+
+실행 모드는 프로그램의 설정이며 배포 용도와 별개다. 예를 들어 테스트 배포에서
+production 모드로 프로그램을 실행할 수 있다. 로컬·원격 개발 작업 공간은 개발자가
+작업하는 위치를 설명한다. plan은 실행할 작업과 설정을 선택하며 파이프라인의
+stage나 rollout의 phase와 구분한다.
+
+`dev`, `qa`, `stg`, `prod` 같은 표기는 문맥에 따라 읽는다. DVA의 environment나
+plan 이름을 다른 이름으로 자동 변환하는 별칭 기능을 뜻하지 않는다. `sandbox`,
+`local`, `remote`, `live`도 이름만으로 배포 용도나 실제 대상을 추정하지 않는다.
+
 ## 3. 입력 모델
 
 실행 계획 해석에 사용되는 주요 입력은 아래와 같습니다.
