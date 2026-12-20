@@ -19,6 +19,14 @@ optional이다. required와 user는 교체하지 않는다. checkout과 명시�
 같은 작업 트리에서 같은 브랜치의 조상끼리 묶는다. 다른 작업 트리에서는 명시적 선택 시리즈를
 지정한다. 비교 기준, 환경, 프로필, 검사 범위가 다르거나 다른 의무가 합류한 요청은 보존한다.
 
+제출별 `purpose_source`는 호출자가 목적을 지정한 `explicit`, 정책이 채운 `policy`,
+둘 다 없는 `unspecified`를 구분한다. 필드가 없는 과거 기록은 미확인이다.
+AI가 비동기 제출에서 목적을 생략하면 `agent_queue_purpose_omitted` 경고를 표시한다.
+동기 대기 만료 후 인계는 제외한다. 이 경고는 재제출 사유가 아니다.
+다음 제출부터 필수 검사는 `--queue-purpose required`, 사용자가 특정한 검사는
+`--queue-purpose user`, 대체 가능한 피드백은 `--queue-purpose optional`로 지정한다.
+실행 주체와 [제출 계기](ci-queue-purpose.md)는 검증 의무를 결정하지 않는다.
+
 `dva ci full --queue --policy latest-pending`처럼 요청별로 재정의할 수 있다.
 `dva ci queue supersede --keep REQUEST_ID --include-running`은 같은 범위의 교체 가능한 조상만 처리한다.
 실행 중단은 drain에 요청하며 정리가 끝나야 취소가 확정된다. 이미 끝난 결과는 유지한다.

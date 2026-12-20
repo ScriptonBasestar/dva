@@ -82,6 +82,7 @@ type IntakeRequest struct {
 const (
 	IntakeWarningPendingReviewIncomplete = "pending_review_incomplete"
 	IntakeWarningInterruptionIncomplete  = "interruption_incomplete"
+	IntakeWarningPurposeOmitted          = "agent_queue_purpose_omitted"
 )
 
 type IntakeResult struct {
@@ -164,6 +165,16 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	}
 	source := queueSubmission(ctx, rec)
 	source.IntakePath = validIntakePath(in.IntakePath)
+	// Preserve what the caller supplied before the profile resolves a default.
+	// This is submission metadata, never a replacement or authorization signal.
+	switch {
+	case in.QueuePurpose != "":
+		source.PurposeSource = "explicit"
+	case rec.QueuePurpose != "":
+		source.PurposeSource = "policy"
+	default:
+		source.PurposeSource = "unspecified"
+	}
 	submitted, err := store.submitObserved(rec, in.Rerun, source)
 	if err != nil {
 		if _, ok := errors.AsType[*RequestStoreError](err); ok {
@@ -172,6 +183,9 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		return IntakeResult{}, err
 	}
 	out := intakeResult(submitted)
+	if source.Kind == "ai_agent" && in.QueuePurpose == "" && in.IntakePath != IntakePathWaitHandoff {
+		out.Warnings = append(out.Warnings, IntakeWarningPurposeOmitted)
+	}
 	if submitted.Outcome == submitRecorded && submitted.Record.replacementEnabled() {
 		// The new request is durable. Never report it as rejected on cleanup failure.
 		if err := store.supersedePending(ctx, submitted.Record); err != nil {

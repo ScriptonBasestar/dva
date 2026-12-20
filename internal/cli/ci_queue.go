@@ -117,6 +117,11 @@ func requestLine(f requestFields) string {
 	if f.Detail != "" {
 		fmt.Fprintf(&b, ": %s", f.Detail)
 	}
+	for _, warning := range f.Warnings {
+		if warning == cirun.IntakeWarningPurposeOmitted {
+			b.WriteString(" (agent omitted --queue-purpose; specify required, user or optional on future submissions)")
+		}
+	}
 	return b.String()
 }
 

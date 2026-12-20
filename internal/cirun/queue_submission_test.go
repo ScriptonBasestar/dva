@@ -40,6 +40,37 @@ func TestSubmissionOrigin(t *testing.T) {
 	}
 }
 
+func TestAgentPurposeBeforeDefaults(t *testing.T) {
+	for _, name := range []string{"PIPECHAIN_BUILD_ID", "GITLAB_CI", "DVA_CI_TRIGGER"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("DVA_CI_RUNTIME", "codex")
+	cfg := strings.Replace(intakeConfig, "full:", "full:\n      queue_policy: latest-pending", 1)
+	f := newIntakeFixture(t, map[string]string{"dva.yml": cfg})
+	first := f.submit(t, IntakeRequest{IntakePath: IntakePathCheckout, CheckDirty: true})
+	if first.Intake != IntakeRecorded || len(first.Warnings) != 1 || first.Warnings[0] != IntakeWarningPurposeOmitted {
+		t.Fatalf("missing purpose advisory: %+v", first)
+	}
+	t.Setenv("DVA_CI_TRIGGER", "agent")
+	joined := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "user"}, IntakePath: IntakePathCheckout, CheckDirty: true})
+	if joined.Intake != IntakeLive || len(joined.Warnings) != 0 || joined.Record.ID != first.Record.ID {
+		t.Fatalf("explicit join: %+v", joined)
+	}
+	got, err := f.store.Get(first.Record.ID)
+	if err != nil || len(got.Submissions) != 2 {
+		t.Fatalf("submissions: %+v %v", got, err)
+	}
+	a, b := got.Submissions[0], got.Submissions[1]
+	if a.PurposeSource != "policy" || a.QueuePurpose != "optional" || a.Trigger != "unknown" ||
+		b.PurposeSource != "explicit" || b.QueuePurpose != "user" || b.Trigger != "agent" || got.QueuePurpose != "optional" {
+		t.Fatalf("submission intent: %+v", got.Submissions)
+	}
+	handoff := f.submit(t, IntakeRequest{IntakePath: IntakePathWaitHandoff, CheckDirty: true})
+	if handoff.Intake != IntakeLive || len(handoff.Warnings) != 0 {
+		t.Fatalf("wait handoff: %+v", handoff)
+	}
+}
+
 func TestSubmissionSourcesShareKey(t *testing.T) {
 	f := newIntakeFixture(t, map[string]string{"dva.yml": intakeConfig})
 	for _, name := range []string{"PIPECHAIN_BUILD_ID", "GITLAB_CI", "DVA_CI_TASK_ID"} {
