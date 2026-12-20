@@ -14,12 +14,25 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
+type queueClassGate struct {
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func classGate(g cirun.GateDecision) queueClassGate {
+	if g.Start {
+		return queueClassGate{Status: "open"}
+	}
+	return queueClassGate{Status: "held", Reason: cirun.QueueReasonGroup(g.Reason)}
+}
+
 type queueHostGate struct {
-	Projection *cirun.QueueProjection `json:"load_projection,omitempty"`
-	ObservedAt time.Time              `json:"observed_at"`
-	Status     string                 `json:"status"`
-	Mode       string                 `json:"mode,omitempty"`
-	Reason     string                 `json:"reason,omitempty"`
+	Classes    map[string]queueClassGate `json:"classes,omitempty"`
+	Projection *cirun.QueueProjection    `json:"load_projection,omitempty"`
+	ObservedAt time.Time                 `json:"observed_at"`
+	Status     string                    `json:"status"`
+	Mode       string                    `json:"mode,omitempty"`
+	Reason     string                    `json:"reason,omitempty"`
 }
 
 func queueReservedCores(ctx context.Context) *int {
@@ -60,15 +73,15 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 	if gate.Mode == "load" && host.Err == nil {
 		view.Projection = cirun.ProjectQueue(schedule, view.ObservedAt, host, records, queueReservedCores(ctx))
 	}
-	switch {
-	case host.Err != nil:
+	if host.Err != nil {
 		view.Reason = "host_load_unreadable"
-	case gate.Start:
-		view.Status = "open"
-	default:
-		view.Status = "held"
-		view.Reason = cirun.QueueReasonGroup(gate.Reason)
+		return view
 	}
+	// The shared gate already evaluated light. Use the same sample, without
+	// request-specific runtime, for heavy (including focus worker settings).
+	light := classGate(gate)
+	view.Status, view.Reason = light.Status, light.Reason
+	view.Classes = map[string]queueClassGate{"light": light, "heavy": classGate(schedule.Gate(view.ObservedAt, true, 0, host))}
 	return view
 }
 
@@ -280,6 +293,14 @@ func runQueueSummary(cmd *cobra.Command) error {
 		}
 		if g.Reason != "" {
 			fmt.Fprintf(&b, " reason=%s", g.Reason)
+		}
+		for _, class := range []string{"light", "heavy"} {
+			if v, ok := g.Classes[class]; ok {
+				fmt.Fprintf(&b, "\n%s gate %s", class, v.Status)
+				if v.Reason != "" {
+					fmt.Fprintf(&b, " reason=%s", v.Reason)
+				}
+			}
 		}
 		fmt.Fprintf(&b, "\npending purposes %v", doc.PendingPurposes)
 	}

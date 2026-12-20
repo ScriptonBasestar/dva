@@ -45,18 +45,31 @@ func (d *drainer) recoveryBudget(mode string, now time.Time, records []QueueRequ
 // A light threshold is useful only if this snapshot has a light candidate.
 // Preserve the ordinary light-first restart for mixed queues and old records
 // whose class is not known until checkout.
-func (d *drainer) heavyOnly(now time.Time, records []QueueRequestRecord) bool {
-	found := false
+func (d *drainer) recoveryClass(now time.Time, records []QueueRequestRecord) (heavy, found bool) {
 	for _, rec := range records {
 		if rec.State != RequestPending || d.excluded[rec.ID] || rec.timeoutRetryAt(now).After(now) || queueDebounceUntil(rec).After(now) {
 			continue
 		}
 		if rec.EffectiveEstimate().Class != "heavy" {
-			return false
+			return false, true
 		}
 		found = true
 	}
-	return found
+	return found, found
+}
+
+// A shared swap hold can stop selection before the per-candidate recovery
+// path sees any work. Observe the same window and class that could run next.
+// The samples and the next selection still have to pass the unchanged gates.
+func (d *drainer) hostRecovery(now time.Time, host HostSample, records []QueueRequestRecord, mode string) (heavy, observe bool) {
+	heavy, ready := d.recoveryClass(now, records)
+	if !ready || (heavy && mode == modeFocus && !d.sched.focusAdmission(mode)) {
+		return false, false
+	}
+	if host.Err == nil && host.SwapUsed >= d.sched.Load.MaxSwapUsedBytes {
+		return heavy, pressureSupported() && host.pressureReason != nil
+	}
+	return heavy, d.canRecheckLoad(now, host, records)
 }
 
 // Recheck a transient hold once per drain. No request, worktree or admission

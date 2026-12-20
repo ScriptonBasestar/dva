@@ -432,9 +432,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		d.host = sampleHost()
 		sampledAt := queueNow()
 		if gate := HostGate(d.sched, sampledAt, d.host); !gate.Start {
-			if !rechecked && d.canRecheckLoad(sampledAt, d.host, records) {
+			if heavy, observe := d.hostRecovery(sampledAt, d.host, records, gate.Mode); !rechecked && observe {
 				rechecked = true
-				if d.recoverPressure(ctx, modeLoad, records, d.heavyOnly(sampledAt, records)) {
+				if d.recoverPressure(ctx, gate.Mode, records, heavy) {
 					continue
 				}
 				if ctx.Err() != nil {

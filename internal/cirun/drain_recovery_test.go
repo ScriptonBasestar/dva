@@ -211,11 +211,14 @@ func TestRecoveryClassFollowsReadyRequests(t *testing.T) {
 	d := drainer{excluded: map[string]bool{"skip": true}}
 	heavy := QueueRequestRecord{State: RequestPending, Estimate: RequestEstimate{Class: "heavy"}}
 	light := QueueRequestRecord{State: RequestPending, Estimate: RequestEstimate{Class: "light"}}
-	if d.heavyOnly(now, nil) || d.heavyOnly(now, []QueueRequestRecord{heavy, light}) {
-		t.Fatal("empty or mixed queue must not require heavy recovery")
+	if _, ready := d.recoveryClass(now, nil); ready {
+		t.Fatal("empty queue has no recovery target")
+	}
+	if onlyHeavy, ready := d.recoveryClass(now, []QueueRequestRecord{heavy, light}); onlyHeavy || !ready {
+		t.Fatal("mixed queue should observe light recovery")
 	}
 	light.ID = "skip"
-	if !d.heavyOnly(now, []QueueRequestRecord{heavy, light}) {
+	if onlyHeavy, ready := d.recoveryClass(now, []QueueRequestRecord{heavy, light}); !onlyHeavy || !ready {
 		t.Fatal("excluded light work must not shorten heavy recovery")
 	}
 }
@@ -348,4 +351,88 @@ func TestIdleExtensionUsesLateEvidence(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestDrainRechecksSharedSwapHold(t *testing.T) {
+	const ceiling = 8589934592
+	for _, tc := range []struct {
+		class, at     string
+		lightRecovery bool
+		clearAfter    int32
+	}{
+		{"light", "10:00", true, 0},  // light can recover above the ceiling
+		{"light", "03:00", false, 2}, // disabled exception needs actual swap relief
+		{"heavy", "16:30", true, 2},  // a normal pressure reading alone is insufficient
+	} {
+		t.Run(tc.class+tc.at, func(t *testing.T) {
+			spec := strings.Replace(intakeConfig, "class: heavy", "class: "+tc.class, 1)
+			d := newDrainFixtureWith(t, map[string]string{"dva.yml": spec})
+			if tc.lightRecovery {
+				d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"max_swap_used_bytes"`, `"allow_light_pressure_recovery":true,"max_swap_used_bytes"`, 1))
+			}
+			d.stubRun(t, "succeeded", false)
+			now := kst(t, tc.at)
+			setNow := d.setClock(now)
+			oldTicks := recoveryTicks
+			t.Cleanup(func() { recoveryTicks = oldTicks })
+			var observing atomic.Bool
+			var count atomic.Int32
+			recoveryTicks = func(time.Duration) (<-chan time.Time, func()) {
+				if observing.Swap(true) {
+					t.Fatal("second recovery loop")
+				}
+				ticks := make(chan time.Time, 4)
+				for range 4 {
+					ticks <- now
+				}
+				return ticks, func() {
+					if got := count.Load(); got != tc.clearAfter+2 {
+						t.Errorf("observed %d samples, want %d", got, tc.clearAfter+2)
+					}
+				}
+			}
+			sampleHost = func() HostSample {
+				h := HostSample{CPUs: 4, SwapUsed: ceiling, pressureReason: func() string { return memoryWarning }}
+				if observing.Load() {
+					n := count.Add(1)
+					setNow(now.Add(time.Duration(n) * 10 * time.Second))
+					h.pressureReason = func() string { return "" }
+					if tc.clearAfter > 0 && n > tc.clearAfter {
+						h.SwapUsed--
+					}
+				}
+				return h
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			doc := d.drain(t, ctx)
+			rec := d.record(t)
+			if !observing.Load() || d.runCalls != 1 || rec.State != RequestPass || rec.Attempts != 1 {
+				t.Fatalf("calls=%d state=%s attempts=%d doc=%+v", d.runCalls, rec.State, rec.Attempts, doc)
+			}
+		})
+	}
+}
+
+func TestSharedSwapRecoveryNeedsRunnableWork(t *testing.T) {
+	d := drainer{sched: mustSchedule(t, adrSchedule)}
+	now := kst(t, "10:00")
+	h := HostSample{CPUs: 4, SwapUsed: d.sched.Load.MaxSwapUsedBytes, pressureReason: func() string { return memoryWarning }}
+	r := QueueRequestRecord{State: RequestPending, Estimate: RequestEstimate{Class: "heavy"}}
+	check := func(want bool) {
+		t.Helper()
+		if _, ok := d.hostRecovery(now, h, []QueueRequestRecord{r}, modeFocus); ok != want {
+			t.Fatalf("recovery=%t want %t", ok, want)
+		}
+	}
+	check(false)
+	r.Estimate.Class = "light"
+	check(true)
+	r.RequestedAt = now
+	r.QueueDebounce = time.Minute
+	r.QueueMaxWait = time.Hour
+	check(false)
+	r.QueueDebounce = 0
+	h.pressureReason = nil
+	check(false)
 }

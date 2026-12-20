@@ -125,11 +125,10 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
 
 [요청별 부하 비교](ci-queue-projection.md)는 실행에 영향을 주지 않는다.
 
-`dva ci queue summary`는 대기 요청이 있으면 `current_host_gate`로 처리기가 후보를 검토하기 전의 공통 조건을
-한 번 조회한다. 예를 들어 `pending_last_drain_reasons`에 과거 `focus`가 남아 있어도
-현재 `status=held`, `reason=load`이면 CPU 부하로 보류된 상태다.
-`open`이어도 heavy 집중 시간대 제한, 요청별 시간 한도, 자원 입장 결과는 별도로
-확인한다. 설정이나 장비 표본을 읽지 못하면 `unavailable`로 표시하며 기존 집계는 유지한다.
+대기 건이 있으면 `dva ci queue summary`의 `current_host_gate`는 공통 조건(light 기준)을,
+`classes.light`와 `classes.heavy`는 같은 표본의 등급별 판정과 보류 사유를 표시한다.
+`pending_last_drain_reasons`는 과거 기록이다. `open`이어도 요청별 시간과 자원 입장은
+별도로 확인한다. 설정·장비 표본 조회 실패 시 `unavailable`로 표시하고 집계는 유지한다.
 `pending_purposes`는 최초 요청의 목적(required, user, optional, unknown)별 건수다.
 합류한 요청의 의무나 취소 가능 여부는 이 수치로 판단할 수 없다.
 
@@ -139,7 +138,10 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
 
 - `load`는 CPU만 과부하일 때 대기 후보가 모두 heavy면 heavy 기준, 그 외엔 light 기준을 쓴다.
   두 한도 사이에서는 light부터 시도하고 실행 없이 heavy가 CPU로 보류되면 heavy 기준을 쓴다.
-- 실행 없이 스왑·장치 압박으로 보류되면 `open`·`load`와 비동기 heavy를 허용한
+- 후보 선택 전 스왑 한도 이상으로 막히면 준비된 light나 등급 미상 요청이 있을 때
+  light 기준으로, heavy만 있으면 heavy 허용 창에서 해당 기준으로 재확인한다.
+  light의 스왑 예외 설정과 heavy의 스왑 상한은 유지한다.
+- 후보 선택 후 스왑·장치 압박으로 보류되면 `open`·`load`와 비동기 heavy를 허용한
   `focus`에서 heavy 기준으로 재확인한다. 집중 시간대 작업자 한도는 유지한다.
 
 간격은 max(`watchdog_interval`, 5초), 한도는 min(`retry_interval`, 1분)이다.
