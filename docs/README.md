@@ -15,6 +15,7 @@
 
 ## 기능 설계
 
+- [선택형 CI 실행기 인터페이스 제안](490-executor-interface.md)
 - [plans alias/extends](55-plan-alias-extends-design.md)
 - [validate 억제 수단](56-suppression-ergonomics-design.md)
 - [devbox native-lifecycle](57-devbox-native-lifecycle-guide.md)
