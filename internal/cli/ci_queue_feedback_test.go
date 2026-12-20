@@ -36,3 +36,25 @@ func TestPendingPressureScopes(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestQueuePurposeAuditUsesInitialSubmission(t *testing.T) {
+	user := cirun.QueueIntent{QueuePurpose: "user"}
+	agent := cirun.QueueSubmission{QueueIntent: user, Outcome: "recorded", Kind: "ai_agent", Trigger: "unknown"}
+	manual, joined := agent, agent
+	manual.Trigger = "manual"
+	joined.Outcome = "live"
+	r := cirun.QueueRequestRecord{QueueIntent: user, State: cirun.RequestPending}
+	var records []cirun.QueueRequestRecord
+	for _, subs := range [][]cirun.QueueSubmission{{agent, joined}, {manual}, {joined}, nil} {
+		r.Submissions = subs
+		records = append(records, r)
+	}
+	r.QueuePurpose = "optional"
+	r.Submissions = []cirun.QueueSubmission{agent}
+	records = append(records, r)
+	doc := queueSummary(records, time.Now())
+	want := purposeAudit{MissingOrigin: 2, PurposeMismatch: 1, UserViaAgent: 2, UserViaAgentUnknownTrigger: 1}
+	if doc.Pressure.PurposeAudit != want || doc.PendingPurposes["user"] != 4 || doc.PendingPurposes["optional"] != 1 {
+		t.Fatalf("audit=%+v purposes=%v", doc.Pressure.PurposeAudit, doc.PendingPurposes)
+	}
+}
