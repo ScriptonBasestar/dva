@@ -480,7 +480,7 @@ func init() {
 	var applyPolicy bool
 	retention := &cobra.Command{
 		Use: "log-retention", Short: "Preview local CI log storage and eligible archives as JSON", Args: cobra.NoArgs,
-		Long: "Preview local CI log storage without running checks. Read $XDG_CONFIG_HOME/dva/ci-log-retention.json (default ~/.config/dva/ci-log-retention.json): success_days 7, failure_days 30, budget_mib 1024, automatic_success_limit 0 (disabled, up to 5 per invocation). --apply-policy selects the largest eligible successful logs over 4 KiB and only replaces them when compression saves space. --archive RUN_ID replaces one eligible raw log with verified gzip. The original receipt path then requires dva ci logs RUN_ID. --dry-run never writes.",
+		Long: "Preview local CI log storage without running checks. Read $XDG_CONFIG_HOME/dva/ci-log-retention.json (default ~/.config/dva/ci-log-retention.json): success_days 7, failure_days 30, budget_mib 1024, automatic_success_limit 0 (disabled, up to 5 per invocation), automatic_input_mib 64 (1..1024 per batch). --apply-policy uses an incremental estimate, prefers oldest eligible successes over budget and largest otherwise, and rechecks each selected log over 4 KiB. Only verified space-saving archives replace originals. A normal inventory reads exact current usage. --archive RUN_ID replaces one eligible raw log with verified gzip. The original receipt path then requires dva ci logs RUN_ID. --dry-run never writes.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("archive") && archiveID == "" {
 				return errors.New("expected an archive run ID")

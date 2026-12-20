@@ -9,8 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/statedir"
@@ -18,6 +16,7 @@ import (
 
 // LogRetentionConfig controls local CI log storage. Missing fields use defaults.
 type LogRetentionConfig struct {
+	AutomaticInputMiB     int `json:"automatic_input_mib"`
 	AutomaticSuccessLimit int `json:"automatic_success_limit"`
 	SuccessDays           int `json:"success_days"`
 	FailureDays           int `json:"failure_days"`
@@ -25,7 +24,7 @@ type LogRetentionConfig struct {
 }
 
 func LoadLogRetentionConfig() (LogRetentionConfig, error) {
-	cfg := LogRetentionConfig{SuccessDays: 7, FailureDays: 30, BudgetMiB: 1024}
+	cfg := LogRetentionConfig{AutomaticInputMiB: 64, SuccessDays: 7, FailureDays: 30, BudgetMiB: 1024}
 	root := os.Getenv("XDG_CONFIG_HOME")
 	if root == "" {
 		home, err := os.UserHomeDir()
@@ -61,7 +60,7 @@ func LoadLogRetentionConfig() (LogRetentionConfig, error) {
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return cfg, errors.New("expected CI log settings object")
 	}
-	fields := map[string]*int{"automatic_success_limit": &cfg.AutomaticSuccessLimit, "success_days": &cfg.SuccessDays, "failure_days": &cfg.FailureDays, "budget_mib": &cfg.BudgetMiB}
+	fields := map[string]*int{"automatic_input_mib": &cfg.AutomaticInputMiB, "automatic_success_limit": &cfg.AutomaticSuccessLimit, "success_days": &cfg.SuccessDays, "failure_days": &cfg.FailureDays, "budget_mib": &cfg.BudgetMiB}
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
@@ -74,6 +73,8 @@ func LoadLogRetentionConfig() (LogRetentionConfig, error) {
 		}
 		minValue, maxValue := 1, 36500
 		switch name {
+		case "automatic_input_mib":
+			maxValue = 1024
 		case "budget_mib":
 			maxValue = 1048576
 		case "automatic_success_limit":
@@ -155,11 +156,13 @@ type ProtectionSummary struct {
 }
 
 type LogInventory struct {
-	Allocated   *int64                       `json:"allocated_bytes_before"`
-	BudgetBytes int64                        `json:"budget_bytes"`
-	BudgetBasis string                       `json:"budget_basis"`
-	Protection  map[string]ProtectionSummary `json:"protection"`
-	Migrated    int                          `json:"eligible_legacy_paths"`
+	IndexMode        string                       `json:"index_mode,omitempty"`
+	PolicyInputBytes int64                        `json:"policy_input_bytes,omitempty"`
+	Allocated        *int64                       `json:"allocated_bytes_before"`
+	BudgetBytes      int64                        `json:"budget_bytes"`
+	BudgetBasis      string                       `json:"budget_basis"`
+	Protection       map[string]ProtectionSummary `json:"protection"`
+	Migrated         int                          `json:"eligible_legacy_paths"`
 
 	Policy         LogRetentionConfig `json:"policy"`
 	Bytes          int64              `json:"logical_bytes_before"`
@@ -174,6 +177,7 @@ type LogInventory struct {
 }
 
 type archiveInput struct {
+	finished                time.Time
 	log, report             os.FileInfo
 	success, requireSavings bool
 	legacy                  bool
@@ -260,6 +264,7 @@ func candidate(state string, base, logs *os.Root, id string, policy LogRetention
 		}
 		input.legacy = true
 	}
+	input.finished = r.Finished
 	input.reason = "non_terminal_or_unsupported_status"
 	days := policy.SuccessDays
 	switch r.Status {
@@ -297,11 +302,6 @@ func manageLogs(dir, id string, dry, apply bool, now time.Time) (LogInventory, e
 	if apply && policy.AutomaticSuccessLimit == 0 {
 		return result, errors.New("automatic_success_limit is disabled")
 	}
-	type selection struct {
-		id    string
-		input archiveInput
-	}
-	var choices []selection
 	result.Policy = policy
 	result.Protection = make(map[string]ProtectionSummary)
 	result.BudgetBytes = int64(policy.BudgetMiB) << 20
@@ -320,80 +320,32 @@ func manageLogs(dir, id string, dry, apply bool, now time.Time) (LogInventory, e
 		return result, err
 	}
 	defer func() { _ = logs.Close() }()
+	if apply {
+		return selectPolicy(state, base, logs, result, dry, now)
+	}
 	entries, err := os.ReadDir(logs.Name())
 	if err != nil {
 		return result, err
 	}
 	for _, entry := range entries {
-		name := entry.Name()
 		info, err := entry.Info()
 		if err != nil {
 			return result, err
 		}
-		if info.Mode().IsRegular() {
-			result.Bytes += info.Size()
-			if n, ok := logAllocated(info); !ok {
-				result.Allocated = nil
-			} else if result.Allocated != nil {
-				*result.Allocated += n
-			}
-		}
-		if !strings.HasSuffix(name, ".log") || id != "" {
-			continue
-		}
-		run := strings.TrimSuffix(name, ".log")
-		input, err := candidate(state, base, logs, run, policy, now)
-		if err != nil {
-			result.Protected++
-			detail := result.Protection[input.reason]
-			detail.Files++
+		if id != "" {
 			if info.Mode().IsRegular() {
-				detail.Bytes += info.Size()
+				n, ok := logAllocated(info)
+				if !ok {
+					n = -1
+				}
+				result.addUsage(info.Size(), n)
 			}
-			result.Protection[input.reason] = detail
 			continue
 		}
-		if input.legacy {
-			result.Migrated++
-		}
-		if apply && input.success && input.log.Size() > 4096 {
-			choices = append(choices, selection{run, input})
-		}
-		result.Candidates++
-		result.CandidateBytes += input.log.Size()
-		if len(result.Examples) < 5 {
-			result.Examples = append(result.Examples, run)
-		}
+		row := inspectLog(state, base, logs, entry.Name(), info, policy, now)
+		result.include(entry.Name(), row, now)
 	}
-	used := result.Bytes
-	result.BudgetBasis = "logical"
-	if result.Allocated != nil {
-		used = *result.Allocated
-		result.BudgetBasis = "allocated"
-	}
-	result.OverBudget = used >= result.BudgetBytes
-	if apply {
-		// ReadDir orders names, so ties remain deterministic.
-		sort.SliceStable(choices, func(i, j int) bool { return choices[i].input.log.Size() > choices[j].input.log.Size() })
-		for _, item := range choices[:min(len(choices), policy.AutomaticSuccessLimit)] {
-			result.PolicySelected = append(result.PolicySelected, item.id)
-			if dry {
-				continue
-			}
-			fresh, err := candidate(state, base, logs, item.id, policy, now)
-			if err != nil || !fresh.success || !unchanged(base, item.id+".json", item.input.report) || !unchanged(logs, item.id+".log", item.input.log) {
-				return result, fmt.Errorf("policy candidate changed: %s", item.id)
-			}
-			fresh.requireSavings = true
-			if err := archiveOne(base, logs, item.id, fresh); err != nil {
-				if errors.Is(err, errNoSavings) {
-					continue
-				}
-				return result, fmt.Errorf("archive %s after %d successful archives: %w", item.id, len(result.PolicyArchived), err)
-			}
-			result.PolicyArchived = append(result.PolicyArchived, item.id)
-		}
-	}
+	result.setBudget()
 	if id == "" {
 		return result, nil
 	}
@@ -413,6 +365,7 @@ func manageLogs(dir, id string, dry, apply bool, now time.Time) (LogInventory, e
 	if err := archiveOne(base, logs, id, input); err != nil {
 		return result, err
 	}
+	noteLogChange(state, id, "archived")
 	result.Archived = id
 	return result, nil
 }

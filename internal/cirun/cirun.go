@@ -746,7 +746,13 @@ func writeReport(state string, r Report) error {
 	if e != nil {
 		return e
 	}
-	return os.Rename(name, filepath.Join(state, r.ID+".json"))
+	if err := os.Rename(name, filepath.Join(state, r.ID+".json")); err != nil {
+		return err
+	}
+	if !r.FinishedAt.IsZero() {
+		noteLogChange(state, r.ID, r.Status)
+	}
+	return nil
 }
 
 func Status(dir string) ([]Report, error) {
