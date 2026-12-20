@@ -417,6 +417,7 @@ flag metadata를 소비하는 자동화는 `manifest`를 사용합니다.
 |---------|-------------|
 | `dva show` | 선언된 워크스페이스 설정 요약 표시 |
 | `dva config show` | 최종 병합된 설정 출력 (modules + override 적용 후) |
+| `dva config tier-check` | 명시적 어휘 사전으로 배포 용도 입력 비교 (오프라인) |
 | `dva config env edit` | `env_file` 엔트리의 `sops_source`를 sops로 편집 |
 | `dva config env unseal` | `sops_source`를 복호화해 평문 target 작성 |
 | `dva config env seal` | (게이트) 평문 target을 `sops_source`로 암호화 — 신규 생성 전용 |
@@ -960,6 +961,55 @@ dva completion powershell   # PowerShell 자동완성 스크립트 생성
 $(brew --prefix)/etc/bash_completion.d/dva` (macOS) 또는
 `dva completion bash > /etc/bash_completion.d/dva` (Linux). 셸별 정확한 설치 경로와
 전제조건(예: bash-completion 패키지)은 `dva completion <shell> --help`를 참조하세요.
+
+#### config tier-check
+
+배포 용도 입력을 교체하기 전에 프로젝트가 확인한 기존 설정의 의미와 새 입력이
+일치하는지 비교합니다. DVA의 기존 `environments` 키, plan 이름, 실제 대상 ID는
+그대로 사용합니다. 이 진단은 명시적으로 전달한 값만 처리하며
+프로젝트 설정이나 환경변수를 읽어 배포 대상을 고르거나 실행하지 않습니다.
+
+```bash
+dva config tier-check --vocabulary ./environment-vocabulary.json \
+  --target billing-stage-01 --effective-tier staging --proposed-tier stg \
+  --runtime-mode prod --json
+```
+
+`--target`은 프로젝트가 이미 확인한 대상의 식별자로, 원문을 보존합니다.
+`--effective-tier`는 프로젝트의 기존 설정을 해석하여 얻은 **정식** 배포 용도입니다.
+기존 프로필 이름 자체를 입력하거나 이름에서 용도를 추정하지 않습니다.
+`--proposed-tier`와 `--runtime-mode`는 사전의 각 축에서 정규화하며, 등록되지
+않은 값, 대소문자 및 공백이 달라진 값은 오류입니다.
+
+`--vocabulary`에는 사용자가 신뢰하는 명시적 JSON 사전 경로를 전달합니다.
+사전은 `schema_version: 1`과 두 축의 정식 값 → 별칭 배열을 포함합니다.
+아래 예제는 파일 형식의 일부 값만 보여줍니다. 실제 검증에는 제품이 채택한 사전을
+사용해야 하며 DVA는 특정 사전의 출처나 버전을 자동으로 찾지 않습니다.
+
+```json
+{
+  "schema_version": 1,
+  "aliases": {
+    "deployment_tier": {"staging": ["stg"], "production": ["prod", "prd"]},
+    "runtime_mode": {"production": ["prod"]}
+  }
+}
+```
+
+각 축은 필수이며, 별칭은 배열로 선언합니다. 중복 JSON 키, 같은 축 내의 중복 토큰이나
+유효하지 않은 토큰은 오류입니다.
+축 간 별칭 중복은 각각 독립적으로 해석합니다. 결과의 `status`는 다음과 같습니다.
+
+| 상태 | 결과 |
+| --- | --- |
+| `consistent` | 두 배포 용도가 일치함 (종료 코드 0) |
+| `conflict` | 두 배포 용도가 다름 (종료 코드 1) |
+| `unverified` | 비교할 용도 중 하나 이상 누락됨 (종료 코드 0) |
+
+`unverified`는 일치 확인을 뜻하지 않습니다. 잘못된 입력·파일은 종료 코드 1입니다.
+`--json`은 원문 대상 ID, 전달한 입력 값과 정규화 결과, 상태를 JSON 문서로 반환합니다.
+일치 결과는 전달된 배포 용도만 비교한 증거이며, 실제 자원 선택, 권한, 보안 정책,
+실행 동작 또는 배포의 호환성을 검증하지 않습니다.
 
 #### config validate
 

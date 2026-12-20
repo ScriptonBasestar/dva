@@ -6,6 +6,7 @@ All notable changes to DVA are documented here.
 ## [Unreleased]
 
 ### Added
+- `dva config tier-check` compares explicit effective and proposed deployment tiers using a caller-supplied vocabulary, with text and JSON diagnostic results. [사용법](USAGE.md#config-tier-check)
 - `dva ci queue prune` previews explicitly optional requests at least 24 hours old, applies an operator-reviewed SHA-256 plan, and reports retained cancellations. See [queue cleanup](docs/ci-queue-prune.md).
 
 - CI 프로필에 `queue_prepare`를 선언하면 비동기 drain이 새 작업 트리에서 검사 전에 준비 명령을 실행합니다. [사용법](docs/ci-queue-requests.md)
