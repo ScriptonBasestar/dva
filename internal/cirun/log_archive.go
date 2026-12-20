@@ -1,0 +1,370 @@
+package cirun
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// LogRetentionConfig controls local CI log storage. Missing fields use defaults.
+type LogRetentionConfig struct {
+	SuccessDays int `json:"success_days"`
+	FailureDays int `json:"failure_days"`
+	BudgetMiB   int `json:"budget_mib"`
+}
+
+func LoadLogRetentionConfig() (LogRetentionConfig, error) {
+	cfg := LogRetentionConfig{SuccessDays: 7, FailureDays: 30, BudgetMiB: 1024}
+	root := os.Getenv("XDG_CONFIG_HOME")
+	if root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return cfg, err
+		}
+		root = filepath.Join(home, ".config")
+	}
+	base, err := os.OpenRoot(filepath.Join(root, "dva"))
+	if errors.Is(err, os.ErrNotExist) {
+		return cfg, nil
+	}
+	if err != nil {
+		return cfg, err
+	}
+	defer func() { _ = base.Close() }()
+	f, err := openJUnit(base, "ci-log-retention.json")
+	if errors.Is(err, os.ErrNotExist) {
+		return cfg, nil
+	}
+	if err != nil {
+		return cfg, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return cfg, err
+	}
+	if info.Size() > 65536 || info.Mode().Perm()&0022 != 0 {
+		return cfg, errors.New("unsafe CI log configuration")
+	}
+	dec := json.NewDecoder(io.LimitReader(f, 65537))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return cfg, errors.New("expected CI log settings object")
+	}
+	fields := map[string]*int{"success_days": &cfg.SuccessDays, "failure_days": &cfg.FailureDays, "budget_mib": &cfg.BudgetMiB}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return cfg, err
+		}
+		name, ok := key.(string)
+		dst := fields[name]
+		if !ok || dst == nil {
+			return cfg, fmt.Errorf("invalid or duplicate CI log setting %q", name)
+		}
+		var value int
+		if err := dec.Decode(&value); err != nil || value < 1 || value > 1048576 || (name != "budget_mib" && value > 36500) {
+			return cfg, fmt.Errorf("invalid CI log setting %s", name)
+		}
+		*dst = value
+		delete(fields, name)
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return cfg, errors.New("invalid CI log settings")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return cfg, errors.New("trailing CI log settings")
+	}
+	return cfg, nil
+}
+
+// ReadStoredLog supports archives only when the original log is absent.
+func ReadStoredLog(dir, id string) ([]byte, error) {
+	data, err := ReadLog(dir, id)
+	if !errors.Is(err, os.ErrNotExist) {
+		return data, err
+	}
+	if !safeID(id) {
+		return nil, errors.New("invalid ci run id")
+	}
+	state, err := stateDirectory(dir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := logRoot(state)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := openJUnit(root, id+".log.gz")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	reader, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	return boundedLog(reader)
+}
+
+// Only archive logs that the CLI can decompress within the same memory bound.
+const maxArchivedLog = 64 << 20
+
+func boundedLog(reader io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, maxArchivedLog+1))
+	if len(data) > maxArchivedLog {
+		return nil, errors.New("oversized CI log archive")
+	}
+	return data, err
+}
+
+func logRoot(state string) (*os.Root, error) {
+	path := filepath.Join(state, "logs")
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || !fileOwned(info) || info.Mode().Perm()&0022 != 0 {
+		return nil, errors.New("unsafe CI logs directory")
+	}
+	return os.OpenRoot(path)
+}
+
+type LogInventory struct {
+	Policy         LogRetentionConfig `json:"policy"`
+	Bytes          int64              `json:"logical_bytes_before"`
+	OverBudget     bool               `json:"over_budget_before"`
+	Candidates     int                `json:"candidates"`
+	CandidateBytes int64              `json:"candidate_bytes"`
+	Examples       []string           `json:"sample_run_ids"`
+	Protected      int                `json:"protected"`
+	Archived       string             `json:"archived,omitempty"`
+}
+
+type archiveInput struct {
+	log, report os.FileInfo
+}
+
+func candidate(state string, base, logs *os.Root, id string, policy LogRetentionConfig, now time.Time) (archiveInput, error) {
+	var input archiveInput
+	if !safeID(id) {
+		return input, os.ErrInvalid
+	}
+	if _, err := logs.Lstat(id + ".log.gz"); !errors.Is(err, os.ErrNotExist) {
+		return input, errors.New("existing or inaccessible archive")
+	}
+	raw, err := openJUnit(logs, id+".log")
+	if err != nil {
+		return input, err
+	}
+	defer func() { _ = raw.Close() }()
+	input.log, err = raw.Stat()
+	if err != nil || input.log.Mode().Perm()&0077 != 0 || input.log.Size() <= 0 || input.log.Size() > maxArchivedLog {
+		return input, errors.New("unsupported raw log")
+	}
+	receipt, err := openJUnit(base, id+".json")
+	if err != nil {
+		return input, err
+	}
+	defer func() { _ = receipt.Close() }()
+	input.report, err = receipt.Stat()
+	if err != nil || input.report.Size() > 16<<20 || input.report.Mode().Perm()&0077 != 0 {
+		return input, errors.New("unsupported receipt")
+	}
+	var r struct {
+		ID       string    `json:"id"`
+		Status   string    `json:"status"`
+		LogPath  string    `json:"log_path"`
+		Finished time.Time `json:"finished_at"`
+	}
+	dec := json.NewDecoder(receipt)
+	if err := dec.Decode(&r); err != nil {
+		return input, err
+	}
+	if _, err := dec.Token(); err != io.EOF || r.ID != id || r.LogPath != filepath.Join(state, "logs", id+".log") || r.Finished.IsZero() {
+		return input, errors.New("unverified receipt")
+	}
+	days := policy.SuccessDays
+	switch r.Status {
+	case "failed":
+		days = policy.FailureDays
+	case "succeeded":
+	default:
+		return input, errors.New("not a completed CI run")
+	}
+	cutoff := now.Add(-time.Duration(days) * 24 * time.Hour)
+	if r.Finished.After(cutoff) || input.log.ModTime().After(cutoff) || input.report.ModTime().After(cutoff) {
+		return input, errors.New("within retention window")
+	}
+	return input, nil
+}
+
+// ManageLogs previews unless a single run ID was explicitly selected.
+func ManageLogs(dir, id string, dry bool, now time.Time) (LogInventory, error) {
+	var result LogInventory
+	policy, err := LoadLogRetentionConfig()
+	if err != nil {
+		return result, err
+	}
+	result.Policy = policy
+	state, err := stateDirectory(dir)
+	if err != nil {
+		return result, err
+	}
+	base, err := os.OpenRoot(state)
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = base.Close() }()
+	logs, err := logRoot(state)
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = logs.Close() }()
+	entries, err := os.ReadDir(logs.Name())
+	if err != nil {
+		return result, err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		info, err := entry.Info()
+		if err != nil {
+			return result, err
+		}
+		if info.Mode().IsRegular() {
+			result.Bytes += info.Size()
+		}
+		if !strings.HasSuffix(name, ".log") || id != "" {
+			continue
+		}
+		run := strings.TrimSuffix(name, ".log")
+		input, err := candidate(state, base, logs, run, policy, now)
+		if err != nil {
+			result.Protected++
+			continue
+		}
+		result.Candidates++
+		result.CandidateBytes += input.log.Size()
+		if len(result.Examples) < 5 {
+			result.Examples = append(result.Examples, run)
+		}
+	}
+	result.OverBudget = result.Bytes >= int64(policy.BudgetMiB)<<20
+	if id == "" {
+		return result, nil
+	}
+	input, err := candidate(state, base, logs, id, policy, now)
+	if err != nil {
+		return result, fmt.Errorf("log not eligible: %w", err)
+	}
+	result.Candidates = 1
+	result.Examples = []string{id}
+	result.CandidateBytes = input.log.Size()
+	if dry {
+		return result, nil
+	}
+	if err := archiveOne(base, logs, id, input); err != nil {
+		return result, err
+	}
+	result.Archived = id
+	return result, nil
+}
+
+func unchanged(root *os.Root, name string, before os.FileInfo) bool {
+	f, err := openJUnit(root, name)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	return err == nil && os.SameFile(info, before) && info.ModTime().Equal(before.ModTime()) && info.Size() == before.Size() && info.Mode() == before.Mode()
+}
+
+func archiveOne(base, logs *os.Root, id string, input archiveInput) error {
+	name := id + ".log"
+	raw, err := openJUnit(logs, name)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = raw.Close() }()
+	opened, err := raw.Stat()
+	if err != nil || !os.SameFile(opened, input.log) {
+		return errors.New("raw log changed before compression")
+	}
+	if err := tryLock(raw); err != nil {
+		return err
+	}
+	data, err := boundedLog(raw)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(logs.Name(), ".archive-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	defer func() { _ = tmp.Close() }()
+	w := gzip.NewWriter(tmp)
+	if _, err := w.Write(data); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	reader, err := gzip.NewReader(tmp)
+	if err != nil {
+		return err
+	}
+	verified, err := boundedLog(reader)
+	if err != nil {
+		return err
+	}
+	if err := reader.Close(); err != nil {
+		return err
+	}
+	saved, err := tmp.Stat()
+	if err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if !bytes.Equal(data, verified) {
+		return errors.New("CI archive verification failed")
+	}
+	if !unchanged(base, id+".json", input.report) || !unchanged(logs, name, input.log) {
+		return errors.New("CI evidence changed during compression")
+	}
+	if err := logs.Link(filepath.Base(tmp.Name()), name+".gz"); err != nil {
+		return err
+	}
+	if err := logs.Remove(filepath.Base(tmp.Name())); err != nil {
+		return err
+	}
+	directory, err := logs.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = directory.Close() }()
+	if err := directory.Sync(); err != nil {
+		return err
+	}
+	if !unchanged(logs, name+".gz", saved) || !unchanged(logs, name, input.log) || !unchanged(base, id+".json", input.report) {
+		return errors.New("CI evidence changed before replacement; both copies retained")
+	}
+	return logs.Remove(name)
+}

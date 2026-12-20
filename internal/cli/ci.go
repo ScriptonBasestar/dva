@@ -465,7 +465,7 @@ func init() {
 		Use: "logs <run-id>", Short: "Read an existing CI log without starting checks", Args: cobra.ExactArgs(1),
 		Long: "Read the local log for an existing CI run ID. This read-only query does not load project configuration or execute checks. Use --json for a structured run_id and log document.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			data, err := cirun.ReadLog("", args[0])
+			data, err := cirun.ReadStoredLog("", args[0])
 			if err != nil {
 				return err
 			}
@@ -476,6 +476,23 @@ func init() {
 			return err
 		},
 	})
+	var archiveID string
+	retention := &cobra.Command{
+		Use: "log-retention", Short: "Preview local CI log storage and eligible archives as JSON", Args: cobra.NoArgs,
+		Long: "Preview local CI log storage without running checks. Read $XDG_CONFIG_HOME/dva/ci-log-retention.json (default ~/.config/dva/ci-log-retention.json): success_days 7, failure_days 30, budget_mib 1024. --archive RUN_ID replaces one eligible raw log with verified gzip. The original receipt path then requires dva ci logs RUN_ID. --dry-run never writes.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("archive") && archiveID == "" {
+				return errors.New("expected an archive run ID")
+			}
+			result, err := cirun.ManageLogs("", archiveID, dryRun, time.Now())
+			if err != nil {
+				return err
+			}
+			return output.PrintJSON(result)
+		},
+	}
+	retention.Flags().StringVar(&archiveID, "archive", "", "Compress one eligible run ID after checking its receipt")
+	ciCmd.AddCommand(retention)
 	ciCmd.AddCommand(newCIRunCommand(ciCmd))
 	rootCmd.AddCommand(ciCmd)
 }
