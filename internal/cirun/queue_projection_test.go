@@ -4,6 +4,7 @@ package cirun
 
 import (
 	"math"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -124,5 +125,28 @@ func TestPreclaimHistory(t *testing.T) {
 	h.Observe(&r)
 	if h.BeforeClaim != 1 || h.Repeated != 1 || h.Retention["protected_purpose"] != 2 {
 		t.Fatalf("%+v", h)
+	}
+}
+
+func TestPendingCPUHoldRequiresExplicitEvidence(t *testing.T) {
+	cpu := DrainAttempt{PreclaimHold: holdCPULoad}
+	r := QueueRequestRecord{State: RequestPending, RequestedAt: time.Now(), UID: os.Getuid(),
+		LiveJoins: new(uint64), QueueIntent: QueueIntent{QueuePurpose: "optional", QueueSeries: "batch"},
+		DrainAttempts: []DrainAttempt{cpu, cpu}}
+	var h PendingHistory
+	h.Observe(&r)
+	r.DrainAttempts = []DrainAttempt{cpu, {Reason: "unclassified"}}
+	h.Observe(&r)
+	r.DrainAttempts = []DrainAttempt{{Reason: "load"}}
+	h.Observe(&r)
+	r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad, Worker: &QueueWorker{}}}
+	h.Observe(&r)
+	r.DrainAttempts = []DrainAttempt{cpu}
+	r.QueuePurpose = "user"
+	h.Observe(&r)
+	r.Attempts = 1
+	h.Observe(&r)
+	if h.CPUHold != 3 || h.CPUHoldPairCheck != 1 || h.Retention["protected_purpose"] != 2 {
+		t.Fatalf("unexpected preclaim history: %+v", h)
 	}
 }

@@ -192,9 +192,11 @@ func QueueReservations(entries []resourceadmission.StatusEntry) *int {
 // PendingHistory distinguishes explicit preclaim deferrals from execution
 // attempts. Retention reasons are not permission to cancel a request.
 type PendingHistory struct {
-	BeforeClaim int            `json:"focus_hold_requests"`
-	Repeated    int            `json:"repeated_focus_hold_requests"`
-	Retention   map[string]int `json:"replacement_checks"`
+	CPUHold          int            `json:"cpu_hold_requests"`
+	CPUHoldPairCheck int            `json:"cpu_hold_pair_checks"`
+	BeforeClaim      int            `json:"focus_hold_requests"`
+	Repeated         int            `json:"repeated_focus_hold_requests"`
+	Retention        map[string]int `json:"replacement_checks"`
 }
 
 func (h *PendingHistory) Observe(r *QueueRequestRecord) {
@@ -204,9 +206,21 @@ func (h *PendingHistory) Observe(r *QueueRequestRecord) {
 	if h.Retention == nil {
 		h.Retention = map[string]int{}
 	}
-	h.Retention[r.ReplacementRetentionReason()]++
+	reason := r.ReplacementRetentionReason()
+	h.Retention[reason]++
 	if r.Attempts != 0 || !r.FirstClaimedAt.IsZero() || r.LeaseClaim != "" {
 		return
+	}
+	if r.RetryQueuedAt.IsZero() {
+		for _, a := range r.DrainAttempts {
+			if a.PreclaimHold == holdCPULoad && a.Worker == nil && a.Mode == "" {
+				h.CPUHold++
+				if reason == "requires_pair_verification" {
+					h.CPUHoldPairCheck++
+				}
+				break
+			}
+		}
 	}
 	seen := false
 	for _, a := range r.DrainAttempts {
