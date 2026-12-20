@@ -25,6 +25,7 @@ type QueueSubmission struct {
 	SessionID         string    `json:"session_hash,omitempty"`
 	TaskID            string    `json:"task_id,omitempty"`
 	Trigger           string    `json:"trigger"`
+	PurposeSource     string    `json:"purpose_source,omitempty"`
 	IntakePath        string    `json:"intake_path,omitempty"`
 	Branch            string    `json:"branch,omitempty"`
 	RepositoryID      string    `json:"repository_id,omitempty"`

@@ -34,6 +34,14 @@ gates until the project's acceptance contract adopts a split.
 Check `dva ci <entrypoint-or-profile> --plan --json` for `dispatch` and host policy before
 running. Managed direct calls can wait for device capacity and join an identical
 live request. See the shipped [contention and admission rules](references/execution.md#contention).
+For asynchronous submissions, pass `--queue-purpose required` for mandatory
+checks, `user` for checks explicitly requested by the user, or `optional` for
+discretionary feedback. When known, identify the trigger separately with
+`DVA_CI_TRIGGER` (for example `agent` for agent-initiated feedback).
+Submit optional checks once at the final commit of a related batch. Preserve
+distinct inputs, bases, required checks and explicit per-commit requests.
+An `agent_queue_purpose_omitted` warning applies to future submissions. Keep
+the returned ID and do not resubmit to change its purpose.
 Do not enqueue a second copy while waiting. Read `state`, `intake`, `warnings`,
 `reason` and `detail` from the submission. Exit 0 with `pending` or `running`
 means no test result yet. If `warnings` contains `pending_review_incomplete` or
