@@ -67,3 +67,19 @@
 - `passed`, `failed`, `cancelled`, `skipped`, `unknown`은 종료 시각과 최종 상태로 센다.
   검사 결과를 비교할 때는 통과와 실패를 따로 보고, 취소나 건너뜀을 처리 성공으로 세지 않는다.
   시각별 모집단이 다르므로 두 시간의 등록·종료 수 차이만으로 실제 대기열 길이를 추정하지 않는다.
+
+## 대기 요청 누적 원인
+
+`dva ci queue summary --json`에서 대기 중인 요청의 누적 원인을 확인한다.
+
+- `pending_pressure`는 같은 로컬 저장소·상대 경로·프로필·하위 프로젝트·비교 기준을 한 범위로 센다.
+  `multi_head_scopes`는 여러 커밋이 쌓인 범위 수다. 범위마다 HEAD별 첫 요청은
+  `distinct_heads_within_scopes`, 나머지는 `additional_same_head_requests`에 집계한다.
+  식별 정보가 부족하면 `missing_identity`로 분리한다. 실행 환경과 검사 설정까지 비교하지 않으므로
+  같은 HEAD여도 중복 제거 가능 여부는 따로 확인한다.
+- `pending_pressure.purpose_audit`는 최초 접수 기록이 없거나 목적이 불일치한 건과 에이전트가
+  제출한 사용자 지정 요청을 구분한다. `user_via_agent_unknown_trigger`는 `user_via_agent` 중
+  제출 계기가 불명인 건수다. 이 집계로 사용자 의사를 추정하거나 보호를 해제하지 않는다.
+- `pending_history.cpu_hold_requests`는 실행 전 CPU 부하 보류가 명시된 요청을 한 번씩 센다.
+  그중 `cpu_hold_pair_checks`는 후속 요청과의 비교가 필요한 건수다. 다른 보류 이력이나 합류로
+  보호되는 요청은 포함하지 않는다. 두 지표 모두 취소 권한이나 실행 결과를 의미하지 않는다.
