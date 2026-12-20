@@ -13,6 +13,7 @@ import (
 func TestQueueSummaryClassGates(t *testing.T) {
 	withWindowSeams(t, windowKST(t, "10:00"), cirun.HostSample{CPUs: 8})
 	t.Setenv(cirun.ScheduleEnv, writeWindowFile(t, "schedule.json", windowSchedule))
+	t.Setenv("DVA_RESOURCE_POLICY", writeWindowFile(t, "policy.json", windowPolicy))
 	g := observeQueueHost(t.Context(), nil)
 	if g.Status != "open" || g.Classes["light"].Status != "open" || g.Classes["heavy"].Status != "held" || g.Classes["heavy"].Reason != "focus" {
 		t.Fatalf("focus: %+v", g)
