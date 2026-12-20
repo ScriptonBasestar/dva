@@ -502,14 +502,8 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		return fail(rejected(ReasonInvalidRequest, errors.New("invalid queue policy")))
 	}
 	rec.QueuePolicy = policy
-	rec.QueuePriority = profile.QueuePriority
-	if in.Priority != "" {
-		rec.QueuePriority = in.Priority
-	}
-	switch rec.QueuePriority {
-	case "", "low", "normal", "high", "urgent":
-	default:
-		return fail(rejected(ReasonInvalidRequest, errors.New("invalid queue priority")))
+	if err := rec.setPriority(in.Priority, profile.QueuePriority); err != nil {
+		return fail(rejected(ReasonInvalidRequest, err))
 	}
 	latest := policy == "latest-pending" || policy == "latest-only"
 	allowSeries := policy != "all" && (latest || (profile.QueueAllowSeries != nil && *profile.QueueAllowSeries) ||

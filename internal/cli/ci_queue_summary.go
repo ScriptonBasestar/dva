@@ -73,6 +73,9 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 }
 
 type queueSummaryDocument struct {
+	PendingPriorities    map[string]int                 `json:"pending_priorities"`
+	PendingEffective     map[string]int                 `json:"pending_effective_priorities"`
+	PendingRepositories  map[string]int                 `json:"pending_repositories"`
 	Pressure             queuePressure                  `json:"pending_pressure"`
 	Flow                 retainedFlow                   `json:"retained_flow"`
 	History              cirun.PendingHistory           `json:"pending_history"`
@@ -163,6 +166,9 @@ func replacementStates(records []cirun.QueueRequestRecord) map[string]int {
 func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummaryDocument {
 	doc := queueSummaryDocument{AsOf: now, PendingClasses: map[string]int{}, PendingProfiles: map[string]int{}, PendingLastReasons: map[string]int{}, PendingAgeBuckets: map[string]int{"under_1h": 0, "1h_to_under_24h": 0, "24h_or_more": 0, "unknown": 0}, DelayedProfiles: map[string]queueDelayedProfile{}, Warnings: []string{}}
 	doc.Pressure = pendingPressure(records)
+	doc.PendingPriorities = map[string]int{}
+	doc.PendingEffective = map[string]int{}
+	doc.PendingRepositories = map[string]int{}
 	doc.PendingPurposes = map[string]int{}
 	doc.ReplacementStates = replacementStates(records)
 	doc.Flow = retainedQueueFlow(records, now)
@@ -180,6 +186,14 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 			doc.Running++
 		case cirun.RequestPending:
 			doc.Pending++
+			priority := r.PriorityAt(now)
+			doc.PendingPriorities[priority.Base]++
+			doc.PendingEffective[priority.Effective]++
+			repo := priority.RepositoryID
+			if repo == "" {
+				repo = "unknown"
+			}
+			doc.PendingRepositories[repo]++
 			switch r.QueuePurpose {
 			case "required", "user", "optional":
 				doc.PendingPurposes[r.QueuePurpose]++
@@ -258,6 +272,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 	fmt.Fprintf(&b, "pending %d running %d; retained last 24h requested %d finished %d", doc.Pending, doc.Running, doc.RetainedRequested24h, doc.RetainedFinished24h)
 	if doc.Pending > 0 {
 		doc.CurrentHostGate = observeQueueHost(cmd.Context(), records)
+		fmt.Fprintf(&b, "\npending priorities %v effective %v repositories %v", doc.PendingPriorities, doc.PendingEffective, doc.PendingRepositories)
 		g := doc.CurrentHostGate
 		fmt.Fprintf(&b, "\ncurrent host gate %s (before candidate checks)", g.Status)
 		if g.Mode != "" {
@@ -282,19 +297,20 @@ func runQueueSummary(cmd *cobra.Command) error {
 }
 
 type queueExplainDocument struct {
-	SupersededBy               string                `json:"superseded_by,omitempty"`
-	RequestID                  string                `json:"request_id"`
-	State                      string                `json:"state"`
-	Reason                     string                `json:"reason,omitempty"`
-	Profile                    string                `json:"profile"`
-	RequestedAt                time.Time             `json:"requested_at"`
-	Attempts                   int                   `json:"attempts"`
-	Estimated                  cirun.RequestEstimate `json:"estimated"`
-	LastDrain                  *cirun.DrainAttempt   `json:"last_drain,omitempty"`
-	CurrentEligibility         string                `json:"current_eligibility"`
-	CurrentWindow              *queueExplainWindow   `json:"current_window,omitempty"`
-	ReplacementRetentionReason string                `json:"replacement_retention_reason,omitempty"`
-	ExitCode                   int                   `json:"exit_code"`
+	Priority                   cirun.PriorityObservation `json:"priority"`
+	SupersededBy               string                    `json:"superseded_by,omitempty"`
+	RequestID                  string                    `json:"request_id"`
+	State                      string                    `json:"state"`
+	Reason                     string                    `json:"reason,omitempty"`
+	Profile                    string                    `json:"profile"`
+	RequestedAt                time.Time                 `json:"requested_at"`
+	Attempts                   int                       `json:"attempts"`
+	Estimated                  cirun.RequestEstimate     `json:"estimated"`
+	LastDrain                  *cirun.DrainAttempt       `json:"last_drain,omitempty"`
+	CurrentEligibility         string                    `json:"current_eligibility"`
+	CurrentWindow              *queueExplainWindow       `json:"current_window,omitempty"`
+	ReplacementRetentionReason string                    `json:"replacement_retention_reason,omitempty"`
+	ExitCode                   int                       `json:"exit_code"`
 }
 
 // This is only a point-in-time schedule observation based on a recorded
@@ -355,6 +371,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 	}
 	doc := queueExplainDocument{RequestID: r.ID, State: r.State, Reason: r.Reason, Profile: r.Profile, RequestedAt: r.RequestedAt, Attempts: r.Attempts, Estimated: r.EffectiveEstimate(), CurrentEligibility: "not evaluated"}
+	doc.Priority = r.PriorityAt(time.Now())
 	doc.CurrentWindow = explainCurrentWindow(r)
 	doc.ReplacementRetentionReason = r.ReplacementRetentionReason()
 	doc.SupersededBy = r.ReplacementID()
@@ -365,6 +382,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		doc.LastDrain = &last
 	}
 	text := fmt.Sprintf("request %s: %s profile %s attempts %d estimated class %s", r.ID, r.State, r.Profile, r.Attempts, doc.Estimated.Class)
+	text += priorityText(doc.Priority)
 	if doc.SupersededBy != "" {
 		text += "\nreplaced by " + doc.SupersededBy
 	}

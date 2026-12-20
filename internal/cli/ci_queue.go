@@ -218,6 +218,7 @@ func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitE
 
 // queueListEntry is one request in `dva ci queue list`.
 type queueListEntry struct {
+	Priority cirun.PriorityObservation `json:"priority"`
 	cirun.QueueIntent
 	Submitter        *cirun.QueueSubmission `json:"submitter,omitempty"`
 	Review           *cirun.QueueReview     `json:"review,omitempty"`
@@ -243,7 +244,8 @@ type queueListDocument struct {
 }
 
 type queueShowDocument struct {
-	Binding string `json:"binding,omitempty"`
+	Priority cirun.PriorityObservation `json:"priority"`
+	Binding  string                    `json:"binding,omitempty"`
 	cirun.QueueRequestRecord
 	ExitCode int `json:"exit_code"`
 }
@@ -258,6 +260,7 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 			if ciQueueReview {
 				reviews = cirun.ReviewQueue(cmd.Context(), records)
 			}
+			now := time.Now()
 			lines := make([]string, 0, len(records))
 			for _, r := range records {
 				var wait *int64
@@ -266,16 +269,18 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 					wait = &ms
 				}
 				last := r.LastDrainReason()
+				priority := r.PriorityAt(now)
 				doc.Requests = append(doc.Requests, queueListEntry{
-					QueueIntent: r.QueueIntent,
-					Submitter:   firstQueueSubmitter(r),
-					LiveJoins:   r.LiveJoins, FirstClaimWaitMS: wait,
+					Priority: priority, QueueIntent: r.QueueIntent,
+					Submitter: firstQueueSubmitter(r),
+					LiveJoins: r.LiveJoins, FirstClaimWaitMS: wait,
 					RequestID: r.ID, State: r.State, Profile: r.Profile, Subproject: r.Subproject,
 					Head: r.Head, Top: r.Top, RelPath: r.RelPath, RequestedAt: r.RequestedAt,
 					Attempts: r.Attempts, Reason: r.Reason, LastDrainReason: last,
 					LastDrainGroup: cirun.QueueReasonGroup(last),
 				})
 				line := fmt.Sprintf("%s %s %s %s %s:%s attempts %d", r.ID, r.State, r.Profile, r.Head, r.Top, r.RelPath, r.Attempts)
+				line += priorityText(priority)
 				if review, ok := reviews[r.ID]; ok {
 					doc.Requests[len(doc.Requests)-1].Review = &review
 					if review.Class != "" {
@@ -301,6 +306,14 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 	return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 }
 
+func priorityText(p cirun.PriorityObservation) string {
+	text := " priority " + p.Base + " source " + p.Source
+	if p.Effective != "" {
+		text += " effective " + p.Effective
+	}
+	return text
+}
+
 func runQueueShow(cmd *cobra.Command, id string) error {
 	var binding string
 	bound := cmd.Flags().Changed("with-binding") && cmd.Flags().Lookup("with-binding").Value.String() == "true"
@@ -318,13 +331,15 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 		var text strings.Builder
 		text.WriteString(requestLine(requestFields{RequestID: rec.ID, State: rec.State, Reason: rec.Reason, Receipt: rec.Receipt}))
 		fmt.Fprintf(&text, "\nprofile %s head %s root %s attempts %d", rec.Profile, rec.Head, rec.Root, rec.Attempts)
+		priority := rec.PriorityAt(time.Now())
+		text.WriteString(priorityText(priority))
 		for _, a := range rec.DrainAttempts {
 			fmt.Fprintf(&text, "\ndrain %s %s", a.At.Format(time.RFC3339), a.Reason)
 			if a.Detail != "" {
 				fmt.Fprintf(&text, ": %s", a.Detail)
 			}
 		}
-		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{QueueRequestRecord: rec, Binding: binding}, text.String(), 0)
+		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{Priority: priority, QueueRequestRecord: rec, Binding: binding}, text.String(), 0)
 	case errors.Is(err, cirun.ErrResultUnavailable):
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{requestFields{State: cirun.RequestRejected, Reason: "result_unavailable"}, 2}, "result_unavailable", 2)
 	case errors.Is(err, cirun.ErrUnknownRequest):

@@ -62,6 +62,7 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
 	QueuePolicy        string              `json:"queue_policy,omitempty"`
+	PrioritySource     string              `json:"queue_priority_source,omitempty"`
 	QueuePriority      string              `json:"queue_priority,omitempty"`
 	QueueDebounce      time.Duration       `json:"queue_debounce_ns,omitempty"`
 	QueueMaxWait       time.Duration       `json:"queue_max_wait_ns,omitempty"`
