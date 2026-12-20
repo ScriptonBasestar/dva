@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,9 +18,10 @@ import (
 
 // LogRetentionConfig controls local CI log storage. Missing fields use defaults.
 type LogRetentionConfig struct {
-	SuccessDays int `json:"success_days"`
-	FailureDays int `json:"failure_days"`
-	BudgetMiB   int `json:"budget_mib"`
+	AutomaticSuccessLimit int `json:"automatic_success_limit"`
+	SuccessDays           int `json:"success_days"`
+	FailureDays           int `json:"failure_days"`
+	BudgetMiB             int `json:"budget_mib"`
 }
 
 func LoadLogRetentionConfig() (LogRetentionConfig, error) {
@@ -59,7 +61,7 @@ func LoadLogRetentionConfig() (LogRetentionConfig, error) {
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return cfg, errors.New("expected CI log settings object")
 	}
-	fields := map[string]*int{"success_days": &cfg.SuccessDays, "failure_days": &cfg.FailureDays, "budget_mib": &cfg.BudgetMiB}
+	fields := map[string]*int{"automatic_success_limit": &cfg.AutomaticSuccessLimit, "success_days": &cfg.SuccessDays, "failure_days": &cfg.FailureDays, "budget_mib": &cfg.BudgetMiB}
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
@@ -70,8 +72,15 @@ func LoadLogRetentionConfig() (LogRetentionConfig, error) {
 		if !ok || dst == nil {
 			return cfg, fmt.Errorf("invalid or duplicate CI log setting %q", name)
 		}
-		var value int
-		if err := dec.Decode(&value); err != nil || value < 1 || value > 1048576 || (name != "budget_mib" && value > 36500) {
+		minValue, maxValue := 1, 36500
+		switch name {
+		case "budget_mib":
+			maxValue = 1048576
+		case "automatic_success_limit":
+			minValue, maxValue = 0, 5
+		}
+		value := -1
+		if err := dec.Decode(&value); err != nil || value < minValue || value > maxValue {
 			return cfg, fmt.Errorf("invalid CI log setting %s", name)
 		}
 		*dst = value
@@ -157,15 +166,18 @@ type LogInventory struct {
 	OverBudget     bool               `json:"over_budget_before"`
 	Candidates     int                `json:"candidates"`
 	CandidateBytes int64              `json:"candidate_bytes"`
+	PolicySelected []string           `json:"policy_selected,omitempty"`
+	PolicyArchived []string           `json:"policy_archived,omitempty"`
 	Examples       []string           `json:"sample_run_ids"`
 	Protected      int                `json:"protected"`
 	Archived       string             `json:"archived,omitempty"`
 }
 
 type archiveInput struct {
-	log, report os.FileInfo
-	legacy      bool
-	reason      string
+	log, report             os.FileInfo
+	success, requireSavings bool
+	legacy                  bool
+	reason                  string
 }
 
 // Match only the historical sibling link created by the DVA state migration.
@@ -254,6 +266,7 @@ func candidate(state string, base, logs *os.Root, id string, policy LogRetention
 	case "failed":
 		days = policy.FailureDays
 	case "succeeded":
+		input.success = true
 	default:
 		return input, errors.New("not a completed CI run")
 	}
@@ -267,11 +280,28 @@ func candidate(state string, base, logs *os.Root, id string, policy LogRetention
 
 // ManageLogs previews unless a single run ID was explicitly selected.
 func ManageLogs(dir, id string, dry bool, now time.Time) (LogInventory, error) {
+	return manageLogs(dir, id, dry, false, now)
+}
+
+// ApplyLogPolicy selects only old successful runs under an explicit per-call cap.
+func ApplyLogPolicy(dir string, dry bool, now time.Time) (LogInventory, error) {
+	return manageLogs(dir, "", dry, true, now)
+}
+
+func manageLogs(dir, id string, dry, apply bool, now time.Time) (LogInventory, error) {
 	var result LogInventory
 	policy, err := LoadLogRetentionConfig()
 	if err != nil {
 		return result, err
 	}
+	if apply && policy.AutomaticSuccessLimit == 0 {
+		return result, errors.New("automatic_success_limit is disabled")
+	}
+	type selection struct {
+		id    string
+		input archiveInput
+	}
+	var choices []selection
 	result.Policy = policy
 	result.Protection = make(map[string]ProtectionSummary)
 	result.BudgetBytes = int64(policy.BudgetMiB) << 20
@@ -326,6 +356,9 @@ func ManageLogs(dir, id string, dry bool, now time.Time) (LogInventory, error) {
 		if input.legacy {
 			result.Migrated++
 		}
+		if apply && input.success && input.log.Size() > 4096 {
+			choices = append(choices, selection{run, input})
+		}
 		result.Candidates++
 		result.CandidateBytes += input.log.Size()
 		if len(result.Examples) < 5 {
@@ -339,6 +372,28 @@ func ManageLogs(dir, id string, dry bool, now time.Time) (LogInventory, error) {
 		result.BudgetBasis = "allocated"
 	}
 	result.OverBudget = used >= result.BudgetBytes
+	if apply {
+		// ReadDir orders names, so ties remain deterministic.
+		sort.SliceStable(choices, func(i, j int) bool { return choices[i].input.log.Size() > choices[j].input.log.Size() })
+		for _, item := range choices[:min(len(choices), policy.AutomaticSuccessLimit)] {
+			result.PolicySelected = append(result.PolicySelected, item.id)
+			if dry {
+				continue
+			}
+			fresh, err := candidate(state, base, logs, item.id, policy, now)
+			if err != nil || !fresh.success || !unchanged(base, item.id+".json", item.input.report) || !unchanged(logs, item.id+".log", item.input.log) {
+				return result, fmt.Errorf("policy candidate changed: %s", item.id)
+			}
+			fresh.requireSavings = true
+			if err := archiveOne(base, logs, item.id, fresh); err != nil {
+				if errors.Is(err, errNoSavings) {
+					continue
+				}
+				return result, fmt.Errorf("archive %s after %d successful archives: %w", item.id, len(result.PolicyArchived), err)
+			}
+			result.PolicyArchived = append(result.PolicyArchived, item.id)
+		}
+	}
 	if id == "" {
 		return result, nil
 	}
@@ -371,6 +426,8 @@ func unchanged(root *os.Root, name string, before os.FileInfo) bool {
 	info, err := f.Stat()
 	return err == nil && os.SameFile(info, before) && info.ModTime().Equal(before.ModTime()) && info.Size() == before.Size() && info.Mode() == before.Mode()
 }
+
+var errNoSavings = errors.New("archive does not reduce storage")
 
 func archiveOne(base, logs *os.Root, id string, input archiveInput) error {
 	name := id + ".log"
@@ -426,6 +483,13 @@ func archiveOne(base, logs *os.Root, id string, input archiveInput) error {
 	}
 	if err := tmp.Close(); err != nil {
 		return err
+	}
+	if input.success && input.requireSavings {
+		before, ok := logAllocated(input.log)
+		after, known := logAllocated(saved)
+		if saved.Size() >= input.log.Size() || (ok && known && after >= before) {
+			return errNoSavings
+		}
 	}
 	if !bytes.Equal(data, verified) {
 		return errors.New("CI archive verification failed")

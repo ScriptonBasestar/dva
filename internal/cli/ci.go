@@ -477,14 +477,21 @@ func init() {
 		},
 	})
 	var archiveID string
+	var applyPolicy bool
 	retention := &cobra.Command{
 		Use: "log-retention", Short: "Preview local CI log storage and eligible archives as JSON", Args: cobra.NoArgs,
-		Long: "Preview local CI log storage without running checks. Read $XDG_CONFIG_HOME/dva/ci-log-retention.json (default ~/.config/dva/ci-log-retention.json): success_days 7, failure_days 30, budget_mib 1024. --archive RUN_ID replaces one eligible raw log with verified gzip. The original receipt path then requires dva ci logs RUN_ID. --dry-run never writes.",
+		Long: "Preview local CI log storage without running checks. Read $XDG_CONFIG_HOME/dva/ci-log-retention.json (default ~/.config/dva/ci-log-retention.json): success_days 7, failure_days 30, budget_mib 1024, automatic_success_limit 0 (disabled, up to 5 per invocation). --apply-policy selects the largest eligible successful logs over 4 KiB and only replaces them when compression saves space. --archive RUN_ID replaces one eligible raw log with verified gzip. The original receipt path then requires dva ci logs RUN_ID. --dry-run never writes.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("archive") && archiveID == "" {
 				return errors.New("expected an archive run ID")
 			}
-			result, err := cirun.ManageLogs("", archiveID, dryRun, time.Now())
+			var result cirun.LogInventory
+			var err error
+			if applyPolicy {
+				result, err = cirun.ApplyLogPolicy("", dryRun, time.Now())
+			} else {
+				result, err = cirun.ManageLogs("", archiveID, dryRun, time.Now())
+			}
 			if err != nil {
 				return err
 			}
@@ -492,6 +499,8 @@ func init() {
 		},
 	}
 	retention.Flags().StringVar(&archiveID, "archive", "", "Compress one eligible run ID after checking its receipt")
+	retention.Flags().BoolVar(&applyPolicy, "apply-policy", false, "Apply the configured success log batch limit")
+	retention.MarkFlagsMutuallyExclusive("archive", "apply-policy")
 	ciCmd.AddCommand(retention)
 	ciCmd.AddCommand(newCIRunCommand(ciCmd))
 	rootCmd.AddCommand(ciCmd)

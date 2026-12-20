@@ -195,3 +195,54 @@ func TestInventoryRecognizesOnlyVerifiedMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExplicitSuccessBatch(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	logs := filepath.Join(dir, "logs")
+	for _, p := range []string{logs, filepath.Join(root, "dva")} {
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC()
+	later := now.Add(31 * 24 * time.Hour)
+	ids := []string{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccc"}
+	for i, id := range ids {
+		name := filepath.Join(logs, id+".log")
+		if err := os.WriteFile(name, bytes.Repeat([]byte("x"), 65536*(i+1)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		status := "succeeded"
+		if i == 2 {
+			status = "failed"
+		}
+		if err := writeReport(dir, Report{ID: id, Status: status, LogPath: name, StartedAt: now.Add(-time.Hour), FinishedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []string{"null", "6", "-1", "0", "1"} {
+		if err := os.WriteFile(filepath.Join(root, "dva", "ci-log-retention.json"), []byte(`{"automatic_success_limit":`+n+"}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		plan, err := ApplyLogPolicy(dir, true, later)
+		if n != "1" {
+			if err == nil {
+				t.Fatal("accepted disabled or invalid limit", n)
+			}
+			continue
+		}
+		if err != nil || len(plan.PolicySelected) != 1 || plan.PolicySelected[0] != ids[1] || len(plan.PolicyArchived) != 0 {
+			t.Fatal(plan, err)
+		}
+	}
+	result, err := ApplyLogPolicy(dir, false, later)
+	if err != nil || len(result.PolicyArchived) != 1 || result.PolicyArchived[0] != ids[1] {
+		t.Fatal(result, err)
+	}
+	for _, id := range []string{ids[0], ids[2]} {
+		if _, err := os.Stat(filepath.Join(logs, id+".log")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
