@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/statedir"
 )
 
 // LogRetentionConfig controls local CI log storage. Missing fields use defaults.
@@ -138,7 +140,18 @@ func logRoot(state string) (*os.Root, error) {
 	return os.OpenRoot(path)
 }
 
+type ProtectionSummary struct {
+	Files int   `json:"files"`
+	Bytes int64 `json:"logical_bytes"`
+}
+
 type LogInventory struct {
+	Allocated   *int64                       `json:"allocated_bytes_before"`
+	BudgetBytes int64                        `json:"budget_bytes"`
+	BudgetBasis string                       `json:"budget_basis"`
+	Protection  map[string]ProtectionSummary `json:"protection"`
+	Migrated    int                          `json:"eligible_legacy_paths"`
+
 	Policy         LogRetentionConfig `json:"policy"`
 	Bytes          int64              `json:"logical_bytes_before"`
 	OverBudget     bool               `json:"over_budget_before"`
@@ -151,16 +164,50 @@ type LogInventory struct {
 
 type archiveInput struct {
 	log, report os.FileInfo
+	legacy      bool
+	reason      string
+}
+
+// Match only the historical sibling link created by the DVA state migration.
+// The receipt is never used to choose the file opened or replaced.
+func matchesLegacyLog(state, id, recorded string, opened os.FileInfo) bool {
+	tool := filepath.Dir(state)
+	group := filepath.Dir(tool)
+	if filepath.Base(state) != "ci" || filepath.Base(tool) != statedir.Tool || filepath.Base(group) != statedir.Group {
+		return false
+	}
+	alias := filepath.Join(filepath.Dir(group), statedir.Tool)
+	if recorded != filepath.Join(alias, "ci", "logs", id+".log") {
+		return false
+	}
+	link, err := os.Lstat(alias)
+	if err != nil || link.Mode()&os.ModeSymlink == 0 || !fileOwned(link) {
+		return false
+	}
+	dest, err := os.Readlink(alias)
+	if err != nil || (dest != filepath.Join(statedir.Group, statedir.Tool) && dest != tool) {
+		return false
+	}
+	for _, path := range []string{group, tool, state} {
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() || !fileOwned(info) || info.Mode().Perm()&0022 != 0 {
+			return false
+		}
+	}
+	info, err := os.Lstat(recorded)
+	return err == nil && info.Mode().IsRegular() && os.SameFile(info, opened)
 }
 
 func candidate(state string, base, logs *os.Root, id string, policy LogRetentionConfig, now time.Time) (archiveInput, error) {
-	var input archiveInput
+	input := archiveInput{reason: "invalid_id"}
 	if !safeID(id) {
 		return input, os.ErrInvalid
 	}
+	input.reason = "archive_present_or_inaccessible"
 	if _, err := logs.Lstat(id + ".log.gz"); !errors.Is(err, os.ErrNotExist) {
 		return input, errors.New("existing or inaccessible archive")
 	}
+	input.reason = "unsafe_or_unsupported_log"
 	raw, err := openJUnit(logs, id+".log")
 	if err != nil {
 		return input, err
@@ -170,6 +217,7 @@ func candidate(state string, base, logs *os.Root, id string, policy LogRetention
 	if err != nil || input.log.Mode().Perm()&0077 != 0 || input.log.Size() <= 0 || input.log.Size() > maxArchivedLog {
 		return input, errors.New("unsupported raw log")
 	}
+	input.reason = "missing_or_unsafe_receipt"
 	receipt, err := openJUnit(base, id+".json")
 	if err != nil {
 		return input, err
@@ -179,6 +227,7 @@ func candidate(state string, base, logs *os.Root, id string, policy LogRetention
 	if err != nil || input.report.Size() > 16<<20 || input.report.Mode().Perm()&0077 != 0 {
 		return input, errors.New("unsupported receipt")
 	}
+	input.reason = "invalid_receipt"
 	var r struct {
 		ID       string    `json:"id"`
 		Status   string    `json:"status"`
@@ -189,9 +238,17 @@ func candidate(state string, base, logs *os.Root, id string, policy LogRetention
 	if err := dec.Decode(&r); err != nil {
 		return input, err
 	}
-	if _, err := dec.Token(); err != io.EOF || r.ID != id || r.LogPath != filepath.Join(state, "logs", id+".log") || r.Finished.IsZero() {
+	if _, err := dec.Token(); err != io.EOF || r.ID != id || r.Finished.IsZero() {
 		return input, errors.New("unverified receipt")
 	}
+	if r.LogPath != filepath.Join(state, "logs", id+".log") {
+		if !matchesLegacyLog(state, id, r.LogPath, input.log) {
+			input.reason = "path_mismatch"
+			return input, errors.New("unverified receipt path")
+		}
+		input.legacy = true
+	}
+	input.reason = "non_terminal_or_unsupported_status"
 	days := policy.SuccessDays
 	switch r.Status {
 	case "failed":
@@ -202,6 +259,7 @@ func candidate(state string, base, logs *os.Root, id string, policy LogRetention
 	}
 	cutoff := now.Add(-time.Duration(days) * 24 * time.Hour)
 	if r.Finished.After(cutoff) || input.log.ModTime().After(cutoff) || input.report.ModTime().After(cutoff) {
+		input.reason = "within_retention"
 		return input, errors.New("within retention window")
 	}
 	return input, nil
@@ -215,6 +273,9 @@ func ManageLogs(dir, id string, dry bool, now time.Time) (LogInventory, error) {
 		return result, err
 	}
 	result.Policy = policy
+	result.Protection = make(map[string]ProtectionSummary)
+	result.BudgetBytes = int64(policy.BudgetMiB) << 20
+	result.Allocated = new(int64)
 	state, err := stateDirectory(dir)
 	if err != nil {
 		return result, err
@@ -241,6 +302,11 @@ func ManageLogs(dir, id string, dry bool, now time.Time) (LogInventory, error) {
 		}
 		if info.Mode().IsRegular() {
 			result.Bytes += info.Size()
+			if n, ok := logAllocated(info); !ok {
+				result.Allocated = nil
+			} else if result.Allocated != nil {
+				*result.Allocated += n
+			}
 		}
 		if !strings.HasSuffix(name, ".log") || id != "" {
 			continue
@@ -249,7 +315,16 @@ func ManageLogs(dir, id string, dry bool, now time.Time) (LogInventory, error) {
 		input, err := candidate(state, base, logs, run, policy, now)
 		if err != nil {
 			result.Protected++
+			detail := result.Protection[input.reason]
+			detail.Files++
+			if info.Mode().IsRegular() {
+				detail.Bytes += info.Size()
+			}
+			result.Protection[input.reason] = detail
 			continue
+		}
+		if input.legacy {
+			result.Migrated++
 		}
 		result.Candidates++
 		result.CandidateBytes += input.log.Size()
@@ -257,13 +332,22 @@ func ManageLogs(dir, id string, dry bool, now time.Time) (LogInventory, error) {
 			result.Examples = append(result.Examples, run)
 		}
 	}
-	result.OverBudget = result.Bytes >= int64(policy.BudgetMiB)<<20
+	used := result.Bytes
+	result.BudgetBasis = "logical"
+	if result.Allocated != nil {
+		used = *result.Allocated
+		result.BudgetBasis = "allocated"
+	}
+	result.OverBudget = used >= result.BudgetBytes
 	if id == "" {
 		return result, nil
 	}
 	input, err := candidate(state, base, logs, id, policy, now)
 	if err != nil {
 		return result, fmt.Errorf("log not eligible: %w", err)
+	}
+	if input.legacy {
+		result.Migrated = 1
 	}
 	result.Candidates = 1
 	result.Examples = []string{id}

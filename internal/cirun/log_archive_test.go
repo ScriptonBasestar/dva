@@ -128,3 +128,70 @@ func TestLogPolicyRejectsUnsafeOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestInventoryRecognizesOnlyVerifiedMigration(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root := t.TempDir()
+	state := filepath.Join(root, "sb", "dva", "ci")
+	logs := filepath.Join(state, "logs")
+	if err := os.MkdirAll(logs, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "dva")
+	if err := os.Symlink("sb/dva", alias); err != nil {
+		t.Fatal(err)
+	}
+	id := "0123456789abcdef0123456789abcdef"
+	file := filepath.Join(logs, id+".log")
+	if err := os.WriteFile(file, []byte("evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	r := Report{ID: id, Status: "succeeded", LogPath: filepath.Join(alias, "ci", "logs", id+".log"), StartedAt: now.Add(-time.Minute), FinishedAt: now}
+	if err := writeReport(state, r); err != nil {
+		t.Fatal(err)
+	}
+	preview := func(at time.Time) LogInventory {
+		t.Helper()
+		x, err := ManageLogs(state, "", false, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	later := now.Add(8 * 24 * time.Hour)
+	early := preview(now)
+	if early.Protection["within_retention"].Files != 1 || early.Candidates != 0 {
+		t.Fatalf("early: %+v", early)
+	}
+	got := preview(later)
+	if got.Migrated != 1 || got.Candidates != 1 || got.CandidateBytes != 8 || got.Protected != 0 || got.BudgetBytes != 1024<<20 {
+		t.Fatalf("inventory: %+v", got)
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := logAllocated(info); ok && (got.Allocated == nil || *got.Allocated != n || got.BudgetBasis != "allocated") {
+		t.Fatalf("allocation: %+v", got)
+	}
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("sb", filepath.Join(root, "indirect")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("indirect/dva", alias); err != nil {
+		t.Fatal(err)
+	}
+	denied := preview(later)
+	if denied.Candidates != 0 || denied.Protected != 1 || denied.Protection["path_mismatch"].Bytes != 8 {
+		t.Fatalf("untrusted alias: %+v", denied)
+	}
+	if _, err := ManageLogs(state, id, false, later); err == nil {
+		t.Fatal("accepted redirected alias")
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal(err)
+	}
+}
