@@ -31,7 +31,7 @@ func TestPendingPressureScopes(t *testing.T) {
 		records = append(records, other)
 	}
 	got := queueSummary(records, time.Now()).Pressure
-	want := queuePressure{Scopes: 6, MultiHeadScopes: 1, DistinctHeads: 8, SameHeadAdditional: 1, MissingIdentity: 1}
+	want := queuePressure{PurposeAudit: purposeAudit{MissingOrigin: 10}, Scopes: 6, MultiHeadScopes: 1, DistinctHeads: 8, SameHeadAdditional: 1, MissingIdentity: 1}
 	if got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
