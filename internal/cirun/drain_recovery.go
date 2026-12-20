@@ -72,6 +72,27 @@ func (d *drainer) hostRecovery(now time.Time, host HostSample, records []QueueRe
 	return heavy, d.canRecheckLoad(now, host, records)
 }
 
+// A light request can leave debounce or retry backoff while we wait for
+// heavy capacity. Only track future transitions in this snapshot: ready
+// light work already had its turn. Selection revalidates the live queue.
+func (d *drainer) nextLightReady(now time.Time, records []QueueRequestRecord) time.Time {
+	var next time.Time
+	for i := range records {
+		r := &records[i]
+		if r.State != RequestPending || d.excluded[r.ID] || r.EffectiveEstimate().Class != "light" {
+			continue
+		}
+		at := queueDebounceUntil(*r)
+		if retry := r.timeoutRetryAt(now); retry.After(at) {
+			at = retry
+		}
+		if at.After(now) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	return next
+}
+
 // Recheck a transient hold once per drain. No request, worktree or admission
 // lease is held here.
 // A successful observation only restarts selection; it never grants admission.
@@ -102,6 +123,10 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	}
 	ticks, stopTicks := recoveryTicks(period)
 	defer stopTicks()
+	var lightAt time.Time
+	if heavy && mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil {
+		lightAt = d.nextLightReady(now, records)
+	}
 	var samples recoverySamples
 	for {
 		select {
@@ -122,6 +147,9 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			now := queueNow()
 			if d.sched.ModeAt(now) != mode || d.yieldDue() {
 				return false
+			}
+			if heavy && !lightAt.IsZero() && !now.Before(lightAt) {
+				heavy = false
 			}
 			if samples.observeClass(d.sched, now, sampleHost(), heavy) {
 				return ctx.Err() == nil
