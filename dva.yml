@@ -347,6 +347,8 @@ ci:
           timeout: 5m
           depends_on: [integration-floor]
   full:
+    # Only group optional revisions of one verification scope across worktrees.
+    queue_allow_series: true
     admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}
     description: Core gates plus integration and built-binary skill dogfood; Linux/release checks remain hosted, macOS uses its explicit local profile
     timeout: 30m

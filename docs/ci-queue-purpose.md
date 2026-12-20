@@ -15,9 +15,9 @@
 승인하거나 예약을 취소하지 않는다.
 
 [일반적인 고정 커밋 보존 규칙](ci-queue-observations.md)에는 명시적으로 대체를 요청한 경우만 예외가 있다.
-원래 검사 프로필에 `queue_allow_series: true`를 지정하면 별도의 프로필 없이 같은 실행 키를
-공유한다. 이 설정은 `purpose`가 없거나 `feedback`이고 `fresh`가 거짓일 때만 쓸 수 있다.
-이 설정만으로는 브랜치의 암묵적 대체나 만료를 켜지 않는다. 기존
+이 저장소의 `full`은 `queue_allow_series: true`로 같은 작업의 후속 후보를 묶을 수 있다.
+별도 프로필 없이 실행 키를 공유한다. 이 설정은 `purpose`가 없거나 `feedback`이고 `fresh`가 거짓일 때만 쓸 수 있다.
+브랜치 자동 대체나 만료는 켜지지 않는다. 기존
 `purpose: feedback`과 `queue_supersede_pending: true` 조합도 시리즈를 허용한다.
 호출자가 `--queue --head <전체 SHA> --queue-purpose optional --queue-series <이름>`을
 함께 지정하면 같은 Git 공통 디렉터리의 다른 작업 트리에서도 같은 이름의 선택 검사끼리
