@@ -488,8 +488,11 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			// observe heavy recovery after giving every ready light job a turn.
 			mode := d.sched.ModeAt(sampledAt)
 			recoverLoad := !rechecked && d.doc.HoldReasons["load"] > priorLoad && d.canRecheckLoad(sampledAt, d.host, pending)
-			recoverOpen := mode == modeOpen && pressureHolds > priorHolds && d.host.pressureReason != nil && pressureSupported()
-			if !rechecked && (recoverLoad || recoverOpen) {
+			// A temporary pressure hold can clear in any heavy-enabled
+			// window. Re-enter selection only after stable heavy samples.
+			heavyWindow := mode == modeOpen || mode == modeLoad || d.sched.focusAdmission(mode)
+			recoverDevice := heavyWindow && pressureHolds > priorHolds && d.host.pressureReason != nil && pressureSupported()
+			if !rechecked && (recoverLoad || recoverDevice) {
 				rechecked = true
 				if d.recoverPressure(ctx, mode, pending, true) {
 					continue

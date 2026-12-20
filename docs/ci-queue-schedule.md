@@ -140,7 +140,9 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
 
 - `load`는 CPU만 과부하일 때 대기 후보가 모두 heavy면 heavy 기준, 그 외엔 light 기준을 쓴다.
   두 한도 사이에서는 light부터 시도하고 실행 없이 heavy가 CPU로 보류되면 heavy 기준을 쓴다.
-- `open`은 실행 후보 없이 스왑·장치 압박으로 보류됐을 때 heavy 기준을 쓴다.
+- 실행할 후보가 없고 스왑·장치 압박으로 보류된 요청이 있으면 `open`과 `load`에서
+  heavy 기준으로 회복을 확인한다. `focus`에서는 비동기 heavy 실행을 허용한 경우에만
+  같은 절차를 적용한다. 재선택 뒤에도 집중 시간대의 작업자 수 제한을 유지한다.
 
 간격은 max(`watchdog_interval`, 5초), 한도는 min(`retry_interval`, 1분)이다.
 `load`에서 주기가 1분 이상이고 1시간 이상 대기한 요청이 있으면 최대 5분 관찰한다.

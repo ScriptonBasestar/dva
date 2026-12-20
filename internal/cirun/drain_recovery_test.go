@@ -107,6 +107,67 @@ func TestDrainRecoveryCancelled(t *testing.T) {
 	}
 }
 
+func TestDrainPressureRecoveryWindows(t *testing.T) {
+	for _, tc := range []struct {
+		at           string
+		focusWorkers bool
+		wantRun      bool
+	}{
+		{"03:00", false, true},
+		{"16:30", false, true},
+		{"10:00", true, true},
+		{"10:00", false, false},
+	} {
+		t.Run(tc.at, func(t *testing.T) {
+			d := newDrainFixture(t)
+			if tc.focusWorkers {
+				d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"version": 1`, `"version": 1, "focus_heavy_workers": 2`, 1))
+			}
+			d.stubRun(t, "succeeded", false)
+			now := kst(t, tc.at)
+			setNow := d.setClock(now)
+			oldTicks := recoveryTicks
+			t.Cleanup(func() { recoveryTicks = oldTicks })
+			var observing bool
+			recoveryTicks = func(time.Duration) (<-chan time.Time, func()) {
+				if observing || !tc.wantRun {
+					t.Fatal("unexpected recovery wait")
+				}
+				observing = true
+				ticks := make(chan time.Time, 2)
+				ticks <- now
+				ticks <- now
+				return ticks, func() {}
+			}
+			var samples atomic.Int32
+			sampleHost = func() HostSample {
+				reason := memoryWarning
+				if observing {
+					reason = ""
+					setNow(now.Add(time.Duration(samples.Add(1)) * 10 * time.Second))
+				}
+				return HostSample{CPUs: 4, SwapUsed: 20, pressureReason: func() string { return reason }}
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			doc := d.drain(t, ctx)
+			rec := d.record(t)
+			if !tc.wantRun {
+				if rec.State != RequestPending || rec.Attempts != 0 || d.runCalls != 0 {
+					t.Fatalf("disabled focus window: %+v", doc)
+				}
+				return
+			}
+			if !observing || samples.Load() < 3 || d.runCalls != 1 || rec.State != RequestPass || rec.Attempts != 1 {
+				t.Fatalf("missing re-selection after recovery: samples=%d record=%+v doc=%+v", samples.Load(), rec, doc)
+			}
+			if tc.focusWorkers && d.runs[0].HeldLease.WorkerCap != 2 {
+				t.Fatal("focus worker limit lost on recovery")
+			}
+		})
+	}
+}
+
 func TestDrainLoadRecoveryRestartsSelection(t *testing.T) {
 	for _, initial := range []float64{3, 2} {
 		d := newDrainFixture(t)
