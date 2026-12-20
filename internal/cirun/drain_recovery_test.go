@@ -223,6 +223,39 @@ func TestRecoveryClassFollowsReadyRequests(t *testing.T) {
 	}
 }
 
+func TestHeavyRecoveryNoticesLightEligibility(t *testing.T) {
+	for _, kind := range []string{"debounce", "backoff", "excluded", "already-ready"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start, window := time.Now(), kst(t, "16:30")
+				oldNow, oldHost := queueNow, sampleHost
+				defer func() { queueNow, sampleHost = oldNow, oldHost }()
+				queueNow = func() time.Time { return window.Add(time.Since(start)) }
+				sampleHost = func() HostSample {
+					return HostSample{CPUs: 4, Load5: 2, pressureReason: func() string { return "" }}
+				}
+				d := drainer{sched: mustSchedule(t, adrSchedule), excluded: map[string]bool{"excluded": true}}
+				limit := 0.6
+				d.sched.Load.MaxLightLoad5PerCPU = &limit
+				light := QueueRequestRecord{ID: kind, State: RequestPending, RequestedAt: window,
+					Estimate: RequestEstimate{Class: "light", Timeout: "40s"}, QueueDebounce: 20 * time.Second}
+				switch kind {
+				case "backoff":
+					light.Reason, light.Attempts, light.RetryQueuedAt = "timed_out", 1, window
+				case "already-ready":
+					light.QueueDebounce = 0
+				}
+				records := []QueueRequestRecord{{State: RequestPending, Estimate: RequestEstimate{Class: "heavy"}}, light}
+				ok := d.recoverPressure(t.Context(), modeLoad, records, true)
+				want := kind == "debounce" || kind == "backoff"
+				if ok != want || ok && time.Since(start) != 30*time.Second {
+					t.Fatalf("restart=%t after %v", ok, time.Since(start))
+				}
+			})
+		})
+	}
+}
+
 func TestDrainLoadRecoveryStopsOnCancellation(t *testing.T) {
 	d := newDrainFixture(t)
 	d.stubRun(t, "succeeded", false)
