@@ -64,3 +64,22 @@ unknown으로 표시한다. `effective`는 대기 중인 경우에만 조회 시
 `queue summary --json`은 대기 건수를 시작 등급(`pending_priorities`), 현재 등급
 (`pending_effective_priorities`), 로컬 복제본 ID(`pending_repositories`,
 `priority.repository_local_id`와 대응)별로 집계한다.
+
+## 메모리 경고 중 제한 실행
+
+macOS에서 비동기 큐의 light 작업 한 건을 제한적으로 시작하려면 [실행 창](ci-queue-schedule.md)의
+`load.allow_light_pressure_recovery`를 켜고 `load.max_warning_light_swap_bytes`를
+`max_swap_used_bytes`보다 큰 정수로 지정한다. 새 필드를 지원하는 DVA를 먼저 설치한다.
+생략하면 경고 중 스왑 한도 초과 예외는 없다. heavy와 동기 실행에는 적용하지 않는다.
+
+- 실제 drain이 재확인할 때 기본 스왑 한도 이상, 경고 상한 미만에서 메모리 경고만
+  관측돼야 한다. 모든 창에서 5분 부하가 light 기준 미만이고 디스크 여유가 30 GiB 이상이어야 한다.
+- 같은 창에서 최소 20초에 걸친 세 표본 이상에서 스왑 사용량이 늘지 않고
+  `vm_stat`의 누적 Swapouts가 같아야 한다. 측정 실패, 창 전환, 재확인 간격의 두 배를
+  넘는 공백은 연속성을 끊는다. 조회와 모의 실행은 이 조건을 미리 충족하지 않는다.
+- 조건을 충족하면 다시 후보를 고른다. 임대를 받을 때 실행 중인 다른 자원 작업이 없어야 하며
+  작업자 수는 1로 제한한다. 시작 직전에도 다시 확인한다. 정상 상태로 회복하면
+  일반 판정이 적용된다. 한 번 실행에 넘긴 관측값은 재사용하지 않는다.
+- drain JSON의 `warning_light_request`는 이 예외로 실행을 시도한 요청 ID다.
+  상한은 시작 조건이며 실행 도중의 메모리 사용량이나 장비 독점을 보장하지 않는다.
+  실행 중 위험 단계 중단과 결과 판정은 기존 규칙을 따른다.

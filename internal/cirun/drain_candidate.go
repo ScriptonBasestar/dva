@@ -227,7 +227,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	if drainExceedsWindow(d.sched, now, heavy, dc.limits) {
 		return d.skipTree(ctx, h, rec, ReasonExceedsWindow, note, fmt.Errorf("the heavy job's limits never fit before a focus window in the next %s", drainHorizon))
 	}
-	pick, err := d.pick(now, heavy, dc.limits, sampleHost())
+	pick, err := d.pick(now, heavy, dc.limits, d.liveSample(ctx))
 	if err != nil {
 		return d.skipTree(ctx, h, rec, ReasonConfigError, note, err)
 	}
@@ -350,7 +350,12 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	}
 	if dc.class == "light" {
 		reason, critical := pressureProbe(admissionCtx)
-		dc.limitedLight = !critical && reason == memoryWarning
+		if d.warning != nil && (critical || (reason != "" && reason != memoryWarning)) {
+			d.warning = nil
+			d.removeTree(ctx, h)
+			return d.hold(rec, "swap at or above limit: "+reason, note)
+		}
+		dc.limitedLight = d.warning != nil || (!critical && reason == memoryWarning)
 	}
 	lease, state, err := d.admit(admissionCtx, heavy, dc, pick)
 	if short && ctx.Err() == nil && ((lease == nil && errors.Is(err, context.DeadlineExceeded)) || (lease != nil && !d.backfill.fits(queueNow(), dc.class, pick.Remaining))) {
@@ -390,7 +395,9 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	}
 	// The re-check: the run starts now, so only R is left. A refusal returns
 	// the request as contended (the window) or load_high (the host).
-	if state, reason := drainRecheck(d.sched, queueNow(), heavy, pick.Remaining, sampleHost()); state != "" {
+	host := d.liveSample(ctx)
+	host.stableWarning = host.stableWarning && dc.class == "light" && dc.limitedLight
+	if state, reason := drainRecheck(d.sched, queueNow(), heavy, pick.Remaining, host); state != "" {
 		d.completeLease(ctx, lease)
 		d.removeTree(ctx, h)
 		note.Detail = reason
@@ -414,6 +421,10 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		note.Detail = "short turn expired before execution"
 		return d.revert(rec, ReasonContended, note, DrainContended, errors.New(note.Detail))
 	}
+	if host.stableWarning {
+		d.doc.WarningLightRequest = rec.ID
+	}
+	d.warning = nil
 	return d.execute(ctx, h, rec, running, dc, lease, flight, profileDigest, note)
 }
 
@@ -732,7 +743,7 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 		if left <= 0 {
 			return nil, DrainContended, expired(context.DeadlineExceeded)
 		}
-		if state, reason := drainRefusal(d.sched, now, heavy, left+pick.Remaining, sampleHost()); state != "" {
+		if state, reason := drainRefusal(d.sched, now, heavy, left+pick.Remaining, d.liveSample(ctx)); state != "" {
 			return nil, state, fmt.Errorf("while waiting for admission: %s", reason)
 		}
 		lease, err := acquire(min(d.sched.TryWaitPeriod(), left))

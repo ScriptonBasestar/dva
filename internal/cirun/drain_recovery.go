@@ -103,6 +103,7 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	ticks, stopTicks := recoveryTicks(period)
 	defer stopTicks()
 	var samples recoverySamples
+	var warning warningWindow
 	for {
 		select {
 		case <-ctx.Done():
@@ -123,7 +124,12 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			if d.sched.ModeAt(now) != mode || d.yieldDue() {
 				return false
 			}
-			if samples.observeClass(d.sched, now, sampleHost(), heavy) {
+			host := sampleHost()
+			if !heavy && warning.observe(ctx, d.sched, now, host) && ctx.Err() == nil {
+				d.warning = &warning
+				return true
+			}
+			if samples.observeClass(d.sched, now, host, heavy) {
 				return ctx.Err() == nil
 			}
 		}

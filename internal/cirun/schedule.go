@@ -87,6 +87,7 @@ type ScheduleWindow struct {
 // windows only. The swap ceiling applies in every window unless a light
 // request qualifies for explicitly enabled pressure recovery.
 type ScheduleLoad struct {
+	MaxWarningLightSwapBytes   *int64   `json:"max_warning_light_swap_bytes,omitempty"`
 	MaxLoad5PerCPU             float64  `json:"max_load5_per_cpu"`
 	MaxLightLoad5PerCPU        *float64 `json:"max_light_load5_per_cpu,omitempty"`
 	MaxSwapUsedBytes           int64    `json:"max_swap_used_bytes"`
@@ -132,6 +133,9 @@ func ReadSchedule(path string) (*Schedule, error) {
 	}
 	if value, ok := fields.Load["max_light_load5_per_cpu"]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 		return nil, errors.New("invalid ci schedule: load.max_light_load5_per_cpu must be a number")
+	}
+	if _, ok := fields.Load["max_warning_light_swap_bytes"]; ok && s.Load.MaxWarningLightSwapBytes == nil {
+		return nil, errors.New("load.max_warning_light_swap_bytes must be an integer")
 	}
 	if err := s.validate(); err != nil {
 		return nil, fmt.Errorf("invalid ci schedule: %w", err)
@@ -197,6 +201,9 @@ func (s *Schedule) validate() error {
 	}
 	if s.Load.MaxLightLoad5PerCPU != nil && !(*s.Load.MaxLightLoad5PerCPU >= s.Load.MaxLoad5PerCPU) {
 		return errors.New("load.max_light_load5_per_cpu must be at least max_load5_per_cpu")
+	}
+	if maxSwap := s.Load.MaxWarningLightSwapBytes; maxSwap != nil && (!s.Load.AllowLightPressureRecovery || *maxSwap <= s.Load.MaxSwapUsedBytes) {
+		return errors.New("load.max_warning_light_swap_bytes requires allow_light_pressure_recovery and must exceed max_swap_used_bytes")
 	}
 	if s.Load.MaxSwapUsedBytes <= 0 {
 		return errors.New("load.max_swap_used_bytes must be positive")
@@ -268,6 +275,7 @@ func wallInstant(day time.Time, minute int, loc *time.Location) time.Time {
 // HostSample is the host state a start condition reads. Err set means the
 // state could not be read, which never satisfies a condition.
 type HostSample struct {
+	stableWarning  bool
 	Load5          float64
 	CPUs           int
 	SwapUsed       int64
@@ -328,7 +336,7 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 			d.Reason = fmt.Sprintf("swap used %d bytes is not below %d", host.SwapUsed, s.Load.MaxSwapUsedBytes)
 			return d
 		}
-		if reason := host.pressureReason(); reason != "" {
+		if reason := host.pressureReason(); reason != "" && !(host.stableWarning && s.warningCandidate(host)) {
 			d.Reason = "swap at or above limit: " + reason
 			return d
 		}

@@ -115,14 +115,15 @@ type DrainCandidate struct {
 
 // DrainDocument is the drain's one stop document.
 type DrainDocument struct {
-	State       string           `json:"state"`
-	StopReason  string           `json:"stop_reason,omitempty"`
-	Detail      string           `json:"detail,omitempty"`
-	DryRun      bool             `json:"dry_run,omitempty"`
-	Processed   DrainCounts      `json:"processed"`
-	HoldReasons map[string]int   `json:"hold_reasons,omitempty"`
-	Retained    []DrainRetained  `json:"retained,omitempty"`
-	Candidates  []DrainCandidate `json:"candidates,omitempty"`
+	WarningLightRequest string           `json:"warning_light_request,omitempty"`
+	State               string           `json:"state"`
+	StopReason          string           `json:"stop_reason,omitempty"`
+	Detail              string           `json:"detail,omitempty"`
+	DryRun              bool             `json:"dry_run,omitempty"`
+	Processed           DrainCounts      `json:"processed"`
+	HoldReasons         map[string]int   `json:"hold_reasons,omitempty"`
+	Retained            []DrainRetained  `json:"retained,omitempty"`
+	Candidates          []DrainCandidate `json:"candidates,omitempty"`
 	// The queue shares and the CPU count they come from (MON-007).
 	QueueCoreShare  int `json:"queue_core_share"`
 	QueuePointShare int `json:"queue_point_share"`
@@ -287,6 +288,7 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 
 // drainer is one drain's state after the lock is held.
 type drainer struct {
+	warning  *warningWindow
 	backfill backfillTurn
 	opts     DrainOptions
 	paths    drainPaths
@@ -429,7 +431,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if d.yieldDue() {
 			return d.stop(DrainDeferred, errDrainYield)
 		}
-		d.host = sampleHost()
+		d.host = d.liveSample(ctx)
 		sampledAt := queueNow()
 		if gate := HostGate(d.sched, sampledAt, d.host); !gate.Start {
 			if heavy, observe := d.hostRecovery(sampledAt, d.host, records, gate.Mode); !rechecked && observe {
