@@ -73,6 +73,7 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 }
 
 type queueSummaryDocument struct {
+	Pressure             queuePressure                  `json:"pending_pressure"`
 	Flow                 retainedFlow                   `json:"retained_flow"`
 	History              cirun.PendingHistory           `json:"pending_history"`
 	CurrentHostGate      *queueHostGate                 `json:"current_host_gate,omitempty"`
@@ -161,6 +162,7 @@ func replacementStates(records []cirun.QueueRequestRecord) map[string]int {
 
 func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummaryDocument {
 	doc := queueSummaryDocument{AsOf: now, PendingClasses: map[string]int{}, PendingProfiles: map[string]int{}, PendingLastReasons: map[string]int{}, PendingAgeBuckets: map[string]int{"under_1h": 0, "1h_to_under_24h": 0, "24h_or_more": 0, "unknown": 0}, DelayedProfiles: map[string]queueDelayedProfile{}, Warnings: []string{}}
+	doc.Pressure = pendingPressure(records)
 	doc.PendingPurposes = map[string]int{}
 	doc.ReplacementStates = replacementStates(records)
 	doc.Flow = retainedQueueFlow(records, now)
