@@ -77,6 +77,10 @@ func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []Queue
 		if last := served[b.CommonDir]; last.After(bt) {
 			bTurn = last
 		}
+		// Apply the bounded head start after the repository turn. Otherwise
+		// one recent service time masks every candidate's arrival time.
+		aTurn = obligationTurn(aTurn, a, now)
+		bTurn = obligationTurn(bTurn, b, now)
 		if !aTurn.Equal(bTurn) {
 			return aTurn.Before(bTurn)
 		}
@@ -89,6 +93,20 @@ func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []Queue
 		return a.ID < b.ID
 	})
 	return records
+}
+
+func obligationTurn(turn time.Time, r QueueRequestRecord, now time.Time) time.Time {
+	if (r.QueuePurpose != "user" && r.QueuePurpose != "required") || turn.IsZero() {
+		return turn
+	}
+	since := r.FirstQueuedAt
+	if since.IsZero() {
+		since = r.RequestedAt
+	}
+	if !since.IsZero() && now.Sub(since) >= 30*time.Minute {
+		return turn.Add(-30 * time.Minute)
+	}
+	return turn
 }
 
 // queuePriorityAt ages waiting requests while retaining repository fairness within a rank.

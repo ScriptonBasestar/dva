@@ -55,3 +55,32 @@ func TestIdleQueuePositionUsesRepositoryTurnsWithoutMutatingRecords(t *testing.T
 		t.Fatalf("absent = %d %t %t", before, eligible, found)
 	}
 }
+
+func TestAgedObligationsReceiveBoundedHeadStart(t *testing.T) {
+	now := time.Unix(100000, 0)
+	makeRequest := func(id, purpose string, age time.Duration) QueueRequestRecord {
+		return QueueRequestRecord{ID: id, State: RequestPending, CommonDir: id,
+			QueueIntent: QueueIntent{QueuePurpose: purpose}, RequestedAt: now.Add(-age)}
+	}
+	check := func(want string, a, b QueueRequestRecord, history ...QueueRequestRecord) {
+		t.Helper()
+		got := orderPendingAt(append([]QueueRequestRecord{a, b}, history...), time.Time{}, now)
+		if got[0].ID != want {
+			t.Fatalf("first = %s, want %s", got[0].ID, want)
+		}
+	}
+	for _, purpose := range []string{"user", "required"} {
+		obligation := makeRequest(purpose, purpose, time.Hour)
+		check(purpose, obligation, makeRequest("optional", "optional", 75*time.Minute))
+		check("optional", obligation, makeRequest("optional", "optional", 2*time.Hour))
+		notAged := makeRequest(purpose, purpose, 29*time.Minute)
+		check("optional", notAged, makeRequest("optional", "optional", 45*time.Minute))
+		optional := makeRequest("optional", "optional", 75*time.Minute)
+		served := QueueRequestRecord{ID: "served", State: RequestPass, CommonDir: purpose,
+			Attempts: 1, FinishedAt: now.Add(-time.Minute)}
+		check("optional", obligation, optional, served)
+		optional.CommonDir = purpose
+		optional.RequestedAt = now.Add(-24 * time.Hour)
+		check(purpose, obligation, optional, served)
+	}
+}
