@@ -105,11 +105,20 @@ func TestOpenHeavyTurnRestoresRepositoryOrder(t *testing.T) {
 	short := job("short", "10m", time.Hour)
 	first := func(at time.Time, rows ...QueueRequestRecord) string {
 		t.Helper()
+		d.doc.ShortTurns = nil
 		return d.pendingTurn(t.Context(), rows, at.Add(-24*time.Hour), at, idleHost)[0].ID
 	}
 	if got := first(now, head, short, last); got != "short" || !d.backfill.fits(now, "heavy", 11*time.Minute) || d.backfill.fits(now, "heavy", 16*time.Minute) || d.backfill.fits(now, "light", time.Minute) {
 		t.Fatalf("invalid bounded turn %s %+v", got, d.backfill)
 	}
+	checkTurn := func(reason, selected string) {
+		t.Helper()
+		got := d.doc.ShortTurns
+		if len(got) != 1 || got[0].Reason != reason || got[0].Selected != selected || got[0].Head != head.ID || !got[0].At.Equal(now) {
+			t.Fatalf("unexpected short turn: %+v", got)
+		}
+	}
+	checkTurn("selected_heavy", short.ID)
 	next := job("next", "2m", 50*time.Minute)
 	short.State, short.Attempts, short.FirstClaimedAt, short.FinishedAt = RequestPass, 1, now, now.Add(time.Minute)
 	if got := first(now.Add(time.Minute), last, head, short, next); got != "long" {
@@ -127,6 +136,7 @@ func TestOpenHeavyTurnRestoresRepositoryOrder(t *testing.T) {
 	if got := first(now, last, head, next); got != "long" {
 		t.Fatal("bypassed urgent head")
 	}
+	checkTurn("urgent_head", "")
 	head.QueuePriority = ""
 	next.CommonDir = head.CommonDir
 	if got := first(now, last, head, next); got != "long" {
@@ -145,4 +155,5 @@ func TestOpenHeavyTurnRestoresRepositoryOrder(t *testing.T) {
 	if got := first(now, last, head, next); got != "long" {
 		t.Fatal("ignored pinned limit")
 	}
+	checkTurn("no_eligible_short", "")
 }

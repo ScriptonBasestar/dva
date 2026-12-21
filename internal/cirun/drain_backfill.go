@@ -39,13 +39,29 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 		}
 		return append(light, other...)
 	}
-	if !d.backfill.until.IsZero() || len(pending) < 2 || pending[0].EffectiveEstimate().Class != "heavy" || d.excluded[pending[0].ID] || !HostGate(d.sched, now, host).Start || d.sched.ModeAt(now) == modeFocus {
+	if len(pending) < 2 {
+		return pending
+	}
+	decision := ShortTurnDecision{At: now, Head: pending[0].ID}
+	if d.sched.ModeAt(now) == modeOpen {
+		defer func() { d.doc.ShortTurns = append(d.doc.ShortTurns, decision) }()
+	}
+	switch {
+	case !d.backfill.until.IsZero():
+		decision.Reason = "light_turn_used"
+	case pending[0].EffectiveEstimate().Class != "heavy" || d.excluded[pending[0].ID]:
+		decision.Reason = "ineligible_head"
+	case !HostGate(d.sched, now, host).Start || d.sched.ModeAt(now) == modeFocus:
+		decision.Reason = "host_gate"
+	}
+	if decision.Reason != "" {
 		return pending
 	}
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	entries, err := resourceadmission.StatusForPolicy(probe, d.paths.Claims, d.policy, d.digest)
 	if err != nil {
+		decision.Reason = "resource_status_error"
 		return pending
 	}
 	var index int
@@ -53,11 +69,20 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 	switch {
 	case busyHeavyLane(d.policy, entries):
 		index, turn = d.shortTurn(pending, now, host)
+		decision.Reason = "heavy_lane_busy"
+		if index > 0 {
+			decision.Reason = "selected_light"
+		}
 	case len(entries) == 0 && !longFinished.IsZero() && d.sched.ModeAt(now) == modeOpen:
-		index, turn = d.heavyTurn(pending, now, longFinished, host)
+		index, turn, decision.Reason = d.heavyTurn(pending, now, longFinished, host)
+	case len(entries) != 0:
+		decision.Reason = "resources_in_use"
+	default:
+		decision.Reason = "no_prior_long_turn"
 	}
 	if index > 0 {
 		chosen := pending[index]
+		decision.Selected = chosen.ID
 		copy(pending[1:index+1], pending[:index])
 		pending[0] = chosen
 		d.backfill = turn
@@ -176,19 +201,27 @@ func lastLongTurn(records []QueueRequestRecord, cutoff time.Time) time.Time {
 
 // Spend at most one short turn between long jobs. Only consider the first
 // request per repository in the existing aged priority order.
-func (d *drainer) heavyTurn(rows []QueueRequestRecord, now, finished time.Time, host HostSample) (int, backfillTurn) {
+func (d *drainer) heavyTurn(rows []QueueRequestRecord, now, finished time.Time, host HostSample) (int, backfillTurn, string) {
 	head := rows[0]
 	none := backfillTurn{}
 	until := now.Add(turnQuantum)
 	limits, err := estimateLimits(head.EffectiveEstimate())
-	if err != nil || limits.Timeout <= turnQuantum || head.timeoutRetryAt(now).After(now) ||
-		queueDebounceUntil(head).After(now) || head.QueuePriority == "urgent" ||
-		head.CommonDir == "" || head.RequestedAt.After(finished) || finished.After(now) ||
-		!d.opts.YieldAt.IsZero() || d.sched.ModeAt(until) != modeOpen {
-		return 0, none
+	switch {
+	case err != nil || limits.Timeout <= turnQuantum:
+		return 0, none, "head_not_long"
+	case head.timeoutRetryAt(now).After(now) || queueDebounceUntil(head).After(now):
+		return 0, none, "head_deferred"
+	case head.QueuePriority == "urgent":
+		return 0, none, "urgent_head"
+	case head.CommonDir == "" || head.RequestedAt.After(finished) || finished.After(now):
+		return 0, none, "ineligible_head"
+	case !d.opts.YieldAt.IsZero():
+		return 0, none, "yield_reserved"
+	case d.sched.ModeAt(until) != modeOpen:
+		return 0, none, "window_boundary"
 	}
 	if pick, err := d.pick(until, true, limits, host); err != nil || !pick.Start {
-		return 0, none
+		return 0, none, "head_does_not_fit"
 	}
 	seen := map[string]bool{head.CommonDir: true}
 	for i := 1; i < len(rows); i++ {
@@ -210,8 +243,8 @@ func (d *drainer) heavyTurn(rows []QueueRequestRecord, now, finished time.Time, 
 		}
 		pick, err := d.pick(now, true, short, host)
 		if err == nil && pick.Start && pick.Remaining < turnQuantum {
-			return i, backfillTurn{id: r.ID, class: "heavy", until: until}
+			return i, backfillTurn{id: r.ID, class: "heavy", until: until}, "selected_heavy"
 		}
 	}
-	return 0, none
+	return 0, none, "no_eligible_short"
 }

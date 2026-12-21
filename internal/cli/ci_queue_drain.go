@@ -38,6 +38,12 @@ func queueDrainLine(doc cirun.DrainDocument) string {
 	if doc.Detail != "" {
 		fmt.Fprintf(&b, ": %s", doc.Detail)
 	}
+	for _, turn := range doc.ShortTurns {
+		fmt.Fprintf(&b, "\nshort-turn %s head=%s reason=%s", turn.At.Format(time.RFC3339Nano), turn.Head, turn.Reason)
+		if turn.Selected != "" {
+			fmt.Fprintf(&b, " selected=%s", turn.Selected)
+		}
+	}
 	for _, c := range doc.Candidates {
 		fmt.Fprintf(&b, "\ncandidate %s %s %s", c.RequestID, c.Profile, c.Decision)
 	}

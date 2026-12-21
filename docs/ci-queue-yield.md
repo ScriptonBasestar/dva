@@ -47,3 +47,16 @@
 첫 후보를 고른다. 15분 뒤에도 선두가 같은 창에서 시작 가능해야 한다. 앞당긴 검사는
 자원 입장을 최대 1초 기다리고, 고정 커밋의 실행 제한과 종료 유예가 남은 15분 안에
 들어야 한다. 이 검사가 끝나면 저장소 순서로 돌아간다.
+
+## 짧은 작업 선택 기록
+
+`dva ci queue drain --json`의 `short_turns`는 `open` 창에서 대기 요청이 두 건 이상일 때
+순서를 정한 시각(`at`), 원래 선두(`head_request_id`), 판정(`reason`)을 순서대로 담는다.
+`selected_heavy`와 `selected_light`에는 앞당긴 요청의 `selected_request_id`도 있다.
+일반 출력에서는 `short-turn` 줄로 확인한다. 모의 실행도 같은 형식으로 선택을 기록한다.
+
+`no_prior_long_turn`은 직전 실행 조건이 맞지 않았고, `resources_in_use`는 자원이 비어
+있지 않았다는 뜻이다. `urgent_head`와 `yield_reserved`는 선두나 양보 예약을 보호한 경우다.
+`no_eligible_short`는 비교 범위에서 조건을 충족한 후보가 없었다는 뜻이다.
+선택 후에도 자원 입장과 실제 실행 여부는 요청 ID로 대조한다. 순서 판정은 실행 횟수나
+보류 횟수에 더하지 않는다.
