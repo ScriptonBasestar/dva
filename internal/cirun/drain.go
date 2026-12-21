@@ -123,22 +123,23 @@ type ShortTurnDecision struct {
 
 // DrainDocument is the drain's one stop document.
 type DrainDocument struct {
-	IdleSamples         int                 `json:"idle_samples,omitempty"`
-	IdleObservation     string              `json:"idle_observation,omitempty"`
-	IdleHeavyRequest    string              `json:"idle_heavy_request,omitempty"`
-	IdleCandidate       string              `json:"idle_candidate,omitempty"`
-	IdleCandidateResult string              `json:"idle_candidate_result,omitempty"`
-	IdleCandidateReason string              `json:"idle_candidate_reason,omitempty"`
-	ShortTurns          []ShortTurnDecision `json:"short_turns,omitempty"`
-	WarningLightRequest string              `json:"warning_light_request,omitempty"`
-	State               string              `json:"state"`
-	StopReason          string              `json:"stop_reason,omitempty"`
-	Detail              string              `json:"detail,omitempty"`
-	DryRun              bool                `json:"dry_run,omitempty"`
-	Processed           DrainCounts         `json:"processed"`
-	HoldReasons         map[string]int      `json:"hold_reasons,omitempty"`
-	Retained            []DrainRetained     `json:"retained,omitempty"`
-	Candidates          []DrainCandidate    `json:"candidates,omitempty"`
+	IdleSamples           int                 `json:"idle_samples,omitempty"`
+	IdleObservation       string              `json:"idle_observation,omitempty"`
+	IdleObservationDetail string              `json:"idle_observation_detail,omitempty"`
+	IdleHeavyRequest      string              `json:"idle_heavy_request,omitempty"`
+	IdleCandidate         string              `json:"idle_candidate,omitempty"`
+	IdleCandidateResult   string              `json:"idle_candidate_result,omitempty"`
+	IdleCandidateReason   string              `json:"idle_candidate_reason,omitempty"`
+	ShortTurns            []ShortTurnDecision `json:"short_turns,omitempty"`
+	WarningLightRequest   string              `json:"warning_light_request,omitempty"`
+	State                 string              `json:"state"`
+	StopReason            string              `json:"stop_reason,omitempty"`
+	Detail                string              `json:"detail,omitempty"`
+	DryRun                bool                `json:"dry_run,omitempty"`
+	Processed             DrainCounts         `json:"processed"`
+	HoldReasons           map[string]int      `json:"hold_reasons,omitempty"`
+	Retained              []DrainRetained     `json:"retained,omitempty"`
+	Candidates            []DrainCandidate    `json:"candidates,omitempty"`
 	// The queue shares and the CPU count they come from (MON-007).
 	QueueCoreShare  int `json:"queue_core_share"`
 	QueuePointShare int `json:"queue_point_share"`

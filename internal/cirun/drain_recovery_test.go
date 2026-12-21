@@ -159,7 +159,7 @@ func TestIdleObservationRestartsAfterPressure(t *testing.T) {
 								value = -1
 							}
 							select {
-							case points <- idlePoint{time.Now(), value}:
+							case points <- idlePoint{at: time.Now(), percent: value}:
 							case <-ctx.Done():
 								return
 							}

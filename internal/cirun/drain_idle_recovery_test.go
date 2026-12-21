@@ -4,8 +4,11 @@ package cirun
 
 import (
 	"context"
+	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
@@ -15,7 +18,7 @@ func TestRollingIdle(t *testing.T) {
 	now := time.Now()
 	for _, problem := range []string{"busy", "gap", "burst", "unreadable"} {
 		var w idleWindow
-		if w.add(idlePoint{now, -1}) {
+		if w.add(idlePoint{at: now, percent: -1}) {
 			t.Fatal("cumulative sample counted")
 		}
 		at := now
@@ -34,9 +37,54 @@ func TestRollingIdle(t *testing.T) {
 					value = 101
 				}
 			}
-			if w.add(idlePoint{at, value}) != (n == 23) {
+			if w.add(idlePoint{at: at, percent: value}) != (n == 23) {
 				t.Fatalf("%s interval %d", problem, n)
 			}
+		}
+	}
+}
+
+func TestIdleReadPropagatesScanError(t *testing.T) {
+	want := errors.New("read failed")
+	for _, prefix := range []string{"", "cpu load average\nus sy id 1m 5m 15m\n40 10 50 1 2 3\n"} {
+		points := make(chan idlePoint, 2)
+		reader := io.MultiReader(strings.NewReader(prefix), iotest.ErrReader(want))
+		if err := readIdle(t.Context(), reader, points); !errors.Is(err, want) {
+			t.Fatalf("read error = %v, want %v", err, want)
+		}
+	}
+}
+
+func TestIdleCandidateReportsRecheckReason(t *testing.T) {
+	oldNow, oldHost, oldCPU, oldCounters := queueNow, sampleHost, idleReadCPU, idleReadCounters
+	t.Cleanup(func() { queueNow, sampleHost, idleReadCPU, idleReadCounters = oldNow, oldHost, oldCPU, oldCounters })
+	now := kst(t, "16:30")
+	queueNow = func() time.Time { return now }
+	sampleHost = func() HostSample {
+		return HostSample{CPUs: 8, Load5: 20, SwapUsed: 20, pressureReason: func() string { return "" }}
+	}
+	idleReadCounters = func(context.Context, int64) (uint64, bool) { return 7, true }
+	s := mustSchedule(t, adrSchedule)
+	for _, tc := range []struct {
+		idle    int
+		ok      bool
+		expired bool
+		want    string
+	}{
+		{0, false, false, "CPU idle probe unavailable"},
+		{49, true, false, "CPU idle outside 50-100%: 49%"},
+		{60, true, true, "idle proof expired"},
+	} {
+		idleReadCPU = func(context.Context) (int, bool) { return tc.idle, tc.ok }
+		until := now.Add(time.Second)
+		if tc.expired {
+			until = now
+		}
+		p := &idleProof{mode: modeLoad, until: until, swap: 20, writes: 7}
+		d := drainer{sched: s, activeIdle: p}
+		h := d.candidateHost(t.Context())
+		if !errors.Is(h.Err, errIdleExpired) || !strings.Contains(h.Err.Error(), tc.want) || !p.until.IsZero() {
+			t.Fatalf("got %v, want %s and invalidated proof", h.Err, tc.want)
 		}
 	}
 }
@@ -47,7 +95,7 @@ func TestIdleRows(t *testing.T) {
 	data := header + "80 20 0 1 2 3\n" + strings.Repeat(row, 19) + header + row
 	for input, want := range map[string]int{data: 21, data + "bad\n" + row: 21, data + header + "broken\n" + row: 21, header + "bad\n" + row: 0} {
 		points := make(chan idlePoint, 30)
-		readIdle(t.Context(), strings.NewReader(input), points)
+		_ = readIdle(t.Context(), strings.NewReader(input), points)
 		if len(points) != want {
 			t.Fatalf("got %d points, want %d", len(points), want)
 		}
@@ -126,7 +174,7 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 						if i == 12 {
 							idle = 40
 						}
-						ch <- idlePoint{end.Add(-time.Duration(i) * 5 * time.Second), idle}
+						ch <- idlePoint{at: end.Add(-time.Duration(i) * 5 * time.Second), percent: idle}
 					}
 					close(ch)
 					return &idleProof{mode: mode, swap: 20, writes: 7}, ch

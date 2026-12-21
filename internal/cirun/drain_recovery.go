@@ -160,6 +160,13 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 				d.doc.IdleObservation = "probe_unavailable"
 				continue
 			}
+			if point.err != nil {
+				d.doc.IdleObservation = "probe_error"
+				d.doc.IdleObservationDetail = point.err.Error()
+				observed = nil
+				stopStream()
+				continue
+			}
 			if point.percent >= 0 {
 				d.doc.IdleSamples++
 			}

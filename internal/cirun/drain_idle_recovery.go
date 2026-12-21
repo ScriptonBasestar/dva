@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -63,6 +64,7 @@ func idleCounters(ctx context.Context, used int64) (uint64, bool) {
 type idlePoint struct {
 	at      time.Time
 	percent int
+	err     error
 }
 
 type idleWindow struct {
@@ -86,13 +88,25 @@ func (w *idleWindow) add(point idlePoint) bool {
 	return w.count >= 12 && point.at.Sub(w.start) >= time.Minute && point.at.UnixMilli()-w.start.UnixMilli() >= 60000
 }
 
-func readIdle(ctx context.Context, r io.Reader, points chan<- idlePoint) {
+func readIdle(ctx context.Context, r io.Reader, points chan<- idlePoint) error {
 	scan := bufio.NewScanner(r)
 	const head = "cpu load average"
 	const columns = "us sy id 1m 5m 15m"
 	next := func() string { return strings.Join(strings.Fields(scan.Text()), " ") }
-	if !scan.Scan() || next() != head || !scan.Scan() || next() != columns || !scan.Scan() {
-		return
+	if !scan.Scan() {
+		return scan.Err()
+	}
+	if next() != head {
+		return errors.New("invalid idle header")
+	}
+	if !scan.Scan() {
+		return scan.Err()
+	}
+	if next() != columns {
+		return errors.New("invalid idle columns")
+	}
+	if !scan.Scan() {
+		return scan.Err()
 	}
 	cumulative := next()
 	prefix := head + "\n" + columns + "\n" + cumulative + "\n"
@@ -100,26 +114,32 @@ func readIdle(ctx context.Context, r io.Reader, points chan<- idlePoint) {
 	for {
 		row := next()
 		if !first && row == head {
-			if !scan.Scan() || next() != columns || !scan.Scan() {
-				return
+			if !scan.Scan() {
+				return scan.Err()
+			}
+			if next() != columns {
+				return errors.New("invalid idle columns")
+			}
+			if !scan.Scan() {
+				return scan.Err()
 			}
 			row = next()
 		}
 		idle, ok := intervalIdle(prefix + row + "\n" + row)
 		if !ok {
-			return
+			return errors.New("invalid idle sample")
 		}
 		if first {
 			idle = -1
 			first = false
 		} // Baseline only, never a qualifying interval.
 		select {
-		case points <- idlePoint{time.Now(), idle}:
+		case points <- idlePoint{at: time.Now(), percent: idle}:
 		case <-ctx.Done():
-			return
+			return ctx.Err()
 		}
 		if !scan.Scan() {
-			return
+			return scan.Err()
 		}
 	}
 }
@@ -134,7 +154,13 @@ func streamIdle(ctx context.Context, points chan<- idlePoint) {
 	if err != nil || cmd.Start() != nil {
 		return
 	}
-	readIdle(probe, pipe, points)
+	err = readIdle(probe, pipe, points)
+	if err != nil && probe.Err() == nil {
+		select {
+		case points <- idlePoint{at: time.Now(), err: err}:
+		case <-probe.Done():
+		}
+	}
 	cancel()
 	_ = cmd.Wait()
 }
@@ -161,13 +187,39 @@ var idleReadCounters = idleCounters
 var idleReadCPU = probeIdle
 
 func (p *idleProof) healthy(ctx context.Context, s *Schedule, h HostSample) bool {
-	if h.Err != nil || h.CPUs < 4 || h.Load5 < 0 || math.IsNaN(h.Load5) || math.IsInf(h.Load5, 0) ||
-		h.SwapUsed < 0 || h.SwapUsed > p.swap || h.SwapUsed >= s.Load.MaxSwapUsedBytes || h.pressureReason == nil || h.pressureReason() != "" {
-		return false
+	return p.healthReason(ctx, s, h) == ""
+}
+
+func (p *idleProof) healthReason(ctx context.Context, s *Schedule, h HostSample) string {
+	switch {
+	case h.Err != nil:
+		return "host sample unavailable"
+	case h.CPUs < 4 || h.Load5 < 0 || math.IsNaN(h.Load5) || math.IsInf(h.Load5, 0):
+		return "invalid host CPU sample"
+	case h.SwapUsed < 0:
+		return "swap sample unavailable"
+	case h.SwapUsed > p.swap:
+		return "swap usage increased"
+	case h.SwapUsed >= s.Load.MaxSwapUsedBytes:
+		return "swap limit reached"
+	case h.pressureReason == nil:
+		return "pressure probe unavailable"
+	}
+	if reason := h.pressureReason(); reason != "" {
+		return "host pressure: " + reason
 	}
 	writes, ok := idleReadCounters(ctx, h.SwapUsed)
 	p.swap = h.SwapUsed
-	return ok && writes == p.writes && ctx.Err() == nil
+	switch {
+	case !ok:
+		return "swapout or device probe unavailable"
+	case writes != p.writes:
+		return "swapout count changed"
+	case ctx.Err() != nil:
+		return "probe deadline or cancellation"
+	default:
+		return ""
+	}
 }
 
 func (d *drainer) candidateHost(ctx context.Context) HostSample {
@@ -179,11 +231,25 @@ func (d *drainer) candidateHost(ctx context.Context) HostSample {
 	defer cancel()
 	idle, ok := idleReadCPU(probe)
 	h := d.liveSample(ctx)
-	if ok && idle >= 50 && idle <= 100 && p.healthy(probe, d.sched, h) && queueNow().Before(p.until) && d.sched.ModeAt(queueNow()) == p.mode {
+	reason := ""
+	switch {
+	case !ok:
+		reason = "CPU idle probe unavailable"
+	case idle < 50 || idle > 100:
+		reason = fmt.Sprintf("CPU idle outside 50-100%%: %d%%", idle)
+	default:
+		reason = p.healthReason(probe, d.sched, h)
+		if reason == "" && !queueNow().Before(p.until) {
+			reason = "idle proof expired"
+		} else if reason == "" && d.sched.ModeAt(queueNow()) != p.mode {
+			reason = "schedule mode changed"
+		}
+	}
+	if reason == "" {
 		h.idleMode = p.mode
 	} else {
 		p.until = time.Time{}
-		h.Err = errIdleExpired
+		h.Err = fmt.Errorf("%w: %s", errIdleExpired, reason)
 	}
 	return h
 }
