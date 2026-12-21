@@ -172,3 +172,19 @@ func TestFederationPinsBaseAndIgnoredEnvironment(t *testing.T) {
 		t.Fatal("removed environment accepted")
 	}
 }
+
+func TestFederationRefusesUnprovenStepAndSiblingInputs(t *testing.T) {
+	t.Setenv("DVA_BASE", "")
+	fx := newIntakeFixture(t, map[string]string{"dva.yml": intakeConfig})
+	o := Options{Root: fx.root, Profile: config.CIProfile{Steps: []config.CIStep{{Name: "unit", Environment: map[string]string{"DVA_BASE": "origin/develop"}}}}}
+	if _, err := pinFederatedInputs(t.Context(), o, &KeySource{}, nil, &RequestKey{}); err == nil || !strings.Contains(err.Error(), "step-level") {
+		t.Fatalf("step ref accepted: %v", err)
+	}
+	o.Profile.Steps[0].Environment = nil
+	writeIntakeFile(t, filepath.Join(fx.root, inputLock), "{}")
+	for _, rec := range []*QueueRequestRecord{nil, {Top: fx.root}} {
+		if _, err := pinFederatedInputs(t.Context(), o, &KeySource{}, rec, &RequestKey{}); err == nil || !strings.Contains(err.Error(), "sibling") {
+			t.Fatalf("unproven sibling accepted: %v", err)
+		}
+	}
+}

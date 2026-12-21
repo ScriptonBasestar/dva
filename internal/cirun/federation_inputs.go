@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -18,6 +19,21 @@ type federatedInputs struct {
 
 func pinFederatedInputs(ctx context.Context, o Options, source *KeySource, rec *QueueRequestRecord, k *RequestKey) (federatedInputs, error) {
 	var snap federatedInputs
+	// A step can replace inherited DVA_BASE after admission. Never equate
+	// that mutable comparison with the pinned profile-level input.
+	for _, step := range o.Profile.Steps {
+		if _, set := step.Environment["DVA_BASE"]; set {
+			return snap, errors.New("shared verification does not allow step-level DVA_BASE overrides")
+		}
+	}
+	// Sibling preparation exists only in the isolated drain. The root
+	// fingerprint cannot certify what a direct run read from sibling trees.
+	if _, err := os.Lstat(filepath.Join(o.Root, inputLock)); !errors.Is(err, fs.ErrNotExist) {
+		if err != nil {
+			return snap, err
+		}
+		return snap, errors.New("shared verification cannot attest to sibling checkouts declared by ci-inputs.json")
+	}
 	base, _ := lookupCIEnvironment(o.Env, "DVA_BASE")
 	if rec != nil && base != rec.Base {
 		return snap, errors.New("shared queue requires the effective DVA_BASE to match the explicit --base")
