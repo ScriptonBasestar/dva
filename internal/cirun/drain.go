@@ -524,7 +524,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			}
 			d.activeIdle = nil
 			d.backfill.id = ""
-			if eligible && !idleRefreshed && errors.Is(out.err, errIdleProofTTL) && ctx.Err() == nil {
+			if eligible && !idleRefreshed && (out.refreshIdle || errors.Is(out.err, errIdleProofTTL)) && ctx.Err() == nil {
 				// The candidate has released any worktree and lease. Allow one
 				// bounded fresh observation, never a TTL extension.
 				deadline, enough := idleRefreshDeadline(time.Now(), observationDeadline)

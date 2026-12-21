@@ -53,10 +53,20 @@ const (
 )
 
 type candidateOutcome struct {
-	kind      outcomeKind
-	state     string
-	err       error
-	retryIdle bool
+	kind        outcomeKind
+	state       string
+	err         error
+	retryIdle   bool
+	refreshIdle bool
+}
+
+// Only an unclaimed admission timeout can be retried after transient contention.
+// A changed policy, a failed store operation or a started job must stop the turn.
+func unclaimedAdmission(state string, err error) candidateOutcome {
+	out := stopWith(state, err)
+	out.refreshIdle = state == DrainContended && errors.Is(err, context.DeadlineExceeded) &&
+		!errors.Is(err, resourceadmission.ErrPolicyMismatch)
+	return out
 }
 
 func stopWith(state string, err error) candidateOutcome {
@@ -411,7 +421,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 			}
 			return stopWith(DrainStoreError, errors.Join(err, noteErr))
 		}
-		return stopWith(state, err)
+		return unclaimedAdmission(state, err)
 	}
 	if d.yieldDue() {
 		d.completeLease(ctx, lease)

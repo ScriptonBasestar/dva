@@ -14,6 +14,28 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
+func TestIdleRefreshOnlyForUnclaimedTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		state string
+		err   error
+		want  bool
+	}{
+		{DrainContended, context.DeadlineExceeded, true},
+		{DrainContended, resourceadmission.ErrPolicyMismatch, false},
+		{DrainContended, errors.Join(context.DeadlineExceeded, resourceadmission.ErrPolicyMismatch), false},
+		{DrainSignaled, context.DeadlineExceeded, false},
+		{DrainQuarantineBlocked, context.DeadlineExceeded, false},
+	} {
+		got := unclaimedAdmission(tc.state, tc.err)
+		if got.refreshIdle != tc.want || got.kind != outcomeStop || got.retryIdle || got.err != tc.err || got.state != tc.state {
+			t.Fatalf("unclaimed admission: %+v, want fresh observation %t", got, tc.want)
+		}
+	}
+	if stopWith(DrainContended, context.DeadlineExceeded).refreshIdle {
+		t.Fatal("unrelated contention requested another observation")
+	}
+}
+
 func TestRollingIdle(t *testing.T) {
 	now := time.Now()
 	for _, problem := range []string{"busy", "gap", "burst", "unreadable"} {
