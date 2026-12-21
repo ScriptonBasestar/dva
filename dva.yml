@@ -263,7 +263,8 @@ ci:
         - timeout: 6m
           <<: &ci-lint-golangci
               name: lint-golangci
-              run: sh scripts/ci-lint.sh golangci
+              # Parent go.work files are outside the reuse key. Explicit workspaces bypass reuse.
+              run: 'GOWORK="${GOWORK:-off}" sh scripts/ci-lint.sh golangci'
               depends_on: [lint-preflight]
               reuse:
                 scope: repository
@@ -276,7 +277,8 @@ ci:
         - timeout: 9m
           <<: &ci-lint-gopls
               name: lint-gopls
-              run: sh scripts/ci-lint.sh gopls
+              # Parent go.work files are outside the reuse key. Explicit workspaces bypass reuse.
+              run: 'GOWORK="${GOWORK:-off}" sh scripts/ci-lint.sh gopls'
               depends_on: [lint-golangci]
               reuse:
                 scope: repository
