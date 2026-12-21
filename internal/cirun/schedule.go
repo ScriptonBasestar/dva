@@ -358,7 +358,8 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 		if !heavy && s.Load.MaxLightLoad5PerCPU != nil {
 			limit = *s.Load.MaxLightLoad5PerCPU
 		}
-		if perCPU >= limit && !(heavy && s.asyncDrain && host.idleMode == mode && s.FocusHeavyWorkers > 0 && s.FocusHeavyWorkers <= 2) {
+		cappedIdle := heavy && s.asyncDrain && host.idleMode == mode && s.FocusHeavyWorkers > 0 && s.FocusHeavyWorkers <= 2
+		if perCPU >= limit && !cappedIdle {
 			d.preclaimHold = holdCPULoad
 			d.Reason = fmt.Sprintf("5-minute load per CPU %.3f is not below %.3f", perCPU, limit)
 			return d
