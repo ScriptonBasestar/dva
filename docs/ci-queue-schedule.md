@@ -138,16 +138,14 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
 
 - `load`는 CPU만 과부하일 때 대기 후보가 모두 heavy면 heavy 기준, 그 외엔 light 기준을 쓴다.
   두 한도 사이에서는 light부터 시도하고 실행 없이 heavy가 CPU로 보류되면 heavy 기준을 쓴다.
-- 후보 선택 전 스왑 한도 이상으로 막히면 준비된 light나 등급 미상 요청이 있을 때
-  light 기준으로, heavy만 있으면 heavy 허용 창에서 해당 기준으로 재확인한다.
-  light의 스왑 예외 설정과 heavy의 스왑 상한은 유지한다.
+- 선택 전 스왑 한도에 걸리면 준비된 light·등급 미상은 light 기준, heavy만 있으면
+  허용 창에서 heavy 기준으로 재확인한다. 기존 스왑 예외와 상한은 유지한다.
 - 후보 선택 후 스왑·장치 압박으로 보류되면 `open`·`load`와 비동기 heavy를 허용한
   `focus`에서 heavy 기준으로 재확인한다. 집중 시간대 작업자 한도는 유지한다.
 
 간격은 max(`watchdog_interval`, 5초), 한도는 min(`retry_interval`, 1분)이다.
-`load`에서 주기가 1분 이상이고 1시간 이상 대기한 요청이 있으면 최대 5분 관찰한다.
-비동기 heavy를 허용한 `focus`에서도 heavy가 CPU 부하로 보류되면 같은 시간 한도를 쓴다.
-대기 중 light가 실행 가능해지면 light 기준으로 전환한다. heavy의 부하·작업자 한도는 유지한다.
+`load`와 비동기 heavy의 `focus` CPU 보류는 주기 1분 이상, 대기 1시간 이상이면 최대 5분 관찰한다.
+light가 준비되면 해당 기준으로 전환한다.
 재시도는 재등록부터 세며 시각 미상·제외·재시도 유예 요청은 뺀다.
 macOS에서는 5분 관찰 종료 5초 전에만 `iostat`을 호출한다. 누적 행을 제외한 1초 표본
 두 개 모두 유휴 CPU가 큐 몫 이상이면 측정 포함 최대 10분까지 관찰한다.
