@@ -79,3 +79,22 @@ func TestCacheLookupsExcludeBypassAndUnknown(t *testing.T) {
 		t.Fatalf("step rates: %+v", s.StepCacheLookups)
 	}
 }
+
+func TestHistoryMissReasonsOnlyCountKnownLookupFailures(t *testing.T) {
+	r := Report{Root: "/repo", Profile: "dev"}
+	for _, reason := range []string{"miss", "expired cache", "output mismatch", "", "private fixture"} {
+		r.Steps = append(r.Steps, StepReport{Name: "vet", Reuse: &ReuseReport{Disposition: "executed", Reason: reason}})
+	}
+	r.Steps = append(r.Steps, StepReport{Name: "vet", Reuse: &ReuseReport{Disposition: "bypassed", Reason: "miss"}},
+		StepReport{Name: "format", Reuse: &ReuseReport{Disposition: "reused", Reason: "miss"}})
+	s := SummarizeHistory([]Report{r}, "/repo", "", "dev", time.Now(), nil)
+	for _, c := range []*CacheLookups{&s.CacheLookups, s.StepCacheLookups["vet"]} {
+		m := c.MissReasons
+		if len(m) != 4 || m["miss"] != 1 || m["expired cache"] != 1 || m["output mismatch"] != 1 || m["unknown"] != 2 || c.Misses != 5 {
+			t.Fatalf("unexpected miss labels: %+v", c)
+		}
+	}
+	if len(s.StepCacheLookups["format"].MissReasons) != 0 {
+		t.Fatal("hit counted as miss")
+	}
+}

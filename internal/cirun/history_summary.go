@@ -48,19 +48,30 @@ type HistorySummary struct {
 
 // CacheLookups counts explicit decisions only, including misses whose check failed.
 type CacheLookups struct {
-	Hits     int      `json:"hits"`
-	Misses   int      `json:"misses"`
-	Bypassed int      `json:"bypassed"`
-	Unknown  int      `json:"unknown"`
-	HitRate  *float64 `json:"hit_rate"`
+	MissReasons map[string]int `json:"miss_reasons,omitempty"`
+	Hits        int            `json:"hits"`
+	Misses      int            `json:"misses"`
+	Bypassed    int            `json:"bypassed"`
+	Unknown     int            `json:"unknown"`
+	HitRate     *float64       `json:"hit_rate"`
 }
 
-func (c *CacheLookups) add(disposition string) {
+func (c *CacheLookups) add(disposition, reason string) {
 	switch disposition {
 	case "reused":
 		c.Hits++
 	case "executed":
 		c.Misses++
+		// Receipt reasons are untrusted. Count only loadReuse's known labels.
+		switch reason {
+		case "miss", "unreadable cache", "malformed cache", "future cache timestamp", "expired cache", "output mismatch":
+		default:
+			reason = "unknown"
+		}
+		if c.MissReasons == nil {
+			c.MissReasons = make(map[string]int)
+		}
+		c.MissReasons[reason]++
 	case "bypassed":
 		c.Bypassed++
 	default:
@@ -318,18 +329,19 @@ func (q *summarySelector) summarize(selected []Report, now time.Time, readExclus
 			s.ExcludedByReason[reason]++
 		}
 		for _, step := range r.Steps {
-			disposition := "unknown"
+			disposition, reason := "unknown", ""
 			if step.Reuse != nil {
+				reason = step.Reuse.Reason
 				switch step.Reuse.Disposition {
 				case "executed", "bypassed", "reused":
 					disposition = step.Reuse.Disposition
 				}
 			}
-			s.CacheLookups.add(disposition)
+			s.CacheLookups.add(disposition, reason)
 			if s.StepCacheLookups[step.Name] == nil {
 				s.StepCacheLookups[step.Name] = &CacheLookups{}
 			}
-			s.StepCacheLookups[step.Name].add(disposition)
+			s.StepCacheLookups[step.Name].add(disposition, reason)
 			if disposition == "bypassed" {
 				disposition = "executed" // Preserve the original aggregate.
 			}

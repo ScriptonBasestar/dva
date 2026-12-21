@@ -148,13 +148,18 @@ ci:
         depends_on: [check-generate]
       - name: vet
         environment: *dev-static-env
-        run: go vet ./...
+        # Only dev pins GOFLAGS. Avoid implicit parent workspaces when sharing its verdict.
+        run: 'GOWORK="${GOWORK:-off}" go vet ./...'
         depends_on: [docs]
-        reuse: &reuse-vet
-          inputs: [cmd, internal, skills, tools, "*.go", go.mod, go.sum, go.work, go.work.sum, vendor, .mise.toml]
-          tools: [go]
-          environment: &go-env [GOFLAGS, GOTOOLCHAIN, GOROOT, GOOS, GOARCH, CGO_ENABLED, GOEXPERIMENT, GOWORK, GOPROXY, GOSUMDB]
-          max_age: 12h
+        reuse:
+          <<: &reuse-vet
+            inputs: [cmd, internal, skills, tools, "*.go", go.mod, go.sum, go.work, go.work.sum, vendor, .mise.toml]
+            tools: [go]
+            environment: &go-env [GOFLAGS, GOTOOLCHAIN, GOROOT, GOOS, GOARCH, CGO_ENABLED, GOEXPERIMENT, GOWORK, GOPROXY, GOSUMDB]
+            max_age: 12h
+          scope: repository
+          include_ignored: true
+          unless_environment: &external-go [GOWORK, GOENV, GOAMD64, GOARM, GOARM64, GO386, GOMIPS, GOMIPS64, GOPPC64, GORISCV64, GOWASM, GOFIPS140]
       - name: archcheck
         environment: *dev-static-env
         run: go run ./tools/archcheck
@@ -163,7 +168,7 @@ ci:
         # Keep checkout isolation and rerun for explicit external Go settings.
         reuse: &reuse-archcheck
           <<: *reuse-vet
-          unless_environment: [GOWORK, GOENV, GOAMD64, GOARM, GOARM64, GO386, GOMIPS, GOMIPS64, GOPPC64, GORISCV64, GOWASM, GOFIPS140]
+          unless_environment: *external-go
       - name: lint-preflight
         environment: *dev-static-env
         run: sh scripts/ci-lint.sh preflight

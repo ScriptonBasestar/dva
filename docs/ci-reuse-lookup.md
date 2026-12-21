@@ -79,8 +79,9 @@ PATH 각 항목은 순서대로 원래 항목 문자열과 상태를 key에 기�
 
 ## 채택 검증
 
-DVA의 `lint-golangci`와 `lint-gopls`는 무시된 Go 소스도 포함해 repository 범위에서
-성공 결과만 공유한다. 두 CI 단계는 기본적으로 `GOWORK=off`로 저장소 모듈을 검사한다.
+DVA의 `lint-golangci`, `lint-gopls`와 `dev`의 `vet`은 무시된 Go 소스도 포함해
+repository 범위에서 성공 결과만 공유한다. `vet`은 GOFLAGS를 고정한 `dev`에서만
+공유하고 다른 프로필과 `archcheck`는 작업 트리별로 유지한다. 공유 단계는 기본적으로 `GOWORK=off`로 저장소 모듈을 검사한다.
 외부에서 `GOWORK`를 지정하면 그 값을 유지하고 성공 결과를 재사용하지 않는다.
 린터 자체 캐시는 작업 트리별로 유지한다. 다른 검사로 확대할 때는
 `format`의 실제 입력과 Git 기반 key의 차이를 포함한 [채택 판정](ci-commit-measurements.md)을 먼저 따른다.

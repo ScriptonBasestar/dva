@@ -65,6 +65,7 @@ All notable changes to DVA are documented here.
   ([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
 
 ### Changed
+- [CI 이력](docs/ci-history-analysis.md)에 캐시 미적중 사유를 집계하고 [dev의 vet](docs/ci-reuse-lookup.md)는 동일한 입력의 성공 결과를 작업 트리 간 공유합니다.
 - DVA CI는 같은 입력의 두 린트 검사를 작업 트리 간에 공유하고, golangci-lint 잠금 경합 시 순서를 기다립니다. [무시 파일 포함 설정](docs/75-ci-result-reuse.md)
 
 - Pipechain 실행 단계에서 DVA 로컬 큐에 다시 접수하거나 대기 중인 요청을 실행하는 동작을

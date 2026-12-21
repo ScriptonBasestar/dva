@@ -73,12 +73,13 @@ legacy receipt에는 host·설정·캐시와 repository ID가 없을 수 있다.
 
 `dva ci history --repository-local-id current --profile full --summary` 또는
 `--root <정확한-root> --profile <프로필> --summary`는 검사를 실행하지 않고
-`dva-ci-history-summary/1` JSON을 반환한다. `dva ci history --summary`도 기본 조회 범위를 사용한다. selector는 서로 배타적이다.
+`dva-ci-history-summary/1` JSON을 반환한다. 두 선택자는 함께 쓸 수 없다.
 `selection_count=0`은 빈 선택이지 검사 성공이 아니다.
 
 `disposition_counts`의 executed는 bypassed를 포함한다. 전체 `cache_lookups`와 단계별
 `step_cache_lookups`의 `hit_rate`는 hits/(hits+misses)다. bypassed·unknown은 제외하며
-조회가 없으면 null이다. `conditions`는 실행 조건과 제외 사유를 보여준다.
+조회가 없으면 null이다. `miss_reasons`의 miss는 키 부재, unknown은 사유 누락·미인식이다.
+`conditions`는 실행 조건과 제외 사유를 보여준다.
 `current_longest_steps`는 재사용·미확인을 포함한 실행별 완료 시간 상위 다섯 단계다.
 `reuse_disposition`을 확인하며 실행 간 비교나 병렬 단계 합으로 읽지 않는다.
 누락된 repository ID는 선택된 실행에 귀속하지 않고 제외 사유로 센다.

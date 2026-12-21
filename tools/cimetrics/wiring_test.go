@@ -112,8 +112,24 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 	}
 	for _, name := range []string{"dev", "core", "full", "audit"} {
 		profile := resolve(name)
-		var found bool
+		var found, foundVet bool
 		for _, step := range profile.Steps {
+			if step.Name == "vet" {
+				foundVet = true
+				r := step.Reuse
+				if r == nil || !slices.Contains(r.Tools, "go") || duration(r.MaxAge) != 12*time.Hour {
+					t.Fatalf("%s: invalid vet reuse contract: %+v", name, r)
+				}
+				if name == "dev" {
+					if r.Scope != "repository" || !r.IncludeIgnored || step.Environment["GOFLAGS"] != "-p=1" ||
+						!slices.Contains(r.UnlessEnvironment, "GOWORK") || !slices.Contains(r.UnlessEnvironment, "GOENV") ||
+						step.Run != `GOWORK="${GOWORK:-off}" go vet ./...` {
+						t.Fatalf("unsafe dev vet sharing: %+v", step)
+					}
+				} else if r.Scope != "" || r.IncludeIgnored || step.Run != "go vet ./..." {
+					t.Fatalf("%s: changed isolated vet contract: %+v", name, step)
+				}
+			}
 			if step.Name != "archcheck" {
 				continue
 			}
@@ -130,8 +146,8 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 				}
 			}
 		}
-		if !found || (name == "audit" && !profile.Fresh) {
-			t.Errorf("%s: missing archcheck or lost audit freshness", name)
+		if !found || !foundVet || (name == "audit" && !profile.Fresh) {
+			t.Errorf("%s: missing vet/archcheck or lost audit freshness", name)
 		}
 	}
 	// Count even parallel steps serially. A slow analyzer must not consume the
