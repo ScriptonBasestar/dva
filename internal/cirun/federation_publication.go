@@ -79,8 +79,8 @@ func (f *federationRun) observe(ctx context.Context) (*federation.Lease, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, 512<<10))
+	err = errors.Join(err, file.Close())
 	if err != nil {
 		return nil, err
 	}

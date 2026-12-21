@@ -119,12 +119,13 @@ func (c *Client) call(ctx context.Context, input coordinateRequest) (coordinateR
 	if err != nil {
 		return response, fmt.Errorf("federation coordinator request: %w", err)
 	}
-	defer result.Body.Close()
+
 	if result.StatusCode != http.StatusOK {
-		return response, fmt.Errorf("federation coordinator returned HTTP %d", result.StatusCode)
+		return response, errors.Join(fmt.Errorf("federation coordinator returned HTTP %d", result.StatusCode), result.Body.Close())
 	}
 	const maxResponse = 512 << 10
 	data, err = io.ReadAll(io.LimitReader(result.Body, maxResponse+1))
+	err = errors.Join(err, result.Body.Close())
 	if err != nil {
 		return response, err
 	}

@@ -10,7 +10,7 @@ import (
 
 func init() {
 	var executor, base, subproject string
-	cmd := &cobra.Command{Use: "worker PROFILE", Short: "Pull one matching remote verification into the local queue for drain", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "worker PROFILE", Short: "Pull one matching remote verification into the local queue for drain", Long: "Pull one verification for --executor matching this clean checkout, PROFILE, --base and --subproject. Requires DVA_CI_FEDERATION_FILE. The local queue drain verifies the inputs and claims execution. An idle reply means no matching request is pending.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if err := requireLocalQueueOwner(); err != nil {
 			return err
 		}

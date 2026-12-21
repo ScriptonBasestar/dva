@@ -159,9 +159,9 @@ func readOperatorFile(path, root string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
 	const maxSize = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(file, maxSize+1))
+	err = errors.Join(err, file.Close())
 	if err != nil {
 		return nil, err
 	}
