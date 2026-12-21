@@ -21,8 +21,8 @@ POSIX 호스트는 자동 검증을 시작하는 환경에 `DVA_CI_SUPERVISOR`�
 측정된 최적값이 아니다. `worker_limits`의 `heavy`·`light`는 선택적 양의 정수다.
 heavy 가중치는 light 이상이어야 한다. 정책은 현재 사용자 소유 일반 파일이어야 하며
 0644 읽기 권한을 허용한다. 상태·보고 파일은 별도 0600 비공개 파일이다.
-입장 점수는 실제 CPU·RSS 강제가 아니다. worker 환경은 알려진 숫자만 협력적으로
-제한하며 임의 도구·자식이 무시할 수 있다. GOFLAGS 등 불명 형식은 수정하지 않는다.
+CPU·RSS 강제 한도는 아니다. 설정된 `PYTEST_XDIST_AUTO_NUM_WORKERS` 등 숫자만 협력적으로
+제한한다. GOFLAGS와 알 수 없는 형식은 유지한다.
 
 우선순위는 interactive·normal·background다. 오래 기다리면 우선순위가 올라가며,
 같은 순위의 대기 순서를 따른다. 현재 용량에 들어가지 않는 요청은 빈 용량을 사용할

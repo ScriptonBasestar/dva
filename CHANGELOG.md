@@ -104,6 +104,7 @@ All notable changes to DVA are documented here.
   명령을 제한하므로 비교하지 않고, 각각 프로필 `timeout`만 넘지 않으면 됩니다 (ISSUE-628).
 
 ### Fixed
+- [CI 자원 제한](docs/ci-resource-admission.md)에 pytest-xdist 자동 병렬도 설정을 반영하고 적용값을 실행 기록과 재사용 키에 포함합니다.
 
 - 예약 실행이 다시 시작돼도 재시도 요청은 재대기 시각을 기준으로 순서를 잡습니다. 앞서 대기 중인
   요청이 먼저 실행 기회를 받으며, 실제 실행과 `--dry-run`의 순서가 같아집니다(ISSUE-635).

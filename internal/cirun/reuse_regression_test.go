@@ -313,6 +313,13 @@ func TestReuseKeyTracksAdmissionCreatedPytestWorkers(t *testing.T) {
 	if planUnadmitted.key == planAdmitted.key {
 		t.Fatal("reuse key ignored the admission-created PYTEST_MAX_WORKERS")
 	}
+	withXdist, err := reuseFor(context.Background(), root, step, setCIEnvironment(admitted, "PYTEST_XDIST_AUTO_NUM_WORKERS", "1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withXdist.key == planAdmitted.key {
+		t.Fatal("reuse key ignored the xdist auto worker override")
+	}
 }
 
 func withoutEnv(env []string, key string) []string {

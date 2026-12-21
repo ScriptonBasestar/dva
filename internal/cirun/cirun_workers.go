@@ -77,17 +77,18 @@ func workerBudget(env []string, step map[string]string, inherited []string, jobs
 		}
 	}
 	return &WorkerBudget{
-		GoMaxProcs:            observed(environmentValue(env, "GOMAXPROCS"), origin("GOMAXPROCS", "default")),
-		GoPackageJobs:         goJobs,
-		PytestWorkers:         observed(environmentValue(env, "PYTEST_WORKERS"), origin("PYTEST_WORKERS", "unknown")),
-		PytestMaxWorkers:      observed(environmentValue(env, "PYTEST_MAX_WORKERS"), origin("PYTEST_MAX_WORKERS", "unknown")),
-		ToolJobs:              jobs,
-		Source:                source,
-		DVAJobs:               values["DVA_CI_JOBS"],
-		CargoBuildJobs:        values["CARGO_BUILD_JOBS"],
-		CargoBuildJobsSource:  origin("CARGO_BUILD_JOBS", source),
-		RustTestThreads:       values["RUST_TEST_THREADS"],
-		RustTestThreadsSource: origin("RUST_TEST_THREADS", "default"),
+		GoMaxProcs:             observed(environmentValue(env, "GOMAXPROCS"), origin("GOMAXPROCS", "default")),
+		GoPackageJobs:          goJobs,
+		PytestWorkers:          observed(environmentValue(env, "PYTEST_WORKERS"), origin("PYTEST_WORKERS", "unknown")),
+		PytestXdistAutoWorkers: observed(environmentValue(env, "PYTEST_XDIST_AUTO_NUM_WORKERS"), origin("PYTEST_XDIST_AUTO_NUM_WORKERS", "unknown")),
+		PytestMaxWorkers:       observed(environmentValue(env, "PYTEST_MAX_WORKERS"), origin("PYTEST_MAX_WORKERS", "unknown")),
+		ToolJobs:               jobs,
+		Source:                 source,
+		DVAJobs:                values["DVA_CI_JOBS"],
+		CargoBuildJobs:         values["CARGO_BUILD_JOBS"],
+		CargoBuildJobsSource:   origin("CARGO_BUILD_JOBS", source),
+		RustTestThreads:        values["RUST_TEST_THREADS"],
+		RustTestThreadsSource:  origin("RUST_TEST_THREADS", "default"),
 	}
 }
 

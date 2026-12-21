@@ -24,6 +24,10 @@ func CapWorkerEnvironment(env []string, limit int) []string {
 		}
 		values[k] = x
 	}
+	// Supplying a missing xdist override could increase its automatic count.
+	if values["PYTEST_XDIST_AUTO_NUM_WORKERS"] != "" {
+		keys["PYTEST_XDIST_AUTO_NUM_WORKERS"] = true
+	}
 	for key := range keys {
 		value, seen := values[key]
 		if !seen || value == "" {

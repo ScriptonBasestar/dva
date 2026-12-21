@@ -169,3 +169,11 @@ func TestLegacyNumericWorkerBudgetDoesNotGainNewFields(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkerBudgetRecordsCappedXdistOverride(t *testing.T) {
+	inherited := []string{"DVA_RESOURCE_WORKER_LIMIT=1", "PYTEST_XDIST_AUTO_NUM_WORKERS=4"}
+	budget := workerBudget(ciEnv(inherited, nil, 1), nil, inherited, 1, "admission")
+	if got := budget.PytestXdistAutoWorkers; got == nil || got.Value != 1 || got.Source != "admission" {
+		t.Fatalf("expected xdist override capped by admission to 1, got %+v", got)
+	}
+}
