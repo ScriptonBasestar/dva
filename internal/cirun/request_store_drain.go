@@ -187,6 +187,7 @@ func (s RequestStore) revertPending(id, reason string, note drainNote, at time.T
 
 // drainResult is one outcome the drain records on a request.
 type drainResult struct {
+	InputDrift   bool
 	TimeoutSteps string
 	JUnit        *QueueJUnitEvidence
 	State        string
@@ -197,9 +198,26 @@ type drainResult struct {
 	Note    drainNote
 }
 
+// Stop only when a new input-drift receipt follows a counted stale receipt.
+// Match RetryQueuedAt, not the last line: holds and the new claim may intervene.
+// Older executors did not identify the first stale cause. Missing history
+// or a reused receipt must retain the normal retry budget.
+func repeatedDrift(r *QueueRequestRecord, res drainResult) bool {
+	if !res.Counted || !res.InputDrift || res.State != RequestUnknown || res.Reason != "stale" ||
+		r.Attempts == 0 || r.RetryQueuedAt.IsZero() || r.Receipt == "" || res.Receipt == "" || res.Receipt == r.Receipt {
+		return false
+	}
+	for _, a := range r.DrainAttempts {
+		if a.At.Equal(r.RetryQueuedAt) && a.Reason == "stale" {
+			return true
+		}
+	}
+	return false
+}
+
 // recordResult records a result. An unknown result under max_attempts
 // returns the request to pending with the same ID («`unknown` 과 시도 횟수»);
-// repeated optional timeouts and unknowns at the limit are finished.
+// repeated input drift, optional timeouts and unknowns at the limit are finished.
 func (s RequestStore) recordResult(id string, res drainResult, maxAttempts int, at time.Time) (QueueRequestRecord, error) {
 	return s.update(id, func(r *QueueRequestRecord) error {
 		applyResult(r, res, maxAttempts, at)
@@ -208,6 +226,7 @@ func (s RequestStore) recordResult(id string, res drainResult, maxAttempts int, 
 }
 
 func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at time.Time) {
+	drift := repeatedDrift(r, res)
 	repeated := false
 	if res.Counted {
 		previous := r.TimeoutSteps
@@ -228,7 +247,10 @@ func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at tim
 	if repeated {
 		res.Note.Detail = "retry stopped: repeated optional timeout; " + res.Note.Detail
 	}
-	if r.State == RequestUnknown && r.Attempts < maxAttempts && !repeated && r.InterruptBy == "" {
+	if drift {
+		res.Note.Detail = "retry stopped: input drift after prior stale receipt; inspect source inputs before resubmission"
+	}
+	if r.State == RequestUnknown && r.Attempts < maxAttempts && !repeated && !drift && r.InterruptBy == "" {
 		r.State = RequestPending
 		if res.Counted {
 			r.RetryQueuedAt = at

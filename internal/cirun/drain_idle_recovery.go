@@ -36,7 +36,15 @@ func idleRefreshDeadline(now, originalDeadline time.Time) (time.Time, bool) {
 
 func idleEligible(r QueueRequestRecord, now time.Time) bool {
 	e := r.EffectiveEstimate()
-	return r.State == RequestPending && (r.QueuePurpose == "user" || r.QueuePurpose == "required") &&
+	// Limit optional recovery to opt-in branch submissions with known ownership
+	// and no claims or joins. A series or an arbitrary pinned SHA is not enough.
+	purpose := r.QueuePurpose == "user" || r.QueuePurpose == "required"
+	if r.QueuePurpose == "optional" {
+		purpose = r.QueuePolicy == "latest-pending" && r.SupersedeBranch != "" && r.QueueSeries == "" &&
+			!r.Fresh && r.FirstClaimedAt.IsZero() && now.Sub(r.RequestedAt) >= time.Hour &&
+			r.ReplacementRetentionReason() == "requires_pair_verification"
+	}
+	return r.State == RequestPending && purpose &&
 		r.FederationScope == "" && r.Attempts == 0 && r.RetryQueuedAt.IsZero() && !r.RequestedAt.IsZero() &&
 		now.Sub(r.RequestedAt) >= 30*time.Minute && !queueDebounceUntil(r).After(now) &&
 		e.Class == "heavy" && e.Timeout != "" && e.WaitTimeout != ""

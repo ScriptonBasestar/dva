@@ -738,6 +738,7 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 		// into the shared queue. A stale run never provides passing evidence.
 		switch {
 		case report.Error == "ci inputs changed during run":
+			res.InputDrift = true
 			res.Note.Detail = "CI inputs changed during execution; inspect generated or modified tracked and unignored files before retrying"
 		case strings.HasPrefix(report.Error, "CI identity changed during execution:"):
 			res.Note.Detail = "CI source identity changed during execution; inspect the checkout and comparison references before retrying"
