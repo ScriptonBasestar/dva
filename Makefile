@@ -332,10 +332,11 @@ clean:
 
 # Share package loading across commands, never their results. Each invocation
 # owns its binaries, so a concurrent build cannot change a running check.
+# These disposable tools need neither a VCS stamp nor debug symbols.
 define build_tools
 set -eu; mkdir -p tmp; dir=$$(mktemp -d tmp/ci-tools.XXXXXXXX); \
 trap 'for tool in $(1); do rm -f "$$dir/$$tool" "$$dir/$$tool.exe"; done; rmdir "$$dir"' EXIT; \
-go build -o "$$dir/" $(addprefix ./tools/,$(1))
+go build -buildvcs=false -ldflags="-s -w" -o "$$dir/" $(addprefix ./tools/,$(1))
 endef
 
 ## generate: Generate DVA library references and self-contained Agent Mesh flows
