@@ -13,16 +13,34 @@ import (
 )
 
 func TestLightRunsBeforeLoadBlockedHeavy(t *testing.T) {
-	now := kst(t, "17:00")
+	for _, tc := range []struct {
+		at    string
+		load  float64
+		first string
+	}{
+		{"17:00", 2, "light"},
+		{"17:00", 3, "heavy"}, // Both lanes held.
+		{"10:00", 1, "light"}, // At the focus heavy limit.
+		{"10:00", 0, "heavy"},
+	} {
+		t.Run(tc.at+tc.first, func(t *testing.T) {
+			checkLoadOrder(t, tc.at, tc.load, tc.first)
+		})
+	}
+}
+
+func checkLoadOrder(t *testing.T, at string, load float64, first string) {
+	now := kst(t, at)
 	config := strings.Replace(adrSchedule, `"max_load5_per_cpu": 0.25`, `"max_load5_per_cpu": 0.25, "max_light_load5_per_cpu": 0.6`, 1)
-	d := drainer{sched: mustSchedule(t, config)}
+	config = strings.Replace(config, `"version": 1`, `"version": 1, "focus_heavy_workers": 1`, 1)
+	d := drainer{sched: mustSchedule(t, config).ForAsyncDrain()}
 	rows := []QueueRequestRecord{
 		{ID: "heavy", State: RequestPending, RequestedAt: now.Add(-time.Hour), Estimate: RequestEstimate{Class: "heavy", WaitTimeout: "1m", Timeout: "1m"}},
 		{ID: "light", State: RequestPending, RequestedAt: now.Add(-time.Minute), Estimate: RequestEstimate{Class: "light", WaitTimeout: "1m", Timeout: "1m"}},
 	}
-	host := HostSample{CPUs: 4, Load5: 2}
+	host := HostSample{CPUs: 4, Load5: load}
 	got := d.pendingTurn(t.Context(), rows, now.Add(-24*time.Hour), now, host)
-	if len(got) != 2 || got[0].ID != "light" || got[1].ID != "heavy" {
+	if len(got) != 2 || got[0].ID != first || got[0].ID == got[1].ID {
 		t.Fatalf("unexpected ordering: %+v", got)
 	}
 }

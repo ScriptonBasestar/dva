@@ -25,9 +25,10 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 	pending := orderPendingAt(records, cutoff, now)
 	// When only the heavy load threshold is exceeded, examine light jobs first.
 	// Their own Gate and admission checks still run with a fresh sample.
-	if d.sched.ModeAt(now) == modeLoad && host.Err == nil && host.CPUs > 0 &&
-		host.Load5/float64(host.CPUs) >= d.sched.Load.MaxLoad5PerCPU &&
-		HostGate(d.sched, now, host).Start {
+	mode := d.sched.ModeAt(now)
+	if (mode == modeLoad || d.sched.focusAdmission(mode)) &&
+		HostGate(d.sched, now, host).Start &&
+		d.sched.Gate(now, true, 0, host).preclaimHold == holdCPULoad {
 		light := make([]QueueRequestRecord, 0, len(pending))
 		other := make([]QueueRequestRecord, 0, len(pending))
 		for _, rec := range pending {
