@@ -236,7 +236,10 @@ func TestDrainRunResult(t *testing.T) {
 			{Name: "tools", Status: "timed_out", Duration: 3*time.Minute + time.Second},
 			{Name: "later", Status: "skipped"},
 		}}, nil, RequestUnknown, "timed_out", true, true, `profile deadline; timed-out steps: "affected" (4m0s), "tools" (3m1s)`},
-		{"stale", Report{ID: id, Status: "stale"}, nil, RequestUnknown, "stale", true, true, ""},
+		{"stale", Report{ID: id, Status: "stale"}, nil, RequestUnknown, "stale", true, true, "CI evidence became stale; inspect the run receipt before retrying"},
+		{"stale inputs", Report{ID: id, Status: "stale", Error: "ci inputs changed during run"}, nil, RequestUnknown, "stale", true, true, "CI inputs changed during execution; inspect generated or modified tracked and unignored files before retrying"},
+		{"stale identity", Report{ID: id, Status: "stale", Error: "CI identity changed during execution: private path"}, nil, RequestUnknown, "stale", true, true, "CI source identity changed during execution; inspect the checkout and comparison references before retrying"},
+		{"stale private error", Report{ID: id, Status: "stale", Error: "private path"}, nil, RequestUnknown, "stale", true, true, "CI evidence became stale; inspect the run receipt before retrying"},
 		{"canceled", Report{ID: id, Status: "canceled"}, context.Canceled, RequestUnknown, "canceled", true, true, ""},
 		{"no receipt", Report{}, runErr, RequestUnknown, runErr.Error(), true, false, ""},
 	} {

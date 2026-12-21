@@ -732,6 +732,18 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 	switch report.Status {
 	case "succeeded":
 		res.State = RequestPass
+	case "stale":
+		res.Reason = report.Status
+		// Preserve the reason without copying arbitrary command output or paths
+		// into the shared queue. A stale run never provides passing evidence.
+		switch {
+		case report.Error == "ci inputs changed during run":
+			res.Note.Detail = "CI inputs changed during execution; inspect generated or modified tracked and unignored files before retrying"
+		case strings.HasPrefix(report.Error, "CI identity changed during execution:"):
+			res.Note.Detail = "CI source identity changed during execution; inspect the checkout and comparison references before retrying"
+		default:
+			res.Note.Detail = "CI evidence became stale; inspect the run receipt before retrying"
+		}
 	case "timed_out":
 		res.Reason = report.Status
 		var steps, names []string
