@@ -110,6 +110,7 @@ type collector struct {
 	omitted      atomic.Uint64
 	queueDropped atomic.Uint64
 	failed       atomic.Bool
+	published    atomic.Bool
 }
 
 func newCollector(root, check, id string, start time.Time) *collector {
@@ -144,18 +145,34 @@ func (c *collector) emit(p Progress) {
 	}
 }
 
-// finish bounds auxiliary work after the child exits. If storage cannot finish
-// promptly, the active file remains partial and the caller still returns.
-func (c *collector) finish(r Record) bool {
+// finish bounds auxiliary work after the child exits and returns a safe diagnostic.
+func (c *collector) finish(r Record) string {
 	incomplete := r.Status != "complete" || (r.Events != nil && r.Events.Status != "complete")
 	c.final <- r
 	close(c.stop)
+	return c.finishWarning(incomplete, time.After(100*time.Millisecond))
+}
+
+// Publication and retention share a deadline, but an unfinished retention
+// sweep does not mean a successfully published measurement lost events.
+func (c *collector) finishWarning(incomplete bool, deadline <-chan time.Time) string {
 	select {
 	case <-c.done:
-		return !c.failed.Load() && !c.dropped.Load() && !incomplete
-	case <-time.After(100 * time.Millisecond):
-		return false
+		if !c.failed.Load() && !c.dropped.Load() && !incomplete {
+			return ""
+		}
+	case <-deadline:
+		if !c.failed.Load() && !c.dropped.Load() && !incomplete {
+			if c.published.Load() {
+				return "summary published; retention completion unconfirmed"
+			}
+			return "collection completion unconfirmed"
+		}
 	}
+	if c.published.Load() && !incomplete && !c.dropped.Load() {
+		return "summary published; cleanup failed"
+	}
+	return "collection partial"
 }
 
 func (c *collector) write(root string) {
@@ -310,6 +327,9 @@ drained:
 		if err := os.Remove(activePath); err != nil {
 			c.failed.Store(true)
 		}
+	}
+	if !c.failed.Load() {
+		c.published.Store(true)
 	}
 	if err := pruneFinishedLocked(dir, time.Now()); err != nil {
 		c.failed.Store(true)

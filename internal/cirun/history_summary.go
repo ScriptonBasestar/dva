@@ -24,24 +24,55 @@ func closeSummaryRejected(closer io.Closer, cause error) error {
 // HistorySummary is descriptive; this receipt schema cannot prove comparable
 // complete command/configuration and cache provenance.
 type HistorySummary struct {
-	Timeouts            TimeoutCounts        `json:"timeouts"`
-	Verification        VerificationCounts   `json:"verification"`
-	Schema              string               `json:"schema"`
-	Root                string               `json:"root,omitempty"`
-	RepositoryLocalID   string               `json:"repository_local_id,omitempty"`
-	Profile             string               `json:"profile"`
-	SelectionCount      int                  `json:"selection_count"`
-	RequestRuns         map[string][]string  `json:"request_runs,omitempty"`
-	StatusCounts        map[string]int       `json:"status_counts"`
-	DispositionCounts   map[string]int       `json:"disposition_counts"`
-	ExcludedByReason    map[string]int       `json:"excluded_by_reason"`
-	ReadExclusions      map[string]int       `json:"read_exclusions"`
-	Conditions          []SummaryCondition   `json:"conditions"`
-	Observations        []HistoryObservation `json:"observations"`
-	CurrentLongestSteps []SummaryRun         `json:"current_longest_steps"`
-	EligibleSampleCount int                  `json:"eligible_sample_count"`
-	Cohorts             []any                `json:"cohorts"`
-	Sparse              bool                 `json:"sparse"`
+	CacheLookups        CacheLookups             `json:"cache_lookups"`
+	StepCacheLookups    map[string]*CacheLookups `json:"step_cache_lookups"`
+	Timeouts            TimeoutCounts            `json:"timeouts"`
+	Verification        VerificationCounts       `json:"verification"`
+	Schema              string                   `json:"schema"`
+	Root                string                   `json:"root,omitempty"`
+	RepositoryLocalID   string                   `json:"repository_local_id,omitempty"`
+	Profile             string                   `json:"profile"`
+	SelectionCount      int                      `json:"selection_count"`
+	RequestRuns         map[string][]string      `json:"request_runs,omitempty"`
+	StatusCounts        map[string]int           `json:"status_counts"`
+	DispositionCounts   map[string]int           `json:"disposition_counts"`
+	ExcludedByReason    map[string]int           `json:"excluded_by_reason"`
+	ReadExclusions      map[string]int           `json:"read_exclusions"`
+	Conditions          []SummaryCondition       `json:"conditions"`
+	Observations        []HistoryObservation     `json:"observations"`
+	CurrentLongestSteps []SummaryRun             `json:"current_longest_steps"`
+	EligibleSampleCount int                      `json:"eligible_sample_count"`
+	Cohorts             []any                    `json:"cohorts"`
+	Sparse              bool                     `json:"sparse"`
+}
+
+// CacheLookups counts explicit decisions only, including misses whose check failed.
+type CacheLookups struct {
+	Hits     int      `json:"hits"`
+	Misses   int      `json:"misses"`
+	Bypassed int      `json:"bypassed"`
+	Unknown  int      `json:"unknown"`
+	HitRate  *float64 `json:"hit_rate"`
+}
+
+func (c *CacheLookups) add(disposition string) {
+	switch disposition {
+	case "reused":
+		c.Hits++
+	case "executed":
+		c.Misses++
+	case "bypassed":
+		c.Bypassed++
+	default:
+		c.Unknown++
+	}
+}
+
+func (c *CacheLookups) finish() {
+	if n := c.Hits + c.Misses; n > 0 {
+		rate := float64(c.Hits) / float64(n)
+		c.HitRate = &rate
+	}
 }
 
 type SummaryCondition struct {
@@ -222,7 +253,8 @@ func SummarizeHistory(reports []Report, root, repositoryID, profile string, now 
 
 func (q *summarySelector) summarize(selected []Report, now time.Time, readExclusions map[string]int) HistorySummary {
 	s := HistorySummary{Timeouts: TimeoutCounts{StepAdmission: map[string]int{}, Steps: map[string]int{}}, Schema: "dva-ci-history-summary/1", Root: q.root, RepositoryLocalID: q.repositoryID, Profile: q.profile,
-		StatusCounts: map[string]int{}, DispositionCounts: map[string]int{"executed": 0, "reused": 0, "unknown": 0},
+		StepCacheLookups: make(map[string]*CacheLookups),
+		StatusCounts:     map[string]int{}, DispositionCounts: map[string]int{"executed": 0, "reused": 0, "unknown": 0},
 		ExcludedByReason: map[string]int{}, ReadExclusions: readExclusions, Conditions: []SummaryCondition{},
 		CurrentLongestSteps: []SummaryRun{}, Observations: []HistoryObservation{}, Cohorts: []any{}, Sparse: true}
 	if s.ReadExclusions == nil {
@@ -289,11 +321,17 @@ func (q *summarySelector) summarize(selected []Report, now time.Time, readExclus
 			disposition := "unknown"
 			if step.Reuse != nil {
 				switch step.Reuse.Disposition {
-				case "executed", "bypassed":
-					disposition = "executed"
-				case "reused":
-					disposition = "reused"
+				case "executed", "bypassed", "reused":
+					disposition = step.Reuse.Disposition
 				}
+			}
+			s.CacheLookups.add(disposition)
+			if s.StepCacheLookups[step.Name] == nil {
+				s.StepCacheLookups[step.Name] = &CacheLookups{}
+			}
+			s.StepCacheLookups[step.Name].add(disposition)
+			if disposition == "bypassed" {
+				disposition = "executed" // Preserve the original aggregate.
 			}
 			s.DispositionCounts[disposition]++
 		}
@@ -302,6 +340,10 @@ func (q *summarySelector) summarize(selected []Report, now time.Time, readExclus
 		if len(analysis.Runs) > 0 {
 			s.CurrentLongestSteps = append(s.CurrentLongestSteps, SummaryRun{RunID: r.ID, Status: r.Status, Steps: analysis.Runs[0].RecordedDurationRanking})
 		}
+	}
+	s.CacheLookups.finish()
+	for _, counts := range s.StepCacheLookups {
+		counts.finish()
 	}
 	return s
 }

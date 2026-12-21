@@ -6,6 +6,7 @@ All notable changes to DVA are documented here.
 ## [Unreleased]
 
 ### Added
+- [CI 이력 요약](docs/ci-history-analysis.md)에 전체 및 단계별 재사용 적중률을 추가하고, 메트릭 저장 후 정리 지연을 수집 손실과 구분합니다.
 - [CI 이력](docs/ci-history-analysis.md)에 실행 전후 장비 부하와 메모리 압력을 기록하고, 요약에서 배정과 단계별 시간 초과를 구분합니다.
 - [선택형 CI 실행기](docs/490-executor-interface.md)는 등록된 프로필의 고정 커밋을 기존 큐에 제출하고 요청 재조회와 실패 후 명시적 재실행을 지원합니다(TASK-656).
 - `dva config tier-check` compares explicit effective and proposed deployment tiers using a caller-supplied vocabulary, with text and JSON diagnostic results. [사용법](USAGE.md#config-tier-check)

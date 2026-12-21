@@ -85,7 +85,7 @@ func LoadAllowed(root string) (map[string]map[string]bool, error) {
 					_ = f.Close()
 					return nil, fmt.Errorf("allowlist source limit exceeded")
 				}
-				file, e := parser.ParseFile(token.NewFileSet(), "", data, 0)
+				file, e := parser.ParseFile(token.NewFileSet(), "", data, parser.SkipObjectResolution)
 				if e != nil {
 					_ = f.Close()
 					return nil, fmt.Errorf("allowlist source invalid")

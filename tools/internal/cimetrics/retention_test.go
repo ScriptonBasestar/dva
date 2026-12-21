@@ -40,7 +40,7 @@ func TestProgressRetentionNoisyTests(t *testing.T) {
 	snap := p.Snapshot()
 	r := testRecord(id, now)
 	r.Events = &snap
-	if !c.finish(r) {
+	if c.finish(r) != "" {
 		t.Fatalf("intentional compaction reported as collection loss: failed=%v dropped=%v snapshot=%+v", c.failed.Load(), c.dropped.Load(), snap.Reasons)
 	}
 	key, _ := repositoryKey(root)

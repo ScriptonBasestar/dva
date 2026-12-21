@@ -62,3 +62,20 @@ func TestSummaryKeepsUnknownConditionsAndReuseSeparate(t *testing.T) {
 		t.Fatalf("identity %+v", byID)
 	}
 }
+
+func TestCacheLookupsExcludeBypassAndUnknown(t *testing.T) {
+	r := Report{Root: "/repo", Profile: "full", Steps: []StepReport{
+		{Name: "lint", Reuse: &ReuseReport{Disposition: "reused"}},
+		{Name: "lint", Status: "failed", Reuse: &ReuseReport{Disposition: "executed"}},
+		{Name: "lint", Reuse: &ReuseReport{Disposition: "bypassed"}},
+		{Name: "other"},
+	}}
+	s := SummarizeHistory([]Report{r}, "/repo", "", "full", time.Now(), nil)
+	c := s.CacheLookups
+	if c.Hits != 1 || c.Misses != 1 || c.Bypassed != 1 || c.Unknown != 1 || c.HitRate == nil || *c.HitRate != 0.5 || s.DispositionCounts["executed"] != 2 {
+		t.Fatalf("unexpected lookup denominator or legacy counts: %+v", s)
+	}
+	if lint, other := s.StepCacheLookups["lint"], s.StepCacheLookups["other"]; lint == nil || lint.HitRate == nil || *lint.HitRate != 0.5 || other == nil || other.HitRate != nil {
+		t.Fatalf("step rates: %+v", s.StepCacheLookups)
+	}
+}

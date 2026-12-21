@@ -184,6 +184,7 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 			emit = c.emit
 		}
 		parser = NewParser(allowed, emit)
+		parser.pendingNames = late
 	}
 	outcomeWriter := &observedWriter{out: stdout}
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -269,6 +270,11 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 	var events *Snapshot
 	if parser != nil {
 		parser.Finish()
+		if late != nil && parser.allowed != nil {
+			allowOK = true
+			late = nil
+			_, _ = fmt.Fprintln(stderr, "ci-metrics: test identification=ready before first output")
+		}
 		s := parser.Snapshot()
 		events = &s
 		if runErr != nil {
@@ -312,8 +318,8 @@ func runWithStdin(ctx context.Context, checkID string, argv []string, stdin io.R
 			r.ExitCode = &code
 			r.Signal = signalName(cmd.ProcessState)
 		}
-		if !c.finish(r) {
-			_, _ = fmt.Fprintf(stderr, "ci-metrics: collection partial (measurement=%s)\n", id)
+		if warning := c.finish(r); warning != "" {
+			_, _ = fmt.Fprintf(stderr, "ci-metrics: %s (measurement=%s)\n", warning, id)
 		}
 	}
 	return runErr

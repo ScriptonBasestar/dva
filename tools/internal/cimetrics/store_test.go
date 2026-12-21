@@ -225,7 +225,7 @@ func TestMetricsFinalizationDefersWhileRetentionLocked(t *testing.T) {
 	id := strings.Repeat("f", 32)
 	c := newCollector(root, "unit", id, now)
 	trackFixtureCollector(t, c)
-	if c.finish(testRecord(id, now)) {
+	if c.finish(testRecord(id, now)) == "" {
 		t.Fatal("busy finalization reported complete")
 	}
 	select {
@@ -257,5 +257,30 @@ func TestMetricsFinalizationDefersWhileRetentionLocked(t *testing.T) {
 	entries, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil || len(entries) != maxFinishedCount {
 		t.Fatalf("retention count %d: %v", len(entries), err)
+	}
+}
+
+func TestFinishWarningSeparatesRetentionFromCollection(t *testing.T) {
+	expired := make(chan time.Time)
+	close(expired)
+	c := &collector{done: make(chan struct{})}
+	if got := c.finishWarning(false, expired); got != "collection completion unconfirmed" {
+		t.Fatal(got)
+	}
+	c.published.Store(true)
+	if got := c.finishWarning(false, expired); got != "summary published; retention completion unconfirmed" {
+		t.Fatal(got)
+	}
+	if got := c.finishWarning(true, expired); got != "collection partial" {
+		t.Fatal(got)
+	}
+	c.failed.Store(true)
+	close(c.done)
+	if got := c.finishWarning(false, nil); got != "summary published; cleanup failed" {
+		t.Fatal(got)
+	}
+	c.dropped.Store(true)
+	if got := c.finishWarning(false, nil); got != "collection partial" {
+		t.Fatal(got)
 	}
 }

@@ -43,6 +43,7 @@ type Snapshot struct {
 	GoTestCached bool `json:"go_test_cache_hint_seen"`
 }
 type Parser struct {
+	pendingNames    *testNames
 	mu              sync.Mutex
 	allowed         map[string]map[string]bool
 	emit            func(Progress)
@@ -116,6 +117,18 @@ func (p *Parser) Write(data []byte) (int, error) {
 	if p.finished {
 		p.partial("write after finish")
 		return n, nil
+	}
+	// A source scan that missed the startup budget can finish during compilation.
+	// Freeze labels before the first byte so a test never changes identity midstream.
+	if names := p.pendingNames; names != nil && n > 0 {
+		p.pendingNames = nil
+		select {
+		case <-names.ready:
+			if names.err == nil {
+				p.allowed = names.allowed
+			}
+		default:
+		}
 	}
 	for _, c := range data {
 		if c == '\n' {

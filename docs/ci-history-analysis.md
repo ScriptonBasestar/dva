@@ -76,11 +76,11 @@ legacy receipt에는 host·설정·캐시와 repository ID가 없을 수 있다.
 `dva-ci-history-summary/1` JSON을 반환한다. `dva ci history --summary`도 기본 조회 범위를 사용한다. selector는 서로 배타적이다.
 `selection_count=0`은 빈 선택이지 검사 성공이 아니다.
 
-`status_counts`는 실행, `disposition_counts`는 단계의 executed(bypassed 포함),
-reused, unknown을 센다. `conditions`는 관측된 장비·OS·아키텍처·프로필·설정
-형태·캐시와 제외 사유를 실행별로 보여준다. `current_longest_steps`는 각 실행의
-완료된 기록 시간 상위 다섯 단계이며 재사용·미확인 단계도 포함한다. 각 단계의
-`reuse_disposition`으로 이를 구분하고, 실행 간 비교나 병렬 단계 합으로 읽지 않는다.
+`disposition_counts`의 executed는 bypassed를 포함한다. 전체 `cache_lookups`와 단계별
+`step_cache_lookups`의 `hit_rate`는 hits/(hits+misses)다. bypassed·unknown은 제외하며
+조회가 없으면 null이다. `conditions`는 실행 조건과 제외 사유를 보여준다.
+`current_longest_steps`는 재사용·미확인을 포함한 실행별 완료 시간 상위 다섯 단계다.
+`reuse_disposition`을 확인하며 실행 간 비교나 병렬 단계 합으로 읽지 않는다.
 누락된 repository ID는 선택된 실행에 귀속하지 않고 제외 사유로 센다.
 
 [장비 상태와 시간 초과](ci-host-observations.md)에서 `host_before`, `host_after`, `timeouts`의 해석을 확인한다.

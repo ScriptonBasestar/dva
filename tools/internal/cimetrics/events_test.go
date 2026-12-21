@@ -176,3 +176,28 @@ func TestFailedPackageEventsExcludeTestFailures(t *testing.T) {
 		t.Fatalf("counts: %+v", s)
 	}
 }
+
+func TestParserFreezesLateNamesBeforeFirstByte(t *testing.T) {
+	for _, ready := range []bool{true, false} {
+		names := &testNames{ready: make(chan struct{}), allowed: map[string]map[string]bool{"pkg": {"TestKnown": true}}}
+		p := NewParser(nil, nil)
+		p.pendingNames = names
+		if ready {
+			close(names.ready)
+		}
+		_, _ = fmt.Fprintln(p, `{"Action":"run","Package":"pkg","Test":"TestKnown"}`)
+		if !ready {
+			close(names.ready)
+		}
+		_, _ = fmt.Fprintln(p, `{"Action":"pass","Package":"pkg","Test":"TestKnown"}`)
+		p.Finish()
+		s := p.Snapshot()
+		if len(s.Completed) != 1 || s.IncompleteCount != 0 || (s.Completed[0].Test == "TestKnown") != ready {
+			t.Fatalf("ready=%t: inconsistent identity: %+v", ready, s)
+		}
+		_, label := p.SafeLabels("pkg", "TestKnown/secret")
+		if strings.Contains(label, "secret") {
+			t.Fatal("dynamic name exposed")
+		}
+	}
+}
