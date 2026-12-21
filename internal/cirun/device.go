@@ -149,20 +149,17 @@ func directIdentity(ctx context.Context, root string, opts Options, profile stri
 // RunDirect never hands off to the scheduled queue. A timeout cannot turn
 // the current working tree into an asynchronous request for a different tree.
 func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, error) {
-	baseName := selectionBaseName(opts.ProfileName)
-	if baseName == "dev" || baseName == "commit" || baseName == "push" {
-		defer opts.WaitReporter.end()
-		if opts.Env != nil {
-			env := make([]string, 0, len(opts.Env))
-			for _, entry := range opts.Env {
-				if !strings.HasPrefix(entry, "DVA_CI_WAIT_FD=") {
-					env = append(env, entry)
-				}
+	// Report admission independently of the profile's deadline policy.
+	// Run closes the interval before executing steps. Early exits close it here.
+	defer opts.WaitReporter.end()
+	if opts.Env != nil {
+		env := make([]string, 0, len(opts.Env))
+		for _, entry := range opts.Env {
+			if !strings.HasPrefix(entry, "DVA_CI_WAIT_FD=") {
+				env = append(env, entry)
 			}
-			opts.Env = env
 		}
-	} else {
-		opts.WaitReporter = nil
+		opts.Env = env
 	}
 	plan := DirectPlan(opts.ProfileName, opts.Profile)
 	if !ManagedDirect(opts) {

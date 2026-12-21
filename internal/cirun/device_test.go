@@ -5,8 +5,10 @@ package cirun
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -277,5 +279,32 @@ func TestDirectHeadMovesDuringRun(t *testing.T) {
 	r, err := RunDirect(context.Background(), opts, f.request(f.root, time.Second).Key)
 	if err == nil || r.Status != "stale" {
 		t.Fatalf("moved HEAD: %+v %v", r, err)
+	}
+}
+
+func TestManagedDirectReportsAdmissionForNamedProfiles(t *testing.T) {
+	for _, name := range []string{"code", "policy", "dev-check"} {
+		t.Run(name, func(t *testing.T) {
+			f := newQueueFixture(t)
+			t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+			opts := f.options(`test -z "$DVA_CI_WAIT_FD"`)
+			opts.ProfileName = name
+			opts.Env = append(opts.Env, "DVA_CI_WAIT_FD=5")
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			opts.WaitReporter = &WaitReporter{file: w}
+			report, err := RunDirect(t.Context(), opts, f.request(f.root, time.Second).Key)
+			_ = w.Close()
+			if err != nil || report.Status != "succeeded" {
+				t.Fatalf("direct: %s %v", report.Status, err)
+			}
+			data, err := io.ReadAll(r)
+			if err != nil || !regexp.MustCompile(`^wait-v1\nend-v1 [1-9][0-9]*\n$`).Match(data) {
+				t.Fatalf("wait events %q: %v", data, err)
+			}
+		})
 	}
 }
