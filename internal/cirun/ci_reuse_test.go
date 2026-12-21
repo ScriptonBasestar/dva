@@ -116,7 +116,7 @@ func TestStepReuseRejectsChangedInputsAndMissingOutputs(t *testing.T) {
 			t.Fatalf("mutation report=%+v err=%v", r.Steps, err)
 		}
 	}
-	_, err := reuseInputs(context.Background(), root, []string{"../outside"})
+	_, err := reuseInputs(context.Background(), root, []string{"../outside"}, false)
 	if err == nil || !strings.Contains(err.Error(), "escapes root") {
 		t.Fatalf("escape err=%v", err)
 	}
@@ -352,5 +352,44 @@ func TestRunMiseWhichHonorsParentDeadline(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed >= reuseCommandTimeout {
 		t.Fatalf("the parent deadline did not stop mise which, its own cap did: %s", elapsed)
+	}
+}
+
+func TestReuseIgnoredInputsAcrossWorktrees(t *testing.T) {
+	root, other, step, opts := repositoryFixture(t)
+	step.Reuse.Outputs = nil
+	key := func(dir string) string {
+		t.Helper()
+		plan, err := reuseFor(t.Context(), dir, step, opts.Env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan.key
+	}
+	baseline := key(root)
+	file := filepath.Join(other, "source", "artifact") // ignored by the fixture
+	writeTestFile(t, file, "one")
+	if key(other) != baseline {
+		t.Fatal("default key included ignored input")
+	}
+	step.Reuse.IncludeIgnored = true
+	empty := key(root)
+	one := key(other)
+	if empty == baseline || one == empty {
+		t.Fatal("ignored input or opt-in missing from key")
+	}
+	writeTestFile(t, filepath.Join(root, "source", "artifact"), "one")
+	if key(root) != one {
+		t.Fatal("same ignored input should share a key")
+	}
+	writeTestFile(t, file, "two")
+	if key(other) == one {
+		t.Fatal("ignored input mutation did not invalidate key")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if key(other) != empty {
+		t.Fatal("deleting ignored input should restore original key")
 	}
 }

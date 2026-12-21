@@ -54,13 +54,14 @@ func TestCIReuseValidationAndRoundTrip(t *testing.T) {
 func TestOCIReuseRequiresHermeticContract(t *testing.T) {
 	base := CIReuse{Scope: "repository", Inputs: []string{"source"}, MaxAge: "1h"}
 	for name, mutate := range map[string]func(*CIReuse){
-		"valid":        func(*CIReuse) {},
-		"checkout":     func(r *CIReuse) { r.Scope = "checkout" },
-		"other source": func(r *CIReuse) { r.Inputs = []string{"other"} },
-		"tools":        func(r *CIReuse) { r.Tools = []string{"docker"} },
-		"outputs":      func(r *CIReuse) { r.Outputs = []string{"out"} },
-		"probe":        func(r *CIReuse) { r.Probes = []string{"true"} },
-		"environment":  func(r *CIReuse) { r.Environment = []string{"HOME"} },
+		"valid":           func(*CIReuse) {},
+		"checkout":        func(r *CIReuse) { r.Scope = "checkout" },
+		"include ignored": func(r *CIReuse) { r.IncludeIgnored = true },
+		"other source":    func(r *CIReuse) { r.Inputs = []string{"other"} },
+		"tools":           func(r *CIReuse) { r.Tools = []string{"docker"} },
+		"outputs":         func(r *CIReuse) { r.Outputs = []string{"out"} },
+		"probe":           func(r *CIReuse) { r.Probes = []string{"true"} },
+		"environment":     func(r *CIReuse) { r.Environment = []string{"HOME"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := base

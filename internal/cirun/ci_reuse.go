@@ -135,7 +135,10 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 		return reusePlan{}, fmt.Errorf("hash shell: %w", err)
 	}
 	write("runtime", "shell", shellHash)
-	inputs, err := reuseInputs(ctx, root, step.Reuse.Inputs)
+	if step.Reuse.IncludeIgnored {
+		write("definition", "include_ignored", "true")
+	}
+	inputs, err := reuseInputs(ctx, root, step.Reuse.Inputs, step.Reuse.IncludeIgnored)
 	if err != nil {
 		return reusePlan{}, fmt.Errorf("ci step %q reuse inputs: %w", step.Name, err)
 	}
@@ -328,13 +331,18 @@ func compactStrings(values []string) []string {
 	return out
 }
 
-func reuseInputs(ctx context.Context, root string, patterns []string) ([]string, error) {
+func reuseInputs(ctx context.Context, root string, patterns []string, includeIgnored bool) ([]string, error) {
 	for _, pattern := range patterns {
 		if pattern == "" || filepath.IsAbs(pattern) || strings.HasPrefix(filepath.Clean(pattern), ".."+string(os.PathSeparator)) || filepath.Clean(pattern) == ".." {
 			return nil, fmt.Errorf("pathspec escapes root: %q", pattern)
 		}
 	}
-	data, err := gitStdout(ctx, root, append([]string{"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, patterns...)...)
+	args := []string{"ls-files", "-z", "--cached", "--others"}
+	if !includeIgnored {
+		args = append(args, "--exclude-standard")
+	}
+	args = append(args, "--")
+	data, err := gitStdout(ctx, root, append(args, patterns...)...)
 	if err != nil {
 		return nil, gitError(err)
 	}

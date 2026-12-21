@@ -79,8 +79,9 @@ PATH 각 항목은 순서대로 원래 항목 문자열과 상태를 key에 기�
 
 ## 채택 검증
 
-DVA 자체의 기존 필수 단계에는 아직 reuse를 선언하지 않는다. `format`의 실제 입력과
-Git 기반 key의 차이를 포함한 [채택 판정](ci-commit-measurements.md)을 먼저 따른다.
+DVA의 `lint-golangci`와 `lint-gopls`는 무시된 Go 소스도 포함해 repository 범위에서
+성공 결과만 공유한다. 린터 자체 캐시는 작업 트리별로 유지한다. 다른 검사로 확대할 때는
+`format`의 실제 입력과 Git 기반 key의 차이를 포함한 [채택 판정](ci-commit-measurements.md)을 먼저 따른다.
 기능이 존재한다는 이유만으로 모든 단계가 covered가 되거나 빨라지는 것은 아니다.
 
 두 실제 Git worktree에서 같은 입력의 재사용을 확인하고, 내용·파일 추가/삭제·도구·환경·

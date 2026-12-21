@@ -64,6 +64,7 @@ All notable changes to DVA are documented here.
   ([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
 
 ### Changed
+- DVA CI는 같은 입력의 두 린트 검사를 작업 트리 간에 공유하고, golangci-lint 잠금 경합 시 순서를 기다립니다. [무시 파일 포함 설정](docs/75-ci-result-reuse.md)
 
 - Pipechain 실행 단계에서 DVA 로컬 큐에 다시 접수하거나 대기 중인 요청을 실행하는 동작을
   거절합니다. [직접 실행과 조회 범위](docs/ci-queue.md)를 참고하세요.

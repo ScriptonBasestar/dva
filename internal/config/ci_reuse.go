@@ -22,6 +22,7 @@ const CITimeBudgetEnv = "DVA_TIME_BUDGET_SECONDS"
 // CIReuse declares the complete inputs of a deterministic native check. Omission
 // always executes the check. Artifacts must still exist and match Outputs on a hit.
 type CIReuse struct {
+	IncludeIgnored    bool     `yaml:"include_ignored,omitempty" json:"include_ignored,omitempty"`
 	Scope             string   `yaml:"scope,omitempty" json:"scope,omitempty"`
 	Inputs            []string `yaml:"inputs" json:"inputs"`
 	Tools             []string `yaml:"tools" json:"tools"`
@@ -43,10 +44,10 @@ func validateCIReuse(step CIStep) error {
 		return fmt.Errorf("reuse is not supported with child_ci")
 	}
 	if step.OCI != nil {
-		if r.Scope != "repository" || len(r.Inputs) != 1 || r.Inputs[0] != step.OCI.Source ||
+		if r.IncludeIgnored || r.Scope != "repository" || len(r.Inputs) != 1 || r.Inputs[0] != step.OCI.Source ||
 			len(r.Tools) != 0 || len(r.Outputs) != 0 || len(r.Probes) != 0 ||
 			len(r.Environment) != 0 || len(r.UnlessEnvironment) != 0 {
-			return fmt.Errorf("OCI reuse requires repository scope, source as its only input and no tools, outputs, probes or environment")
+			return fmt.Errorf("OCI reuse requires repository scope, source as its only input and no tools, outputs, probes, environment or include_ignored")
 		}
 		if age, err := time.ParseDuration(r.MaxAge); err != nil || age <= 0 {
 			return fmt.Errorf("reuse.max_age must be a positive duration")

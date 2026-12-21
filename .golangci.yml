@@ -5,6 +5,8 @@ version: "2"
 
 run:
   timeout: 5m
+  # Wait for the host lock instead of failing immediately on another checkout.
+  allow-serial-runners: true
 
 linters:
   # golangci-lint's default set is errcheck/govet/ineffassign/staticcheck/unused,
