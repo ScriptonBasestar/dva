@@ -13,6 +13,8 @@ import (
 
 // Observability contains diagnostic data only; it grants no authority.
 type Observability struct {
+	HostBefore                       *ExecutionHost      `json:"host_before,omitempty"`
+	HostAfter                        *ExecutionHost      `json:"host_after,omitempty"`
 	Dependencies                     map[string][]string `json:"dependencies,omitempty"`
 	ExecutorVersion                  string              `json:"executor_version"`
 	ExecutorRevision                 string              `json:"executor_revision"`

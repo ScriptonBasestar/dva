@@ -16,19 +16,9 @@ func sampleDevicePressure(ctx context.Context) (devicePressureSample, error) {
 	if err := ctx.Err(); err != nil {
 		return devicePressureSample{}, err
 	}
-	data, err := os.ReadFile("/proc/meminfo")
+	level, err := readMemoryPressure()
 	if err != nil {
 		return devicePressureSample{}, err
-	}
-	total, available, err := linuxMemoryAvailable(string(data))
-	if err != nil {
-		return devicePressureSample{}, err
-	}
-	level := 0
-	if available*100/total < 5 {
-		level = 2
-	} else if available*100/total < 10 {
-		level = 1
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -87,4 +77,22 @@ func linuxMemoryAvailable(data string) (uint64, uint64, error) {
 		return 0, 0, fmt.Errorf("invalid memory availability")
 	}
 	return total, available, nil
+}
+
+func readMemoryPressure() (int, error) {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, err
+	}
+	total, available, err := linuxMemoryAvailable(string(data))
+	if err != nil {
+		return 0, err
+	}
+	level := 0
+	if available*100/total < 5 {
+		level = 2
+	} else if available*100/total < 10 {
+		level = 1
+	}
+	return level, nil
 }

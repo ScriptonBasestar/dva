@@ -6,6 +6,7 @@ All notable changes to DVA are documented here.
 ## [Unreleased]
 
 ### Added
+- [CI 이력](docs/ci-history-analysis.md)에 실행 전후 장비 부하와 메모리 압력을 기록하고, 요약에서 배정과 단계별 시간 초과를 구분합니다.
 - [선택형 CI 실행기](docs/490-executor-interface.md)는 등록된 프로필의 고정 커밋을 기존 큐에 제출하고 요청 재조회와 실패 후 명시적 재실행을 지원합니다(TASK-656).
 - `dva config tier-check` compares explicit effective and proposed deployment tiers using a caller-supplied vocabulary, with text and JSON diagnostic results. [사용법](USAGE.md#config-tier-check)
 - `dva ci queue prune` previews explicitly optional requests at least 24 hours old, applies an operator-reviewed SHA-256 plan, and reports retained cancellations. See [queue cleanup](docs/ci-queue-prune.md).

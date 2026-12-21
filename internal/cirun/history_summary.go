@@ -24,6 +24,7 @@ func closeSummaryRejected(closer io.Closer, cause error) error {
 // HistorySummary is descriptive; this receipt schema cannot prove comparable
 // complete command/configuration and cache provenance.
 type HistorySummary struct {
+	Timeouts            TimeoutCounts        `json:"timeouts"`
 	Verification        VerificationCounts   `json:"verification"`
 	Schema              string               `json:"schema"`
 	Root                string               `json:"root,omitempty"`
@@ -220,7 +221,7 @@ func SummarizeHistory(reports []Report, root, repositoryID, profile string, now 
 }
 
 func (q *summarySelector) summarize(selected []Report, now time.Time, readExclusions map[string]int) HistorySummary {
-	s := HistorySummary{Schema: "dva-ci-history-summary/1", Root: q.root, RepositoryLocalID: q.repositoryID, Profile: q.profile,
+	s := HistorySummary{Timeouts: TimeoutCounts{StepAdmission: map[string]int{}, Steps: map[string]int{}}, Schema: "dva-ci-history-summary/1", Root: q.root, RepositoryLocalID: q.repositoryID, Profile: q.profile,
 		StatusCounts: map[string]int{}, DispositionCounts: map[string]int{"executed": 0, "reused": 0, "unknown": 0},
 		ExcludedByReason: map[string]int{}, ReadExclusions: readExclusions, Conditions: []SummaryCondition{},
 		CurrentLongestSteps: []SummaryRun{}, Observations: []HistoryObservation{}, Cohorts: []any{}, Sparse: true}
@@ -243,6 +244,7 @@ func (q *summarySelector) summarize(selected []Report, now time.Time, readExclus
 		s.SelectionCount++
 		s.StatusCounts[r.Status]++
 		s.Verification.add(r)
+		s.Timeouts.add(r)
 		c := SummaryCondition{RunID: r.ID, Profile: r.Profile, Host: "unknown", OS: "unknown", Arch: "unknown", ConfigurationShape: "unknown", CacheCondition: "unknown", Exclusions: []string{}}
 		if o := r.Observability; o != nil {
 			if o.Host != "" {

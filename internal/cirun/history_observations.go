@@ -3,6 +3,8 @@ package cirun
 const maxHistoryStepObservations = 10000
 
 type HistoryObservation struct {
+	HostBefore   *ExecutionHost           `json:"host_before,omitempty"`
+	HostAfter    *ExecutionHost           `json:"host_after,omitempty"`
 	RunID        string                   `json:"run_id"`
 	Admission    *AdmissionObservation    `json:"admission"`
 	NativeStages *NativeStageObservation  `json:"native_stages,omitempty"`
@@ -22,6 +24,9 @@ type HistoryStepObservation struct {
 
 func projectHistoryObservation(r Report, remaining *int) HistoryObservation {
 	o := HistoryObservation{RunID: r.ID, Admission: r.Admission, NativeStages: r.NativeStages, Steps: []HistoryStepObservation{}}
+	if r.Observability != nil {
+		o.HostBefore, o.HostAfter = r.Observability.HostBefore, r.Observability.HostAfter
+	}
 	for _, s := range r.Steps {
 		if *remaining == 0 {
 			o.OmittedSteps++

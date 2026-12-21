@@ -14,20 +14,9 @@ func sampleDevicePressure(ctx context.Context) (devicePressureSample, error) {
 	if err := ctx.Err(); err != nil {
 		return devicePressureSample{}, err
 	}
-	level, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level")
+	memory, err := readMemoryPressure()
 	if err != nil {
-		return devicePressureSample{}, fmt.Errorf("memory pressure: %w", err)
-	}
-	// Darwin reports normal=1, warning=2 and critical=4.
-	var memory int
-	switch level {
-	case 1:
-	case 2:
-		memory = 1
-	case 4:
-		memory = 2
-	default:
-		return devicePressureSample{}, fmt.Errorf("unknown memory pressure level %d", level)
+		return devicePressureSample{}, err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -49,4 +38,23 @@ func sampleDevicePressure(ctx context.Context) (devicePressureSample, error) {
 		sample.swapUsed, sample.swapKnown = uint64(used), true
 	}
 	return sample, nil
+}
+
+func readMemoryPressure() (int, error) {
+	level, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level")
+	if err != nil {
+		return 0, fmt.Errorf("memory pressure: %w", err)
+	}
+	// Darwin reports normal=1, warning=2 and critical=4.
+	var memory int
+	switch level {
+	case 1:
+	case 2:
+		memory = 1
+	case 4:
+		memory = 2
+	default:
+		return 0, fmt.Errorf("unknown memory pressure level %d", level)
+	}
+	return memory, nil
 }

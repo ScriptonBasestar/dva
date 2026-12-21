@@ -603,7 +603,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			runtime.ancestry = append([]compositionFrame(nil), grant.Ancestry...)
 		}
 		executionCtx = context.WithValue(executionCtx, compositionRuntimeKey{}, runtime)
+		report.Observability.HostBefore = captureExecutionHost()
 		report.Steps, retErr = execute(executionCtx, root, executionProfile(opts), env, writer, checkpoint, snapshot)
+		report.Observability.HostAfter = captureExecutionHost()
 	}
 	// Capture a terminal snapshot even when execute returned an error or context
 	// cancellation. This observation is diagnostic and does not affect retErr.

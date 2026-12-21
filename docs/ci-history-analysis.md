@@ -83,6 +83,8 @@ reused, unknown을 센다. `conditions`는 관측된 장비·OS·아키텍처·�
 `reuse_disposition`으로 이를 구분하고, 실행 간 비교나 병렬 단계 합으로 읽지 않는다.
 누락된 repository ID는 선택된 실행에 귀속하지 않고 제외 사유로 센다.
 
+[장비 상태와 시간 초과](ci-host-observations.md)에서 `host_before`, `host_after`, `timeouts`의 해석을 확인한다.
+
 기존 `history --summary`에서 사용하는 설정 형태 지문은 전체 명령·설정을 증명하지 못한다. 따라서 캐시나
 장비가 같아 보이더라도 `eligible_sample_count=0`, `cohorts=[]`, `sparse=true`이며
 백분위나 자동 정책 변경은 없다. 수신한 completeness 값도 자체 증명이 아니다.
