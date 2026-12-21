@@ -6,8 +6,11 @@ import (
 )
 
 func TestCheckReportsForbiddenAndUndeclared(t *testing.T) {
-	graph := parseGraph(modulePath + "internal/lifecycle fmt " + modulePath + "internal/runner\n" +
-		modulePath + "internal/new\n")
+	graph, err := parseGraph([]byte(`{"ImportPath":"` + modulePath + `internal/lifecycle","Imports":["fmt","` + modulePath + `internal/runner"]}
+{"ImportPath":"` + modulePath + `internal/new"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := check(graph, map[string][]string{"internal/lifecycle": {"internal/config"}, "internal/gone": {}})
 	want := []string{
 		"internal/gone: declared in allowedImports but no such package",
@@ -32,5 +35,13 @@ func TestCheckReportsRepeatedImportOnce(t *testing.T) {
 	got := check(graph, map[string][]string{"internal/logger": {}})
 	if want := []string{"internal/logger: must not import internal/output"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestParseGraphRejectsIncompleteListing(t *testing.T) {
+	for _, listing := range []string{"", `{}`, `{"ImportPath":"cmd/dva"} {"ImportPath":`} {
+		if _, err := parseGraph([]byte(listing)); err == nil {
+			t.Errorf("accepted incomplete listing %q", listing)
+		}
 	}
 }

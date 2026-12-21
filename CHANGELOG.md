@@ -65,6 +65,7 @@ All notable changes to DVA are documented here.
   ([대기열 몫](docs/ci-resource-admission.md#대기열-몫)).
 
 ### Changed
+- `archcheck`는 세 운영체제의 직접 의존성과 임베드 파일을 확인하면서 빌드 최신 상태와 전이 의존성 목록 계산을 생략합니다.
 - 생성 도구와 문서 검사를 순서대로 묶어 Go 실행을 11회에서 4회로 줄이고, 플로우별 변경을 모아 한 번에 기록합니다.
 - [dev CI](docs/ci-reuse-lookup.md)에서 Go 검사와 빌드의 경로 처리 옵션을 통일해 같은 패키지의 중복 컴파일을 줄였습니다.
 - [CI 이력](docs/ci-history-analysis.md)에 캐시 미적중 사유를 집계하고 [dev의 vet](docs/ci-reuse-lookup.md)는 동일한 입력의 성공 결과를 작업 트리 간 공유합니다.

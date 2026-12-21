@@ -6,6 +6,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -60,7 +62,9 @@ var targetOSes = []string{"darwin", "linux", "windows"}
 func main() {
 	graph := map[string][]string{}
 	for _, goos := range targetOSes {
-		cmd := exec.Command("go", "list", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./cmd/...", "./internal/...")
+		// Field selection skips build staleness and transitive dependency
+		// reporting. Keep embed resolution so invalid patterns still fail.
+		cmd := exec.Command("go", "list", "-json=ImportPath,Imports,EmbedFiles,TestEmbedFiles,XTestEmbedFiles", "./cmd/...", "./internal/...")
 		cmd.Env = append(os.Environ(), "GOOS="+goos)
 		out, err := cmd.Output()
 		if err != nil {
@@ -70,7 +74,12 @@ func main() {
 			fmt.Fprintf(os.Stderr, "archcheck: go list (GOOS=%s): %v\n", goos, err)
 			os.Exit(2)
 		}
-		for pkg, imports := range parseGraph(string(out)) {
+		packages, err := parseGraph(out)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "archcheck: go list (GOOS=%s): %v\n", goos, err)
+			os.Exit(2)
+		}
+		for pkg, imports := range packages {
 			graph[pkg] = append(graph[pkg], imports...)
 		}
 	}
@@ -81,25 +90,37 @@ func main() {
 	}
 }
 
-// parseGraph reads `path import...` lines into module-relative package imports.
-// Test-only packages have no production imports and never enter this graph.
-func parseGraph(listing string) map[string][]string {
+// go list emits a stream of package objects, including packages without imports.
+func parseGraph(listing []byte) (map[string][]string, error) {
 	graph := map[string][]string{}
-	for line := range strings.SplitSeq(strings.TrimSpace(listing), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
+	dec := json.NewDecoder(bytes.NewReader(listing))
+	for {
+		var pkg struct {
+			ImportPath string
+			Imports    []string
 		}
-		pkg := strings.TrimPrefix(fields[0], modulePath)
-		imports := []string{}
-		for _, imported := range fields[1:] {
+		err := dec.Decode(&pkg)
+		if err == io.EOF {
+			if len(graph) == 0 {
+				return nil, errors.New("empty package listing")
+			}
+			return graph, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("decode package listing: %w", err)
+		}
+		if pkg.ImportPath == "" {
+			return nil, errors.New("missing package import path")
+		}
+		name := strings.TrimPrefix(pkg.ImportPath, modulePath)
+		var imports []string
+		for _, imported := range pkg.Imports {
 			if rel, ok := strings.CutPrefix(imported, modulePath); ok {
 				imports = append(imports, rel)
 			}
 		}
-		graph[pkg] = imports
+		graph[name] = imports
 	}
-	return graph
 }
 
 func check(graph, allowed map[string][]string) []string {
