@@ -275,6 +275,7 @@ func wallInstant(day time.Time, minute int, loc *time.Location) time.Time {
 // HostSample is the host state a start condition reads. Err set means the
 // state could not be read, which never satisfies a condition.
 type HostSample struct {
+	idleMode       string
 	stableWarning  bool
 	Load5          float64
 	CPUs           int
@@ -357,7 +358,7 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 		if !heavy && s.Load.MaxLightLoad5PerCPU != nil {
 			limit = *s.Load.MaxLightLoad5PerCPU
 		}
-		if perCPU >= limit {
+		if perCPU >= limit && !(heavy && s.asyncDrain && host.idleMode == mode && s.FocusHeavyWorkers > 0 && s.FocusHeavyWorkers <= 2) {
 			d.preclaimHold = holdCPULoad
 			d.Reason = fmt.Sprintf("5-minute load per CPU %.3f is not below %.3f", perCPU, limit)
 			return d

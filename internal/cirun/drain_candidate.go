@@ -165,10 +165,14 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	// The filter: the record's values decide without a tree, except a heavy
 	// exceeds_window, which 4.3 decides from the head.
 	est := rec.EffectiveEstimate()
+	filterHost := d.host
+	if d.activeIdle != nil {
+		filterHost = d.candidateHost(ctx)
+	}
 	if limits, err := estimateLimits(est); rec.FederationScope == "" && err == nil && est.Timeout != "" && est.WaitTimeout != "" {
 		heavy := est.Class == "heavy"
 		if now := queueNow(); !drainExceedsWindow(d.sched, now, heavy, limits) {
-			if pick, err := d.pick(now, heavy, limits, d.host); err == nil && !pick.Start {
+			if pick, err := d.pick(now, heavy, limits, filterHost); err == nil && !pick.Start {
 				note.Detail, note.preclaimHold = pick.Detail, pick.preclaimHold
 				return d.hold(rec, pick.Reason, note)
 			}
@@ -235,11 +239,16 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	}
 	// 4.3: the window from the head values, at this time.
 	heavy := dc.class == "heavy"
+	if !heavy && d.activeIdle != nil {
+		d.removeTree(ctx, h)
+		return d.hold(rec, "class changed during idle recovery", note)
+	}
+	fresh := d.candidateHost(ctx)
 	now := queueNow()
 	if drainExceedsWindow(d.sched, now, heavy, dc.limits) {
 		return d.skipTree(ctx, h, rec, ReasonExceedsWindow, note, fmt.Errorf("the heavy job's limits never fit before a focus window in the next %s", drainHorizon))
 	}
-	pick, err := d.pick(now, heavy, dc.limits, d.liveSample(ctx))
+	pick, err := d.pick(now, heavy, dc.limits, fresh)
 	if err != nil {
 		return d.skipTree(ctx, h, rec, ReasonConfigError, note, err)
 	}
@@ -407,7 +416,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	}
 	// The re-check: the run starts now, so only R is left. A refusal returns
 	// the request as contended (the window) or load_high (the host).
-	host := d.liveSample(ctx)
+	host := d.candidateHost(ctx)
 	host.stableWarning = host.stableWarning && dc.class == "light" && dc.limitedLight
 	if state, reason := drainRecheck(d.sched, queueNow(), heavy, pick.Remaining, host); state != "" {
 		d.completeLease(ctx, lease)
@@ -432,6 +441,9 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		note.Detail = "short turn expired before execution"
 		return d.revert(rec, ReasonContended, note, DrainContended, errors.New(note.Detail))
+	}
+	if d.activeIdle != nil {
+		d.doc.IdleHeavyRequest = rec.ID
 	}
 	if host.stableWarning {
 		d.doc.WarningLightRequest = rec.ID
@@ -502,7 +514,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		opts.HeldLease.limitedLight = true
 		opts.HeldLease.WorkerCap = 1
 	}
-	if heavy && d.sched.ModeAt(queueNow()) == modeFocus {
+	if heavy && (d.activeIdle != nil || d.sched.ModeAt(queueNow()) == modeFocus) {
 		opts.HeldLease.WorkerCap = d.sched.FocusHeavyWorkers
 	}
 	opts.Request = &RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: running.Attempts + 1}
@@ -744,7 +756,7 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 // the deadline. A heavy deadline is never past B − R, so Gate's boundary
 // check with the time left + R holds throughout.
 func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick drainDecision) (*resourceadmission.Lease, string, error) {
-	share := resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight}
+	share := resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight || d.activeIdle != nil}
 	acquire := func(limit time.Duration) (*resourceadmission.Lease, error) {
 		actx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
@@ -765,20 +777,24 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 		return lease, "", nil
 	}
 	for {
+		host := d.candidateHost(ctx)
 		now := queueNow()
 		left := pick.Deadline.Sub(now)
 		if left <= 0 {
 			return nil, DrainContended, expired(context.DeadlineExceeded)
 		}
-		if state, reason := drainRefusal(d.sched, now, heavy, left+pick.Remaining, d.liveSample(ctx)); state != "" {
+		if state, reason := drainRefusal(d.sched, now, heavy, left+pick.Remaining, host); state != "" {
 			return nil, state, fmt.Errorf("while waiting for admission: %s", reason)
+		}
+		if d.activeIdle != nil {
+			left = min(left, time.Second)
 		}
 		lease, err := acquire(min(d.sched.TryWaitPeriod(), left))
 		if err == nil {
 			return lease, "", nil
 		}
 		state, retry := admissionFailure(ctx, err)
-		if !retry {
+		if !retry || d.activeIdle != nil {
 			return nil, state, err
 		}
 		if !queueNow().Before(pick.Deadline) {

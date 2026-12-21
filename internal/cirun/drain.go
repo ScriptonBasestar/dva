@@ -123,6 +123,7 @@ type ShortTurnDecision struct {
 
 // DrainDocument is the drain's one stop document.
 type DrainDocument struct {
+	IdleHeavyRequest    string              `json:"idle_heavy_request,omitempty"`
 	ShortTurns          []ShortTurnDecision `json:"short_turns,omitempty"`
 	WarningLightRequest string              `json:"warning_light_request,omitempty"`
 	State               string              `json:"state"`
@@ -297,19 +298,20 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 
 // drainer is one drain's state after the lock is held.
 type drainer struct {
-	warning  *warningWindow
-	backfill backfillTurn
-	opts     DrainOptions
-	paths    drainPaths
-	dirs     drainDirs
-	policy   resourceadmission.Policy
-	digest   string
-	sched    *Schedule
-	state    string // flight locks
-	receipts string // canonical receipt directory
-	env      map[string]string
-	host     HostSample
-	doc      DrainDocument
+	idleReady, activeIdle *idleProof
+	warning               *warningWindow
+	backfill              backfillTurn
+	opts                  DrainOptions
+	paths                 drainPaths
+	dirs                  drainDirs
+	policy                resourceadmission.Policy
+	digest                string
+	sched                 *Schedule
+	state                 string // flight locks
+	receipts              string // canonical receipt directory
+	env                   map[string]string
+	host                  HostSample
+	doc                   DrainDocument
 	// retained lists the paths left for the operator once each; retainedAt
 	// indexes it by path.
 	retained   []DrainRetained
@@ -442,7 +444,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		}
 		d.host = d.liveSample(ctx)
 		sampledAt := queueNow()
-		if gate := HostGate(d.sched, sampledAt, d.host); !gate.Start {
+		gate := HostGate(d.sched, sampledAt, d.host)
+		idleOnly := !gate.Start && gate.preclaimHold == holdCPULoad && d.idleReady != nil && sampledAt.Before(d.idleReady.until) && gate.Mode == d.idleReady.mode
+		if !gate.Start && !idleOnly {
 			if heavy, observe := d.hostRecovery(sampledAt, d.host, records, gate.Mode); !rechecked && observe {
 				rechecked = true
 				if d.recoverPressure(ctx, gate.Mode, records, heavy) {
@@ -477,7 +481,16 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				waiting++
 				continue
 			}
+			eligible := d.idleReady != nil && idleEligible(rec, queueNow()) && queueNow().Before(d.idleReady.until)
+			if idleOnly && !eligible {
+				waiting++
+				continue
+			}
+			if eligible {
+				d.activeIdle, d.idleReady = d.idleReady, nil
+			}
 			out := d.candidate(ctx, rec)
+			d.activeIdle = nil
 			d.backfill.id = ""
 			switch out.kind {
 			case outcomeHeld:

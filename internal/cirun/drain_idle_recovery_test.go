@@ -1,0 +1,121 @@
+//go:build darwin || linux
+
+package cirun
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
+)
+
+func TestSustainedIdle(t *testing.T) {
+	header := "cpu load average\nus sy id 1m 5m 15m\n80 20 0 1 2 3\n"
+	row := "40 10 50 100 100 100\n"
+	data := header + strings.Repeat(row, 12)
+	if !sustainedIdle(data) {
+		t.Fatal("valid intervals rejected")
+	}
+	for _, bad := range []string{data + row, header + strings.Repeat(row, 11), strings.Replace(data, row, "41 10 49 1 2 3\n", 1), strings.Replace(data, "50", "NaN", 1)} {
+		if sustainedIdle(bad) {
+			t.Fatal("invalid observation accepted")
+		}
+	}
+}
+
+func TestIdleEligibility(t *testing.T) {
+	now := kst(t, "12:00")
+	r := QueueRequestRecord{State: RequestPending, QueueIntent: QueueIntent{QueuePurpose: "user"}, RequestedAt: now.Add(-30 * time.Minute), Estimate: RequestEstimate{Class: "heavy", Timeout: "1m", WaitTimeout: "1m"}}
+	if !idleEligible(r, now) {
+		t.Fatal("aged user request rejected")
+	}
+	for _, change := range []func(*QueueRequestRecord){
+		func(r *QueueRequestRecord) { r.QueuePurpose = "optional" }, func(r *QueueRequestRecord) { r.QueuePurpose = "" },
+		func(r *QueueRequestRecord) { r.Attempts++ }, func(r *QueueRequestRecord) { r.RequestedAt = r.RequestedAt.Add(time.Second) },
+		func(r *QueueRequestRecord) { r.FederationScope = "any" }, func(r *QueueRequestRecord) { r.Estimate.Class = "light" },
+	} {
+		v := r
+		change(&v)
+		if idleEligible(v, now) {
+			t.Fatal("ineligible request accepted")
+		}
+	}
+}
+
+func TestIdleDrainRechecksLease(t *testing.T) {
+	for _, at := range []string{"11:00", "17:00"} {
+		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired"} {
+			t.Run(at+scenario, func(t *testing.T) {
+				d := newDrainFixture(t)
+				d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"version": 1`, `"version": 1, "focus_heavy_workers": 2`, 1))
+				d.stubRun(t, "succeeded", false)
+				now := kst(t, at)
+				setNow := d.setClock(now)
+				if _, err := d.store.update(d.rec.ID, func(r *QueueRequestRecord) error {
+					r.RequestedAt = now.Add(-2 * time.Hour)
+					r.QueuePurpose = "user"
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				start, read, probe, acq := beginIdle, idleReadCounters, idleReadCPU, drainAcquire
+				t.Cleanup(func() { beginIdle, idleReadCounters, idleReadCPU = start, read, probe })
+				admitted := false
+				sampleHost = func() HostSample {
+					return HostSample{CPUs: 8, Load5: 80, SwapUsed: 20, pressureReason: func() string {
+						if admitted && scenario == "pressure" {
+							return memoryWarning
+						}
+						return ""
+					}}
+				}
+				beginIdle = func(d *drainer, _ context.Context, mode string, now time.Time, records []QueueRequestRecord) (*idleProof, <-chan bool) {
+					if !d.idleTarget(records, now) {
+						t.Fatal("missing heavy target")
+					}
+					ch := make(chan bool, 1)
+					ch <- true
+					return &idleProof{mode: mode, swap: 20, writes: 7}, ch
+				}
+				idleReadCounters = func(context.Context, int64) (uint64, bool) {
+					if admitted && scenario == "swapouts" {
+						return 8, true
+					}
+					return 7, true
+				}
+				idleReadCPU = func(context.Context) (int, bool) {
+					if admitted && scenario == "busy" {
+						return 49, true
+					}
+					return 50, true
+				}
+				drainAcquire = func(ctx context.Context, dir string, p resourceadmission.Policy, digest, class, priority string, share resourceadmission.Share) (*resourceadmission.Lease, error) {
+					if !share.RequireIdle || class != "heavy" {
+						t.Fatal("unrestricted admission")
+					}
+					admitted = true
+					if scenario == "expired" {
+						setNow(now.Add(time.Minute))
+					}
+					return acq(ctx, dir, p, digest, class, priority, share)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				doc := d.drain(t, ctx)
+				rec := d.record(t)
+				if !admitted {
+					t.Fatalf("did not reach admission: %+v", doc)
+				}
+				if scenario == "stable" {
+					if d.runCalls != 1 || d.runs[0].HeldLease.WorkerCap != 2 || doc.IdleHeavyRequest != rec.ID || rec.State != RequestPass {
+						t.Fatalf("missing bounded run: %+v", doc)
+					}
+				} else if d.runCalls != 0 || rec.Attempts != 0 || rec.State != RequestPending || rec.LeaseClaim != "" {
+					t.Fatalf("stale proof: %+v", doc)
+				}
+			})
+		}
+	}
+}

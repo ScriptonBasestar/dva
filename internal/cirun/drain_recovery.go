@@ -3,6 +3,7 @@ package cirun
 import (
 	"context"
 	"math"
+	"os"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
@@ -38,7 +39,7 @@ func (d *drainer) recoveryBudget(mode string, now time.Time, records []QueueRequ
 			// Old records may not tell us how long this retry has waited.
 			continue
 		}
-		if !since.IsZero() && now.Sub(since) >= time.Hour {
+		if !since.IsZero() && (now.Sub(since) >= time.Hour || (os.Getenv("DVA_QUEUE_AGED_IDLE") == "1" && idleEligible(*r, now))) {
 			return 5 * time.Minute
 		}
 	}
@@ -98,7 +99,8 @@ func (d *drainer) nextLightReady(now time.Time, records []QueueRequestRecord) ti
 
 // Recheck a transient hold once per drain. No request, worktree or admission
 // lease is held here.
-// A successful observation only restarts selection; it never grants admission.
+// A successful observation restarts selection. An idle proof additionally
+// requires fresh candidate samples and an idle-only lease.
 func (d *drainer) recoverPressure(ctx context.Context, mode string, records []QueueRequestRecord, heavy bool) bool {
 	period := max(5*time.Second, d.sched.WatchdogPeriod())
 	now := queueNow()
@@ -131,12 +133,20 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	if heavy && ((mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil) || d.sched.focusAdmission(mode)) {
 		lightAt = d.nextLightReady(now, records)
 	}
+	proof, observed := beginIdle(d, ctx, mode, now, records)
 	var samples recoverySamples
 	var warning warningWindow
 	for {
 		select {
 		case <-ctx.Done():
 			return false
+		case ok := <-observed:
+			observed = nil
+			if ok && ctx.Err() == nil && !d.yieldDue() && d.sched.ModeAt(queueNow()) == mode && proof.healthy(ctx, d.sched, sampleHost()) {
+				proof.until = queueNow().Add(30 * time.Second)
+				d.idleReady = proof
+				return true
+			}
 		case <-probeAt:
 			probeAt = nil
 			if ctx.Err() != nil || d.sched.ModeAt(queueNow()) != mode || d.yieldDue() {
@@ -157,6 +167,9 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 				heavy = false
 			}
 			host := sampleHost()
+			if observed != nil && !proof.healthy(ctx, d.sched, host) {
+				observed = nil
+			}
 			if !heavy && warning.observe(ctx, d.sched, now, host) && ctx.Err() == nil {
 				d.warning = &warning
 				return true
