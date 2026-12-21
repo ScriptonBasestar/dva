@@ -124,42 +124,7 @@ func RequestStateExit(state string) int {
 // result with the same key. It starts no step. A refusal is a result with its
 // reason and exit code; the error is only for an internal failure.
 func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeRequest) (IntakeResult, error) {
-	for _, name := range requestDisqualifyingEnv {
-		if os.Getenv(name) != "" {
-			return rejected(ReasonInvalidRequest, fmt.Errorf("%s is set; a queued request discovers its config and must not come from inside another dva ci run", name)), nil
-		}
-	}
-	if err := checkCatFileNUL(ctx); err != nil {
-		return rejected(ReasonConfigError, err), nil
-	}
-	dir, err := filepath.EvalSymlinks(in.Dir)
-	if err != nil {
-		return rejected(ReasonConfigError, fmt.Errorf("working directory: %w", err)), nil
-	}
-	configFile, err := config.DiscoverFile(dir)
-	if err != nil {
-		return rejected(ReasonConfigError, err), nil
-	}
-	loc, result, err := resolveRequestLocation(ctx, filepath.Dir(configFile), in.Head)
-	if err != nil || result != nil {
-		return derefResult(result), err
-	}
-	in.Base = strings.ToLower(in.Base)
-	if in.Base != "" {
-		if err := validateQueueBase(ctx, loc.root, loc.objectFormat, in.Base); err != nil {
-			return rejected(ReasonInvalidRequest, err), nil
-		}
-	}
-	if in.CheckDirty || in.QueueSeries != "" {
-		dirty, err := worktreeDiffers(ctx, loc.top, loc.head)
-		if err != nil {
-			return IntakeResult{}, err
-		}
-		if dirty {
-			return rejected(ReasonDirtyWorktree, fmt.Errorf("tracked files in %s differ from %s; commit them or name a commit with --head without a series", loc.top, loc.head)), nil
-		}
-	}
-	rec, result, err := inspectRequestInputs(ctx, loc, configFile, in)
+	rec, result, err := prepareQueueRequest(ctx, in)
 	if err != nil || result != nil {
 		return derefResult(result), err
 	}
@@ -199,6 +164,49 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		}
 	}
 	return out, nil
+}
+
+// prepareQueueRequest checks admission inputs without writing to the queue.
+func prepareQueueRequest(ctx context.Context, in IntakeRequest) (QueueRequestRecord, *IntakeResult, error) {
+	refuse := func(r IntakeResult) (QueueRequestRecord, *IntakeResult, error) {
+		return QueueRequestRecord{}, &r, nil
+	}
+	for _, name := range requestDisqualifyingEnv {
+		if os.Getenv(name) != "" {
+			return refuse(rejected(ReasonInvalidRequest, fmt.Errorf("%s is set; a queued request discovers its config and must not come from inside another dva ci run", name)))
+		}
+	}
+	if err := checkCatFileNUL(ctx); err != nil {
+		return refuse(rejected(ReasonConfigError, err))
+	}
+	dir, err := filepath.EvalSymlinks(in.Dir)
+	if err != nil {
+		return refuse(rejected(ReasonConfigError, fmt.Errorf("working directory: %w", err)))
+	}
+	configFile, err := config.DiscoverFile(dir)
+	if err != nil {
+		return refuse(rejected(ReasonConfigError, err))
+	}
+	loc, result, err := resolveRequestLocation(ctx, filepath.Dir(configFile), in.Head)
+	if err != nil || result != nil {
+		return QueueRequestRecord{}, result, err
+	}
+	in.Base = strings.ToLower(in.Base)
+	if in.Base != "" {
+		if err := validateQueueBase(ctx, loc.root, loc.objectFormat, in.Base); err != nil {
+			return refuse(rejected(ReasonInvalidRequest, err))
+		}
+	}
+	if in.CheckDirty || in.QueueSeries != "" {
+		dirty, err := worktreeDiffers(ctx, loc.top, loc.head)
+		if err != nil {
+			return QueueRequestRecord{}, nil, err
+		}
+		if dirty {
+			return refuse(rejected(ReasonDirtyWorktree, fmt.Errorf("tracked files in %s differ from %s; commit them or name a commit with --head without a series", loc.top, loc.head)))
+		}
+	}
+	return inspectRequestInputs(ctx, loc, configFile, in)
 }
 
 func derefResult(r *IntakeResult) IntakeResult {

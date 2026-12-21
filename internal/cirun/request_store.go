@@ -404,6 +404,12 @@ func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source 
 	if err != nil {
 		return submitResult{}, err
 	}
+	return s.submitLocked(records, rec, rerun, source, func(string) error { return nil })
+}
+
+// submitLocked selects the exact request under the store lock. A durable caller
+// can bind its replay key before the selected record becomes observable.
+func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueRequestRecord, rerun bool, source QueueSubmission, bind func(string) error) (submitResult, error) {
 	var same []QueueRequestRecord
 	ids := make(map[string]bool, len(records))
 	for _, r := range records {
@@ -429,6 +435,9 @@ func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source 
 			}
 			source.At = time.Now().UTC()
 			r.observeSubmission(source)
+			if err := bind(r.ID); err != nil {
+				return submitResult{}, err
+			}
 			if err := s.writeRecord(r); err != nil {
 				return submitResult{}, err
 			}
@@ -439,7 +448,7 @@ func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source 
 	if len(same) > 0 {
 		last := same[len(same)-1]
 		if !rerun || last.State == RequestPass {
-			return submitResult{Record: last, Outcome: submitFinished}, nil
+			return submitResult{Record: last, Outcome: submitFinished}, bind(last.ID)
 		}
 		if len(same) >= maxRequestsPerKey {
 			return submitResult{Record: last, Outcome: submitFinished, RerunLimit: true}, nil
@@ -463,6 +472,9 @@ func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source 
 			rec.ID = id
 			break
 		}
+	}
+	if err := bind(rec.ID); err != nil {
+		return submitResult{}, err
 	}
 	rec.Version = 1
 	if rec.Base != "" {

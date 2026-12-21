@@ -36,6 +36,16 @@ build: generate
 	$(eval BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ))
 	go build $(BUILD_FLAGS) -ldflags '-s -w -X $(MODULE)/internal/config.Version=$(VERSION) -X $(MODULE)/internal/config.Commit=$(COMMIT) -X $(MODULE)/internal/config.BuildDate=$(BUILD_DATE)' -o $(BUILD_DIR)/$(BINARY) ./cmd/dva
 
+## build-ci-executor: Build the optional stdio queue adapter without installing it
+.PHONY: build-ci-executor
+build-ci-executor:
+	go build $(BUILD_FLAGS) -ldflags "-X main.revision=$(shell git rev-parse HEAD)" -o $(BUILD_DIR)/dva-ci-executor ./cmd/dva-ci-executor
+
+## install-ci-executor: Install the optional executable only, without a target binding
+.PHONY: install-ci-executor
+install-ci-executor: build-ci-executor
+	@$(MAKE) --no-print-directory install-binary BINARY=dva-ci-executor INSTALL_SOURCE="$(abspath $(BUILD_DIR)/dva-ci-executor)"
+
 # Optional offline conformance only. No release, install or cluster access.
 .PHONY: check-component-delivery
 check-component-delivery:

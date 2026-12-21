@@ -1,0 +1,185 @@
+//go:build darwin || linux
+
+package cirun
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func executorRequest(method, key string, input executorObject, handle string) executorObject {
+	m := executorObject{"kind": "request", "method": method, "executor_id": "dva-ci", "contract_version": "1.0.0"}
+	if method == "describe" {
+		return m
+	}
+	m["operation"], m["target"] = "ci.queue", "local"
+	if input != nil {
+		m["input"] = input
+	}
+	if method != "validate" {
+		m["fence"], m["execution_id"], m["attempt_id"], m["idempotency_key"], m["correlation_id"] = int64(7), "run", "a-"+key, key, "origin"
+	}
+	if handle != "" {
+		m["handle"] = handle
+	}
+	return m
+}
+
+func (f intakeFixture) executorCall(t *testing.T, req executorObject, want string) executorObject {
+	t.Helper()
+	data, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := executorDecode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := executorConfig{"local", f.root, "full"}
+	out, err := c.dispatch(t.Context(), f.store, parsed)
+	if err != nil || out["kind"] != want && out["code"] != want {
+		t.Fatalf("%v: got %v %v, want %s", req, out, err, want)
+	}
+	for k, v := range req {
+		if k != "kind" && k != "input" && k != "handle" && out[k] != v {
+			t.Fatalf("lost %s in %v", k, out)
+		}
+	}
+	if out["input"] != nil || out["kind"] == "error" && out["handle"] != nil {
+		t.Fatal(out)
+	}
+	return out
+}
+
+func finishExecutorRequest(t *testing.T, s RequestStore, id, state string) {
+	t.Helper()
+	dir := filepath.Join(filepath.Dir(s.Dir), "ci")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := s.lock(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseStoreLock(lock)
+	rec, err := s.readRecord(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runID := executorDigest(id)[:32]
+	status := "failed"
+	if state == RequestPass {
+		status = "succeeded"
+	}
+	rec.State, rec.Attempts, rec.Receipt = state, 1, filepath.Join(dir, runID+".json")
+	report := Report{ID: runID, Profile: rec.Profile, Status: status, Request: &RequestObservation{ID: id, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: 1}, Steps: []StepReport{{Status: status}}}
+	data, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(rec.Receipt, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.writeRecord(rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecutorQueueLifecycle(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	head := headOf(t, f.root)
+	input := executorObject{"head": head}
+	f.executorCall(t, executorRequest("describe", "", nil, ""), "manifest")
+	f.executorCall(t, executorRequest("validate", "", input, ""), "validated")
+	f.executorCall(t, executorRequest("validate", "", executorObject{"head": strings.Repeat("0", 40)}, ""), "invalid_input")
+	if _, err := os.Stat(f.store.Dir); !os.IsNotExist(err) {
+		t.Fatal("validation wrote state")
+	}
+	start := executorRequest("start", "one", input, "")
+	accepted := f.executorCall(t, start, "progress")
+	id := strField(accepted, "handle")
+	if accepted["status"] != "accepted" || !ValidRequestID(id) {
+		t.Fatal(accepted)
+	}
+	for _, req := range []executorObject{start, executorRequest("recover", "one", nil, ""), executorRequest("inspect", "one", nil, id), executorRequest("start", "join", input, "")} {
+		if f.executorCall(t, req, "progress")["handle"] != id {
+			t.Fatal("lost or duplicate request")
+		}
+	}
+	rec, err := f.store.Get(id)
+	if err != nil || rec.LiveJoins == nil || *rec.LiveJoins != 1 {
+		t.Fatalf("unexpected joins %v %v", rec, err)
+	}
+	f.executorCall(t, executorRequest("start", "one", executorObject{"head": head, "base": head}, ""), "conflict")
+	stale := executorRequest("start", "two", input, "")
+	stale["fence"] = 6
+	f.executorCall(t, stale, "stale_fence")
+	f.executorCall(t, executorRequest("result", "two", nil, id), "not_found")
+	finishExecutorRequest(t, f.store, id, RequestFail)
+	failure := f.executorCall(t, executorRequest("result", "one", nil, id), "receipt")
+	if failure["status"] != "failed" || failure["outcome"] == "complete" {
+		t.Fatal(failure)
+	}
+	retry := executorObject{"head": head, "rerun_of": id}
+	f.executorCall(t, executorRequest("validate", "", retry, ""), "validated")
+	second := strField(f.executorCall(t, executorRequest("start", "two", retry, ""), "progress"), "handle")
+	if id == second || second == "" {
+		t.Fatal("retry did not create a new request")
+	}
+	f.executorCall(t, executorRequest("start", "three", retry, ""), "conflict")
+	f.executorCall(t, executorRequest("inspect", "one", nil, second), "conflict")
+	if f.executorCall(t, start, "progress")["handle"] != id {
+		t.Fatal("replay selected retry")
+	}
+	finishRequest(t, f.store, second, RequestPass)
+	f.executorCall(t, executorRequest("result", "two", nil, second), "unknown")
+	finishExecutorRequest(t, f.store, second, RequestPass)
+	receipt := f.executorCall(t, executorRequest("result", "two", nil, second), "receipt")
+	data, _ := json.Marshal(receipt)
+	if receipt["status"] != "succeeded" || receipt["outcome"] != "complete" || bytes.Contains(data, []byte("/receipts/")) {
+		t.Fatal(receipt)
+	}
+	if all, err := f.store.List(true); err != nil || len(all) != 2 {
+		t.Fatal(all, err)
+	}
+}
+
+func TestExecutorUncertainResultNeverResubmits(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	input := executorObject{"head": headOf(t, f.root)}
+	start := executorRequest("start", "lost", input, "")
+	id := strField(f.executorCall(t, start, "progress"), "handle")
+	finishRequest(t, f.store, id, RequestUnknown)
+	f.executorCall(t, executorRequest("result", "lost", nil, id), "unknown")
+	f.executorCall(t, executorRequest("start", "retry", executorObject{"head": input["head"], "rerun_of": id}, ""), "conflict")
+	if err := os.Remove(filepath.Join(f.store.Dir, id+".json")); err != nil {
+		t.Fatal(err)
+	}
+	f.executorCall(t, start, "unknown")
+	f.executorCall(t, executorRequest("recover", "lost", nil, ""), "unknown")
+	if records, err := f.store.List(true); err != nil || len(records) != 0 {
+		t.Fatal(records, err)
+	}
+}
+
+func TestExecutorClosedWire(t *testing.T) {
+	for _, bad := range []string{`{"kind":"request","kind":"request"}`, `{"input":{"head":"a","he\u0061d":"b"}}`, `{"fence":1e0}`, `{"fence":"2"}`, `{"fence":9007199254740992}`, `{}{}`, string([]byte{0xff}), strings.Repeat(" ", executorLimit) + "{}"} {
+		if _, err := executorDecode(strings.NewReader(bad)); err == nil {
+			t.Fatal("accepted malformed input")
+		}
+	}
+	f := newIntakeFixture(t, nil)
+	input := executorObject{"head": headOf(t, f.root), "command": "ignored"}
+	f.executorCall(t, executorRequest("start", "cmd", input, ""), "invalid_input")
+	req := executorRequest("start", "target", input, "")
+	req["target"] = "other"
+	f.executorCall(t, req, "denied")
+	req["extra"] = "wrong"
+	if _, err := (executorConfig{"local", f.root, "full"}).dispatch(t.Context(), f.store, req); err == nil {
+		t.Fatal("accepted extra field")
+	}
+}

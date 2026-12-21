@@ -20,6 +20,7 @@ const modulePath = "github.com/ScriptonBasestar/dva/"
 
 // allowedImports maps each package to the module packages it may import.
 var allowedImports = map[string][]string{
+	"cmd/dva-ci-executor":     {"internal/cirun"},
 	"cmd/dva":                 {"internal/cli"},
 	"internal/agentdeny":      {"internal/config", "internal/runner", "internal/skillinstall", "internal/statedir"},
 	"internal/cirun":          {"internal/cirun/ociexec", "internal/config", "internal/deadline", "internal/dockerprobe", "internal/procgroup", "internal/resourceadmission", "internal/statedir"},
