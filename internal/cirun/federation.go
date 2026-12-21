@@ -20,6 +20,7 @@ import (
 const FederationEnv = "DVA_CI_FEDERATION_FILE"
 
 type federationRun struct {
+	state  string
 	client *federation.Client
 	key    string
 	input  Attestation
@@ -33,6 +34,9 @@ func federationScope(c *federation.Client) string {
 func sharedKey(k RequestKey, scope, inputs, profile string, o Options, prepare bool) (string, error) {
 	// Strip only the machine-local path. Include content, permission bits, base,
 	// env_file inputs, resolved steps, preparation and execution policy.
+	if o.Scope == "" {
+		o.Scope = "full"
+	}
 	k.CommonDir = scope
 	k.direct = ""
 	digest, err := k.Digest()
@@ -90,7 +94,7 @@ func prepareFederation(ctx context.Context, o Options, source *KeySource, rec *Q
 	if err != nil {
 		return nil, err
 	}
-	return &federationRun{client: c, key: key, input: a}, nil
+	return &federationRun{state: o.StateDir, client: c, key: key, input: a}, nil
 }
 
 // Publish only the verdict and step observations. Logs, local paths, environment,
@@ -205,10 +209,19 @@ func (f *federationRun) run(ctx context.Context, o Options, local func() (Report
 		heartbeatErr := stop()
 		outcome, payload, proofErr := evidenceFor(r, f.input)
 		if proofErr != nil {
-			return r, errors.Join(runErr, heartbeatErr, proofErr)
+			if !r.CleanupUncertain && !stepStarted(r) {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer cancel()
+				if releaseErr := l.ReleaseUnstarted(cleanup); releaseErr == nil {
+					return r, errors.Join(runErr, proofErr)
+				} else {
+					proofErr = errors.Join(proofErr, releaseErr)
+				}
+			}
+			return r, errors.Join(errPublication, runErr, heartbeatErr, proofErr)
 		}
-		if err = l.Finish(ctx, outcome, payload); err != nil {
-			return r, errors.Join(runErr, heartbeatErr, err)
+		if err = f.publish(ctx, l, outcome, payload); err != nil {
+			return r, errors.Join(errPublication, runErr, heartbeatErr, err)
 		}
 		return r, runErr
 	}
@@ -221,7 +234,7 @@ func (f *federationRun) run(ctx context.Context, o Options, local func() (Report
 			return Report{}, ctx.Err()
 		case <-time.After(2 * time.Second):
 		}
-		l, err = f.client.Observe(ctx, f.key)
+		l, err = f.observe(ctx)
 		if err != nil {
 			return Report{}, err
 		}
@@ -240,8 +253,11 @@ func (d *drainer) observeFederation(ctx context.Context, h string, rec QueueRequ
 			d.removeTree(ctx, h)
 			return stopWith(DrainJoinCheckError, errors.New("worker checkout does not match requested verification")), true
 		}
-		l, err = f.client.Observe(ctx, f.key)
+		l, err = f.observe(ctx)
 		if err == nil {
+			if rec.ExpectedGeneration > 0 && rec.ExpectedGeneration != l.Generation {
+				return d.skipTree(ctx, h, rec, ReasonInvalidRequest, note, errors.New("remote verification generation retired")), true
+			}
 			switch l.State {
 			case "pending":
 				if rec.Executor != "" {
@@ -312,8 +328,8 @@ func RunFederated(ctx context.Context, o Options, source KeySource, q *QueueRequ
 	defer cancel()
 	// Local queue gates run before claim, so a wait timeout never strands an
 	// execution that could not start. Observe a terminal result without admission.
-	if q != nil || ManagedDirect(o) {
-		l, err := f.client.Observe(ctx, f.key)
+	{
+		l, err := f.observe(ctx)
 		if err != nil {
 			return Report{}, err
 		}
@@ -324,7 +340,9 @@ func RunFederated(ctx context.Context, o Options, source KeySource, q *QueueRequ
 		if q != nil {
 			return RunQueued(ctx, o, *q)
 		}
-		return RunDirect(ctx, o, source)
+		if ManagedDirect(o) {
+			return RunDirect(ctx, o, source)
+		}
 	}
 	return f.run(ctx, o, func() (Report, error) { return Run(ctx, o) })
 }

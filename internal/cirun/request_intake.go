@@ -55,6 +55,7 @@ var requestDisqualifyingEnv = []string{config.EnvFileKey, "DVA_CI_PARENT_RUN", "
 // IntakeRequest is one `dva ci [profile] --queue` submission, or the handoff
 // of a `--queue --wait` that ran out of waiting.
 type IntakeRequest struct {
+	ExpectedGeneration    int64
 	Executor, ExpectedKey string
 	Policy, Priority      string
 	NoDebounce            bool
@@ -508,7 +509,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		}
 		key.direct = scope
 		if in.ExpectedKey != "" {
-			key.direct += ":" + in.ExpectedKey
+			key.direct += fmt.Sprintf(":%s:%d", in.ExpectedKey, in.ExpectedGeneration)
 		}
 	}
 	digest, err := key.Digest()
@@ -516,7 +517,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		return QueueRequestRecord{}, nil, err
 	}
 	rec := QueueRequestRecord{
-		Executor: in.Executor, ExpectedKey: in.ExpectedKey, FederationScope: strings.SplitN(key.direct, ":", 2)[0], Key: digest, Profile: profileName, Subproject: in.Subproject, Fresh: key.Fresh,
+		ExpectedGeneration: in.ExpectedGeneration, Executor: in.Executor, ExpectedKey: in.ExpectedKey, FederationScope: strings.SplitN(key.direct, ":", 2)[0], Key: digest, Profile: profileName, Subproject: in.Subproject, Fresh: key.Fresh,
 		Root: loc.root, Top: loc.top, RelPath: loc.rel, CommonDir: loc.commonDir,
 		Head: loc.head, Base: in.Base, ObjectFormat: loc.objectFormat, UID: os.Getuid(),
 		ConfigPath: configRel, KeyConfigPath: keyConfigRel, EnvFiles: envFiles,

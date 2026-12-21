@@ -550,6 +550,10 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		}
 		d.removeTree(ctx, h)
 	}
+	if errors.Is(runErr, errPublication) && !quarantined {
+		note.Detail = runErr.Error()
+		return d.revert(rec, ReasonFlightBusy, note, DrainJoinCheckError, runErr)
+	}
 	signaled := ctx.Err() != nil
 	_, busy := errors.AsType[*BusyError](runErr)
 	beforeSteps := !stepStarted(report)

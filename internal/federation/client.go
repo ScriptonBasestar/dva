@@ -202,31 +202,31 @@ func (c *Client) Enqueue(ctx context.Context, key string, job Job) error {
 	return err
 }
 
-// Next returns a pending directed job without acquiring ownership. An executor
-// must rederive the key locally, then claim it before starting verification.
-// An empty key, nil job and nil error means no job was available.
-func (c *Client) Next(ctx context.Context, executor string) (string, *Job, error) {
-	if !jobName.MatchString(executor) {
-		return "", nil, errors.New("invalid federation executor name")
+// Next returns a pending directed job matching the local candidate and profile
+// without acquiring ownership. The executor rederives the verification key
+// locally before claiming. An empty key and nil job means no matching job.
+func (c *Client) Next(ctx context.Context, filter Job) (string, *Job, int64, error) {
+	if !filter.valid() {
+		return "", nil, 0, errors.New("invalid federation job filter")
 	}
 	actor, err := newActor()
 	if err != nil {
-		return "", nil, err
+		return "", nil, 0, err
 	}
-	response, err := c.call(ctx, coordinateRequest{Action: "next", Actor: actor, Executor: executor})
+	response, err := c.call(ctx, coordinateRequest{Action: "next", Actor: actor, Executor: filter.Executor, Job: &filter})
 	if err != nil {
-		return "", nil, err
+		return "", nil, 0, err
 	}
 	if response.State != "pending" || response.Owner {
-		return "", nil, errors.New("invalid federation next response state")
+		return "", nil, 0, errors.New("invalid federation next response state")
 	}
-	if response.Key == "" && response.Job == nil {
-		return "", nil, nil
+	if response.Key == "" && response.Job == nil && response.Generation == 0 {
+		return "", nil, 0, nil
 	}
-	if !validHex(response.Key, 64) || response.Job == nil || !response.Job.valid() || response.Job.Executor != executor {
-		return "", nil, errors.New("invalid federation next response job")
+	if !validHex(response.Key, 64) || response.Job == nil || *response.Job != filter || response.Generation <= 0 {
+		return "", nil, 0, errors.New("invalid federation next response job")
 	}
-	return response.Key, response.Job, nil
+	return response.Key, response.Job, response.Generation, nil
 }
 
 func (c *Client) query(ctx context.Context, key, action string) (*Lease, error) {
@@ -308,27 +308,79 @@ func (l *Lease) heartbeat(ctx context.Context) error {
 	return nil
 }
 
-// Finish submits a signed terminal outcome. It succeeds only after the
-// coordinator confirms that exact result. Repeating a Finish with the same
-// payload and outcome produces the same receipt for idempotent recovery.
-func (l *Lease) Finish(ctx context.Context, outcome string, payload []byte) error {
+// ReleaseUnstarted relinquishes the execution slot when the caller can prove
+// that no verification step or process started. The caller must stop its
+// heartbeat first and must never execute any workload after calling release.
+func (l *Lease) ReleaseUnstarted(ctx context.Context) error {
 	if !l.Owner || l.State != "running" {
-		return errors.New("federation result publication requires execution ownership")
+		return errors.New("federation release requires execution ownership")
+	}
+	// A lost response cannot prove the release failed. Invalidate the local
+	// execution right before sending the request and fail closed on ambiguity.
+	l.Owner = false
+	response, err := l.client.call(ctx, coordinateRequest{Action: "release_unstarted", Key: l.key, Actor: l.actor, Generation: l.Generation})
+	if err != nil {
+		return err
+	}
+	if response.Owner || response.State != "pending" || response.Generation != l.Generation+1 {
+		return errors.New("coordinator did not confirm federation release")
+	}
+	l.State, l.Generation = response.State, response.Generation
+	return nil
+}
+
+// Publication prepares a signed, replayable finish request. The caller can
+// persist these bytes before attempting delivery, so a response lost during
+// publication can be retried with the same actor, generation and receipt.
+func (l *Lease) Publication(outcome string, payload []byte) ([]byte, error) {
+	if !l.Owner || l.State != "running" {
+		return nil, errors.New("federation result publication requires execution ownership")
 	}
 	receipt, err := l.client.sign(l.key, l.actor, outcome, l.Generation, payload)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	response, err := l.client.call(ctx, coordinateRequest{
+	return json.Marshal(coordinateRequest{
 		Action: "finish", Key: l.key, Actor: l.actor, Generation: l.Generation,
 		Outcome: outcome, Receipt: receipt,
 	})
+}
+
+// Publish verifies a stored signed finish request before sending it. The caller
+// supplies the expected key and generation from its local execution record.
+// Success means the coordinator confirmed that exact signed terminal result.
+func (c *Client) Publish(ctx context.Context, key string, generation int64, data []byte) error {
+	var input coordinateRequest
+	if len(data) == 0 || len(data) > 512<<10 || decodeStrict(data, &input) != nil || input.Action != "finish" || input.Key != key || input.Generation != generation || !validHex(key, 64) || generation <= 0 || !validHex(input.Actor, 32) || !terminal(input.Outcome) || input.Job != nil || input.Executor != "" {
+		return errors.New("invalid stored federation publication")
+	}
+	canonical, err := json.Marshal(input)
+	if err != nil || !bytes.Equal(canonical, data) {
+		return errors.New("stored federation publication was modified")
+	}
+	body, err := c.verifyReceipt(input.Receipt, key, input.Outcome, generation)
 	if err != nil {
 		return err
 	}
-	if response.State != outcome || response.Generation != l.Generation || response.Receipt != receipt {
+	if body.Actor != input.Actor {
+		return errors.New("stored federation publication actor does not match signed receipt")
+	}
+	response, err := c.call(ctx, input)
+	if err != nil {
+		return err
+	}
+	if response.State != input.Outcome || response.Generation != generation || response.Receipt != input.Receipt {
 		return errors.New("coordinator did not confirm the submitted federation result")
 	}
-	_, err = l.client.verify(response.Receipt, l.key, outcome, l.Generation)
-	return err
+	return nil
+}
+
+// Finish prepares and submits a signed terminal outcome. Repeating a Finish
+// with the same payload and outcome produces the same signed request.
+func (l *Lease) Finish(ctx context.Context, outcome string, payload []byte) error {
+	data, err := l.Publication(outcome, payload)
+	if err != nil {
+		return err
+	}
+	return l.client.Publish(ctx, l.key, l.Generation, data)
 }

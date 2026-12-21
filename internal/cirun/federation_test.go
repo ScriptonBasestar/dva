@@ -95,3 +95,45 @@ func TestFederationReceiptBindsLocalRequestAndRejectsDrift(t *testing.T) {
 		t.Fatal("joined after checkout changed")
 	}
 }
+
+func TestFederationLegacyFullScopeAndWorkerGeneration(t *testing.T) {
+	k := RequestKey{Head: strings.Repeat("a", 40), Profile: "unit", ConfigPath: "dva.yml", RelPath: "."}
+	direct, err := sharedKey(k, "scope", "inputs", "profile", Options{Scope: "full", Entrypoint: "unit"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := sharedKey(k, "scope", "inputs", "profile", Options{Entrypoint: "unit"}, false)
+	if err != nil || queued != direct {
+		t.Fatalf("legacy direct and drain scopes differ: %s %s %v", direct, queued, err)
+	}
+	r := QueueRequestRecord{FederationScope: "scope", ExpectedKey: direct, ExpectedGeneration: 1}
+	old := r.localFederationKey()
+	r.ExpectedGeneration++
+	if old == r.localFederationKey() {
+		t.Fatal("operator retry reused a stale worker request")
+	}
+}
+
+func TestFederatedIntakeRechecksTerminalRecord(t *testing.T) {
+	fx := newIntakeFixture(t, map[string]string{"dva.yml": intakeConfig})
+	rec, refusal, err := prepareQueueRequest(t.Context(), IntakeRequest{Dir: fx.root, Profile: "full"}, nil)
+	if err != nil || refusal != nil {
+		t.Fatalf("prepare: %v %v", err, refusal)
+	}
+	rec.FederationScope = "shared"
+	first, err := fx.store.submitObserved(rec, false, QueueSubmission{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fx.store.recordResult(first.Record.ID, drainResult{State: RequestPass, Counted: true}, 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	next, err := fx.store.submitObserved(rec, false, QueueSubmission{})
+	if err != nil || next.Record.ID == first.Record.ID || next.Record.State != RequestPending {
+		t.Fatalf("returned old success: %v %v", next, err)
+	}
+	joined, err := fx.store.submitObserved(rec, false, QueueSubmission{})
+	if err != nil || joined.Record.ID != next.Record.ID {
+		t.Fatal("live shared request did not deduplicate")
+	}
+}

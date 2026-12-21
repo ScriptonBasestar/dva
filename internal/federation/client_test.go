@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -211,51 +212,155 @@ func TestRemoteEnqueueAndNext(t *testing.T) {
 			}
 			queue = input.Job
 		case "next":
-			if input.Key != "" || input.Executor != job.Executor {
-				t.Error("worker lookup did not identify its executor")
+			if input.Key != "" || input.Executor != job.Executor || input.Job == nil || *input.Job != job {
+				t.Error("worker lookup did not identify its candidate and executor")
 			}
 			if queue != nil {
-				response.Key, response.Job = key, queue
+				response.Key, response.Job, response.Generation = key, queue, 1
 			}
 		default:
 			t.Error("unexpected remote action")
 		}
 		_ = json.NewEncoder(w).Encode(response)
 	})
-	gotKey, gotJob, err := client.Next(t.Context(), job.Executor)
-	if err != nil || gotKey != "" || gotJob != nil {
-		t.Fatalf("empty queue = %s, %+v, %v", gotKey, gotJob, err)
+	gotKey, gotJob, generation, err := client.Next(t.Context(), job)
+	if err != nil || gotKey != "" || gotJob != nil || generation != 0 {
+		t.Fatalf("empty queue = %s, %+v, %d, %v", gotKey, gotJob, generation, err)
 	}
 	if err := client.Enqueue(t.Context(), key, job); err != nil {
 		t.Fatal(err)
 	}
-	gotKey, gotJob, err = client.Next(t.Context(), job.Executor)
-	if err != nil || gotKey != key || gotJob == nil || *gotJob != job {
-		t.Fatalf("queued job = %s, %+v, %v", gotKey, gotJob, err)
+	gotKey, gotJob, generation, err = client.Next(t.Context(), job)
+	if err != nil || gotKey != key || gotJob == nil || *gotJob != job || generation != 1 {
+		t.Fatalf("queued job = %s, %+v, %d, %v", gotKey, gotJob, generation, err)
 	}
 }
 
 func TestRemoteNextRejectsUnsafeJob(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		profile string
-		head    string
-		worker  string
+		name       string
+		profile    string
+		head       string
+		worker     string
+		generation int64
 	}{
-		{"flag injection", "--help", strings.Repeat("a", 40), "worker"},
-		{"not full SHA", "full", "HEAD", "worker"},
-		{"wrong executor", "full", strings.Repeat("a", 40), "other"},
+		{"flag injection", "--help", strings.Repeat("a", 40), "worker", 1},
+		{"not full SHA", "full", "HEAD", "worker", 1},
+		{"wrong executor", "full", strings.Repeat("a", 40), "other", 1},
+		{"wrong candidate", "full", strings.Repeat("b", 40), "worker", 1},
+		{"missing generation", "full", strings.Repeat("a", 40), "worker", 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 				_ = json.NewEncoder(w).Encode(coordinateResponse{
-					State: "pending", Key: strings.Repeat("c", 64),
+					State: "pending", Key: strings.Repeat("c", 64), Generation: test.generation,
 					Job: &Job{Head: test.head, Profile: test.profile, Executor: test.worker},
 				})
 			})
-			if _, _, err := client.Next(t.Context(), "worker"); err == nil {
+			if _, _, _, err := client.Next(t.Context(), Job{Head: strings.Repeat("a", 40), Profile: "full", Executor: "worker"}); err == nil {
 				t.Fatal("unsafe remote job accepted")
 			}
 		})
+	}
+}
+
+func TestPublicationReplaysExactEvidence(t *testing.T) {
+	key := strings.Repeat("c", 64)
+	var mu sync.Mutex
+	var finish [][]byte
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		var input coordinateRequest
+		if err := decodeStrict(data, &input); err != nil {
+			t.Error(err)
+			return
+		}
+		if input.Action == "claim" {
+			_ = json.NewEncoder(w).Encode(coordinateResponse{State: "running", Generation: 1, Owner: true})
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		finish = append(finish, data)
+		if len(finish) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(coordinateResponse{State: input.Outcome, Generation: input.Generation, Receipt: input.Receipt})
+	})
+	lease, err := client.Claim(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publication, err := lease.Publication("pass", []byte("evidence"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Publish(t.Context(), key, 1, publication); err == nil {
+		t.Fatal("unconfirmed publication reported success")
+	}
+	// Replaying the persisted bytes sends the exact signed finish request.
+	if err := client.Publish(t.Context(), key, 1, publication); err != nil {
+		t.Fatal(err)
+	}
+	// An altered actor is unsafe even when the signed receipt is unchanged.
+	var tampered coordinateRequest
+	if err := decodeStrict(publication, &tampered); err != nil {
+		t.Fatal(err)
+	}
+	tampered.Actor = strings.Repeat("d", 32)
+	tamperedData, err := json.Marshal(tampered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		key        string
+		generation int64
+		data       []byte
+	}{
+		{key, 1, tamperedData},
+		{key, 2, publication},
+		{strings.Repeat("a", 64), 1, publication},
+	} {
+		if err := client.Publish(t.Context(), test.key, test.generation, test.data); err == nil {
+			t.Fatal("altered publication accepted")
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(finish) != 2 || !bytes.Equal(finish[0], publication) || !bytes.Equal(finish[1], publication) {
+		t.Fatal("publication replay changed the request or sent invalid evidence")
+	}
+}
+
+func TestReleaseUnstartedInvalidatesLocalOwnership(t *testing.T) {
+	key := strings.Repeat("c", 64)
+	for _, releaseGeneration := range []int64{2, 3} {
+		client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			input := inputFrom(t, r)
+			if input.Action == "release_unstarted" {
+				if input.Generation != 1 || input.Key != key {
+					t.Error("release lost claimed execution identity")
+				}
+				_ = json.NewEncoder(w).Encode(coordinateResponse{State: "pending", Generation: releaseGeneration})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(coordinateResponse{State: "running", Generation: 1, Owner: true})
+		})
+		lease, err := client.Claim(t.Context(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = lease.ReleaseUnstarted(t.Context())
+		if (err == nil) != (releaseGeneration == 2) || lease.Owner {
+			t.Fatalf("release = %+v, %v", lease, err)
+		}
+		if _, err := lease.Publication("pass", []byte("evidence")); err == nil {
+			t.Fatal("release left a usable execution right")
+		}
 	}
 }

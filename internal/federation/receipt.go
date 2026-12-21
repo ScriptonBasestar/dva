@@ -50,16 +50,21 @@ func (c *Client) sign(key, actor, outcome string, generation int64, payload []by
 }
 
 func (c *Client) verify(encoded, key, outcome string, generation int64) ([]byte, error) {
+	body, err := c.verifyReceipt(encoded, key, outcome, generation)
+	return body.Payload, err
+}
+
+func (c *Client) verifyReceipt(encoded, key, outcome string, generation int64) (receiptBody, error) {
 	if len(encoded) == 0 || len(encoded) > maxReceipt {
-		return nil, errors.New("missing or oversized federation result receipt")
+		return receiptBody{}, errors.New("missing or oversized federation result receipt")
 	}
 	data, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
 	if err != nil {
-		return nil, errors.New("invalid federation receipt encoding")
+		return receiptBody{}, errors.New("invalid federation receipt encoding")
 	}
 	var envelope receiptEnvelope
 	if err := decodeStrict(data, &envelope); err != nil || len(envelope.Signature) != ed25519.SignatureSize {
-		return nil, errors.New("invalid federation receipt envelope")
+		return receiptBody{}, errors.New("invalid federation receipt envelope")
 	}
 	message := append([]byte(receiptDomain), envelope.Body...)
 	verified := false
@@ -70,11 +75,11 @@ func (c *Client) verify(encoded, key, outcome string, generation int64) ([]byte,
 		}
 	}
 	if !verified {
-		return nil, errors.New("federation result receipt has no trusted signature")
+		return receiptBody{}, errors.New("federation result receipt has no trusted signature")
 	}
 	var body receiptBody
 	if err := decodeStrict(envelope.Body, &body); err != nil || body.Version != 1 || body.Key != key || body.Outcome != outcome || body.Generation != generation || !validHex(body.Actor, 32) || len(body.Payload) == 0 || len(body.Payload) > maxPayload {
-		return nil, errors.New("federation result receipt does not match the requested verification")
+		return receiptBody{}, errors.New("federation result receipt does not match the requested verification")
 	}
-	return body.Payload, nil
+	return body, nil
 }

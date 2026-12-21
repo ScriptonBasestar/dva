@@ -61,6 +61,7 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
+	ExpectedGeneration int64               `json:"expected_generation,omitempty"`
 	Executor           string              `json:"executor,omitempty"`
 	ExpectedKey        string              `json:"expected_verification_key,omitempty"`
 	FederationScope    string              `json:"federation_scope,omitempty"`
@@ -448,6 +449,11 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 		}
 	}
 	now := time.Now().UTC()
+	// A local terminal record cannot authorize a new federated request. The
+	// coordinator may have advanced the generation since the last observation.
+	if rec.FederationScope != "" {
+		same = nil
+	}
 	if len(same) > 0 {
 		last := same[len(same)-1]
 		if !rerun || last.State == RequestPass {
@@ -461,7 +467,7 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 		if !now.After(last.RequestedAt) {
 			now = last.RequestedAt.Add(time.Nanosecond)
 		}
-	} else if !rerun && rec.QueueSeries != "" && !rec.Fresh {
+	} else if rec.FederationScope == "" && !rerun && rec.QueueSeries != "" && !rec.Fresh {
 		if prior := supersededSeriesReplay(records, rec); prior != nil {
 			return submitResult{Record: *prior, Outcome: submitFinished}, nil
 		}
