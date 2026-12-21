@@ -20,10 +20,11 @@ import (
 const FederationEnv = "DVA_CI_FEDERATION_FILE"
 
 type federationRun struct {
-	state  string
-	client *federation.Client
-	key    string
-	input  Attestation
+	snapshot federatedInputs
+	state    string
+	client   *federation.Client
+	key      string
+	input    Attestation
 }
 
 func federationScope(c *federation.Client) string {
@@ -81,8 +82,12 @@ func prepareFederation(ctx context.Context, o Options, source *KeySource, rec *Q
 		k, err = drainRekey(*rec, files)(a)
 	} else {
 		k, err = requestKey(ctx, o.Root, o, *source, a)
-		k.Base = environmentValue(o.Env, "DVA_BASE")
+
 	}
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := pinFederatedInputs(ctx, o, source, rec, &k)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +99,7 @@ func prepareFederation(ctx context.Context, o Options, source *KeySource, rec *Q
 	if err != nil {
 		return nil, err
 	}
-	return &federationRun{state: o.StateDir, client: c, key: key, input: a}, nil
+	return &federationRun{snapshot: snapshot, state: o.StateDir, client: c, key: key, input: a}, nil
 }
 
 // Publish only the verdict and step observations. Logs, local paths, environment,
@@ -158,6 +163,9 @@ func (f *federationRun) receive(ctx context.Context, o Options, l *federation.Le
 	if a.Commit != f.input.Commit || a.Before != f.input.Before || a.Dirty == nil || *a.Dirty {
 		return Report{}, errors.New("checkout changed while joining verification")
 	}
+	if err = f.snapshot.check(); err != nil {
+		return Report{}, err
+	}
 	a.After = a.Before
 	r := Report{Root: o.Root, Profile: o.ProfileName, Subproject: o.Subproject, Request: o.Request, Attestation: a, Status: "succeeded", StartedAt: e.Started, FinishedAt: e.Finished, Duration: e.Finished.Sub(e.Started), SharedRun: e.Run}
 	for _, s := range e.Steps {
@@ -199,6 +207,9 @@ func (f *federationRun) run(ctx context.Context, o Options, local func() (Report
 	if f == nil {
 		return local()
 	}
+	if err := f.snapshot.check(); err != nil {
+		return Report{}, err
+	}
 	l, err := f.client.Claim(ctx, f.key)
 	if err != nil {
 		return Report{}, err
@@ -208,6 +219,7 @@ func (f *federationRun) run(ctx context.Context, o Options, local func() (Report
 		r, runErr := local()
 		heartbeatErr := stop()
 		outcome, payload, proofErr := evidenceFor(r, f.input)
+		proofErr = errors.Join(proofErr, f.snapshot.check())
 		if proofErr != nil {
 			if !r.CleanupUncertain && !stepStarted(r) {
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

@@ -137,3 +137,38 @@ func TestFederatedIntakeRechecksTerminalRecord(t *testing.T) {
 		t.Fatal("live shared request did not deduplicate")
 	}
 }
+
+func TestFederationPinsBaseAndIgnoredEnvironment(t *testing.T) {
+	fx := newIntakeFixture(t, map[string]string{"dva.yml": intakeConfig, ".gitignore": ".env\n"})
+	path := filepath.Join(fx.root, ".env")
+	writeIntakeFile(t, path, "FEATURE=one")
+	measured, err := measureEnvFile(fx.root, path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := KeySource{EnvFiles: []EnvFileLocation{{Path: path, Present: true}}}
+	k := RequestKey{EnvFiles: []EnvFileState{measured}}
+	o := Options{Root: fx.root, Env: []string{"DVA_BASE=HEAD"}}
+	if _, err = pinFederatedInputs(t.Context(), o, &source, nil, &k); err == nil {
+		t.Fatal("accepted mutable comparison ref")
+	}
+	base := headOf(t, fx.root)
+	o.Env = []string{"DVA_BASE=" + base}
+	if _, err = pinFederatedInputs(t.Context(), o, nil, &QueueRequestRecord{}, &k); err == nil {
+		t.Fatal("unkeyed inherited base")
+	}
+	snap, err := pinFederatedInputs(t.Context(), o, &source, nil, &k)
+	if err != nil || k.Base != base {
+		t.Fatalf("base not pinned: %v", err)
+	}
+	writeIntakeFile(t, path, "FEATURE=two")
+	if snap.check() == nil {
+		t.Fatal("ignored environment drift accepted")
+	}
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if snap.check() == nil {
+		t.Fatal("removed environment accepted")
+	}
+}
