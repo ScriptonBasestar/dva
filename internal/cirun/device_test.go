@@ -287,7 +287,7 @@ func TestManagedDirectReportsAdmissionForNamedProfiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newQueueFixture(t)
 			t.Setenv("DVA_RESOURCE_POLICY", f.policy)
-			opts := f.options(`test -z "$DVA_CI_WAIT_FD"`)
+			opts := f.options(`test -z "${DVA_CI_WAIT_FD+x}"`)
 			opts.ProfileName = name
 			opts.Env = append(opts.Env, "DVA_CI_WAIT_FD=5")
 			r, w, err := os.Pipe()
