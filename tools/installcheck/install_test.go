@@ -599,6 +599,9 @@ func assertNoInstallerArtifactsExcept(t *testing.T, directory, allowed string) {
 		t.Fatalf("read stage directory: %v", err)
 	}
 	for _, entry := range entries {
+		if entry.Name() == ".dva-install.lock" {
+			continue // Persistent coordination file, never a staging artifact.
+		}
 		if strings.HasPrefix(entry.Name(), ".dva-install.") || strings.HasPrefix(entry.Name(), ".dva-install-backup.") {
 			path := filepath.Join(directory, entry.Name())
 			if path != allowed {

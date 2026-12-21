@@ -4,23 +4,12 @@ import fcntl
 import os
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import time
 
-local, go_dir, source, make = sys.argv[1:]
-if not go_dir:
-    go_dir = os.environ.get("GOBIN") or subprocess.check_output(["go", "env", "GOBIN"], text=True).strip()
-    if not go_dir:
-        go_dir = subprocess.check_output(["go", "env", "GOPATH"], text=True).strip().split(os.pathsep)[0]
-        if not go_dir:
-            sys.exit("make install: empty GOPATH")
-        go_dir = str(Path(go_dir) / "bin")
-dirs = []
-for item in (local, go_dir):
-    path = Path(item)
-    path.mkdir(parents=True, exist_ok=True)
-    dirs.append(str(path.resolve(strict=True)))
+local, go_dir, source, binary = sys.argv[1:]
+dirs = (local, go_dir)
+deadline = time.monotonic() + 3600
 locks = []
 try:
     for directory in sorted(set(dirs)):
@@ -30,7 +19,6 @@ try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             sys.exit(f"make install: unsafe lock {path}")
-        deadline = time.monotonic() + 3600
         warned = False
         while True:
             try:
@@ -43,9 +31,11 @@ try:
                 if time.monotonic() >= deadline:
                     sys.exit(f"make install: timed out waiting for {path}")
                 time.sleep(0.1)
-    result = subprocess.run([make, "--no-print-directory", "install-binary-locked", "LOCAL_BIN_DIR=" + dirs[0],
-                             "GO_BIN_DIR=" + dirs[1], "INSTALL_SOURCE=" + source], pass_fds=tuple(locks))
-    sys.exit(result.returncode)
+    # The shell owns the same open file descriptions through its EXIT trap.
+    for fd in locks:
+        os.set_inheritable(fd, True)
+    transaction = Path(__file__).with_name("install_transaction.sh")
+    os.execv("/bin/sh", ["sh", str(transaction), local, go_dir, source, binary])
 finally:
     for fd in locks:
         os.close(fd)
