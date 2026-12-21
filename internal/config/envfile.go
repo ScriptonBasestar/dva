@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -94,7 +95,7 @@ func normalizeEnvFileConfig(config any) []EnvFileConfig {
 // line with a non-nil error means the scanner itself failed (a read fault).
 // Before TASK-248 an unrecognized line was silently skipped, which let a typo
 // like `PORT 8080` reach the runtime as a missing variable instead of an error.
-func parseEnvFileStrict(f *os.File) (map[string]string, int, error) {
+func parseEnvFileStrict(f io.Reader) (map[string]string, int, error) {
 	vars := make(map[string]string)
 	scanner := bufio.NewScanner(f)
 	lineNo := 0

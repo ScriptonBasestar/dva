@@ -1,7 +1,9 @@
 package config
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,7 +96,8 @@ func (f EnvInputFailure) Reason() string {
 
 // EnvInputEntry is one declaration and what became of it, in declaration order.
 type EnvInputEntry struct {
-	File string
+	parsedDigest string
+	File         string
 	// Resolved is the absolute path the declaration names, empty when the path
 	// could not be resolved. Unlike File it may reveal the checkout location, so
 	// it is for in-process use (the CI request key), never for diagnostics.
@@ -236,7 +239,8 @@ func InspectEnvFiles(envFileConfig any, basePath string, env *Environment) *EnvI
 			continue
 		}
 
-		vars, line, err := parseEnvFileStrict(handle)
+		digest := sha256.New()
+		vars, line, err := parseEnvFileStrict(io.TeeReader(handle, digest))
 		_ = handle.Close()
 		if err != nil {
 			entry.Status = EnvInputFailed
@@ -252,6 +256,7 @@ func InspectEnvFiles(envFileConfig any, basePath string, env *Environment) *EnvI
 			continue
 		}
 
+		entry.parsedDigest = fmt.Sprintf("%x", digest.Sum(nil))
 		entry.Status = EnvInputLoaded
 		entry.vars = vars
 		report.Entries = append(report.Entries, entry)
@@ -445,3 +450,6 @@ func (c *Config) EnvFileScopeAt(workDir string) *Environment {
 	env.MergeVars(c.Environment)
 	return env
 }
+
+// ParsedDigest identifies the exact bytes consumed by the parser, never diagnostics.
+func (e EnvInputEntry) ParsedDigest() string { return e.parsedDigest }

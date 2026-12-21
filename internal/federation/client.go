@@ -101,7 +101,7 @@ func terminal(state string) bool { return state == "pass" || state == "fail" }
 
 func (c *Client) call(ctx context.Context, input coordinateRequest) (coordinateResponse, error) {
 	var response coordinateResponse
-	if !validHex(input.Actor, 32) || (input.Action != "next" && !validHex(input.Key, 64)) {
+	if !validHex(input.Actor, 32) || !validHex(input.Key, 64) {
 		return response, errors.New("invalid federation verification key or actor")
 	}
 	data, err := json.Marshal(input)
@@ -206,7 +206,7 @@ func (c *Client) Enqueue(ctx context.Context, key string, generation int64, job 
 // Next returns a pending directed job matching the local candidate and profile
 // without acquiring ownership. The executor rederives the verification key
 // locally before claiming. An empty key and nil job means no matching job.
-func (c *Client) Next(ctx context.Context, filter Job) (string, *Job, int64, error) {
+func (c *Client) Next(ctx context.Context, key string, filter Job) (string, *Job, int64, error) {
 	if !filter.valid() {
 		return "", nil, 0, errors.New("invalid federation job filter")
 	}
@@ -214,7 +214,7 @@ func (c *Client) Next(ctx context.Context, filter Job) (string, *Job, int64, err
 	if err != nil {
 		return "", nil, 0, err
 	}
-	response, err := c.call(ctx, coordinateRequest{Action: "next", Actor: actor, Executor: filter.Executor, Job: &filter})
+	response, err := c.call(ctx, coordinateRequest{Action: "next", Key: key, Actor: actor, Executor: filter.Executor, Job: &filter})
 	if err != nil {
 		return "", nil, 0, err
 	}
@@ -224,7 +224,7 @@ func (c *Client) Next(ctx context.Context, filter Job) (string, *Job, int64, err
 	if response.Key == "" && response.Job == nil && response.Generation == 0 {
 		return "", nil, 0, nil
 	}
-	if !validHex(response.Key, 64) || response.Job == nil || *response.Job != filter || response.Generation <= 0 {
+	if response.Key != key || response.Job == nil || *response.Job != filter || response.Generation <= 0 {
 		return "", nil, 0, errors.New("invalid federation next response job")
 	}
 	return response.Key, response.Job, response.Generation, nil

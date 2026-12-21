@@ -66,6 +66,11 @@ func skipWith(reason string, err error) *drainSkip { return &drainSkip{Reason: r
 // every return after it, skipped or not, so the record keeps the head's
 // values for the next filter.
 func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, policy resourceadmission.Policy) (drainConfig, *RequestEstimate, *drainSkip) {
+	return resolveDrainConfig(ctx, rec, wt, &policy)
+}
+
+// Lookup only computes identity. Admission is always checked by readDrainConfig before execution.
+func resolveDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, policy *resourceadmission.Policy) (drainConfig, *RequestEstimate, *drainSkip) {
 	var dc drainConfig
 	top, err := filepath.EvalSymlinks(wt)
 	if err != nil {
@@ -146,16 +151,29 @@ func readDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, pol
 		reqDir, files = c.FileDir(), rec.EnvFiles
 	}
 	cores := resourceadmission.QueueCores(admission.Class, admission.DeclaredCores())
-	if err := resourceadmission.CheckQueueShare(policy, admission.Class, cores); err != nil {
-		if _, ok := errors.AsType[*resourceadmission.QueueShareError](err); ok {
-			return dc, estimate, skipWith(resourceadmission.ReasonExceedsQueueShare, err)
+	if policy != nil {
+		if err := resourceadmission.CheckQueueShare(*policy, admission.Class, cores); err != nil {
+			if _, ok := errors.AsType[*resourceadmission.QueueShareError](err); ok {
+				return dc, estimate, skipWith(resourceadmission.ReasonExceedsQueueShare, err)
+			}
+			return dc, estimate, skipWith(ReasonConfigError, err)
 		}
-		return dc, estimate, skipWith(ReasonConfigError, err)
 	}
 	// Apply from the same directory that passed the drift check.
 	env := c.EnvFileScope()
-	if err := config.ApplyEnvFiles(c.EnvFile, reqDir, env).Err(); err != nil {
+	applied := config.ApplyEnvFiles(c.EnvFile, reqDir, env)
+	if err := applied.Err(); err != nil {
 		return dc, estimate, skipWith(ReasonConfigError, err)
+	}
+	if rec.FederationScope != "" {
+		if len(applied.Entries) != len(files) {
+			return dc, estimate, skipWith(ReasonEnvFileDrift, errors.New("shared env_file count changed"))
+		}
+		for i, e := range applied.Entries {
+			if (e.Status == config.EnvInputLoaded) != files[i].Present || e.ParsedDigest() != files[i].Digest {
+				return dc, estimate, skipWith(ReasonEnvFileDrift, errors.New("shared env_file changed during parsing"))
+			}
+		}
 	}
 	dc.opts = Options{ConfigPath: filepath.Base(c.FilePath()), Root: c.FileDir(), ProfileName: rec.Profile, Subproject: rec.Subproject, Profile: profile, Env: env.EnvSlice(), Fresh: rec.Fresh || profile.Fresh, Contract: c.CI.Contract, Entrypoint: rec.Profile}
 	if c.CI.Contract == config.StandardCIContract {

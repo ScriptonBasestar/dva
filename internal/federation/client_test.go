@@ -212,7 +212,7 @@ func TestRemoteEnqueueAndNext(t *testing.T) {
 			}
 			queue = input.Job
 		case "next":
-			if input.Key != "" || input.Executor != job.Executor || input.Job == nil || *input.Job != job {
+			if input.Key != key || input.Executor != job.Executor || input.Job == nil || *input.Job != job {
 				t.Error("worker lookup did not identify its candidate and executor")
 			}
 			if queue != nil {
@@ -223,16 +223,26 @@ func TestRemoteEnqueueAndNext(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(response)
 	})
-	gotKey, gotJob, generation, err := client.Next(t.Context(), job)
+	gotKey, gotJob, generation, err := client.Next(t.Context(), key, job)
 	if err != nil || gotKey != "" || gotJob != nil || generation != 0 {
 		t.Fatalf("empty queue = %s, %+v, %d, %v", gotKey, gotJob, generation, err)
 	}
 	if err := client.Enqueue(t.Context(), key, 2, job); err != nil {
 		t.Fatal(err)
 	}
-	gotKey, gotJob, generation, err = client.Next(t.Context(), job)
+	gotKey, gotJob, generation, err = client.Next(t.Context(), key, job)
 	if err != nil || gotKey != key || gotJob == nil || *gotJob != job || generation != 2 {
 		t.Fatalf("queued job = %s, %+v, %d, %v", gotKey, gotJob, generation, err)
+	}
+}
+
+func TestRemoteNextRejectsDifferentKeyForSameJob(t *testing.T) {
+	job := Job{Head: strings.Repeat("a", 40), Profile: "full", Executor: "worker"}
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(coordinateResponse{State: "pending", Key: strings.Repeat("b", 64), Generation: 1, Job: &job})
+	})
+	if _, _, _, err := client.Next(t.Context(), strings.Repeat("c", 64), job); err == nil {
+		t.Fatal("accepted another environment's job")
 	}
 }
 
@@ -257,7 +267,7 @@ func TestRemoteNextRejectsUnsafeJob(t *testing.T) {
 					Job: &Job{Head: test.head, Profile: test.profile, Executor: test.worker},
 				})
 			})
-			if _, _, _, err := client.Next(t.Context(), Job{Head: strings.Repeat("a", 40), Profile: "full", Executor: "worker"}); err == nil {
+			if _, _, _, err := client.Next(t.Context(), strings.Repeat("c", 64), Job{Head: strings.Repeat("a", 40), Profile: "full", Executor: "worker"}); err == nil {
 				t.Fatal("unsafe remote job accepted")
 			}
 		})

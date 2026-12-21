@@ -26,9 +26,8 @@ func PullVerification(ctx context.Context, root, executor, profile, base, subpro
 	if !workerName.MatchString(executor) || !workerName.MatchString(profile) {
 		return nil, errors.New("worker requires a valid executor and profile")
 	}
-	c, err := federation.Load(os.Getenv(FederationEnv), root)
-	if err != nil {
-		return nil, err
+	if os.Getenv(FederationEnv) == "" {
+		return nil, errors.New("worker requires a federation policy")
 	}
 	head, dirty, err := sourceCommit(ctx, root)
 	if err != nil {
@@ -37,7 +36,23 @@ func PullVerification(ctx context.Context, root, executor, profile, base, subpro
 	if dirty == nil || *dirty {
 		return nil, errors.New("remote verification does not match the worker's clean HEAD and allowed scope")
 	}
-	key, job, generation, err := c.Next(ctx, federation.Job{Head: head, Base: base, Profile: profile, Subproject: subproject, Executor: executor})
+	in := IntakeRequest{Dir: root, Profile: profile, Subproject: subproject, Head: head, Base: base, CheckDirty: true, QueueIntent: QueueIntent{QueuePurpose: "required"}}
+	rec, refused, err := prepareQueueRequest(ctx, in, nil)
+	if err != nil || refused != nil {
+		return refused, err
+	}
+	dc, _, skip := resolveDrainConfig(ctx, rec, rec.Top, nil)
+	if skip != nil {
+		return nil, skip
+	}
+	run, err := prepareFederation(ctx, dc.opts, nil, &rec, dc.envFiles)
+	if err != nil {
+		return nil, err
+	}
+	if run == nil {
+		return nil, errors.New("missing worker federation identity")
+	}
+	key, job, generation, err := run.client.Next(ctx, run.key, federation.Job{Head: rec.Head, Base: rec.Base, Profile: rec.Profile, Subproject: rec.Subproject, Executor: executor})
 	if err != nil || job == nil {
 		return nil, err
 	}
@@ -45,6 +60,7 @@ func PullVerification(ctx context.Context, root, executor, profile, base, subpro
 	if err != nil {
 		return nil, err
 	}
-	result, err := SubmitQueueRequest(ctx, store, IntakeRequest{Dir: root, Profile: profile, Subproject: subproject, Head: head, Base: base, CheckDirty: true, ExpectedKey: key, ExpectedGeneration: generation, QueueIntent: QueueIntent{QueuePurpose: "required"}})
+	in.ExpectedKey, in.ExpectedGeneration = key, generation
+	result, err := SubmitQueueRequest(ctx, store, in)
 	return &result, err
 }

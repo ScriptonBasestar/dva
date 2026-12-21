@@ -61,6 +61,9 @@ func pinFederatedInputs(ctx context.Context, o Options, source *KeySource, rec *
 		}
 		for i, loc := range source.EnvFiles {
 			v := k.EnvFiles[i]
+			if loc.Present != v.Present || loc.ParsedDigest != v.Digest || (loc.Present && loc.ParsedDigest == "") {
+				return snap, errors.New("shared env_file changed since parsing")
+			}
 			snap.files = append(snap.files, RequestEnvFile{Path: loc.Path, Location: v.Location, Present: v.Present, Digest: v.Digest})
 		}
 	}

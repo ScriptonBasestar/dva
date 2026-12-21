@@ -607,7 +607,7 @@ func ciKeySource(c *config.Config, env *config.EnvInputReport) (cirun.KeySource,
 		if e.Resolved == "" {
 			return cirun.KeySource{}, fmt.Errorf("env_file %s did not resolve to a path", e.File)
 		}
-		source.EnvFiles = append(source.EnvFiles, cirun.EnvFileLocation{Path: e.Resolved, Present: e.Status == config.EnvInputLoaded})
+		source.EnvFiles = append(source.EnvFiles, cirun.EnvFileLocation{Path: e.Resolved, ParsedDigest: e.ParsedDigest(), Present: e.Status == config.EnvInputLoaded})
 	}
 	return source, nil
 }

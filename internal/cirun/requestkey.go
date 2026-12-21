@@ -91,8 +91,9 @@ type KeySource struct {
 
 // EnvFileLocation is one resolved env_file declaration.
 type EnvFileLocation struct {
-	Path    string // absolute
-	Present bool
+	ParsedDigest string `json:"-"`
+	Path         string // absolute
+	Present      bool
 }
 
 // KeyLocation resolves where root sits for a RequestKey: the canonical Git

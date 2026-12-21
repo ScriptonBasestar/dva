@@ -146,7 +146,11 @@ func TestFederationPinsBaseAndIgnoredEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := KeySource{EnvFiles: []EnvFileLocation{{Path: path, Present: true}}}
+	report := config.InspectEnvFiles(".env", fx.root, nil)
+	if len(report.Entries) != 1 || report.Entries[0].ParsedDigest() != measured.Digest {
+		t.Fatal("parsed identity does not match the measured bytes")
+	}
+	source := KeySource{EnvFiles: []EnvFileLocation{{Path: path, Present: true, ParsedDigest: report.Entries[0].ParsedDigest()}}}
 	k := RequestKey{EnvFiles: []EnvFileState{measured}}
 	o := Options{Root: fx.root, Env: []string{"DVA_BASE=HEAD"}}
 	if _, err = pinFederatedInputs(t.Context(), o, &source, nil, &k); err == nil {
@@ -162,6 +166,14 @@ func TestFederationPinsBaseAndIgnoredEnvironment(t *testing.T) {
 		t.Fatalf("base not pinned: %v", err)
 	}
 	writeIntakeFile(t, path, "FEATURE=two")
+	replacement, err := measureEnvFile(fx.root, path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := RequestKey{EnvFiles: []EnvFileState{replacement}}
+	if _, err := pinFederatedInputs(t.Context(), o, &source, nil, &changed); err == nil {
+		t.Fatal("accepted replacement between parsing and key generation")
+	}
 	if snap.check() == nil {
 		t.Fatal("ignored environment drift accepted")
 	}
