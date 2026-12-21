@@ -12,6 +12,21 @@ func orderPending(records []QueueRequestRecord, cutoff time.Time) []QueueRequest
 	return orderPendingAt(records, cutoff, time.Now())
 }
 
+// IdleQueuePosition observes base queue order using retained history. It does
+// not predict host admission, exclusions or changes after the snapshot.
+func IdleQueuePosition(records []QueueRequestRecord, id string, cutoff, now time.Time) (eligibleBefore int, eligible, found bool) {
+	copyRecords := append([]QueueRequestRecord(nil), records...)
+	for _, r := range orderPendingAt(copyRecords, cutoff, now) {
+		if r.ID == id {
+			return eligibleBefore, idleEligible(r, now), true
+		}
+		if idleEligible(r, now) {
+			eligibleBefore++
+		}
+	}
+	return 0, false, false
+}
+
 func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []QueueRequestRecord {
 	served := make(map[string]time.Time)
 	pending := records[:0]

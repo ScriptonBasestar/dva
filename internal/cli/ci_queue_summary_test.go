@@ -140,6 +140,10 @@ func TestQueueExplainObservesWindowWithoutChangingRequest(t *testing.T) {
 	if window["observed_at"] != at.Format(time.RFC3339) || window["effective_limit"] == "" {
 		t.Fatalf("missing observation time or limit: %s", data)
 	}
+	idle, ok := doc["idle_queue"].(map[string]any)
+	if !ok || idle["record_eligible"] != false || idle["eligible_before"] != float64(0) || idle["observed_at"] != at.Format(time.RFC3339) {
+		t.Fatalf("missing observational idle order: %s", data)
+	}
 	after, err := store.Get(testRequestID)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("explain changed request: %v", err)

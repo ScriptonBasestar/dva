@@ -85,6 +85,9 @@ func (d *drainer) hold(rec QueueRequestRecord, reason string, note drainNote) ca
 		return stopWith(DrainStoreError, err)
 	}
 	d.doc.Processed.Held++
+	if d.activeIdle != nil {
+		d.doc.IdleCandidateReason = QueueReasonGroup(reason)
+	}
 	if d.doc.HoldReasons == nil {
 		d.doc.HoldReasons = make(map[string]int)
 	}
@@ -109,6 +112,9 @@ func (d *drainer) finish(rec QueueRequestRecord, res drainResult, kind outcomeKi
 		d.doc.Processed.Skipped++
 	}
 	if updated.State == RequestPending {
+		if d.activeIdle != nil {
+			d.doc.IdleCandidateReason = QueueReasonGroup(res.Reason)
+		}
 		d.excluded[rec.ID] = true
 		if kind == outcomeDone {
 			kind = outcomeHeld

@@ -83,11 +83,18 @@ func TestIdleEligibility(t *testing.T) {
 
 func TestIdleDrainRechecksLease(t *testing.T) {
 	for _, at := range []string{"11:00", "17:00"} {
-		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired"} {
+		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired", "flight_busy"} {
 			t.Run(at+scenario, func(t *testing.T) {
 				d := newDrainFixture(t)
 				d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"version": 1`, `"version": 1, "focus_heavy_workers": 2`, 1))
 				d.stubRun(t, "succeeded", false)
+				if scenario == "flight_busy" {
+					held, err := tryFlight(d.paths.State, d.rec.Key)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer releaseLock(held)
+				}
 				now := kst(t, at)
 				setNow := d.setClock(now)
 				if _, err := d.store.update(d.rec.ID, func(r *QueueRequestRecord) error {
@@ -150,11 +157,17 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				defer cancel()
 				doc := d.drain(t, ctx)
 				rec := d.record(t)
+				if scenario == "flight_busy" {
+					if admitted || d.runCalls != 0 || doc.IdleCandidate != rec.ID || doc.IdleCandidateResult != "held" || doc.IdleCandidateReason != ReasonFlightBusy {
+						t.Fatalf("missing idle hold diagnostic: %+v", doc)
+					}
+					return
+				}
 				if !admitted {
 					t.Fatalf("did not reach admission: %+v", doc)
 				}
 				if scenario == "stable" {
-					if d.runCalls != 1 || d.runs[0].HeldLease.WorkerCap != 2 || doc.IdleHeavyRequest != rec.ID || rec.State != RequestPass {
+					if d.runCalls != 1 || d.runs[0].HeldLease.WorkerCap != 2 || doc.IdleHeavyRequest != rec.ID || doc.IdleCandidate != rec.ID || doc.IdleCandidateResult != "ran" || rec.State != RequestPass {
 						t.Fatalf("missing bounded run: %+v", doc)
 					}
 				} else if d.runCalls != 0 || rec.Attempts != 0 || rec.State != RequestPending || rec.LeaseClaim != "" {

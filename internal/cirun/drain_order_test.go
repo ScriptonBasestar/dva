@@ -36,3 +36,22 @@ func TestRepositoryTurnsAcrossDrains(t *testing.T) {
 	a.State, a.RetryQueuedAt = RequestPending, at(4)
 	check("cbad", a, b, c, d)
 }
+
+func TestIdleQueuePositionUsesRepositoryTurnsWithoutMutatingRecords(t *testing.T) {
+	now := time.Unix(10000, 0)
+	heavy := RequestEstimate{Class: "heavy", Timeout: "1m", WaitTimeout: "1m"}
+	records := []QueueRequestRecord{
+		{ID: "old-a", CommonDir: "a", State: RequestPending, RequestedAt: now.Add(-4 * time.Hour), QueueIntent: QueueIntent{QueuePurpose: "user"}, Estimate: heavy},
+		{ID: "old-b", CommonDir: "b", State: RequestPending, RequestedAt: now.Add(-3 * time.Hour), QueueIntent: QueueIntent{QueuePurpose: "required"}, Estimate: heavy},
+		{ID: "optional", CommonDir: "c", State: RequestPending, RequestedAt: now.Add(-5 * time.Hour), QueueIntent: QueueIntent{QueuePurpose: "optional"}, Estimate: heavy},
+		{ID: "done-a", CommonDir: "a", State: RequestPass, Attempts: 1, FinishedAt: now.Add(-time.Hour)},
+	}
+	before, eligible, found := IdleQueuePosition(records, "old-a", now.Add(-24*time.Hour), now)
+	if !found || !eligible || before != 1 || records[0].ID != "old-a" || records[3].ID != "done-a" {
+		t.Fatalf("position = %d %t %t, records = %+v", before, eligible, found, records)
+	}
+	before, eligible, found = IdleQueuePosition(records, "absent", now.Add(-24*time.Hour), now)
+	if found || eligible || before != 0 {
+		t.Fatalf("absent = %d %t %t", before, eligible, found)
+	}
+}

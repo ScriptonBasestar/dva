@@ -126,6 +126,9 @@ type DrainDocument struct {
 	IdleSamples         int                 `json:"idle_samples,omitempty"`
 	IdleObservation     string              `json:"idle_observation,omitempty"`
 	IdleHeavyRequest    string              `json:"idle_heavy_request,omitempty"`
+	IdleCandidate       string              `json:"idle_candidate,omitempty"`
+	IdleCandidateResult string              `json:"idle_candidate_result,omitempty"`
+	IdleCandidateReason string              `json:"idle_candidate_reason,omitempty"`
 	ShortTurns          []ShortTurnDecision `json:"short_turns,omitempty"`
 	WarningLightRequest string              `json:"warning_light_request,omitempty"`
 	State               string              `json:"state"`
@@ -490,8 +493,24 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			}
 			if eligible {
 				d.activeIdle, d.idleReady = d.idleReady, nil
+				d.doc.IdleCandidate = rec.ID
+				d.doc.IdleCandidateResult = "considering"
+				d.doc.IdleCandidateReason = ""
 			}
 			out := d.candidate(ctx, rec)
+			if eligible {
+				switch out.kind {
+				case outcomeHeld:
+					d.doc.IdleCandidateResult = "held"
+				case outcomeDone:
+					d.doc.IdleCandidateResult = "finished_without_run"
+				case outcomeRan:
+					d.doc.IdleCandidateResult = "ran"
+				case outcomeStop:
+					d.doc.IdleCandidateResult = "stopped"
+					d.doc.IdleCandidateReason = out.state
+				}
+			}
 			d.activeIdle = nil
 			d.backfill.id = ""
 			switch out.kind {

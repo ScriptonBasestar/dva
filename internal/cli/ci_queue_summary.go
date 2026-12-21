@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -319,6 +320,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 
 type queueExplainDocument struct {
 	Priority                   cirun.PriorityObservation `json:"priority"`
+	IdleQueue                  *queueIdleObservation     `json:"idle_queue,omitempty"`
 	SupersededBy               string                    `json:"superseded_by,omitempty"`
 	RequestID                  string                    `json:"request_id"`
 	State                      string                    `json:"state"`
@@ -332,6 +334,13 @@ type queueExplainDocument struct {
 	CurrentWindow              *queueExplainWindow       `json:"current_window,omitempty"`
 	ReplacementRetentionReason string                    `json:"replacement_retention_reason,omitempty"`
 	ExitCode                   int                       `json:"exit_code"`
+}
+
+// The base order is observational and does not establish current admission.
+type queueIdleObservation struct {
+	ObservedAt     time.Time `json:"observed_at"`
+	Eligible       bool      `json:"record_eligible"`
+	EligibleBefore int       `json:"eligible_before"`
 }
 
 // This is only a point-in-time schedule observation based on a recorded
@@ -392,6 +401,21 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 	}
 	doc := queueExplainDocument{RequestID: r.ID, State: r.State, Reason: r.Reason, Profile: r.Profile, RequestedAt: r.RequestedAt, Attempts: r.Attempts, Estimated: r.EffectiveEstimate(), CurrentEligibility: "not evaluated"}
+	if r.State == cirun.RequestPending {
+		path := queueWindowSchedule
+		if path == "" {
+			path = os.Getenv(cirun.ScheduleEnv)
+		}
+		if schedule, scheduleErr := cirun.ReadSchedule(path); scheduleErr == nil {
+			if records, listErr := store.List(true); listErr == nil {
+				now := queueWindowNow()
+				before, eligible, found := cirun.IdleQueuePosition(records, r.ID, now.Add(-schedule.RetentionPeriod()), now)
+				if found {
+					doc.IdleQueue = &queueIdleObservation{ObservedAt: now, Eligible: eligible, EligibleBefore: before}
+				}
+			}
+		}
+	}
 	doc.Priority = r.PriorityAt(time.Now())
 	doc.CurrentWindow = explainCurrentWindow(r)
 	doc.ReplacementRetentionReason = r.ReplacementRetentionReason()
@@ -404,6 +428,9 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	}
 	text := fmt.Sprintf("request %s: %s profile %s attempts %d estimated class %s", r.ID, r.State, r.Profile, r.Attempts, doc.Estimated.Class)
 	text += priorityText(doc.Priority)
+	if doc.IdleQueue != nil {
+		text += fmt.Sprintf("\nidle base order eligible %t, %d eligible before; snapshot only", doc.IdleQueue.Eligible, doc.IdleQueue.EligibleBefore)
+	}
 	if doc.SupersededBy != "" {
 		text += "\nreplaced by " + doc.SupersededBy
 	}
