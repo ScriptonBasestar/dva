@@ -261,7 +261,7 @@ func (d *drainer) observeFederation(ctx context.Context, h string, rec QueueRequ
 			switch l.State {
 			case "pending":
 				if rec.Executor != "" {
-					err = f.client.Enqueue(ctx, f.key, federation.Job{Head: rec.Head, Base: rec.Base, Profile: rec.Profile, Subproject: rec.Subproject, Executor: rec.Executor})
+					err = f.client.Enqueue(ctx, f.key, l.Generation, federation.Job{Head: rec.Head, Base: rec.Base, Profile: rec.Profile, Subproject: rec.Subproject, Executor: rec.Executor})
 					if err != nil {
 						break
 					}

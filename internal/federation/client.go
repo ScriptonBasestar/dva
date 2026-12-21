@@ -181,15 +181,15 @@ func newActor() (string, error) {
 // Enqueue records a directed job without claiming execution ownership. A
 // successful submission means the coordinator accepted the request or returned
 // an existing shared verification, not that the verification succeeded.
-func (c *Client) Enqueue(ctx context.Context, key string, job Job) error {
-	if !job.valid() {
+func (c *Client) Enqueue(ctx context.Context, key string, generation int64, job Job) error {
+	if generation < 0 || !job.valid() {
 		return errors.New("invalid federation remote job")
 	}
 	actor, err := newActor()
 	if err != nil {
 		return err
 	}
-	response, err := c.call(ctx, coordinateRequest{Action: "enqueue", Key: key, Actor: actor, Job: &job})
+	response, err := c.call(ctx, coordinateRequest{Action: "enqueue", Key: key, Actor: actor, Generation: generation, Job: &job})
 	if err != nil {
 		return err
 	}

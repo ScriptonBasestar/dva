@@ -207,7 +207,7 @@ func TestRemoteEnqueueAndNext(t *testing.T) {
 		response := coordinateResponse{State: "pending"}
 		switch input.Action {
 		case "enqueue":
-			if input.Key != key || input.Job == nil || *input.Job != job {
+			if input.Generation != 2 || input.Key != key || input.Job == nil || *input.Job != job {
 				t.Error("directed verification request lost identity")
 			}
 			queue = input.Job
@@ -216,7 +216,7 @@ func TestRemoteEnqueueAndNext(t *testing.T) {
 				t.Error("worker lookup did not identify its candidate and executor")
 			}
 			if queue != nil {
-				response.Key, response.Job, response.Generation = key, queue, 1
+				response.Key, response.Job, response.Generation = key, queue, 2
 			}
 		default:
 			t.Error("unexpected remote action")
@@ -227,11 +227,11 @@ func TestRemoteEnqueueAndNext(t *testing.T) {
 	if err != nil || gotKey != "" || gotJob != nil || generation != 0 {
 		t.Fatalf("empty queue = %s, %+v, %d, %v", gotKey, gotJob, generation, err)
 	}
-	if err := client.Enqueue(t.Context(), key, job); err != nil {
+	if err := client.Enqueue(t.Context(), key, 2, job); err != nil {
 		t.Fatal(err)
 	}
 	gotKey, gotJob, generation, err = client.Next(t.Context(), job)
-	if err != nil || gotKey != key || gotJob == nil || *gotJob != job || generation != 1 {
+	if err != nil || gotKey != key || gotJob == nil || *gotJob != job || generation != 2 {
 		t.Fatalf("queued job = %s, %+v, %d, %v", gotKey, gotJob, generation, err)
 	}
 }
