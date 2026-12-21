@@ -1,4 +1,4 @@
-//go:build darwin || linux || freebsd || netbsd || openbsd
+//go:build darwin || linux
 
 package cirun
 
@@ -46,7 +46,20 @@ func TestDrainReuseChangesOnlyPinnedPaths(t *testing.T) {
 	}
 	commitIntakeFixture(t, root, "change")
 	rec.Head = headOf(t, root)
+	hooks := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hooks, "post-index-change"), []byte("#!/bin/sh\ntouch hook-ran\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(root, "config", "core.hooksPath", hooks); err != nil {
+		t.Fatal(err)
+	}
 	checkout()
+	if _, err := os.Lstat(filepath.Join(tree, "hook-ran")); !os.IsNotExist(err) {
+		t.Fatalf("checkout ran hook: %v", err)
+	}
+	if err := runGit(root, "config", "core.hooksPath", os.DevNull); err != nil {
+		t.Fatal(err)
+	}
 	after, err := os.Stat(file)
 	if err != nil || !os.SameFile(before, after) {
 		t.Fatalf("unchanged path not reused: %v", err)

@@ -17,6 +17,7 @@ import (
 // fresh detached HEAD, index, worktree config, hooks policy and claim.
 // The drain lock is held through both transfers. No registration is parked.
 type checkoutSlot struct {
+	ctx               context.Context
 	dir, common, head string
 	blobs             map[string]string
 	dirs              map[string]bool
@@ -29,6 +30,7 @@ func (s checkoutSlot) matches(name, root string) bool {
 	}
 	defer base.Close()
 	count := 0
+	var paths []string
 	err = filepath.WalkDir(filepath.Join(root, name), func(path string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -37,6 +39,10 @@ func (s checkoutSlot) matches(name, root string) bool {
 		if err != nil {
 			return err
 		}
+		if s.ctx.Err() != nil || !plainCheckoutPath(path) {
+			return fs.ErrInvalid
+		}
+		paths = append(paths, path)
 		info, err := e.Info()
 		if err != nil {
 			return err
@@ -66,7 +72,7 @@ func (s checkoutSlot) matches(name, root string) bool {
 			count--
 		}
 	}
-	return count == 0
+	return count == 0 && plainCheckoutACL(s.ctx, paths)
 }
 
 func checkoutBlob(root *os.Root, path string, info fs.FileInfo, mode, oid string) bool {
@@ -108,13 +114,13 @@ func checkoutBlob(root *os.Root, path string, info fs.FileInfo, mode, oid string
 // previous worker's index. Unsupported repositories take the normal path.
 func newCheckoutSlot(ctx context.Context, common, head, dir string) *checkoutSlot {
 	git := func(args ...string) (string, error) {
-		return requestGitOutput(ctx, "", append([]string{"--git-dir=" + common}, args...)...)
+		return requestGitOutput(ctx, "", append([]string{"-c", "core.hooksPath=/dev/null", "--git-dir=" + common}, args...)...)
 	}
 	raw, err := git("ls-tree", "-rz", head)
 	if err != nil {
 		return nil
 	}
-	s := &checkoutSlot{dir: dir, common: common, head: head, blobs: map[string]string{}, dirs: map[string]bool{}}
+	s := &checkoutSlot{ctx: ctx, dir: dir, common: common, head: head, blobs: map[string]string{}, dirs: map[string]bool{}}
 	var names strings.Builder
 	for entry := range strings.SplitSeq(raw, "\x00") {
 		if entry == "" {
@@ -132,18 +138,18 @@ func newCheckoutSlot(ctx context.Context, common, head, dir string) *checkoutSlo
 			s.dirs[p] = true
 		}
 	}
-	cmd := requestGit(ctx, "", "--git-dir="+common, "check-attr", "--source="+head, "--stdin", "-z", "filter", "ident", "working-tree-encoding", "eol", "text")
+	cmd := requestGit(ctx, "", "-c", "core.hooksPath=/dev/null", "--git-dir="+common, "check-attr", "--source="+head, "--stdin", "-z", "filter", "ident", "working-tree-encoding", "eol", "text", "crlf")
 	cmd.Stdin = strings.NewReader(names.String())
 	attrs, err := cmd.Output()
 	if err != nil {
 		return nil
 	}
 	parts := strings.Split(string(attrs), "\x00")
-	if len(parts) != 15*len(s.blobs)+1 {
+	if len(parts) != 18*len(s.blobs)+1 {
 		return nil
 	}
 	for i := 2; i < len(parts); i += 3 {
-		if parts[i] != "unspecified" && parts[i] != "unset" && !(parts[i-1] == "eol" && parts[i] == "lf") && !(parts[i-1] == "text" && parts[i] == "set") {
+		if parts[i] != "unspecified" && parts[i] != "unset" && !(parts[i-1] == "eol" && parts[i] == "lf") && !(parts[i-1] == "text" && parts[i] == "set" && parts[i-3] == "lf") {
 			return nil
 		}
 	}
@@ -261,11 +267,11 @@ func (s *checkoutSlot) park(tree string) {
 // Begin with a fresh index and ask Git to materialize only missing paths.
 // git ls-files -d includes deleted symlinks. No paths are shell-expanded.
 func (s *checkoutSlot) populate(ctx context.Context, tree string) error {
-	if _, err := requestGitOutput(ctx, tree, "read-tree", "HEAD"); err != nil {
+	if _, err := requestGitOutput(ctx, tree, "-c", "core.hooksPath=/dev/null", "read-tree", "HEAD"); err != nil {
 		return err
 	}
 	s.restore(ctx, tree)
-	missing, err := requestGitOutput(ctx, tree, "ls-files", "-d", "-z")
+	missing, err := requestGitOutput(ctx, tree, "-c", "core.hooksPath=/dev/null", "ls-files", "-d", "-z")
 	if err != nil {
 		return err
 	}
@@ -274,7 +280,7 @@ func (s *checkoutSlot) populate(ctx context.Context, tree string) error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("materialize detached checkout: %w: %s", err, out)
 	}
-	_, err = requestGitOutput(ctx, tree, "update-index", "--refresh")
+	_, err = requestGitOutput(ctx, tree, "-c", "core.hooksPath=/dev/null", "update-index", "--refresh")
 	return err
 }
 
