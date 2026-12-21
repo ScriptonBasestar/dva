@@ -15,7 +15,7 @@ func isolateInstallerPath(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{
 		"make", "sh", "cat", "chmod", "cmp", "cp", "head", "mkdir",
-		"mktemp", "mv", "rm", "sleep", "git", "shasum", "grep", "sed", "column",
+		"mktemp", "mv", "rm", "sleep", "git", "shasum", "grep", "sed", "column", "python3",
 	} {
 		path, err := exec.LookPath(name)
 		if err != nil {

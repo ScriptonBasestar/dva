@@ -66,6 +66,9 @@ install: build
 # entrypoint; this narrow target lets tests exercise only installation against a disposable,
 # prebuilt executable without writing generated source files in the checkout.
 install-binary:
+	@python3 -I tools/installcheck/install_lock.py "$(LOCAL_BIN_DIR)" "$(GO_BIN_DIR)" "$(INSTALL_SOURCE)" "$(MAKE)"
+
+install-binary-locked:
 	@set -eu; \
 		replacement_ledger='none'; \
 		rollback_ledger='none'; rollback_failed=0; \

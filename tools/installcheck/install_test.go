@@ -34,6 +34,27 @@ func TestInstallerOnlyTargetUsesVerifiedIsolatedDestinations(t *testing.T) {
 	assertSameVersion(t, source, goBinary)
 }
 
+func TestInstallerRejectsSymlinkLock(t *testing.T) {
+	isolateInstallerPath(t)
+	repo := repositoryRoot(t)
+	fixture := t.TempDir()
+	source := fixtureDVA(t, fixture)
+	dir := filepath.Join(fixture, "bin")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(fixture, "elsewhere"), filepath.Join(dir, ".dva-install.lock")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runInstallerResult(repo, source, nil, "LOCAL_BIN_DIR="+dir, "GO_BIN_DIR="+dir)
+	if err == nil {
+		t.Fatal("installer accepted a symlink lock")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dva")); !os.IsNotExist(err) {
+		t.Fatalf("destination changed: %v", err)
+	}
+}
+
 func TestInstallerOnlyTargetRespectsIsolatedHOMEAndGOBIN(t *testing.T) {
 	isolateInstallerPath(t)
 	repo := repositoryRoot(t)
