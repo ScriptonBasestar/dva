@@ -1,8 +1,10 @@
 package cirun
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -56,25 +58,90 @@ func idleCounters(ctx context.Context, used int64) (uint64, bool) {
 	return parseSwapouts(string(out))
 }
 
-// Ignore the cumulative row and require all twelve consecutive five-second
-// intervals. Reuse the strict iostat parser for each pair.
-func sustainedIdle(out string) bool {
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 15 {
+// A single iostat process spans the bounded recovery, including any
+// extension. Darwin repeats its two header lines after twenty rows.
+type idlePoint struct {
+	at      time.Time
+	percent int
+}
+
+type idleWindow struct {
+	previous, start time.Time
+	count           int
+}
+
+func (w *idleWindow) add(point idlePoint) bool {
+	prev := w.previous
+	w.previous = point.at
+	gap := point.at.Sub(prev)
+	wall := point.at.UnixMilli() - prev.UnixMilli()
+	if prev.IsZero() || gap < 4500*time.Millisecond || gap > 6*time.Second || wall < 4500 || wall > 6000 || point.percent < 50 || point.percent > 100 {
+		w.count = 0
 		return false
 	}
-	for i := 3; i < len(lines); i += 2 {
-		idle, ok := intervalIdle(strings.Join(lines[:3], "\n") + "\n" + lines[i] + "\n" + lines[i+1])
-		if !ok || idle < 50 {
-			return false
+	if w.count == 0 {
+		w.start = prev
+	}
+	w.count++
+	return w.count >= 12 && point.at.Sub(w.start) >= time.Minute && point.at.UnixMilli()-w.start.UnixMilli() >= 60000
+}
+
+func readIdle(ctx context.Context, r io.Reader, points chan<- idlePoint) {
+	scan := bufio.NewScanner(r)
+	const head = "cpu load average"
+	const columns = "us sy id 1m 5m 15m"
+	next := func() string { return strings.Join(strings.Fields(scan.Text()), " ") }
+	if !scan.Scan() || next() != head || !scan.Scan() || next() != columns || !scan.Scan() {
+		return
+	}
+	cumulative := next()
+	prefix := head + "\n" + columns + "\n" + cumulative + "\n"
+	first := true
+	for {
+		row := next()
+		if !first && row == head {
+			if !scan.Scan() || next() != columns || !scan.Scan() {
+				return
+			}
+			row = next()
+		}
+		idle, ok := intervalIdle(prefix + row + "\n" + row)
+		if !ok {
+			return
+		}
+		if first {
+			idle = -1
+			first = false
+		} // Baseline only, never a qualifying interval.
+		select {
+		case points <- idlePoint{time.Now(), idle}:
+		case <-ctx.Done():
+			return
+		}
+		if !scan.Scan() {
+			return
 		}
 	}
-	return true
+}
+
+func streamIdle(ctx context.Context, points chan<- idlePoint) {
+	defer close(points)
+	probe, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(probe, "/usr/sbin/iostat", "-n", "0", "-w", "5", "-c", "121")
+	cmd.Env = []string{"LC_ALL=C"}
+	pipe, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return
+	}
+	readIdle(probe, pipe, points)
+	cancel()
+	_ = cmd.Wait()
 }
 
 var beginIdle = (*drainer).startIdle
 
-func (d *drainer) startIdle(ctx context.Context, mode string, now time.Time, records []QueueRequestRecord) (*idleProof, <-chan bool) {
+func (d *drainer) startIdle(ctx context.Context, mode string, now time.Time, records []QueueRequestRecord) (*idleProof, <-chan idlePoint) {
 	if runtime.GOOS != "darwin" || os.Getenv("DVA_QUEUE_AGED_IDLE") != "1" || !d.sched.asyncDrain ||
 		(mode != modeLoad && mode != modeFocus) || d.policy.MaxHeavy != 1 || d.sched.FocusHeavyWorkers < 1 || d.sched.FocusHeavyWorkers > 2 ||
 		!d.idleTarget(records, now) || !d.canRecheckLoad(now, d.host, records) {
@@ -84,16 +151,8 @@ func (d *drainer) startIdle(ctx context.Context, mode string, now time.Time, rec
 	if !ok {
 		return nil, nil
 	}
-	done := make(chan bool, 1)
-	go func() {
-		probe, cancel := context.WithTimeout(ctx, 70*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(probe, "/usr/sbin/iostat", "-n", "0", "-w", "5", "-c", "13")
-		cmd.Env = []string{"LC_ALL=C"}
-		start := time.Now()
-		out, err := cmd.Output()
-		done <- err == nil && probe.Err() == nil && time.Since(start) >= time.Minute && time.Now().Unix()-start.Unix() <= 70 && sustainedIdle(string(out))
-	}()
+	done := make(chan idlePoint)
+	go streamIdle(ctx, done)
 	return &idleProof{mode: mode, swap: d.host.SwapUsed, writes: writes}, done
 }
 

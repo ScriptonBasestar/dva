@@ -123,6 +123,8 @@ type ShortTurnDecision struct {
 
 // DrainDocument is the drain's one stop document.
 type DrainDocument struct {
+	IdleSamples         int                 `json:"idle_samples,omitempty"`
+	IdleObservation     string              `json:"idle_observation,omitempty"`
 	IdleHeavyRequest    string              `json:"idle_heavy_request,omitempty"`
 	ShortTurns          []ShortTurnDecision `json:"short_turns,omitempty"`
 	WarningLightRequest string              `json:"warning_light_request,omitempty"`

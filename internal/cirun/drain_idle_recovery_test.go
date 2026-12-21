@@ -11,16 +11,53 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
-func TestSustainedIdle(t *testing.T) {
-	header := "cpu load average\nus sy id 1m 5m 15m\n80 20 0 1 2 3\n"
-	row := "40 10 50 100 100 100\n"
-	data := header + strings.Repeat(row, 12)
-	if !sustainedIdle(data) {
-		t.Fatal("valid intervals rejected")
+func TestRollingIdle(t *testing.T) {
+	now := time.Now()
+	for _, problem := range []string{"busy", "gap", "burst", "unreadable"} {
+		var w idleWindow
+		if w.add(idlePoint{now, -1}) {
+			t.Fatal("cumulative sample counted")
+		}
+		at := now
+		for n := 1; n <= 23; n++ {
+			at = at.Add(5 * time.Second)
+			value := 50
+			if n == 11 {
+				switch problem {
+				case "busy":
+					value = 49
+				case "gap":
+					at = at.Add(time.Minute)
+				case "burst":
+					at = at.Add(-4 * time.Second)
+				case "unreadable":
+					value = 101
+				}
+			}
+			if w.add(idlePoint{at, value}) != (n == 23) {
+				t.Fatalf("%s interval %d", problem, n)
+			}
+		}
 	}
-	for _, bad := range []string{data + row, header + strings.Repeat(row, 11), strings.Replace(data, row, "41 10 49 1 2 3\n", 1), strings.Replace(data, "50", "NaN", 1)} {
-		if sustainedIdle(bad) {
-			t.Fatal("invalid observation accepted")
+}
+
+func TestIdleRows(t *testing.T) {
+	header := "cpu load average\nus sy id 1m 5m 15m\n"
+	row := "40 10 50 100 100 100\n"
+	data := header + "80 20 0 1 2 3\n" + strings.Repeat(row, 19) + header + row
+	for input, want := range map[string]int{data: 21, data + "bad\n" + row: 21, data + header + "broken\n" + row: 21, header + "bad\n" + row: 0} {
+		points := make(chan idlePoint, 30)
+		readIdle(t.Context(), strings.NewReader(input), points)
+		if len(points) != want {
+			t.Fatalf("got %d points, want %d", len(points), want)
+		}
+		close(points)
+		first := true
+		for p := range points {
+			if (first && p.percent != -1) || (!first && p.percent != 50) {
+				t.Fatal(p)
+			}
+			first = false
 		}
 	}
 }
@@ -71,12 +108,20 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 						return ""
 					}}
 				}
-				beginIdle = func(d *drainer, _ context.Context, mode string, now time.Time, records []QueueRequestRecord) (*idleProof, <-chan bool) {
+				beginIdle = func(d *drainer, _ context.Context, mode string, now time.Time, records []QueueRequestRecord) (*idleProof, <-chan idlePoint) {
 					if !d.idleTarget(records, now) {
 						t.Fatal("missing heavy target")
 					}
-					ch := make(chan bool, 1)
-					ch <- true
+					ch := make(chan idlePoint, 14)
+					end := time.Now()
+					for i := 13; i >= 0; i-- {
+						idle := 60
+						if i == 12 {
+							idle = 40
+						}
+						ch <- idlePoint{end.Add(-time.Duration(i) * 5 * time.Second), idle}
+					}
+					close(ch)
 					return &idleProof{mode: mode, swap: 20, writes: 7}, ch
 				}
 				idleReadCounters = func(context.Context, int64) (uint64, bool) {

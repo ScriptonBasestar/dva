@@ -133,20 +133,44 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	if heavy && ((mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil) || d.sched.focusAdmission(mode)) {
 		lightAt = d.nextLightReady(now, records)
 	}
-	proof, observed := beginIdle(d, ctx, mode, now, records)
+	idleCtx, stopIdle := context.WithDeadline(parent, started.Add(available))
+	defer stopIdle()
+	proof, observed := beginIdle(d, idleCtx, mode, now, records)
+	var window idleWindow
+	if observed != nil {
+		d.doc.IdleObservation = "insufficient_idle"
+	}
 	var samples recoverySamples
 	var warning warningWindow
 	for {
 		select {
 		case <-ctx.Done():
 			return false
-		case ok := <-observed:
-			observed = nil
-			if ok && ctx.Err() == nil && !d.yieldDue() && d.sched.ModeAt(queueNow()) == mode && proof.healthy(ctx, d.sched, sampleHost()) {
-				proof.until = queueNow().Add(30 * time.Second)
-				d.idleReady = proof
-				return true
+		case point, ok := <-observed:
+			if !ok {
+				observed = nil
+				d.doc.IdleObservation = "probe_unavailable"
+				continue
 			}
+			if point.percent >= 0 {
+				d.doc.IdleSamples++
+			}
+			if !window.add(point) {
+				continue
+			}
+			if ctx.Err() != nil || d.yieldDue() || d.sched.ModeAt(queueNow()) != mode {
+				return false
+			}
+			if !proof.healthy(ctx, d.sched, sampleHost()) || time.Since(point.at) > 5*time.Second || time.Now().UnixMilli()-point.at.UnixMilli() > 5000 {
+				d.doc.IdleObservation = "stale_or_pressure"
+				observed = nil
+				stopIdle()
+				continue
+			}
+			proof.until = queueNow().Add(30 * time.Second)
+			d.idleReady = proof
+			d.doc.IdleObservation = "qualified"
+			return true
 		case <-probeAt:
 			probeAt = nil
 			if ctx.Err() != nil || d.sched.ModeAt(queueNow()) != mode || d.yieldDue() {
@@ -168,6 +192,8 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			}
 			host := sampleHost()
 			if observed != nil && !proof.healthy(ctx, d.sched, host) {
+				stopIdle()
+				d.doc.IdleObservation = "pressure"
 				observed = nil
 			}
 			if !heavy && warning.observe(ctx, d.sched, now, host) && ctx.Err() == nil {
