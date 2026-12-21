@@ -447,11 +447,21 @@ func init() {
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
 	var roots []string
-	var delta bool
+	var delta, activeOnly bool
 	status := &cobra.Command{
 		Use: "status", Short: "List CI run receipts on this machine", Args: cobra.NoArgs,
 		Long: "List local CI receipts, including active executions. Interrupted runs without a lock are stale. With --delta pass the accumulated versions JSON object on stdin ({} initially).",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if activeOnly {
+				if delta || len(roots) == 0 {
+					return errors.New("--active-only requires --root and cannot be combined with --delta")
+				}
+				reports, err := cirun.ActiveForRoots("", roots)
+				if err != nil {
+					return err
+				}
+				return output.PrintJSON(reports)
+			}
 			if !delta {
 				result, err := cirun.StatusForRoots("", roots, nil)
 				if err != nil {
@@ -479,6 +489,7 @@ func init() {
 		},
 	}
 	status.Flags().StringArrayVar(&roots, "root", nil, "Absolute request or execution root (repeatable)")
+	status.Flags().BoolVar(&activeOnly, "active-only", false, "Return nonterminal or unknown receipts for --root, caching verified terminal file identities")
 	status.Flags().BoolVar(&delta, "delta", false, "Read prior versions from stdin and emit changed receipts and added and removed versions")
 	ciCmd.AddCommand(status, &cobra.Command{
 		Use: "logs <run-id>", Short: "Read an existing CI log without starting checks", Args: cobra.ExactArgs(1),

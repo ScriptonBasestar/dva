@@ -31,6 +31,10 @@ func statusRoot(path string) string {
 // skip unchanged files, including files outside the requested worktrees.
 // Waiting and running receipts must always recheck their live locks.
 func StatusForRoots(dir string, roots []string, known map[string]string) (StatusResult, error) {
+	return scanStatus(dir, roots, known, nil)
+}
+
+func scanStatus(dir string, roots []string, known map[string]string, index *terminalIndex) (StatusResult, error) {
 	var result StatusResult
 	state, err := stateDirectory(dir)
 	if err != nil {
@@ -78,7 +82,17 @@ func StatusForRoots(dir string, roots []string, known map[string]string) (Status
 				continue
 			}
 			var version string
-			if known != nil && entry.Type().IsRegular() {
+			if index != nil && entry.Type().IsRegular() {
+				info, err := entry.Info()
+				if err != nil {
+					return StatusResult{}, err
+				}
+				version = receiptIdentity(info)
+				if version != "" && index.previous[version] {
+					index.current[version] = true
+					continue
+				}
+			} else if known != nil && entry.Type().IsRegular() {
 				info, err := entry.Info()
 				if err != nil {
 					return StatusResult{}, err
@@ -99,6 +113,17 @@ func StatusForRoots(dir string, roots []string, known map[string]string) (Status
 			}
 			r, version := *item.report, item.version
 			item.report = nil
+			if index != nil {
+				// Unknown states and legacy waiting receipts must be observed
+				// on every query. Do not cache a liveness-derived stale state.
+				if terminalReceipt(r) {
+					if version != "" {
+						index.current[version] = true
+					}
+					continue
+				}
+				version = ""
+			}
 			root := r.Root
 			if r.Request != nil && r.Request.ID != "" && r.Request.Root != "" {
 				root = r.Request.Root
@@ -123,7 +148,9 @@ func StatusForRoots(dir string, roots []string, known map[string]string) (Status
 			if err != nil {
 				return StatusResult{}, err
 			}
-			result.Reports = append(result.Reports, r)
+			if index == nil || !terminalReceipt(r) {
+				result.Reports = append(result.Reports, r)
+			}
 		}
 	}
 	for version := range missing {
