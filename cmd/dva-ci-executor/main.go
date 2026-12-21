@@ -3,15 +3,36 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
+	"runtime"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 )
 
 var revision = "dev"
+
+// Discovery never contacts a daemon or reads a target binding. Use the same
+// restricted search path as a registered request and never disclose paths.
+type inventory struct {
+	OS       string          `json:"os"`
+	Arch     string          `json:"arch"`
+	CPUs     int             `json:"cpus"`
+	Commands map[string]bool `json:"commands"`
+}
+
+func inspect(lookup func(string) (string, error)) inventory {
+	commands := make(map[string]bool)
+	for _, name := range []string{"git", "docker", "podman", "colima"} {
+		_, err := lookup(name)
+		commands[name] = err == nil
+	}
+	return inventory{runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), commands}
+}
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "version" {
@@ -25,7 +46,8 @@ func main() {
 	}
 	binary, err := os.Executable()
 	account, userErr := user.Current()
-	if len(os.Args) != 1 || err != nil || userErr != nil {
+	discover := len(os.Args) == 2 && os.Args[1] == "capabilities"
+	if (len(os.Args) != 1 && !discover) || err != nil || userErr != nil {
 		os.Exit(2)
 	}
 	// A registered caller supplies neither a working directory nor an environment.
@@ -33,6 +55,12 @@ func main() {
 	os.Clearenv()
 	if os.Setenv("HOME", account.HomeDir) != nil || os.Setenv("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin") != nil {
 		os.Exit(2)
+	}
+	if discover {
+		if err := json.NewEncoder(os.Stdout).Encode(inspect(exec.LookPath)); err != nil {
+			os.Exit(2)
+		}
+		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	err = cirun.ServeCIExecutor(ctx, binary+".json", os.Stdin, os.Stdout)
