@@ -112,8 +112,16 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 	}
 	for _, name := range []string{"dev", "core", "full", "audit"} {
 		profile := resolve(name)
-		var found, foundVet bool
+		var found, foundVet, foundBuild bool
 		for _, step := range profile.Steps {
+			if name == "dev" && (step.Name == "vet" || step.Name == "build") {
+				if step.Environment["GOFLAGS"] != "-p=1 -trimpath" {
+					t.Errorf("dev/%s: expected the shared single-worker, path-independent Go flags", step.Name)
+				}
+				if step.Name == "build" {
+					foundBuild = true
+				}
+			}
 			if step.Name == "vet" {
 				foundVet = true
 				r := step.Reuse
@@ -121,7 +129,7 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 					t.Fatalf("%s: invalid vet reuse contract: %+v", name, r)
 				}
 				if name == "dev" {
-					if r.Scope != "repository" || !r.IncludeIgnored || step.Environment["GOFLAGS"] != "-p=1" ||
+					if r.Scope != "repository" || !r.IncludeIgnored ||
 						!slices.Contains(r.UnlessEnvironment, "GOWORK") || !slices.Contains(r.UnlessEnvironment, "GOENV") ||
 						step.Run != `GOWORK="${GOWORK:-off}" go vet ./...` {
 						t.Fatalf("unsafe dev vet sharing: %+v", step)
@@ -145,6 +153,9 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 					t.Errorf("%s: archcheck missing %s", name, input)
 				}
 			}
+		}
+		if name == "dev" && !foundBuild {
+			t.Error("dev missing CLI build")
 		}
 		if !found || !foundVet || (name == "audit" && !profile.Fresh) {
 			t.Errorf("%s: missing vet/archcheck or lost audit freshness", name)

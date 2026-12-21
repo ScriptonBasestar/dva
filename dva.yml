@@ -129,7 +129,9 @@ ci:
       # declared (DVA resolves it as a shim and asks `mise which mise`, which fails); .mise.toml
       # stands in for its selection. Check a key change with `dva ci <profile> --lookup`.
       - name: format
-        environment: &dev-static-env {GOMAXPROCS: "1", GOFLAGS: "-p=1", MAKEFLAGS: "-j1"}
+        # Keep a single Go build-cache identity across validators, vet, build and helper tests.
+        # -trimpath also removes the temporary checkout path from package build IDs.
+        environment: &dev-static-env {GOMAXPROCS: "1", GOFLAGS: "-p=1 -trimpath", MAKEFLAGS: "-j1"}
         run: 'bad=$(gofmt -s -l .); test -z "$bad" || { printf "%s\n" "$bad"; exit 1; }'
         reuse: &reuse-format
           inputs: ["*.go"]
@@ -179,7 +181,7 @@ ci:
         depends_on: [lint-preflight]
       - name: build
         environment: *dev-static-env
-        run: go build -trimpath -o bin/dva ./cmd/dva
+        run: go build -o bin/dva ./cmd/dva
         depends_on: [commit-subjects]
       - name: ci-helper-tests
         environment: *dev-static-env
