@@ -508,6 +508,11 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	// A step's own admission `dva ci` finds the policy this drain used, even
 	// when the drain had it only from --policy («그 밖»).
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY", d.opts.PolicyPath)
+	var slot *checkoutSlot
+	if !rec.Fresh && note.inputs == nil {
+		slot = d.dirs.slot(ctx, rec)
+		slot.snapshot(d.dirs.treePath(h))
+	}
 	capture := prepareJUnit(opts.Root, opts.Profile.QueueJUnit)
 	runCtx, watch := drainWatchdog(ctx, d.sched, heavy)
 	stopInterrupt := func() {}
@@ -536,7 +541,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		}
 	} else {
 		if d.completeLease(ctx, lease) && runErr == nil && report.Status == "succeeded" && interruptCause == nil && ctx.Err() == nil {
-			d.dirs.recycle(ctx, h, rec, running.LeaseClaim)
+			d.dirs.recycle(h, rec, running.LeaseClaim, slot)
 		}
 		d.removeTree(ctx, h)
 	}

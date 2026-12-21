@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDrainReuseChangesOnlyPinnedPaths(t *testing.T) {
@@ -36,7 +37,27 @@ func TestDrainReuseChangesOnlyPinnedPaths(t *testing.T) {
 	if slot == nil {
 		t.Skip("Git cannot evaluate attributes for a pinned source")
 	}
+	slot.snapshot(tree)
+	if err := os.Chtimes(file, time.Unix(123, 0), time.Unix(123, 0)); err != nil {
+		t.Fatal(err)
+	}
 	slot.park(tree)
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal("parked timestamp mutation")
+	}
+	if err := os.Chtimes(file, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	slot.park(tree)
+	if err := runGit(root, "config", "core.symlinks", "false"); err != nil {
+		t.Fatal(err)
+	}
+	if d.slot(ctx, rec) != nil {
+		t.Fatal("reused disabled symlinks")
+	}
+	if err := runGit(root, "config", "core.symlinks", "true"); err != nil {
+		t.Fatal(err)
+	}
 	if why := d.removeTree(ctx, h); why != "" {
 		t.Fatal(why)
 	}

@@ -11,12 +11,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // A slot holds only ordinary checkout contents. Every caller still gets a
 // fresh detached HEAD, index, worktree config, hooks policy and claim.
 // The drain lock is held through both transfers. No registration is parked.
 type checkoutSlot struct {
+	times             map[string]time.Time
 	ctx               context.Context
 	dir, common, head string
 	blobs             map[string]string
@@ -46,6 +48,14 @@ func (s checkoutSlot) matches(name, root string) bool {
 		info, err := e.Info()
 		if err != nil {
 			return err
+		}
+		if info.ModTime().After(time.Now()) {
+			return fs.ErrInvalid
+		}
+		if s.times != nil {
+			if stamp, ok := s.times[rel]; !ok || !info.ModTime().Equal(stamp) {
+				return fs.ErrInvalid
+			}
 		}
 		if e.IsDir() {
 			if !s.dirs[rel] || info.Mode() != fs.ModeDir|0755 || !fileOwned(info) {
@@ -115,6 +125,10 @@ func checkoutBlob(root *os.Root, path string, info fs.FileInfo, mode, oid string
 func newCheckoutSlot(ctx context.Context, common, head, dir string) *checkoutSlot {
 	git := func(args ...string) (string, error) {
 		return requestGitOutput(ctx, "", append([]string{"-c", "core.hooksPath=/dev/null", "--git-dir=" + common}, args...)...)
+	}
+	links, err := git("config", "--type=bool", "--default=true", "--get", "core.symlinks")
+	if err != nil || strings.TrimSpace(links) != "true" {
+		return nil
 	}
 	raw, err := git("ls-tree", "-rz", head)
 	if err != nil {
@@ -243,8 +257,39 @@ func (s *checkoutSlot) available() bool {
 	return s != nil && privateCheckoutDir(s.dir)
 }
 
-func (s *checkoutSlot) park(tree string) {
+// Capture timestamps before handing a checkout to any task code. Git
+// object IDs alone cannot detect touch-only changes to build inputs.
+func (s *checkoutSlot) snapshot(tree string) {
 	if s == nil {
+		return
+	}
+	s.times = make(map[string]time.Time, len(s.blobs)+len(s.dirs))
+	root, err := os.OpenRoot(tree)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	remember := func(path string) {
+		if info, err := root.Lstat(path); err == nil {
+			s.times[path] = info.ModTime()
+		}
+	}
+	for path := range s.blobs {
+		if s.ctx.Err() != nil {
+			return
+		}
+		remember(path)
+	}
+	for path := range s.dirs {
+		if s.ctx.Err() != nil {
+			return
+		}
+		remember(path)
+	}
+}
+
+func (s *checkoutSlot) park(tree string) {
+	if s == nil || s.times == nil {
 		return
 	}
 	dst := filepath.Join(s.dir, s.head)
@@ -306,7 +351,7 @@ func (d drainDirs) checkout(ctx context.Context, rec QueueRequestRecord, tree st
 	return addTree(ctx, rec.CommonDir, tree, rec.Head)
 }
 
-func (d drainDirs) recycle(ctx context.Context, h string, rec QueueRequestRecord, claim string) {
+func (d drainDirs) recycle(h string, rec QueueRequestRecord, claim string, slot *checkoutSlot) {
 	p, err := d.readPair(h)
 	if err != nil || p.Nested || p.CommonDir != rec.CommonDir || p.RequestID != rec.ID || p.ClaimID != claim || claim == "" || rec.Fresh {
 		return
@@ -318,5 +363,5 @@ func (d drainDirs) recycle(ctx context.Context, h string, rec QueueRequestRecord
 	if info, err := os.Lstat(tree); err != nil || !info.IsDir() {
 		return
 	}
-	d.slot(ctx, rec).park(tree)
+	slot.park(tree)
 }
