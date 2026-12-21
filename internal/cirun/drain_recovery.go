@@ -20,7 +20,10 @@ var recoveryTicks = func(period time.Duration) (<-chan time.Time, func()) {
 // This changes neither the sample thresholds nor the order of candidates.
 func (d *drainer) recoveryBudget(mode string, now time.Time, records []QueueRequestRecord) time.Duration {
 	short := min(time.Minute, d.sched.RetryPeriod())
-	if mode != modeLoad || short < time.Minute {
+	// Only asynchronous focus schedules with an explicit heavy cap use
+	// the CPU gate. Keep the shorter budget for swap/pressure holds.
+	focusCPU := d.sched.focusAdmission(mode) && d.canRecheckLoad(now, d.host, records)
+	if (mode != modeLoad && !focusCPU) || short < time.Minute {
 		return short
 	}
 	for i := range records {
@@ -124,7 +127,8 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	ticks, stopTicks := recoveryTicks(period)
 	defer stopTicks()
 	var lightAt time.Time
-	if heavy && mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil {
+	// In focus, ready light work has no CPU threshold.
+	if heavy && ((mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil) || d.sched.focusAdmission(mode)) {
 		lightAt = d.nextLightReady(now, records)
 	}
 	var samples recoverySamples
@@ -166,7 +170,8 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 
 // CPU recovery is only for an otherwise healthy host, with actual pending work.
 func (d *drainer) canRecheckLoad(now time.Time, host HostSample, records []QueueRequestRecord) bool {
-	if d.sched.ModeAt(now) != modeLoad || !pressureSupported() ||
+	mode := d.sched.ModeAt(now)
+	if (mode != modeLoad && !d.sched.focusAdmission(mode)) || !pressureSupported() ||
 		host.Err != nil || host.CPUs < 1 || host.SwapUsed < 0 ||
 		host.SwapUsed >= d.sched.Load.MaxSwapUsedBytes ||
 		host.pressureReason == nil || host.pressureReason() != "" ||

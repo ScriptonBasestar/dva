@@ -79,6 +79,25 @@ func TestLoadRecoveryEligibility(t *testing.T) {
 	}
 }
 
+func TestFocusCPURecheckRequiresAsyncOptIn(t *testing.T) {
+	now := kst(t, "10:00")
+	s := mustSchedule(t, adrSchedule)
+	s.FocusHeavyWorkers = 2
+	d := drainer{sched: s, host: HostSample{CPUs: 4, Load5: 3, pressureReason: func() string { return "" }}}
+	rows := []QueueRequestRecord{{State: RequestPending, RequestedAt: now.Add(-time.Hour)}}
+	if d.canRecheckLoad(now, d.host, rows) {
+		t.Fatal("synchronous focus must stay closed")
+	}
+	d.sched = s.ForAsyncDrain()
+	if got := d.recoveryBudget(modeFocus, now, rows); got != 5*time.Minute {
+		t.Fatalf("aged CPU hold got %v", got)
+	}
+	d.host.SwapUsed = s.Load.MaxSwapUsedBytes
+	if got := d.recoveryBudget(modeFocus, now, rows); got != time.Minute {
+		t.Fatalf("swap hold got %v", got)
+	}
+}
+
 func TestLoadRecoveryRequiresStableSamples(t *testing.T) {
 	s := mustSchedule(t, adrSchedule)
 	now := kst(t, "16:30")
@@ -112,11 +131,14 @@ func TestDrainPressureRecoveryWindows(t *testing.T) {
 		at           string
 		focusWorkers bool
 		wantRun      bool
+		cpuHold      bool
 	}{
-		{"03:00", false, true},
-		{"16:30", false, true},
-		{"10:00", true, true},
-		{"10:00", false, false},
+		{"03:00", false, true, false},
+		{"16:30", false, true, false},
+		{"10:00", true, true, false},
+		{"10:00", false, false, false},
+		{"10:00", true, true, true},
+		{"10:00", false, false, true},
 	} {
 		t.Run(tc.at, func(t *testing.T) {
 			d := newDrainFixture(t)
@@ -141,6 +163,9 @@ func TestDrainPressureRecoveryWindows(t *testing.T) {
 			}
 			var samples atomic.Int32
 			sampleHost = func() HostSample {
+				if tc.cpuHold && !observing {
+					return HostSample{CPUs: 4, Load5: 3, SwapUsed: 20, pressureReason: func() string { return "" }}
+				}
 				reason := memoryWarning
 				if observing {
 					reason = ""
