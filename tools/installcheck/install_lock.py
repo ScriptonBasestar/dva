@@ -3,6 +3,7 @@
 import fcntl
 import os
 from pathlib import Path
+import signal
 import stat
 import sys
 import time
@@ -35,6 +36,9 @@ try:
     for fd in locks:
         os.set_inheritable(fd, True)
     transaction = Path(__file__).with_name("install_transaction.sh")
+    # Python ignores SIGPIPE. Shell producers in the version probe must
+    # terminate normally when head closes the pipe after the first line.
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     os.execv("/bin/sh", ["sh", str(transaction), local, go_dir, source, binary])
 finally:
     for fd in locks:

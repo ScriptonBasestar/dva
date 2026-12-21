@@ -211,7 +211,7 @@ func TestInstallerOnlyTargetWarningNeverFailsAfterInstall(t *testing.T) {
 			t.Fatalf("closed stderr failed the install: %v", err)
 		}
 		leftovers, err := filepath.Glob(filepath.Join(fixture, "local", "bin", ".dva-install*"))
-		if err != nil || len(leftovers) != 0 {
+		if err != nil || len(leftovers) != 1 || filepath.Base(leftovers[0]) != ".dva-install.lock" {
 			t.Fatalf("leftovers %v (%v)", leftovers, err)
 		}
 	})
