@@ -14,13 +14,24 @@ import (
 	"time"
 )
 
-// Only the scheduled asynchronous drain may opt in. The proof is consumed
-// by one candidate and never travels through the persistent queue.
+// Only the scheduled asynchronous drain may opt in. The proof permits at
+// most one run and never travels through the persistent queue.
 type idleProof struct {
-	mode   string
-	until  time.Time
-	swap   int64
-	writes uint64
+	mode                string
+	until               time.Time
+	observationDeadline time.Time
+	swap                int64
+	writes              uint64
+}
+
+// A resumed observation stays inside the original observation window, with
+// enough remaining time for a baseline and a complete minute of idle data.
+func idleRefreshDeadline(now, originalDeadline time.Time) (time.Time, bool) {
+	deadline := now.Add(90 * time.Second)
+	if originalDeadline.Before(deadline) {
+		deadline = originalDeadline
+	}
+	return deadline, !originalDeadline.IsZero() && deadline.Sub(now) >= 65*time.Second
 }
 
 func idleEligible(r QueueRequestRecord, now time.Time) bool {
@@ -183,6 +194,7 @@ func (d *drainer) startIdle(ctx context.Context, mode string, now time.Time, rec
 }
 
 var errIdleExpired = errors.New("idle recovery evidence expired or unavailable")
+var errIdleProofTTL = errors.New("idle proof expired")
 var idleReadCounters = idleCounters
 var idleReadCPU = probeIdle
 
@@ -249,7 +261,11 @@ func (d *drainer) candidateHost(ctx context.Context) HostSample {
 		h.idleMode = p.mode
 	} else {
 		p.until = time.Time{}
-		h.Err = fmt.Errorf("%w: %s", errIdleExpired, reason)
+		if reason == "idle proof expired" {
+			h.Err = fmt.Errorf("%w: %w", errIdleExpired, errIdleProofTTL)
+		} else {
+			h.Err = fmt.Errorf("%w: %s", errIdleExpired, reason)
+		}
 	}
 	return h
 }

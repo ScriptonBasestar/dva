@@ -437,6 +437,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		return d.dryRun(ctx, lost, now)
 	}
 	rechecked := false
+	idleRefreshed := false
 	for {
 		records, err := d.paths.Store.drainSnapshot(queueNow())
 		if err != nil {
@@ -469,7 +470,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		}
 		priorLoad := d.doc.HoldReasons["load"]
 		priorHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
-		ran, waiting := false, 0
+		ran, waiting, restart := false, 0, false
 		pending := d.pendingTurn(ctx, records, now.Add(-d.sched.RetentionPeriod()), sampledAt, d.host)
 		for _, rec := range pending {
 			if d.excluded[rec.ID] {
@@ -499,6 +500,11 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				d.doc.IdleCandidateReason = ""
 			}
 			out := d.candidate(ctx, rec)
+			if eligible && out.retryIdle && d.activeIdle != nil && queueNow().Before(d.activeIdle.until) {
+				// A candidate-specific hold has not used the proof to run work.
+				// The next candidate must still pass every fresh host recheck.
+				d.idleReady = d.activeIdle
+			}
 			if eligible {
 				switch out.kind {
 				case outcomeHeld:
@@ -512,8 +518,27 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 					d.doc.IdleCandidateReason = out.state
 				}
 			}
+			var observationDeadline time.Time
+			if d.activeIdle != nil {
+				observationDeadline = d.activeIdle.observationDeadline
+			}
 			d.activeIdle = nil
 			d.backfill.id = ""
+			if eligible && !idleRefreshed && errors.Is(out.err, errIdleProofTTL) && ctx.Err() == nil {
+				// The candidate has released any worktree and lease. Allow one
+				// bounded fresh observation, never a TTL extension.
+				deadline, enough := idleRefreshDeadline(time.Now(), observationDeadline)
+				if _, treeErr := os.Lstat(d.dirs.treePath(drainTreeHash(rec.CommonDir))); enough && errors.Is(treeErr, os.ErrNotExist) {
+					idleRefreshed = true
+					refreshCtx, cancel := context.WithDeadline(ctx, deadline)
+					ok := d.recoverPressure(refreshCtx, gate.Mode, pending, true)
+					cancel()
+					if ok {
+						restart = true
+						break
+					}
+				}
+			}
 			switch out.kind {
 			case outcomeHeld:
 				waiting++
@@ -525,7 +550,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				break
 			}
 		}
-		if ran {
+		if ran || restart {
 			continue
 		}
 		if waiting > 0 {

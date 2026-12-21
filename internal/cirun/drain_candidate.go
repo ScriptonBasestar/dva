@@ -53,9 +53,10 @@ const (
 )
 
 type candidateOutcome struct {
-	kind  outcomeKind
-	state string
-	err   error
+	kind      outcomeKind
+	state     string
+	err       error
+	retryIdle bool
 }
 
 func stopWith(state string, err error) candidateOutcome {
@@ -92,7 +93,7 @@ func (d *drainer) hold(rec QueueRequestRecord, reason string, note drainNote) ca
 		d.doc.HoldReasons = make(map[string]int)
 	}
 	d.doc.HoldReasons[QueueReasonGroup(reason)]++
-	return candidateOutcome{kind: outcomeHeld}
+	return candidateOutcome{kind: outcomeHeld, retryIdle: reason == ReasonFlightBusy || reason == ReasonWorktreeRetained || reason == reasonDockerUnavailable}
 }
 
 // finish records a result. An unknown result under max_attempts is pending
@@ -174,6 +175,9 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	filterHost := d.host
 	if d.activeIdle != nil {
 		filterHost = d.candidateHost(ctx)
+		if errors.Is(filterHost.Err, errIdleProofTTL) {
+			return stopWith(DrainLoadHigh, filterHost.Err)
+		}
 	}
 	if limits, err := estimateLimits(est); rec.FederationScope == "" && err == nil && est.Timeout != "" && est.WaitTimeout != "" {
 		heavy := est.Class == "heavy"
@@ -250,6 +254,10 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 		return d.hold(rec, "class changed during idle recovery", note)
 	}
 	fresh := d.candidateHost(ctx)
+	if errors.Is(fresh.Err, errIdleProofTTL) {
+		d.removeTree(ctx, h)
+		return stopWith(DrainLoadHigh, fresh.Err)
+	}
 	now := queueNow()
 	if drainExceedsWindow(d.sched, now, heavy, dc.limits) {
 		return d.skipTree(ctx, h, rec, ReasonExceedsWindow, note, fmt.Errorf("the heavy job's limits never fit before a focus window in the next %s", drainHorizon))
@@ -423,6 +431,15 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	// The re-check: the run starts now, so only R is left. A refusal returns
 	// the request as contended (the window) or load_high (the host).
 	host := d.candidateHost(ctx)
+	if errors.Is(host.Err, errIdleProofTTL) {
+		released := d.completeLease(ctx, lease)
+		d.removeTree(ctx, h)
+		note.Detail = host.Err.Error()
+		if !released {
+			return d.revert(rec, admissionReason(DrainLoadHigh), note, DrainLoadHigh, errors.New("idle proof expired and lease release failed"))
+		}
+		return d.revert(rec, admissionReason(DrainLoadHigh), note, DrainLoadHigh, host.Err)
+	}
 	host.stableWarning = host.stableWarning && dc.class == "light" && dc.limitedLight
 	if state, reason := drainRecheck(d.sched, queueNow(), heavy, pick.Remaining, host); state != "" {
 		d.completeLease(ctx, lease)
@@ -784,6 +801,9 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 	}
 	for {
 		host := d.candidateHost(ctx)
+		if errors.Is(host.Err, errIdleProofTTL) {
+			return nil, DrainLoadHigh, host.Err
+		}
 		now := queueNow()
 		left := pick.Deadline.Sub(now)
 		if left <= 0 {

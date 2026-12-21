@@ -184,6 +184,7 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 				continue
 			}
 			proof.until = queueNow().Add(30 * time.Second)
+			proof.observationDeadline, _ = ctx.Deadline()
 			d.idleReady = proof
 			d.doc.IdleObservation = "qualified"
 			return true

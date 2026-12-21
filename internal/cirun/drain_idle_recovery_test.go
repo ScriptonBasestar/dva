@@ -86,6 +86,54 @@ func TestIdleCandidateReportsRecheckReason(t *testing.T) {
 		if !errors.Is(h.Err, errIdleExpired) || !strings.Contains(h.Err.Error(), tc.want) || !p.until.IsZero() {
 			t.Fatalf("got %v, want %s and invalidated proof", h.Err, tc.want)
 		}
+		if errors.Is(h.Err, errIdleProofTTL) != tc.expired {
+			t.Fatalf("TTL classification = %v for %q", errors.Is(h.Err, errIdleProofTTL), tc.want)
+		}
+	}
+}
+
+func TestIdleCandidateSpecificHoldCanContinue(t *testing.T) {
+	f := newDrainFixture(t)
+	d := drainer{paths: f.paths, activeIdle: &idleProof{until: queueNow().Add(time.Minute)}}
+	for _, tc := range []struct {
+		reason string
+		want   bool
+	}{
+		{ReasonFlightBusy, true},
+		{ReasonWorktreeRetained, true},
+		{reasonDockerUnavailable, true},
+		{"host load unreadable", false},
+		{"swap at or above limit", false},
+	} {
+		out := d.hold(f.rec, tc.reason, drainNote{})
+		if out.kind != outcomeHeld || out.retryIdle != tc.want {
+			t.Fatalf("hold %q = %+v, retry idle want %v", tc.reason, out, tc.want)
+		}
+	}
+}
+
+func TestIdleRefreshUsesRemainingObservationBudget(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name string
+		left time.Duration
+		want time.Duration
+		ok   bool
+	}{
+		{"insufficient", 65*time.Second - time.Nanosecond, 65*time.Second - time.Nanosecond, false},
+		{"minimum", 65 * time.Second, 65 * time.Second, true},
+		{"original budget", 70 * time.Second, 70 * time.Second, true},
+		{"bounded", 10 * time.Minute, 90 * time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deadline, ok := idleRefreshDeadline(now, now.Add(tc.left))
+			if ok != tc.ok || deadline.Sub(now) != tc.want {
+				t.Fatalf("deadline = %s, allowed = %v", deadline.Sub(now), ok)
+			}
+		})
+	}
+	if _, ok := idleRefreshDeadline(now, time.Time{}); ok {
+		t.Fatal("missing original deadline allowed")
 	}
 }
 
@@ -131,7 +179,7 @@ func TestIdleEligibility(t *testing.T) {
 
 func TestIdleDrainRechecksLease(t *testing.T) {
 	for _, at := range []string{"11:00", "17:00"} {
-		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired", "flight_busy"} {
+		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired", "expired_twice", "flight_busy"} {
 			t.Run(at+scenario, func(t *testing.T) {
 				d := newDrainFixture(t)
 				d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"version": 1`, `"version": 1, "focus_heavy_workers": 2`, 1))
@@ -155,6 +203,7 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				start, read, probe, acq := beginIdle, idleReadCounters, idleReadCPU, drainAcquire
 				t.Cleanup(func() { beginIdle, idleReadCounters, idleReadCPU = start, read, probe })
 				admitted := false
+				observations := 0
 				sampleHost = func() HostSample {
 					return HostSample{CPUs: 8, Load5: 80, SwapUsed: 20, pressureReason: func() string {
 						if admitted && scenario == "pressure" {
@@ -164,6 +213,7 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 					}}
 				}
 				beginIdle = func(d *drainer, _ context.Context, mode string, now time.Time, records []QueueRequestRecord) (*idleProof, <-chan idlePoint) {
+					observations++
 					if !d.idleTarget(records, now) {
 						t.Fatal("missing heavy target")
 					}
@@ -195,13 +245,16 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 					if !share.RequireIdle || class != "heavy" {
 						t.Fatal("unrestricted admission")
 					}
-					admitted = true
-					if scenario == "expired" {
+					if scenario == "expired" && !admitted {
 						setNow(now.Add(time.Minute))
 					}
+					if scenario == "expired_twice" {
+						setNow(now.Add(time.Duration(observations) * time.Minute))
+					}
+					admitted = true
 					return acq(ctx, dir, p, digest, class, priority, share)
 				}
-				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 				defer cancel()
 				doc := d.drain(t, ctx)
 				rec := d.record(t)
@@ -214,12 +267,18 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				if !admitted {
 					t.Fatalf("did not reach admission: %+v", doc)
 				}
-				if scenario == "stable" {
+				if scenario == "stable" || scenario == "expired" {
 					if d.runCalls != 1 || d.runs[0].HeldLease.WorkerCap != 2 || doc.IdleHeavyRequest != rec.ID || doc.IdleCandidate != rec.ID || doc.IdleCandidateResult != "ran" || rec.State != RequestPass {
 						t.Fatalf("missing bounded run: %+v", doc)
 					}
+					if scenario == "expired" && observations != 2 {
+						t.Fatalf("observations = %d, want one fresh qualification", observations)
+					}
 				} else if d.runCalls != 0 || rec.Attempts != 0 || rec.State != RequestPending || rec.LeaseClaim != "" {
 					t.Fatalf("stale proof: %+v", doc)
+				}
+				if scenario == "expired_twice" && observations != 2 {
+					t.Fatalf("observations = %d, want at most one refresh", observations)
 				}
 			})
 		}
