@@ -38,6 +38,8 @@ func TestSafeMonitorRequiresTrackedRegularFile(t *testing.T) {
 		switch args[1] {
 		case "rev-parse", "merge-base":
 			return []byte("abc\n"), nil
+		case "log":
+			return nil, nil
 		case "diff":
 			if len(args) > 5 {
 				return []byte("M\x00" + path + "\x00"), nil
@@ -227,7 +229,7 @@ func TestSelectPackagesRefusesNoChanges(t *testing.T) {
 			return []byte("base\n"), nil
 		case "git merge-base":
 			return []byte("merge-base\n"), nil
-		case "git diff", "git ls-files":
+		case "git diff", "git log", "git ls-files":
 			return nil, nil
 		default:
 			t.Fatalf("unexpected command %q", args)
@@ -253,6 +255,9 @@ func TestSelectPackagesUnionsEveryGitInputAndReverseDependencies(t *testing.T) {
 			return []byte("merge-base\n"), nil
 		case strings.Join(args[:3], " ") == "git diff --name-status" && strings.Contains(strings.Join(args, " "), "merge-base HEAD"):
 			return []byte("M\x00internal/a/a.go\x00"), nil
+		case args[1] == "log" && args[len(args)-2] == "merge-base..HEAD":
+			// An edit and its revert leave no entry in the final diff.
+			return []byte("M\x00internal/reverted/r.go\x00M\x00internal/reverted/r.go\x00"), nil
 		case strings.Join(args[:3], " ") == "git diff --name-status" && strings.Contains(strings.Join(args, " "), "--cached"):
 			return []byte("M\x00internal/b/b.go\x00"), nil
 		case strings.Join(args[:3], " ") == "git diff --name-status":
@@ -265,6 +270,7 @@ func TestSelectPackagesUnionsEveryGitInputAndReverseDependencies(t *testing.T) {
 				"example/internal/b\t" + filepath.Join(root, "internal", "b") + "\texample/internal/a",
 				"example/cmd/app\t" + filepath.Join(root, "cmd", "app") + "\texample/internal/b",
 				"example/internal/new\t" + filepath.Join(root, "internal", "new") + "\t",
+				"example/internal/reverted\t" + filepath.Join(root, "internal", "reverted") + "\t",
 			}, "\n") + "\n"), nil
 		default:
 			t.Fatalf("unexpected command %q", args)
@@ -275,7 +281,7 @@ func TestSelectPackagesUnionsEveryGitInputAndReverseDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"example/cmd/app", "example/internal/a", "example/internal/b", "example/internal/new"}
+	want := []string{"example/cmd/app", "example/internal/a", "example/internal/b", "example/internal/new", "example/internal/reverted"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("packages = %v, want %v", got, want)
 	}

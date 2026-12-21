@@ -100,8 +100,12 @@ func (s selector) selectPackagesMode(base string, develop bool) ([]string, error
 	}
 
 	changes := map[string]bool{}
+	from := strings.TrimSpace(string(mergeBase))
 	for _, args := range [][]string{
-		{"git", "diff", "--name-status", "-z", strings.TrimSpace(string(mergeBase)), "HEAD"},
+		{"git", "diff", "--name-status", "-z", from, "HEAD"},
+		// Include paths changed and then restored within a single push. Keep
+		// the net diff above for the final tree, including merge resolutions.
+		{"git", "log", "--format=", "--no-notes", "--no-show-signature", "--name-status", "-z", "--no-renames", "--diff-merges=first-parent", from + "..HEAD", "--"},
 		{"git", "diff", "--name-status", "-z", "--cached"},
 		{"git", "diff", "--name-status", "-z"},
 		{"git", "ls-files", "-z", "--others", "--exclude-standard"},
@@ -110,7 +114,7 @@ func (s selector) selectPackagesMode(base string, develop bool) ([]string, error
 		if runErr != nil {
 			return nil, fmt.Errorf("%s: %w", strings.Join(args[:2], " "), runErr)
 		}
-		paths, deleted, parseErr := changedPaths(args[1] == "diff", output)
+		paths, deleted, parseErr := changedPaths(args[1] != "ls-files", output)
 		if parseErr != nil {
 			return nil, parseErr
 		}
