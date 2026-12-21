@@ -16,6 +16,12 @@ var recoveryTicks = func(period time.Duration) (<-chan time.Time, func()) {
 	return ticker.C, ticker.Stop
 }
 
+func beginIdleStream(d *drainer, ctx context.Context, mode string, now time.Time, records []QueueRequestRecord) (*idleProof, <-chan idlePoint, context.CancelFunc) {
+	streamCtx, cancel := context.WithCancel(ctx)
+	proof, points := beginIdle(d, streamCtx, mode, now, records)
+	return proof, points, cancel
+}
+
 // A backlog in the summary's one-hour bucket warrants observing a full
 // load5 interval. Do not lengthen a deliberately shorter retry period.
 // This changes neither the sample thresholds nor the order of candidates.
@@ -135,7 +141,9 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	}
 	idleCtx, stopIdle := context.WithDeadline(parent, started.Add(available))
 	defer stopIdle()
-	proof, observed := beginIdle(d, idleCtx, mode, now, records)
+	proof, observed, stopStream := beginIdleStream(d, idleCtx, mode, now, records)
+	defer func() { stopStream() }()
+	retryIdle := false
 	var window idleWindow
 	if observed != nil {
 		d.doc.IdleObservation = "insufficient_idle"
@@ -164,7 +172,8 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			if !proof.healthy(ctx, d.sched, sampleHost()) || time.Since(point.at) > 5*time.Second || time.Now().UnixMilli()-point.at.UnixMilli() > 5000 {
 				d.doc.IdleObservation = "stale_or_pressure"
 				observed = nil
-				stopIdle()
+				stopStream()
+				retryIdle = true
 				continue
 			}
 			proof.until = queueNow().Add(30 * time.Second)
@@ -192,9 +201,26 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			}
 			host := sampleHost()
 			if observed != nil && !proof.healthy(ctx, d.sched, host) {
-				stopIdle()
+				stopStream()
 				d.doc.IdleObservation = "pressure"
 				observed = nil
+				retryIdle = true
+			} else if observed == nil && retryIdle {
+				// Every retry starts a new process, baseline and proof. Require
+				// enough time for the baseline plus a full 60-second window.
+				deadline, ok := ctx.Deadline()
+				if ok && time.Until(deadline) >= 65*time.Second {
+					candidate := *d
+					candidate.host = host
+					proof, observed, stopStream = beginIdleStream(&candidate, idleCtx, mode, now, records)
+					if observed != nil {
+						window = idleWindow{}
+						retryIdle = false
+						d.doc.IdleObservation = "insufficient_idle"
+					} else {
+						stopStream()
+					}
+				}
 			}
 			if !heavy && warning.observe(ctx, d.sched, now, host) && ctx.Err() == nil {
 				d.warning = &warning

@@ -5,6 +5,7 @@ package cirun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"runtime"
 	"strings"
@@ -123,6 +124,66 @@ func TestDrainRecoveryCancelled(t *testing.T) {
 	cancel()
 	if d.recoverPressure(ctx, modeOpen, nil, true) {
 		t.Fatal("cancelled recovery restarted selection")
+	}
+}
+
+func TestIdleObservationRestartsAfterPressure(t *testing.T) {
+	for _, persistent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("persistent=%t", persistent), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start, wall := time.Now(), kst(t, "16:30")
+				oldNow, oldSample, oldStart, oldCounters := queueNow, sampleHost, beginIdle, idleReadCounters
+				defer func() { queueNow, sampleHost, beginIdle, idleReadCounters = oldNow, oldSample, oldStart, oldCounters }()
+				queueNow = func() time.Time { return wall.Add(time.Since(start)) }
+				host := func() HostSample {
+					reason := ""
+					if time.Since(start) >= 10*time.Second && (persistent || time.Since(start) < 20*time.Second) {
+						reason = memoryWarning
+					}
+					return HostSample{CPUs: 8, Load5: 20, SwapUsed: 20, pressureReason: func() string { return reason }}
+				}
+				sampleHost = host
+				idleReadCounters = func(context.Context, int64) (uint64, bool) { return 7, true }
+				starts := 0
+				beginIdle = func(_ *drainer, ctx context.Context, mode string, _ time.Time, _ []QueueRequestRecord) (*idleProof, <-chan idlePoint) {
+					if sampleHost().pressureReason() != "" {
+						return nil, nil
+					}
+					starts++
+					points := make(chan idlePoint)
+					go func() {
+						defer close(points)
+						for n := 0; ; n++ {
+							value := 60
+							if n == 0 {
+								value = -1
+							}
+							select {
+							case points <- idlePoint{time.Now(), value}:
+							case <-ctx.Done():
+								return
+							}
+							select {
+							case <-time.After(5 * time.Second):
+							case <-ctx.Done():
+								return
+							}
+						}
+					}()
+					return &idleProof{mode: mode, swap: 20, writes: 7}, points
+				}
+				d := drainer{sched: mustSchedule(t, adrSchedule), host: host()}
+				records := []QueueRequestRecord{{State: RequestPending, RequestedAt: wall.Add(-2 * time.Hour), QueueIntent: QueueIntent{QueuePurpose: "user"}, Estimate: RequestEstimate{Class: "heavy", Timeout: "1m", WaitTimeout: "1m"}}}
+				got := d.recoverPressure(t.Context(), modeLoad, records, true)
+				if persistent {
+					if got || starts != 1 {
+						t.Fatalf("persistent pressure: got=%t starts=%d", got, starts)
+					}
+				} else if !got || starts != 2 || time.Since(start) < 80*time.Second || d.doc.IdleObservation != "qualified" {
+					t.Fatalf("missing fresh retry: got=%t starts=%d elapsed=%v observation=%s", got, starts, time.Since(start), d.doc.IdleObservation)
+				}
+			})
+		})
 	}
 }
 
