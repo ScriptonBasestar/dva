@@ -28,7 +28,7 @@ func (s checkoutSlot) matches(name, root string) bool {
 	if err != nil {
 		return false
 	}
-	defer base.Close()
+	defer func() { _ = base.Close() }()
 	count := 0
 	var paths []string
 	err = filepath.WalkDir(filepath.Join(root, name), func(path string, e fs.DirEntry, err error) error {
@@ -89,7 +89,7 @@ func checkoutBlob(root *os.Root, path string, info fs.FileInfo, mode, oid string
 		if err != nil {
 			return false
 		}
-		fmt.Fprintf(h, "blob %d%c%s", len(target), 0, target)
+		_, _ = fmt.Fprintf(h, "blob %d%c%s", len(target), 0, target)
 	case "100644", "100755":
 		if !info.Mode().IsRegular() || fmt.Sprintf("100%03o", info.Mode()) != mode {
 			return false
@@ -98,7 +98,7 @@ func checkoutBlob(root *os.Root, path string, info fs.FileInfo, mode, oid string
 		if err != nil {
 			return false
 		}
-		fmt.Fprintf(h, "blob %d%c", info.Size(), 0)
+		_, _ = fmt.Fprintf(h, "blob %d%c", info.Size(), 0)
 		_, err = io.Copy(h, f)
 		if f.Close() != nil || err != nil {
 			return false
@@ -149,7 +149,10 @@ func newCheckoutSlot(ctx context.Context, common, head, dir string) *checkoutSlo
 		return nil
 	}
 	for i := 2; i < len(parts); i += 3 {
-		if parts[i] != "unspecified" && parts[i] != "unset" && !(parts[i-1] == "eol" && parts[i] == "lf") && !(parts[i-1] == "text" && parts[i] == "set" && parts[i-3] == "lf") {
+		allowed := parts[i] == "unspecified" || parts[i] == "unset" ||
+			(parts[i-1] == "eol" && parts[i] == "lf") ||
+			(parts[i-1] == "text" && parts[i] == "set" && parts[i-3] == "lf")
+		if !allowed {
 			return nil
 		}
 	}
