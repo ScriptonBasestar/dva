@@ -111,10 +111,21 @@ func envFileSopsSites(decl any) (entry bool, wrapper bool) {
 // same configs the bridge would — running the bridge is not a precondition for
 // seeing these errors (TASK-245 §7-1).
 func validateEnvSourceDeclarations(c *Config) error {
+	return prepareEnvSourceDeclarations(c, false)
+}
+
+func prepareEnvSourceDeclarations(c *Config, forCI bool) error {
 	if _, wrapper := envFileSopsSites(c.EnvFile); wrapper {
 		return fmt.Errorf("env_file: source_not_on_entry: sops_source belongs on a single entry object, not on the files wrapper")
 	}
-	return validateEnvSourceEntries(c.AllEnvFileConfigs())
+	if err := validateEnvSourceEntries(c.AllEnvFileConfigs()); err != nil {
+		return err
+	}
+	selected, err := selectCIEnvFiles(c.EnvFile)
+	if err == nil && forCI {
+		c.EnvFile = selected
+	}
+	return err
 }
 
 // validateEnvSourceEntries closes TASK-245 §2-3 R2 through R5 on the effective

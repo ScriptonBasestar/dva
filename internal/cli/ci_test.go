@@ -121,7 +121,7 @@ func TestCIChildOwnsProfileAndEnvironment(t *testing.T) {
 	}
 	for path, contents := range map[string]string{
 		filepath.Join(dir, "dva.yml"):      "env_file: [missing.env]\nsubprojects:\n  child:\n    path: child\n",
-		filepath.Join(childDir, "dva.yml"): "vars:\n  CI_OWNER_TEST: child\nci:\n  profiles:\n    commit:\n      steps:\n        - name: child\n          run: true\n",
+		filepath.Join(childDir, "dva.yml"): "env_file: [{path: local.env, include_in_ci: false}]\nvars:\n  CI_OWNER_TEST: child\nci:\n  profiles:\n    commit:\n      steps:\n        - name: child\n          run: true\n",
 	} {
 		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 			t.Fatal(err)
@@ -137,6 +137,9 @@ func TestCIChildOwnsProfileAndEnvironment(t *testing.T) {
 	}
 	if owner.FileDir() != childDir {
 		t.Fatalf("owner root = %s", owner.FileDir())
+	}
+	if len(owner.AllEnvFiles()) != 0 {
+		t.Fatal("CI selected child runtime-only input")
 	}
 	if _, err := owner.ResolveCIProfile("commit"); err != nil {
 		t.Fatal(err)

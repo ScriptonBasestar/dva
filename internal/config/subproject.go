@@ -85,7 +85,7 @@ func LoadSubprojects(parentDir string, subs map[string]SubprojectConfig, opts ..
 			return nil, fmt.Errorf("loading subproject %q override: %w", name, err)
 		}
 
-		if err := validateEnvSourceDeclarations(cfg); err != nil {
+		if err := prepareEnvSourceDeclarations(cfg, o.ciProfileOnly); err != nil {
 			return nil, fmt.Errorf("subproject %q: %w", name, err)
 		}
 

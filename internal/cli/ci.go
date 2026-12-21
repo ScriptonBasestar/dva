@@ -416,7 +416,7 @@ func ciOwner(c *config.Config, project string) (*config.Config, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown CI project %q", project)
 	}
-	children, err := config.LoadSubprojects(c.FileDir(), map[string]config.SubprojectConfig{project: sub})
+	children, err := config.LoadSubprojects(c.FileDir(), map[string]config.SubprojectConfig{project: sub}, config.ForCI())
 	if err != nil {
 		return nil, err
 	}

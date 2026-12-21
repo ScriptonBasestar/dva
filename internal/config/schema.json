@@ -1195,6 +1195,7 @@
                 "properties": {
                   "path": { "type": "string" },
                   "required": { "type": "boolean", "default": false },
+                  "include_in_ci": { "type": "boolean", "default": true, "description": "Set false on optional files used only outside CI." },
                   "sops_source": {
                     "type": "string",
                     "description": "Encrypted file that produces this target, unsealed on demand by `dva config env unseal`. Declaration metadata only: it never affects loading, never triggers decryption, and is accepted only in the top-level env_file",
@@ -1224,6 +1225,7 @@
                         "properties": {
                           "path": { "type": "string" },
                           "required": { "type": "boolean", "default": false },
+                          "include_in_ci": { "type": "boolean", "default": true, "description": "Set false on optional files used only outside CI." },
                           "sops_source": {
                             "type": "string",
                             "description": "Encrypted file that produces this target, unsealed on demand by `dva config env unseal`. Declaration metadata only: it never affects loading, never triggers decryption, and is accepted only in the top-level env_file",

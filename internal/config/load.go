@@ -233,7 +233,7 @@ func loadFilePath(workDir string, o loadOptions) (string, error) {
 // execution surfaces and do not participate in CI profile loading.
 func finalizeCIConfig(cfg *Config) error {
 	applyConfigDefaults(cfg)
-	if err := validateEnvSourceDeclarations(cfg); err != nil {
+	if err := prepareEnvSourceDeclarations(cfg, true); err != nil {
 		return err
 	}
 	return cfg.validateCIProfiles()

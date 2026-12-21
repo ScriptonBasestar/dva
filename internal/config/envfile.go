@@ -56,6 +56,45 @@ func LoadEnvFile(envFileConfig any, basePath string, env *Environment) error {
 	return ApplyEnvFiles(envFileConfig, basePath, env).Err()
 }
 
+// selectCIEnvFiles runs after merging and before resolving any paths. Validate
+// even in ordinary loads: an invalid opt-out must never silently include a file.
+// Retain the original entry objects and wrapper for ordinary loads and SOPS.
+func selectCIEnvFiles(decl any) (any, error) {
+	wrapper, wrapped := decl.(map[string]any)
+	files := decl
+	if wrapped {
+		if _, found := wrapper["include_in_ci"]; found {
+			return nil, errors.New("env_file: include_in_ci belongs on a file entry")
+		}
+		files = wrapper["files"]
+	}
+	items, ok := files.([]any)
+	if !ok {
+		return decl, nil
+	}
+	var selected []any
+	for i, item := range items {
+		entry, _ := item.(map[string]any)
+		if raw, set := entry["include_in_ci"]; set {
+			include, valid := raw.(bool)
+			if !valid {
+				return nil, fmt.Errorf("env_file entry %d: include_in_ci must be boolean", i+1)
+			}
+			if !include {
+				if entry["required"] == true || wrapper["required"] == true {
+					return nil, fmt.Errorf("env_file entry %d: required input cannot set include_in_ci: false", i+1)
+				}
+				continue
+			}
+		}
+		selected = append(selected, item)
+	}
+	if !wrapped {
+		return selected, nil
+	}
+	return map[string]any{"files": selected, "required": wrapper["required"]}, nil
+}
+
 func normalizeEnvFileConfig(config any) []EnvFileConfig {
 	switch v := config.(type) {
 	case string:

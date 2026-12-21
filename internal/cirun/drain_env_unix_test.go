@@ -12,9 +12,13 @@ import (
 )
 
 func TestDrainReclaimedEnv(t *testing.T) {
-	for _, scenario := range []string{"matching", "changed", "ignored", "symlink", "live deletion", "new optional"} {
+	for _, scenario := range []string{"matching", "changed", "ignored", "symlink", "live deletion", "new optional", "runtime link", "runtime link changed input"} {
 		t.Run(scenario, func(t *testing.T) {
 			spec := "env_file:\n  - {path: .env.example, required: true}\n  - {path: .env, required: false}\n"
+			local := scenario == "runtime link" || scenario == "runtime link changed input"
+			if local {
+				spec = "env_file:\n  files:\n    - {path: .env.example, required: true}\n    - {path: .env, include_in_ci: false}\n"
+			}
 			f := newIntakeFixture(t, map[string]string{
 				config.FileName: spec + intakeConfig,
 				".env.example":  "DVA_FIXTURE_VALUE=original\n",
@@ -27,7 +31,16 @@ func TestDrainReclaimedEnv(t *testing.T) {
 			if scenario == "ignored" {
 				writeIntakeFile(t, filepath.Join(source, ".env"), "LOCAL_ONLY=1\n")
 			}
+			if local {
+				writeIntakeFile(t, filepath.Join(f.root, ".env"), "LOCAL_ONLY=1\n")
+				if err := os.Symlink(filepath.Join(f.root, ".env"), filepath.Join(source, ".env")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			rec := f.recorded(t, IntakeRequest{Dir: source})
+			if local && (len(rec.EnvFiles) != 1 || rec.EnvFiles[0].Location != ".env.example") {
+				t.Fatal("unexpected runtime input in queue identity")
+			}
 			tree := drainTree(t, rec)
 			if scenario == "live deletion" {
 				if err := os.Remove(filepath.Join(source, ".env.example")); err != nil {
@@ -38,7 +51,7 @@ func TestDrainReclaimedEnv(t *testing.T) {
 			}
 			path := filepath.Join(tree, ".env.example")
 			switch scenario {
-			case "changed":
+			case "changed", "runtime link changed input":
 				writeIntakeFile(t, path, "DVA_FIXTURE_VALUE=changed\n")
 			case "new optional":
 				writeIntakeFile(t, filepath.Join(tree, ".env"), "NEW_INPUT=1\n")
@@ -51,11 +64,11 @@ func TestDrainReclaimedEnv(t *testing.T) {
 				}
 			}
 			dc, _, skip := readDrainConfig(t.Context(), rec, tree, drainTestPolicy())
-			if scenario != "matching" {
+			if scenario != "matching" && scenario != "runtime link" {
 				wantDrainSkip(t, skip, ReasonEnvFileDrift)
 				return
 			}
-			if skip != nil || !slices.Contains(dc.opts.Env, "DVA_FIXTURE_VALUE=original") {
+			if skip != nil || !slices.Contains(dc.opts.Env, "DVA_FIXTURE_VALUE=original") || slices.Contains(dc.opts.Env, "LOCAL_ONLY=1") {
 				t.Fatalf("matching committed input was not applied: skip=%v", skip)
 			}
 			key, err := drainRekey(rec, dc.envFiles)(Attestation{})
