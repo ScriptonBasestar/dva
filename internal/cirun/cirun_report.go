@@ -39,6 +39,7 @@ func (e *BusyError) Error() string {
 func (e *BusyError) Unwrap() error { return ErrBusy }
 
 type Options struct {
+	shared *federationRun
 	// Only the drain supplies this after recording the lease and workspace.
 	prepareSiblings             func(context.Context) error
 	deviceManaged               bool
@@ -214,6 +215,7 @@ type Attestation struct {
 }
 
 type Report struct {
+	SharedRun                          string
 	Provenance                         *ReceiptProvenance
 	Admission                          *AdmissionObservation
 	Observability                      *Observability
@@ -247,6 +249,7 @@ type Report struct {
 
 func (r Report) MarshalJSON() ([]byte, error) {
 	type wire struct {
+		SharedRun        string                  `json:"shared_run,omitempty"`
 		Provenance       *ReceiptProvenance      `json:"provenance,omitempty"`
 		Admission        *AdmissionObservation   `json:"admission,omitempty"`
 		Observability    *Observability          `json:"observability,omitempty"`
@@ -282,7 +285,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		value := r.Duration.String()
 		duration = &value
 	}
-	return json.Marshal(wire{
+	return json.Marshal(wire{SharedRun: r.SharedRun,
 		Provenance: r.Provenance, Admission: r.Admission, Observability: r.Observability, NativeStages: r.NativeStages,
 		ID: r.ID, Contract: r.Contract, ContractRevision: r.ContractRevision, Entrypoint: r.Entrypoint, Scope: r.Scope,
 		Satisfied: r.Satisfied, Root: r.Root, Profile: r.Profile, Subproject: r.Subproject, Status: r.Status,
@@ -294,6 +297,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 
 func (r *Report) UnmarshalJSON(data []byte) error {
 	type wire struct {
+		SharedRun        string                  `json:"shared_run,omitempty"`
 		Provenance       *ReceiptProvenance      `json:"provenance,omitempty"`
 		Admission        *AdmissionObservation   `json:"admission,omitempty"`
 		Observability    *Observability          `json:"observability,omitempty"`
@@ -340,7 +344,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*r = Report{Provenance: in.Provenance, Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID,
+	*r = Report{SharedRun: in.SharedRun, Provenance: in.Provenance, Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID,
 		Contract: in.Contract, ContractRevision: in.ContractRevision, Entrypoint: in.Entrypoint, Scope: in.Scope, Satisfied: in.Satisfied,
 		Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error,
 		SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps,

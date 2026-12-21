@@ -165,7 +165,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	// The filter: the record's values decide without a tree, except a heavy
 	// exceeds_window, which 4.3 decides from the head.
 	est := rec.EffectiveEstimate()
-	if limits, err := estimateLimits(est); err == nil && est.Timeout != "" && est.WaitTimeout != "" {
+	if limits, err := estimateLimits(est); rec.FederationScope == "" && err == nil && est.Timeout != "" && est.WaitTimeout != "" {
 		heavy := est.Class == "heavy"
 		if now := queueNow(); !drainExceedsWindow(d.sched, now, heavy, limits) {
 			if pick, err := d.pick(now, heavy, limits, d.host); err == nil && !pick.Start {
@@ -227,6 +227,11 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	note.Estimate = estimate
 	if skip != nil {
 		return d.skipTree(ctx, h, rec, skip.Reason, note, skip.Err)
+	}
+	if rec.FederationScope != "" {
+		if out, done := d.observeFederation(ctx, h, rec, &dc, note); done {
+			return out
+		}
 	}
 	// 4.3: the window from the head values, at this time.
 	heavy := dc.class == "heavy"
@@ -306,7 +311,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	var joined Report
 	var ok bool
 	// Direct receipts cannot prove that isolated siblings were prepared.
-	if note.inputs == nil {
+	if rec.FederationScope == "" && note.inputs == nil {
 		joined, ok, err = joinFlight(ctx, flight, root, dc.opts, profileDigest, rec.RequestedAt, drainRekey(rec, dc.envFiles), rec.Key)
 	}
 	if err != nil {
@@ -519,7 +524,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	if running.QueuePurpose == "optional" && running.replacementEnabled() && running.LiveJoins != nil && *running.LiveJoins == 0 {
 		runCtx, stopInterrupt = watchQueueInterrupt(runCtx, d.paths.Store, rec.ID, running.LeaseClaim)
 	}
-	report, runErr := drainRun(runCtx, opts)
+	report, runErr := dc.shared.run(runCtx, opts, func() (Report, error) { return drainRun(runCtx, opts) })
 	interruptCause := context.Cause(runCtx)
 	stopInterrupt()
 	watch.stop()
@@ -564,6 +569,8 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		res := d.runResult(report, runErr, note)
 		res.State, res.Reason, res.Counted = RequestUnknown, "interrupt_check_failed", true
 		out = d.finish(rec, res, outcomeRan)
+	case errors.Is(runErr, errRemoteBusy):
+		return d.revert(rec, ReasonFlightBusy, note, DrainDeferred, runErr)
 	case busy:
 		out = d.revert(rec, ReasonContended, note, DrainContended, runErr)
 	case beforeSteps && signaled:

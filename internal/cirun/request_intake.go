@@ -55,8 +55,9 @@ var requestDisqualifyingEnv = []string{config.EnvFileKey, "DVA_CI_PARENT_RUN", "
 // IntakeRequest is one `dva ci [profile] --queue` submission, or the handoff
 // of a `--queue --wait` that ran out of waiting.
 type IntakeRequest struct {
-	Policy, Priority string
-	NoDebounce       bool
+	Executor, ExpectedKey string
+	Policy, Priority      string
+	NoDebounce            bool
 	QueueIntent
 	// IntakePath is advisory provenance, never part of the request key.
 	IntakePath string
@@ -491,12 +492,31 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	for _, f := range envFiles {
 		key.EnvFiles = append(key.EnvFiles, EnvFileState{Location: f.Location, Present: f.Present, Digest: f.Digest})
 	}
+	if (in.Executor != "" || in.ExpectedKey != "") && os.Getenv(FederationEnv) == "" {
+		return fail(rejected(ReasonConfigError, errors.New("remote execution requires a federation policy")))
+	}
+	if in.Executor != "" && !workerName.MatchString(in.Executor) {
+		return fail(rejected(ReasonConfigError, errors.New("invalid worker name")))
+	}
+	if path := os.Getenv(FederationEnv); path != "" {
+		if key.Fresh || len(profile.ExternalGitInputs) > 0 {
+			return fail(rejected(ReasonConfigError, errors.New("federation requires non-fresh verification without external Git inputs")))
+		}
+		scope, err := queueFederationScope(path, loc.root)
+		if err != nil {
+			return fail(rejected(ReasonConfigError, err))
+		}
+		key.direct = scope
+		if in.ExpectedKey != "" {
+			key.direct += ":" + in.ExpectedKey
+		}
+	}
 	digest, err := key.Digest()
 	if err != nil {
 		return QueueRequestRecord{}, nil, err
 	}
 	rec := QueueRequestRecord{
-		Key: digest, Profile: profileName, Subproject: in.Subproject, Fresh: key.Fresh,
+		Executor: in.Executor, ExpectedKey: in.ExpectedKey, FederationScope: strings.SplitN(key.direct, ":", 2)[0], Key: digest, Profile: profileName, Subproject: in.Subproject, Fresh: key.Fresh,
 		Root: loc.root, Top: loc.top, RelPath: loc.rel, CommonDir: loc.commonDir,
 		Head: loc.head, Base: in.Base, ObjectFormat: loc.objectFormat, UID: os.Getuid(),
 		ConfigPath: configRel, KeyConfigPath: keyConfigRel, EnvFiles: envFiles,

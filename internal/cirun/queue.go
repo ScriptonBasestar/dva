@@ -286,7 +286,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 		return report, waitErr(err, "")
 	}
 	defer releaseLock(flight)
-	if contended {
+	if contended && opts.shared == nil {
 		joined, ok, err := joinFlight(keyCtx, flight, root, opts, profileDigest, started, rekey, digest)
 		if opts.directWait != nil && waitCtx.Err() != nil {
 			return report, context.Cause(waitCtx)
@@ -340,7 +340,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 			continue
 		}
 		waited = time.Since(started)
-		report, retErr = Run(ctx, opts)
+		report, retErr = opts.shared.run(ctx, opts, func() (Report, error) { return Run(ctx, opts) })
 		releaseLock(queue)
 		busy, isBusy := errors.AsType[*BusyError](retErr)
 		if !isBusy || (busy.Conflict.Kind != "root" && busy.Conflict.Kind != "resource") {
@@ -361,7 +361,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 	}
 	// A run whose HEAD moved after keying measured another commit, so only a
 	// run of the keyed commit is offered to waiters.
-	if !errors.Is(retErr, ErrSuperseded) && report.ID != "" && joinableStatus(report.Status) && strings.EqualFold(report.Attestation.Commit, key.Head) {
+	if opts.shared == nil && !errors.Is(retErr, ErrSuperseded) && report.ID != "" && joinableStatus(report.Status) && strings.EqualFold(report.Attestation.Commit, key.Head) {
 		record := flightRecord{State: "done", Receipt: filepath.Join(receipts, report.ID+".json"), Profile: profileDigest}
 		if err := writeFlight(flight, record); err != nil {
 			// The verdict stands; waiters only lose the chance to join it.

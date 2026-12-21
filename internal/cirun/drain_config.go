@@ -20,6 +20,7 @@ import (
 // lease, the profile limits the window decides with, and the env files measured
 // again at the requester's location for the join key.
 type drainConfig struct {
+	shared       *federationRun
 	limitedLight bool
 	opts         Options
 	class        string
@@ -255,7 +256,7 @@ func sameEnvFiles(recorded, now []RequestEnvFile) error {
 func drainRekey(rec QueueRequestRecord, envFiles []EnvFileState) func(Attestation) (RequestKey, error) {
 	return func(Attestation) (RequestKey, error) {
 		return RequestKey{
-			CommonDir: rec.CommonDir, RelPath: rec.RelPath, Subproject: rec.Subproject,
+			direct: rec.localFederationKey(), CommonDir: rec.CommonDir, RelPath: rec.RelPath, Subproject: rec.Subproject,
 			Profile: rec.Profile, Head: rec.Head, Base: rec.Base, ConfigPath: rec.KeyConfigPath,
 			EnvFiles: envFiles, Fresh: rec.Fresh,
 		}, nil

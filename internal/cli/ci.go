@@ -84,7 +84,7 @@ var ciCmd = &cobra.Command{
 			if len(args) != 0 {
 				return errors.New("--list cannot be combined with a profile name")
 			}
-			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "llm", "limit"} {
+			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "llm", "limit"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--list cannot be combined with --%s", name)
 				}
@@ -298,7 +298,7 @@ var ciCmd = &cobra.Command{
 				Selection *ciSelection `json:"selection,omitempty"`
 			}{report, selection})
 		}
-		if standardContractAllowsAutomaticReuse(c.CI.Contract, pipechainLookupEligible(selection, autoReuseFile, opts.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))) {
+		if os.Getenv(cirun.FederationEnv) == "" && standardContractAllowsAutomaticReuse(c.CI.Contract, pipechainLookupEligible(selection, autoReuseFile, opts.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))) {
 			reused, err := automaticPipechainReuse(ctx, cmd, autoReuseFile, c.FileDir(), name, profile)
 			if err != nil {
 				return err
@@ -318,7 +318,25 @@ var ciCmd = &cobra.Command{
 		opts.Output = writer
 		var report cirun.Report
 		var runErr error
-		if ciQueue {
+		if os.Getenv(cirun.FederationEnv) != "" {
+			source, err := ciKeySource(c, owned.report)
+			if err != nil {
+				return err
+			}
+			opts.WaitReporter = waitReporter
+			var req *cirun.QueueRequest
+			if ciQueue {
+				q, err := queueRequest(c, owned.report)
+				if err != nil {
+					return err
+				}
+				req = &q
+			}
+			report, runErr = cirun.RunFederated(ctx, opts, source, req)
+			if errors.Is(runErr, cirun.ErrQueueWait) {
+				return queueHandoff(ctx, cmd, name, runErr)
+			}
+		} else if ciQueue {
 			req, err := queueRequest(c, owned.report)
 			if err != nil {
 				return err
@@ -422,6 +440,7 @@ func init() {
 	ciCmd.Flags().StringVar(&ciQueuePriority, "priority", "", "Asynchronous queue priority: urgent, high, normal, low")
 	ciCmd.Flags().BoolVar(&ciNoDebounce, "no-debounce", false, "Skip the configured quiet period for a new asynchronous request")
 	ciCmd.Flags().StringVar(&ciQueueSeries, "queue-series", "", "Explicit optional feedback series across worktrees; requires --head and profile opt-in")
+	ciCmd.Flags().StringVar(&ciExecutor, "executor", "", "Direct an asynchronous shared queue request to a named worker")
 	ciCmd.Flags().StringVar(&ciHead, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")
 	ciCmd.Flags().StringVar(&ciBase, "base", "", "With --queue (no --wait), the full object name of the comparison commit")
 	ciCmd.Flags().BoolVar(&ciRerun, "rerun", false, "With --queue (no --wait), queue once more when the last identical request did not pass")
@@ -517,7 +536,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		return errors.New("--queue=false is not supported")
 	}
 	if !ciQueue {
-		for _, name := range []string{"wait", "schedule", "head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce"} {
+		for _, name := range []string{"wait", "schedule", "executor", "head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce"} {
 			if changed(name) {
 				return fmt.Errorf("--%s applies only with --queue", name)
 			}
@@ -539,6 +558,9 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		if changed("queue-series") && ciQueueSeries == "" {
 			return errors.New("--queue-series requires a value")
 		}
+		if changed("executor") && ciExecutor == "" {
+			return errors.New("--executor requires a worker identity")
+		}
 		if changed("head") && ciHead == "" {
 			return errors.New("--head requires a commit")
 		}
@@ -547,7 +569,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		}
 		return nil
 	}
-	for _, name := range []string{"head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce"} {
+	for _, name := range []string{"executor", "head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce"} {
 		if changed(name) {
 			return fmt.Errorf("--wait cannot be combined with --%s: --queue --wait runs the working copy", name)
 		}

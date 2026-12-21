@@ -61,6 +61,9 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
+	Executor           string              `json:"executor,omitempty"`
+	ExpectedKey        string              `json:"expected_verification_key,omitempty"`
+	FederationScope    string              `json:"federation_scope,omitempty"`
 	QueuePolicy        string              `json:"queue_policy,omitempty"`
 	PrioritySource     string              `json:"queue_priority_source,omitempty"`
 	QueuePriority      string              `json:"queue_priority,omitempty"`

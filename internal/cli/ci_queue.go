@@ -26,6 +26,7 @@ var (
 	ciQueuePurpose, ciQueueSeries  string
 	ciQueuePolicy, ciQueuePriority string
 	ciNoDebounce                   bool
+	ciExecutor                     string
 	ciHead                         string
 	ciBase                         string
 	ciRerun                        bool
@@ -186,7 +187,7 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
 		IntakePath: path, Policy: ciQueuePolicy, Priority: ciQueuePriority, NoDebounce: ciNoDebounce,
 		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
-		Head:        ciHead, Base: ciBase, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
+		Executor:    ciExecutor, Head: ciHead, Base: ciBase, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})
 	if err != nil {
 		return err
