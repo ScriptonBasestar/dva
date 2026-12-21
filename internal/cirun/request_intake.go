@@ -124,7 +124,7 @@ func RequestStateExit(state string) int {
 // result with the same key. It starts no step. A refusal is a result with its
 // reason and exit code; the error is only for an internal failure.
 func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeRequest) (IntakeResult, error) {
-	rec, result, err := prepareQueueRequest(ctx, in)
+	rec, result, err := prepareQueueRequest(ctx, in, nil)
 	if err != nil || result != nil {
 		return derefResult(result), err
 	}
@@ -167,7 +167,7 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 }
 
 // prepareQueueRequest checks admission inputs without writing to the queue.
-func prepareQueueRequest(ctx context.Context, in IntakeRequest) (QueueRequestRecord, *IntakeResult, error) {
+func prepareQueueRequest(ctx context.Context, in IntakeRequest, contract *string) (QueueRequestRecord, *IntakeResult, error) {
 	refuse := func(r IntakeResult) (QueueRequestRecord, *IntakeResult, error) {
 		return QueueRequestRecord{}, &r, nil
 	}
@@ -206,7 +206,7 @@ func prepareQueueRequest(ctx context.Context, in IntakeRequest) (QueueRequestRec
 			return refuse(rejected(ReasonDirtyWorktree, fmt.Errorf("tracked files in %s differ from %s; commit them or name a commit with --head without a series", loc.top, loc.head)))
 		}
 	}
-	return inspectRequestInputs(ctx, loc, configFile, in)
+	return inspectRequestInputs(ctx, loc, configFile, in, contract)
 }
 
 func derefResult(r *IntakeResult) IntakeResult {
@@ -385,7 +385,7 @@ func worktreeDiffers(ctx context.Context, top, head string) (bool, error) {
 
 // inspectRequestInputs loads the config and applies «요청 레코드»'s input
 // checks in their order, then fills the record for the store.
-func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile string, in IntakeRequest) (QueueRequestRecord, *IntakeResult, error) {
+func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile string, in IntakeRequest, contract *string) (QueueRequestRecord, *IntakeResult, error) {
 	fail := func(r IntakeResult) (QueueRequestRecord, *IntakeResult, error) {
 		return QueueRequestRecord{}, &r, nil
 	}
@@ -405,6 +405,11 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	profile, err := c.ResolveCIProfile(profileName)
 	if err != nil {
 		return fail(rejected(ReasonConfigError, err))
+	}
+	// Capture the exact declaration used for admission without reloading it
+	// or changing the native queue key and record format.
+	if contract != nil && c.CI != nil {
+		*contract = c.CI.Contract
 	}
 	if len(profile.ExternalGitInputs) > 0 {
 		return fail(rejected(ReasonInvalidRequest, errors.New("external_git_inputs does not support asynchronous queue requests")))

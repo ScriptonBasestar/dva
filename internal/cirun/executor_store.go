@@ -9,13 +9,15 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 // Slots outlive queue retention. An absent queue record behind a slot is
 // ambiguous, including a crash between the durable binding and queue rename.
 type executorAttempt struct {
-	slot, identity, input, retry, attempt string
-	fence                                 int64
+	slot, identity, input, retry, attempt, contract string
+	fence                                           int64
 }
 
 func newExecutorAttempt(c executorConfig, m, input executorObject) executorAttempt {
@@ -63,7 +65,7 @@ func (a executorAttempt) lookupLocked(s RequestStore, handle string) (QueueReque
 		return QueueRequestRecord{}, "not_found"
 	}
 	parts := strings.Split(data, " ")
-	if err != nil || len(parts) != 4 || !ValidRequestID(parts[3]) {
+	if err != nil || len(parts) != 5 || !ValidRequestID(parts[3]) {
 		return QueueRequestRecord{}, "unknown"
 	}
 	if parts[0] != a.identity || handle != "" && parts[3] != handle || a.input != "" && parts[1] != a.input {
@@ -74,14 +76,25 @@ func (a executorAttempt) lookupLocked(s RequestStore, handle string) (QueueReque
 	if err != nil || rec.Key != parts[2] || rec.ID != parts[3] {
 		return QueueRequestRecord{}, "unknown"
 	}
-	if (rec.State == RequestPass || rec.State == RequestFail) && !s.executorResult(rec) {
+	if (rec.State == RequestPass || rec.State == RequestFail) && !s.executorResult(rec, parts[4]) {
 		return QueueRequestRecord{}, "unknown"
 	}
 	return rec, ""
 }
 
+func (s RequestStore) executorFailure(previous QueueRequestRecord, contract string) bool {
+	lock, err := s.lock(false)
+	if err != nil || lock == nil {
+		return false
+	}
+	defer releaseStoreLock(lock)
+	var binding string
+	rec, err := s.readRecordBound(previous.ID, &binding)
+	return err == nil && rec.Key == previous.Key && rec.State == RequestFail && s.executorResult(rec, contract)
+}
+
 // Caller holds the request lock. A state label alone cannot attest a run.
-func (s RequestStore) executorResult(r QueueRequestRecord) bool {
+func (s RequestStore) executorResult(r QueueRequestRecord, contract string) bool {
 	if !eligibleResult(r) || r.UID != os.Getuid() || r.UID != os.Geteuid() {
 		return false
 	}
@@ -89,11 +102,21 @@ func (s RequestStore) executorResult(r QueueRequestRecord) bool {
 	if err != nil || !matchesResult(r, report) {
 		return false
 	}
-	if report.Contract == "standard" {
-		standard := standardEvidence(r, report)
-		return standard != nil && standard.Scope == "full" && standard.Satisfied == (r.State == RequestPass)
+	if report.Contract != contract {
+		return false
 	}
-	return report.Contract == ""
+	if contract == "" {
+		return true
+	}
+	// Optional profiles carry the same pinned full-scope receipt as required
+	// entrypoints, but do not attest compliance with a required entrypoint.
+	opts := Options{Contract: config.StandardCIContract, Entrypoint: r.Profile, Scope: "full"}
+	if !matchesCIContractEvidence(report, opts) {
+		return false
+	}
+	claimed := *report.Satisfied
+	completeCIContractEvidence(&report)
+	return claimed == *report.Satisfied && claimed == (r.State == RequestPass)
 }
 
 // submit rechecks identity, the resource generation and the failed predecessor
@@ -137,7 +160,7 @@ func (a executorAttempt) submit(ctx context.Context, s RequestStore, rec QueueRe
 				last = r
 			}
 		}
-		if last.ID != a.retry || last.State != RequestFail || !s.executorResult(last) {
+		if last.ID != a.retry || last.State != RequestFail || !s.executorResult(last, a.contract) {
 			return QueueRequestRecord{}, "conflict"
 		}
 	}
@@ -151,7 +174,7 @@ func (a executorAttempt) submit(ctx context.Context, s RequestStore, rec QueueRe
 		if err := s.writePrivate(a.attempt, []byte(a.identity)); err != nil {
 			return err
 		}
-		return s.writePrivate(a.slot, []byte(strings.Join([]string{a.identity, a.input, rec.Key, id}, " ")))
+		return s.writePrivate(a.slot, []byte(strings.Join([]string{a.identity, a.input, rec.Key, id, a.contract}, " ")))
 	})
 	if err != nil {
 		return QueueRequestRecord{}, "unknown"

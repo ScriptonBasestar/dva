@@ -234,7 +234,7 @@ func (c executorConfig) dispatch(ctx context.Context, s RequestStore, m executor
 	// Only the clean, currently checked-out commit is authorized. Passing a SHA
 	// from an untrusted ref must never select executable configuration.
 	in := IntakeRequest{Dir: c.Root, Profile: c.Profile, CheckDirty: true, Policy: "all", Base: strField(input, "base"), Rerun: attempt.retry != "", QueueIntent: QueueIntent{QueuePurpose: "required"}}
-	rec, refusal, err := prepareQueueRequest(ctx, in)
+	rec, refusal, err := prepareQueueRequest(ctx, in, &attempt.contract)
 	if err != nil {
 		return executorError(m, "unknown"), nil
 	}
@@ -247,7 +247,7 @@ func (c executorConfig) dispatch(ctx context.Context, s RequestStore, m executor
 			if err != nil || last == nil || last.ID != attempt.retry || last.State != RequestFail {
 				return executorError(m, "conflict"), nil
 			}
-			if _, err := s.Result(last.ID); err != nil {
+			if !s.executorFailure(*last, attempt.contract) {
 				return executorError(m, "unknown"), nil
 			}
 		}

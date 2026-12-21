@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 func executorRequest(method, key string, input executorObject, handle string) executorObject {
@@ -55,7 +57,7 @@ func (f intakeFixture) executorCall(t *testing.T, req executorObject, want strin
 	return out
 }
 
-func finishExecutorRequest(t *testing.T, s RequestStore, id, state string) {
+func finishExecutorRequest(t *testing.T, s RequestStore, id, state string, revision string) {
 	t.Helper()
 	dir := filepath.Join(filepath.Dir(s.Dir), "ci")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -77,6 +79,11 @@ func finishExecutorRequest(t *testing.T, s RequestStore, id, state string) {
 	}
 	rec.State, rec.Attempts, rec.Receipt = state, 1, filepath.Join(dir, runID+".json")
 	report := Report{ID: runID, Profile: rec.Profile, Status: status, Request: &RequestObservation{ID: id, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: 1}, Steps: []StepReport{{Status: status}}}
+	if revision != "" {
+		applyCIContractEvidence(&report, Options{Contract: config.StandardCIContract, Entrypoint: rec.Profile, Scope: "full"})
+		report.ContractRevision = revision
+		completeCIContractEvidence(&report)
+	}
 	data, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -116,10 +123,10 @@ func TestExecutorQueueLifecycle(t *testing.T) {
 	}
 	f.executorCall(t, executorRequest("start", "one", executorObject{"head": head, "base": head}, ""), "conflict")
 	stale := executorRequest("start", "two", input, "")
-	stale["fence"] = 6
+	stale["fence"] = int64(6)
 	f.executorCall(t, stale, "stale_fence")
 	f.executorCall(t, executorRequest("result", "two", nil, id), "not_found")
-	finishExecutorRequest(t, f.store, id, RequestFail)
+	finishExecutorRequest(t, f.store, id, RequestFail, "")
 	failure := f.executorCall(t, executorRequest("result", "one", nil, id), "receipt")
 	if failure["status"] != "failed" || failure["outcome"] == "complete" {
 		t.Fatal(failure)
@@ -137,7 +144,7 @@ func TestExecutorQueueLifecycle(t *testing.T) {
 	}
 	finishRequest(t, f.store, second, RequestPass)
 	f.executorCall(t, executorRequest("result", "two", nil, second), "unknown")
-	finishExecutorRequest(t, f.store, second, RequestPass)
+	finishExecutorRequest(t, f.store, second, RequestPass, "")
 	receipt := f.executorCall(t, executorRequest("result", "two", nil, second), "receipt")
 	data, _ := json.Marshal(receipt)
 	if receipt["status"] != "succeeded" || receipt["outcome"] != "complete" || bytes.Contains(data, []byte("/receipts/")) {
@@ -181,5 +188,68 @@ func TestExecutorClosedWire(t *testing.T) {
 	req["extra"] = "wrong"
 	if _, err := (executorConfig{"local", f.root, "full"}).dispatch(t.Context(), f.store, req); err == nil {
 		t.Fatal("accepted extra field")
+	}
+}
+
+func TestExecutorStandardOptionalProfile(t *testing.T) {
+	const spec = `ci:
+  contract: standard
+  dev: &check
+    timeout: 1m
+    steps:
+      - name: unit
+        run: "true"
+  commit: *check
+  integrate: *check
+  full: *check
+  profiles:
+    core:
+      timeout: 1m
+      admission:
+        class: heavy
+        priority: normal
+        wait_timeout: 10s
+      steps:
+        - name: unit
+          run: "true"
+`
+	f := newIntakeFixture(t, map[string]string{config.FileName: spec})
+	c := executorConfig{"local", f.root, "core"}
+	head := headOf(t, f.root)
+	call := func(req executorObject) executorObject {
+		t.Helper()
+		out, err := c.dispatch(t.Context(), f.store, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	start := call(executorRequest("start", "first", executorObject{"head": head}, ""))
+	id := strField(start, "handle")
+	if !ValidRequestID(id) {
+		t.Fatal(start)
+	}
+	wrong := strings.Repeat("a", 40)
+	retry := executorObject{"head": head, "rerun_of": id}
+	for _, state := range []string{RequestPass, RequestFail} {
+		finishExecutorRequest(t, f.store, id, state, wrong)
+		if out := call(executorRequest("result", "first", nil, id)); out["code"] != "unknown" {
+			t.Fatal(out)
+		}
+	}
+	if out := call(executorRequest("start", "new", retry, "")); out["code"] != "conflict" {
+		t.Fatal(out)
+	}
+	finishExecutorRequest(t, f.store, id, RequestFail, config.StandardCIContractRevision)
+	if out := call(executorRequest("result", "first", nil, id)); out["status"] != "failed" {
+		t.Fatal(out)
+	}
+	second := strField(call(executorRequest("start", "new", retry, "")), "handle")
+	if !ValidRequestID(second) || second == id {
+		t.Fatal(second)
+	}
+	finishExecutorRequest(t, f.store, second, RequestPass, config.StandardCIContractRevision)
+	if out := call(executorRequest("result", "new", nil, second)); out["outcome"] != "complete" {
+		t.Fatal(out)
 	}
 }
