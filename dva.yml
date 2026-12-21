@@ -112,7 +112,9 @@ ci:
     purpose: feedback
     queue_expire_after: 24h
     queue_supersede_pending: true
-    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 3s}
+    # Admission has its own budget. Keep the execution limit and class fixed
+    # while allowing a short interactive run ahead of us to release its slot.
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 30s}
     description: Static checks, build and fast CI helper tests; affected covers changed packages
     warn_after: 30s
     timeout: 1m
