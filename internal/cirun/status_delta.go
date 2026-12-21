@@ -2,7 +2,6 @@ package cirun
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type StatusResult struct {
@@ -144,10 +144,17 @@ type statusReceipt struct {
 
 func readStatusBatch(batch []statusReceipt) {
 	workers := min(4, runtime.GOMAXPROCS(0), len(batch))
+	// Receipts vary widely in size. Let the next available worker take
+	// each file while the caller still consumes results in directory order.
+	var next atomic.Uint64
 	var wg sync.WaitGroup
-	for worker := range workers {
+	for range workers {
 		wg.Go(func() {
-			for i := worker; i < len(batch); i += workers {
+			for {
+				i := int(next.Add(1) - 1)
+				if i >= len(batch) {
+					return
+				}
 				item := &batch[i]
 				raw, err := os.ReadFile(item.path)
 				if err != nil {
@@ -155,7 +162,10 @@ func readStatusBatch(batch []statusReceipt) {
 					continue
 				}
 				item.report = new(Report)
-				item.err = json.Unmarshal(raw, item.report)
+				// Report.UnmarshalJSON already validates the complete JSON
+				// document via json.Unmarshal into its wire type. Avoid a
+				// second scan of every receipt, even for unrelated roots.
+				item.err = item.report.UnmarshalJSON(raw)
 			}
 		})
 	}

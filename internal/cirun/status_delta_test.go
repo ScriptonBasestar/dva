@@ -75,10 +75,16 @@ func TestStatusBatchScopeAndErrors(t *testing.T) {
 	if err != nil || len(delta.Reports)+len(delta.Removed)+len(delta.Versions) != 0 {
 		t.Fatalf("unexpected delta: %+v, %v", delta, err)
 	}
-	if err := os.WriteFile(filepath.Join(state, "zzz.json"), []byte("{"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if result, err := StatusForRoots(state, []string{root}, nil); err == nil || len(result.Reports) != 0 {
-		t.Fatal("corrupt receipt must fail the entire read")
+	for _, invalid := range []string{
+		"{",
+		`{"root":"/other","duration":{}}`,
+		`{"root":"/other","duration":"1s"} {}`,
+	} {
+		if err := os.WriteFile(filepath.Join(state, "zzz.json"), []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := StatusForRoots(state, []string{root}, nil); err == nil || len(result.Reports) != 0 {
+			t.Fatal("corrupt receipt must fail the entire read", invalid)
+		}
 	}
 }
