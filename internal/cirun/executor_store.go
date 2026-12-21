@@ -121,7 +121,7 @@ func (s RequestStore) executorResult(r QueueRequestRecord, contract string) bool
 
 // submit rechecks identity, the resource generation and the failed predecessor
 // inside the same critical section that implements native queue deduplication.
-func (a executorAttempt) submit(ctx context.Context, s RequestStore, rec QueueRequestRecord, source QueueSubmission) (QueueRequestRecord, string) {
+func (a executorAttempt) submit(ctx context.Context, s RequestStore, rec QueueRequestRecord, source QueueSubmission, authorize func() string) (QueueRequestRecord, string) {
 	lock, err := s.lock(true)
 	if err != nil {
 		return QueueRequestRecord{}, "unknown"
@@ -164,9 +164,13 @@ func (a executorAttempt) submit(ctx context.Context, s RequestStore, rec QueueRe
 			return QueueRequestRecord{}, "conflict"
 		}
 	}
+	var refusal string
 	result, err := s.submitLocked(records, rec, a.retry != "", source, func(id string) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if refusal = authorize(); refusal != "" {
+			return errExecutorMessage
 		}
 		if err := s.writePrivate(fenceName, []byte(strconv.FormatInt(a.fence, 10))); err != nil {
 			return err
@@ -176,6 +180,9 @@ func (a executorAttempt) submit(ctx context.Context, s RequestStore, rec QueueRe
 		}
 		return s.writePrivate(a.slot, []byte(strings.Join([]string{a.identity, a.input, rec.Key, id, a.contract}, " ")))
 	})
+	if refusal != "" {
+		return QueueRequestRecord{}, refusal
+	}
 	if err != nil {
 		return QueueRequestRecord{}, "unknown"
 	}

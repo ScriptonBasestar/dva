@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"unicode/utf8"
 )
@@ -23,7 +21,7 @@ var executorName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 var errExecutorMessage = errors.New("invalid executor message")
 
 type executorObject = map[string]any
-type executorConfig struct{ Target, Root, Profile string }
+type executorConfig struct{ Target, Root, Profile, Path string }
 
 func executorDigest(parts ...string) string {
 	data, _ := json.Marshal(parts)
@@ -35,18 +33,9 @@ func (c executorConfig) revision() string { return executorDigest(c.Target, c.Ro
 // ServeCIExecutor handles one stdio document. The installer's private binding,
 // never the request, selects the worktree and admission profile.
 func ServeCIExecutor(ctx context.Context, path string, in io.Reader, out io.Writer) error {
-	f, err := openPrivateFile(path, os.O_RDONLY)
+	c, err := readExecutorConfig(path)
 	if err != nil {
 		return err
-	}
-	defer func() { _ = f.Close() }()
-	cfg, err := executorDecode(f)
-	if err != nil || len(cfg) != 3 {
-		return errExecutorMessage
-	}
-	c := executorConfig{strField(cfg, "target"), strField(cfg, "root"), strField(cfg, "profile")}
-	if !executorName.MatchString(c.Target) || !executorName.MatchString(c.Profile) || !filepath.IsAbs(c.Root) || filepath.Clean(c.Root) != c.Root {
-		return errExecutorMessage
 	}
 	req, err := executorDecode(in)
 	if err != nil {
@@ -134,10 +123,10 @@ func (c executorConfig) manifest(m executorObject) executorObject {
 	m["revision"] = c.revision()
 	m["operations"] = []executorObject{{
 		"operation": executorOperation, "effect": "change", "mode": "async",
-		"methods":       []string{"validate", "start", "inspect", "result", "recover"},
+		"methods":       []string{"validate", "plan", "start", "inspect", "result", "recover"},
 		"input_schema":  executorObject{"head": field(true), "base": field(false), "rerun_of": field(false)},
 		"output_schema": executorObject{"request_id": field(true), "head": field(true), "state": field(true)},
-		"requires_plan": false, "requires_approval": false,
+		"requires_plan": true, "requires_approval": true,
 	}}
 	return m
 }
@@ -184,13 +173,14 @@ func (c executorConfig) dispatch(ctx context.Context, s RequestStore, m executor
 		return nil, errExecutorMessage
 	}
 	switch method {
-	case "validate", "start", "result", "inspect", "recover":
+	case "validate", "plan", "start", "result", "inspect", "recover":
 	default:
 		return nil, errExecutorMessage
 	}
 	input, _ := m["input"].(executorObject)
 	handle := strField(m, "handle")
-	if method == "start" || method == "validate" {
+	preview := method == "validate" || method == "plan"
+	if method == "start" || preview {
 		if input == nil {
 			return nil, errExecutorMessage
 		}
@@ -201,7 +191,14 @@ func (c executorConfig) dispatch(ctx context.Context, s RequestStore, m executor
 		}
 		delete(m, "handle")
 	}
-	if method == "validate" {
+	var refs executorRefs
+	if method == "start" {
+		refs = executorRefs{strField(m, "plan_ref"), strField(m, "plan_digest"), strField(m, "approval_ref")}
+		delete(m, "plan_ref")
+		delete(m, "plan_digest")
+		delete(m, "approval_ref")
+	}
+	if preview {
 		if len(m) != 6 {
 			return nil, errExecutorMessage
 		}
@@ -222,7 +219,15 @@ func (c executorConfig) dispatch(ctx context.Context, s RequestStore, m executor
 		return executorError(m, "invalid_input"), nil
 	}
 	attempt := newExecutorAttempt(c, m, input)
-	if method != "validate" {
+	if method == "start" {
+		if !refs.valid() {
+			return executorError(m, "denied"), nil
+		}
+		// Exact replay can return existing evidence after revocation. Observation
+		// methods use the same identity without knowing any approval material.
+		attempt.input = executorDigest(attempt.input, refs.plan, refs.digest, refs.approval)
+	}
+	if !preview {
 		if method != "start" {
 			attempt.input = ""
 		}
@@ -241,7 +246,7 @@ func (c executorConfig) dispatch(ctx context.Context, s RequestStore, m executor
 	if refusal != nil || rec.Root != c.Root || rec.Head != input["head"] || rec.Profile != c.Profile {
 		return executorError(m, "invalid_input"), nil
 	}
-	if method == "validate" {
+	if preview {
 		if attempt.retry != "" {
 			last, err := s.LastByKey(rec.Key)
 			if err != nil || last == nil || last.ID != attempt.retry || last.State != RequestFail {
@@ -251,13 +256,18 @@ func (c executorConfig) dispatch(ctx context.Context, s RequestStore, m executor
 				return executorError(m, "unknown"), nil
 			}
 		}
+		if method == "plan" {
+			return c.plan(s, m, rec, attempt.retry), nil
+		}
 		m["kind"] = "validated"
 		return m, nil
 	}
 	source := queueSubmission(ctx, rec)
 	source.PurposeSource = "explicit"
 	source.IntakePath = IntakePathExplicitHead
-	selected, code := attempt.submit(ctx, s, rec, source)
+	selected, code := attempt.submit(ctx, s, rec, source, func() string {
+		return c.authorize(ctx, s, in, rec, attempt.retry, refs, strField(m, "idempotency_key"), attempt.fence)
+	})
 	return executorReply(m, selected, code), nil
 }
 

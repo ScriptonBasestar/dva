@@ -2,7 +2,7 @@
 
 `dva-ci-executor`는 한 번 호출할 때 UTF-8 JSON 문서 하나를 읽고 응답 하나를 쓴다.
 독립 CLI와 [기존 큐](ci-queue-requests.md)는 그대로 사용할 수 있다.
-실행기는 검사 단계를 시작하지 않는다. 큐 입장과 실행은 [drain](ci-queue-drain.md)이 맡는다.
+큐 제출은 계획과 소유자 승인이 필요한 변경 작업이다. 실행기는 검사 단계를 시작하지 않는다. 큐 입장과 실행은 [drain](ci-queue-drain.md)이 맡는다.
 
 ## 설치와 등록
 
@@ -35,13 +35,18 @@
   "method":"start","operation":"ci.queue","target":"build",
   "execution_id":"build-1","attempt_id":"try-1","idempotency_key":"ci-1",
   "correlation_id":"trace-1","fence":1,
+  "plan_ref":"plan-EXAMPLE","plan_digest":"REPLACE_WITH_PLAN_SHA256","approval_ref":"decision-1",
   "input":{"head":"0123456789abcdef0123456789abcdef01234567"}
 }
 ```
 
-- `validate`는 위 예에서 method를 바꾸고 실행·시도·키·상관 ID와 fence를 뺀다.
+- `validate`와 `plan`은 위 예에서 method를 바꾸고 실행·시도·키·상관 ID, fence와
+  세 참조 필드(`plan_ref`, `plan_digest`, `approval_ref`)를 뺀다.
   현재 체크아웃의 전체 소문자 커밋 ID, 추적 파일의 일치, 프로필의 입장 조건과
   선택 입력 `base`(비교 커밋), `rerun_of`(실패한 요청 ID)를 확인한다.
+- `plan`은 큐에 제출하지 않고 대상 범위와 계획 참조·지문·만료 시각을 반환한다.
+  동일한 설치 설정과 큐 요청(커밋·비교 기준·환경 입력 포함), 재실행 원본에는 15분 동안
+  같은 계획을 돌려준다. 만료 후 새 계획을 받으면 기존 승인을 재사용할 수 없다.
 - `start`는 다시 검증하고 필수 요청으로 접수한다. `progress.handle`은 DVA 요청 ID다.
   이미 종료한 요청도 접수 응답 후 결과를 읽는다. 접수만으로 성공을 판단하지 않는다.
 - `inspect`와 `result`는 원래 식별자와 fence를 그대로 두고 input 대신 handle을 보낸다.
@@ -53,6 +58,29 @@
   확인한 partial이다. 미확정 상태는 unknown 오류다. 실행기의 취소 기능은 없다.
 - 명시적 재실행은 같은 큐 키의 가장 최근 실패를 `rerun_of`에 지정하고 새 키와 시도 ID를
   사용한다. 큐의 재실행 한도를 그대로 적용한다. 기존 키를 재전송하면 원래 ID가 유지된다.
+
+## 소유자 승인
+
+등록 시 `describe`의 새 지문과 실행 파일 지문을 다시 고정한다. 기존 등록에 승인을
+자동으로 부여하지 않는다. 운영자는 `plan`의 대상, 설치 설정, 커밋과 입력을 검토하고
+아래 한 건의 결정을 바인딩 옆 `dva-ci-executor.json.approval`에 원자적으로 게시한다.
+예시 값은 실제 계획과 계정에 맞춰 교체한다.
+
+```json
+{
+  "principal":"uid:501","key":"ci-1","fence":1,
+  "approval_ref":"decision-1","plan_ref":"plan-EXAMPLE",
+  "plan_digest":"REPLACE_WITH_PLAN_SHA256","expires_at":"2030-01-01T00:00:00Z"
+}
+```
+
+실행 계정이 소유한 0600 일반 파일만 허용한다. `principal`은 그 계정의 숫자 UID에
+`uid:`를 붙인다. 같은 계정에서 승인 파일을 바꿀 수 있는 프로세스는 신뢰 경계 안에 있다.
+파일 경로와 승인 주체를 호출자가 전달할 수 없다. 기한은 계획 만료 이하여야 한다.
+호출 측에도 같은 키·세대·계획·승인과 기한을 등록한다. 실행기는 큐 잠금 안에서 반영 직전
+현재 입력과 바인딩, 계획과 결정을 대조한다. 승인 파일을 지우거나 교체하면 이전 결정으로
+새 요청을 접수할 수 없다. 이미 접수한 시도의 조회와 복구에는 승인 파일이 필요 없다.
+동일한 시작 요청을 재전송하면 원래 요청만 돌려주며 참조가 바뀐 재전송은 거부한다.
 
 ## 중단과 보존
 

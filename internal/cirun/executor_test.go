@@ -22,8 +22,12 @@ func executorRequest(method, key string, input executorObject, handle string) ex
 	if input != nil {
 		m["input"] = input
 	}
-	if method != "validate" {
+	if method != "validate" && method != "plan" {
 		m["fence"], m["execution_id"], m["attempt_id"], m["idempotency_key"], m["correlation_id"] = int64(7), "run", "a-"+key, key, "origin"
+	}
+	if method == "start" {
+		// Well formed, but never sufficient to authorize an effect.
+		m["plan_ref"], m["plan_digest"], m["approval_ref"] = "unissued", strings.Repeat("0", 64), "none"
 	}
 	if handle != "" {
 		m["handle"] = handle
@@ -41,17 +45,17 @@ func (f intakeFixture) executorCall(t *testing.T, req executorObject, want strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := executorConfig{"local", f.root, "full"}
+	c := f.executorConfig("full")
 	out, err := c.dispatch(t.Context(), f.store, parsed)
 	if err != nil || out["kind"] != want && out["code"] != want {
 		t.Fatalf("%v: got %v %v, want %s", req, out, err, want)
 	}
 	for k, v := range req {
-		if k != "kind" && k != "input" && k != "handle" && out[k] != v {
+		if k != "kind" && k != "input" && k != "handle" && k != "plan_ref" && k != "plan_digest" && k != "approval_ref" && out[k] != v {
 			t.Fatalf("lost %s in %v", k, out)
 		}
 	}
-	if out["input"] != nil || out["kind"] == "error" && out["handle"] != nil {
+	if out["approval_ref"] != nil || want != "planned" && (out["plan_ref"] != nil || out["plan_digest"] != nil) || out["input"] != nil || out["kind"] == "error" && out["handle"] != nil {
 		t.Fatal(out)
 	}
 	return out
@@ -106,13 +110,13 @@ func TestExecutorQueueLifecycle(t *testing.T) {
 	if _, err := os.Stat(f.store.Dir); !os.IsNotExist(err) {
 		t.Fatal("validation wrote state")
 	}
-	start := executorRequest("start", "one", input, "")
+	start := f.approvedStart(t, "full", "one", input)
 	accepted := f.executorCall(t, start, "progress")
 	id := strField(accepted, "handle")
 	if accepted["status"] != "accepted" || !ValidRequestID(id) {
 		t.Fatal(accepted)
 	}
-	for _, req := range []executorObject{start, executorRequest("recover", "one", nil, ""), executorRequest("inspect", "one", nil, id), executorRequest("start", "join", input, "")} {
+	for _, req := range []executorObject{start, executorRequest("recover", "one", nil, ""), executorRequest("inspect", "one", nil, id), f.approvedStart(t, "full", "join", input)} {
 		if f.executorCall(t, req, "progress")["handle"] != id {
 			t.Fatal("lost or duplicate request")
 		}
@@ -122,7 +126,7 @@ func TestExecutorQueueLifecycle(t *testing.T) {
 		t.Fatalf("unexpected joins %v %v", rec, err)
 	}
 	f.executorCall(t, executorRequest("start", "one", executorObject{"head": head, "base": head}, ""), "conflict")
-	stale := executorRequest("start", "two", input, "")
+	stale := f.approvedStart(t, "full", "two", input)
 	stale["fence"] = int64(6)
 	f.executorCall(t, stale, "stale_fence")
 	f.executorCall(t, executorRequest("result", "two", nil, id), "not_found")
@@ -133,7 +137,7 @@ func TestExecutorQueueLifecycle(t *testing.T) {
 	}
 	retry := executorObject{"head": head, "rerun_of": id}
 	f.executorCall(t, executorRequest("validate", "", retry, ""), "validated")
-	second := strField(f.executorCall(t, executorRequest("start", "two", retry, ""), "progress"), "handle")
+	second := strField(f.executorCall(t, f.approvedStart(t, "full", "two", retry), "progress"), "handle")
 	if id == second || second == "" {
 		t.Fatal("retry did not create a new request")
 	}
@@ -158,7 +162,7 @@ func TestExecutorQueueLifecycle(t *testing.T) {
 func TestExecutorUncertainResultNeverResubmits(t *testing.T) {
 	f := newIntakeFixture(t, nil)
 	input := executorObject{"head": headOf(t, f.root)}
-	start := executorRequest("start", "lost", input, "")
+	start := f.approvedStart(t, "full", "lost", input)
 	id := strField(f.executorCall(t, start, "progress"), "handle")
 	finishRequest(t, f.store, id, RequestUnknown)
 	f.executorCall(t, executorRequest("result", "lost", nil, id), "unknown")
@@ -186,7 +190,7 @@ func TestExecutorClosedWire(t *testing.T) {
 	req["target"] = "other"
 	f.executorCall(t, req, "denied")
 	req["extra"] = "wrong"
-	if _, err := (executorConfig{"local", f.root, "full"}).dispatch(t.Context(), f.store, req); err == nil {
+	if _, err := f.executorConfig("full").dispatch(t.Context(), f.store, req); err == nil {
 		t.Fatal("accepted extra field")
 	}
 }
@@ -214,7 +218,7 @@ func TestExecutorStandardOptionalProfile(t *testing.T) {
           run: "true"
 `
 	f := newIntakeFixture(t, map[string]string{config.FileName: spec})
-	c := executorConfig{"local", f.root, "core"}
+	c := f.executorConfig("core")
 	head := headOf(t, f.root)
 	call := func(req executorObject) executorObject {
 		t.Helper()
@@ -224,7 +228,7 @@ func TestExecutorStandardOptionalProfile(t *testing.T) {
 		}
 		return out
 	}
-	start := call(executorRequest("start", "first", executorObject{"head": head}, ""))
+	start := call(f.approvedStart(t, "core", "first", executorObject{"head": head}))
 	id := strField(start, "handle")
 	if !ValidRequestID(id) {
 		t.Fatal(start)
@@ -244,7 +248,7 @@ func TestExecutorStandardOptionalProfile(t *testing.T) {
 	if out := call(executorRequest("result", "first", nil, id)); out["status"] != "failed" {
 		t.Fatal(out)
 	}
-	second := strField(call(executorRequest("start", "new", retry, "")), "handle")
+	second := strField(call(f.approvedStart(t, "core", "new", retry)), "handle")
 	if !ValidRequestID(second) || second == id {
 		t.Fatal(second)
 	}
