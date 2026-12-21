@@ -24,17 +24,12 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--yi
 
 ## 처리 순서
 
-1. 죽은 drain이 `running`으로 남긴 요청을 되돌리고, 이전 drain의 작업 트리를 짝 파일
-   (`<h>.claim`)과 lease claim 상태에 따라 지우거나 남긴다. 보존 기간이 지난 끝난 레코드를 지운다.
-2. [저장소별 실행 순서](#재시도-순서)에 따라 `pending` 요청을 하나씩 본다. 시작 전마다 호스트 swap·부하를 다시 재고, 한도에
-   걸리면 [일시적 부하 재확인](ci-queue-schedule.md#일시적-부하-재확인) 후에도 조건이 맞지 않을 때 `load_high`로 멈춘다. light 압박 확인을 켜면 현재 압박이
-   없는 경우 스왑 한도에 걸린 heavy를 보류하고 다음 light를 찾는다.
-3. 요청마다 공통 디렉터리로 정한 `HostRoot()/drain/worktrees/<h>`에 head의 작업 트리를 새로
-   만든다. 같은 경로에 지우지 못한 트리가 있으면 요청은 `pending`으로 두고 `worktree_retained`를
-   기록한다. 그 시도 기록의 `detail`에는 트리를 남긴 까닭(읽지 못한 복구 영수증의 오류 등)이 512바이트
-   까지 남는다. head를 찾지 못하면 `unreachable`, sparse-checkout이면 `sparse_checkout`으로
-   `skipped`, `worktree add`가 실패하면(LFS 내용을 받지 못한 경우 포함) 시도 횟수 안의 `unknown`
-   (`worktree_add_failed`)이다.
+1. 중단된 `running`을 복구하고 짝 파일(`<h>.claim`)과 lease로 기존 트리 회수를 판단한다. 만료된 종료 기록을 지운다.
+2. [순서](#재시도-순서)대로 `pending`마다 swap·부하를 [재확인](ci-queue-schedule.md#일시적-부하-재확인)한다.
+   한도 초과는 `load_high`로 멈춘다. light 압박 검사가 켜져 있고 압박이 없으면 swap 초과 heavy를 보류하고 다음 light를 찾는다.
+3. 같은 키의 실행 잠금이 잡혔으면 checkout 전 보류한다. 매번 `HostRoot()/drain/worktrees/<h>`에 head를 준비한다.
+   잔존 트리는 `pending`·`worktree_retained`(사유 `detail` 최대 512바이트), head 부재와 sparse는
+   각각 `unreachable`·`sparse_checkout`으로 `skipped`, LFS 등 생성 실패는 횟수 제한 내 `unknown`(`worktree_add_failed`)이다.
 4. 작업 트리의 head 설정을 읽는다. 아래 순서로 처음 걸린 규칙 하나로 `skipped`가 된다.
    `config_error`(설정 파일을 찾지 못함), `config_drift`(찾은 설정 파일이 요청 때와 다름, 작업
    트리 밖 조상의 `dva.yml` 포함. 파일을 읽기 전에 본다), `config_error`(읽기 오류. `admission`과
@@ -54,8 +49,9 @@ dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--yi
    프로필에는 `host_slot` 단계가 없다. held lease 실행에 `host_slot` 단계가 오면 실행 전에 거절한다.
    영수증에는 `request`와 `held` 입장이 남고, 같은 열쇠의 flight 기록에 `done`과 영수증 절대
    경로를 써 동기 요청이 그 결과를 받는다.
-7. 실행이 끝나면 lease를 완료하고 작업 트리를 지운 뒤 다시 2로 간다. 실행의 프로세스 정리가
-   확인되지 않으면 lease를 quarantine하고 작업 트리를 남긴 채 `self_quarantined`로 멈춘다.
+7. 프로세스 정리가 불확실하면 lease를 격리하고 트리를 보존해 `self_quarantined`로 멈춘다.
+   그 외에는 lease 완료 후 트리를 회수하고 2로 간다. 성공 시 커밋과 일치하는 디렉터리를 `drain/checkout-<h>/`에 보관한다.
+   재검증 후 변경분과 Git 메타데이터는 새로 만든다. fresh·sibling·LFS·서브모듈은 제외한다.
 
 꺼냄 조건, 창을 넘는 heavy의 `exceeds_window`, 입장 대기 한계, 입장 뒤 재확인, heavy 실행의
 벽시계 감시와 결과마다의 요청 상태는 [drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md)을

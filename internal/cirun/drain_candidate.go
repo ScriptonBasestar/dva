@@ -174,6 +174,13 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 			}
 		}
 	}
+	// A busy flight can only defer work. Never use this probe to join a
+	// result: flight still locks and validates all resolved inputs below.
+	if probe, err := tryFlight(d.state, rec.Key); err == nil {
+		releaseLock(probe)
+	} else if lockContended(err) {
+		return d.hold(rec, ReasonFlightBusy, note)
+	}
 	// 4.1: the work tree.
 	if err := d.dirs.writePair(h, pairFile{CommonDir: rec.CommonDir, RequestID: rec.ID}); err != nil {
 		return stopWith(DrainStoreError, err)
@@ -196,7 +203,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 		}
 		tree = filepath.Join(tree, ".source")
 	}
-	if err := addTree(ctx, rec.CommonDir, tree, rec.Head); err != nil {
+	if err := d.dirs.checkout(ctx, rec, tree, inputs != nil); err != nil {
 		d.removeTree(ctx, h)
 		if ctx.Err() != nil {
 			return stopWith(DrainSignaled, context.Cause(ctx))
@@ -435,12 +442,14 @@ func (d *drainer) claim(h string, rec QueueRequestRecord, lease *resourceadmissi
 	return d.paths.Store.markRunning(rec.ID, lease.ID(), note, queueNow())
 }
 
-func (d *drainer) completeLease(ctx context.Context, lease *resourceadmission.Lease) {
+func (d *drainer) completeLease(ctx context.Context, lease *resourceadmission.Lease) bool {
 	cctx, cancel := d.cleanupContext(ctx)
 	defer cancel()
 	if err := lease.Complete(cctx); err != nil {
 		d.warnf("complete lease %s: %v", lease.ID(), err)
+		return false
 	}
+	return true
 }
 
 // admissionReason is the reason recorded on a request an admission failure
@@ -526,7 +535,9 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 			d.warnf("quarantine lease %s: %v", lease.ID(), err)
 		}
 	} else {
-		d.completeLease(ctx, lease)
+		if d.completeLease(ctx, lease) && runErr == nil && report.Status == "succeeded" && interruptCause == nil && ctx.Err() == nil {
+			d.dirs.recycle(ctx, h, rec, running.LeaseClaim)
+		}
 		d.removeTree(ctx, h)
 	}
 	signaled := ctx.Err() != nil
