@@ -267,7 +267,7 @@ for older installed versions without describing it as current source behavior.
 
 ## Flow decision-path gate (flowcheck)
 
-`make doc-check` also runs `go run ./tools/flowcheck`, which reads every flow under
+`make doc-check` includes the same checks as `go run ./tools/flowcheck` for flows under
 `agent-mesh-flows/` and fails the build on **16 rules**. Each one exists because am fails
 *silently* in that case — an inert `when:` gate, a comment that blocks the command below it,
 a probe that quietly stops matching — so `am validate` reports the flow valid while the run

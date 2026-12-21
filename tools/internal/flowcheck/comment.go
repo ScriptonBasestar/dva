@@ -1,7 +1,7 @@
 // Comment scanning. am does not ignore a `#` comment the way /bin/sh does, so the prose
 // explaining a step is checked as carefully as the step: it can carry a substitution am
 // will run, and it can change the quote state of the code beneath it.
-package main
+package flowcheck
 
 import (
 	"regexp"

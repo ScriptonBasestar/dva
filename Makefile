@@ -352,12 +352,8 @@ generate:
 	   cat $(WF_LIBRARY)/reference-examples.md; \
 	} > $(GEN_LIBRARY)
 	@echo "Generated: $(GEN_LIBRARY)"
-	@echo "Rendering self-contained Agent Mesh DVA flows..."
-	@$(run_check_tool) ./tools/flowgen
-	@echo "Generating platform skill artifacts from skills/..."
-	@$(run_check_tool) ./tools/skillgen
-	@echo "Rendering agent-runtime deny-rule coverage doc from internal/agentdeny..."
-	@$(run_check_tool) ./tools/agentdenygen
+	@# Run after libgen and library assembly so generators see the updated inputs.
+	@$(run_check_tool) ./tools/internal/genbatch
 
 ## check-generate: Verify generated files are up-to-date
 check-generate:
@@ -368,11 +364,11 @@ check-generate:
 		[ "$$before" = "$$after" ] || { echo "ERROR: generated files are stale — run 'make generate' and commit"; exit 1; }
 
 ## doc-check: Enforce doc size limits, markdown links, CI labels, flow decision gates, plan/task progress consistency (TASK-090), CHANGELOG drift and Makefile/dva.yml docs-gate parity (CI)
-doc_check_tools := doccheck cilabels flowcheck planprogress yamlcheck changelogcheck ciparity
 doc-check:
-	@set -e; for tool in $(doc_check_tools); do \
-		echo "Running $$tool"; $(run_check_tool) ./tools/$$tool; \
-	done
+	@# Keep the standalone standard-library document scanner first.
+	@echo "Running doccheck"
+	@$(run_check_tool) ./tools/doccheck
+	@$(run_check_tool) ./tools/internal/docchecks
 
 ## commit-check: Hold commit subjects since the gate's baseline to the format SSOT (CI)
 commit-check:

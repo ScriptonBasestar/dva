@@ -1,4 +1,4 @@
-package main
+package cilabels
 
 import (
 	"os"
@@ -10,7 +10,7 @@ import (
 )
 
 func TestDevelopChecks(t *testing.T) {
-	data, err := os.ReadFile("../../.github/workflows/develop.yml")
+	data, err := os.ReadFile("../../../.github/workflows/develop.yml")
 	if err != nil {
 		t.Fatal(err)
 	}

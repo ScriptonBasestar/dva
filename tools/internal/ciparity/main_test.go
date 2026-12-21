@@ -1,4 +1,4 @@
-package main
+package ciparity
 
 import (
 	"os"
@@ -9,7 +9,7 @@ import (
 )
 
 func TestRepositoryDocsStepsUseCommonTarget(t *testing.T) {
-	data, err := os.ReadFile("../../dva.yml")
+	data, err := os.ReadFile("../../../dva.yml")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@
 
 config kind는 `.yaml` `.yml` `.json` `.toml`에 경고 100줄, 오류 200줄을 둔다. 더 좁은 kind가 없으면 생성물과 불변 JSON도 그 한도에 들어간다. 줄 수는 이 저장소에서 `wc -l`로 센 값이다.
 
-생성된 플로우는 4건이다. 마커가 있고 [tools/flowgen/main.go](../tools/flowgen/main.go) `injections`에 있다.
+생성된 플로우는 4건이다. 마커가 있고 [tools/internal/flowgen/main.go](../tools/internal/flowgen/main.go) `injections`에 있다.
 
 | 파일 | 줄 |
 | --- | ---: |

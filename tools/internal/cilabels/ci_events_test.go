@@ -1,4 +1,4 @@
-package main
+package cilabels
 
 import (
 	"os"
@@ -12,7 +12,7 @@ import (
 )
 
 func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", ".github", "workflows", "ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 }
 
 func TestCIInputScriptChecksActualGitCommit(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", ".."))
+	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}

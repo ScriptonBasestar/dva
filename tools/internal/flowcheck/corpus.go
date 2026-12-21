@@ -3,7 +3,7 @@
 // separate flows is a different shape: each copy is correct on its own, and only the set
 // can be wrong.
 
-package main
+package flowcheck
 
 import (
 	"fmt"
