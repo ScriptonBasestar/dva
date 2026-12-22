@@ -5,7 +5,25 @@ All notable changes to DVA are documented here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
 ### Added
+- `dva compare up|status|down`으로 같은 plan을 여러 ref에서 동시에 실행해 비교합니다. `compare`와
+  `resource`는 예약 명령 이름이 되어 같은 이름의 interaction과 충돌합니다.
+  [사용법](USAGE.md#비교안-동시-실행-dva-compare)
+- `ci.contract: standard`로 표준 CI 진입점 네 개를 선언하고 검증합니다. [표준 CI 계약](docs/ci-standard.md)
+- 프로필의 `queue_policy`·`queue_priority`·`queue_debounce`·`queue_max_wait`로 비동기 요청의 대체와 순서를
+  정하고, `dva ci queue supersede`로 이전 선택 요청을 대체합니다. [대기열 정책](docs/ci-queue-policy.md),
+  [검증 목적](docs/ci-queue-purpose.md)
+- `dva ci queue summary`·`explain`·`result`로 대기 상태와 이유, 끝난 요청의 영수증을 조회합니다.
+  [요청 조회](docs/ci-queue-observations.md)
+- 비동기 요청이 `ci-inputs.json`에 고정한 형제 저장소 커밋을 입력으로 씁니다.
+  [형제 저장소 입력](docs/ci-sibling-inputs.md)
+- `dva ci reuse`는 기존 Pipechain 결과를 확인해 재사용하고 `dva ci submit-pipechain`은 원격 작업을
+  제출합니다. [Pipechain 재사용](docs/ci-pipechain-reuse.md)
+- `DVA_CI_FEDERATION_FILE`을 지정한 장비와 CI가 검증을 나눠 실행하고 `dva ci worker`가 원격 요청을
+  받습니다. [검증 공유](docs/ci-federation.md)
+- `dva ci run <프로필>`은 CI 하위 명령과 이름이 같은 프로필도 실행합니다.
 - [CI 이력 요약](docs/ci-history-analysis.md)에 전체 및 단계별 재사용 적중률을 추가하고, 메트릭 저장 후 정리 지연을 수집 손실과 구분합니다.
 - [CI 이력](docs/ci-history-analysis.md)에 실행 전후 장비 부하와 메모리 압력을 기록하고, 요약에서 배정과 단계별 시간 초과를 구분합니다.
 - [선택형 CI 실행기](docs/490-executor-interface.md)는 등록된 프로필의 고정 커밋을 기존 큐에 제출하고 요청 재조회와 실패 후 명시적 재실행을 지원합니다(TASK-656).
