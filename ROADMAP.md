@@ -17,11 +17,12 @@ tag는 Release 없이 남았고 공개는 v0.4.1로 옮겼다([v0.4.1로 공개 
 대한 별도 공개 인가 뒤 런북을 따른다. 다음 공개 후보의 인수 기준은 다음과 같다.
 
 - 범위: 마지막 공개판 이후 CHANGELOG의 공개되지 않은 후보 섹션(0.4.5, 0.5.2, 0.5.3)과
-  Unreleased의 변경이 모두 이 공개판에 처음 들어간다. 런북 1단계로 Version과 후보 섹션을 확정한다.
-- 릴리스 노트: 위 범위 전체를 다룬다. TASK-550의 `modes`·`default_mode`·`--mode` 제거
-  ([결정](decisions/501-modes-legacy-or-removed.md))와 `dva config migrate` 이관 안내, 아래
-  2026-11-04 검토의 업그레이드 주의사항과 [v0.4.5 후보 노트](release-notes/v0.4.5.md)의 알려진
-  제약을 포함한다.
+  0.6.0의 변경이 모두 이 공개판에 처음 들어간다. 2026-12-22에 런북 1단계로 0.6.0을 확정했다.
+  설정 키 제거와 `dva ci` 기본 동작 변경이 호환되지 않아 patch가 아닌 minor를 올린다.
+- 릴리스 노트: [v0.6.0 노트](release-notes/v0.6.0.md)가 위 범위 전체를 다룬다.
+  TASK-550의 `modes`·`default_mode`·`--mode` 제거([결정](decisions/501-modes-legacy-or-removed.md))와
+  `dva config migrate` 이관 안내, 아래 2026-11-04 검토의 업그레이드 주의사항과
+  [v0.4.5 후보 노트](release-notes/v0.4.5.md)의 알려진 제약을 포함한다.
 - 검증: 독립 소스 리뷰 뒤 고정된 후보 SHA에서 전체 CI·hosted CI·비게시 `make release-check`,
   [로컬 macOS 검증](docs/ci-macos-local.md)과 로컬 설치 확인을 수행하고 결과를 delivery에 연결한다.
 

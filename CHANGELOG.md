@@ -5,7 +5,25 @@ All notable changes to DVA are documented here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
 ### Added
+- `dva compare up|status|down`으로 같은 plan을 여러 ref에서 동시에 실행해 비교합니다. `compare`와
+  `resource`는 예약 명령 이름이 되어 같은 이름의 interaction과 충돌합니다.
+  [사용법](USAGE.md#비교안-동시-실행-dva-compare)
+- `ci.contract: standard`로 표준 CI 진입점 네 개를 선언하고 검증합니다. [표준 CI 계약](docs/ci-standard.md)
+- 프로필의 `queue_policy`·`queue_priority`·`queue_debounce`·`queue_max_wait`로 비동기 요청의 대체와 순서를
+  정하고, `dva ci queue supersede`로 이전 선택 요청을 대체합니다. [대기열 정책](docs/ci-queue-policy.md),
+  [검증 목적](docs/ci-queue-purpose.md)
+- `dva ci queue summary`·`explain`·`result`로 대기 상태와 이유, 끝난 요청의 영수증을 조회합니다.
+  [요청 조회](docs/ci-queue-observations.md)
+- 비동기 요청이 `ci-inputs.json`에 고정한 형제 저장소 커밋을 입력으로 씁니다.
+  [형제 저장소 입력](docs/ci-sibling-inputs.md)
+- `dva ci reuse`는 기존 Pipechain 결과를 확인해 재사용하고 `dva ci submit-pipechain`은 원격 작업을
+  제출합니다. [Pipechain 재사용](docs/ci-pipechain-reuse.md)
+- `DVA_CI_FEDERATION_FILE`을 지정한 장비와 CI가 검증을 나눠 실행하고 `dva ci worker`가 원격 요청을
+  받습니다. [검증 공유](docs/ci-federation.md)
+- `dva ci run <프로필>`은 CI 하위 명령과 이름이 같은 프로필도 실행합니다.
 - [CI 이력 요약](docs/ci-history-analysis.md)에 전체 및 단계별 재사용 적중률을 추가하고, 메트릭 저장 후 정리 지연을 수집 손실과 구분합니다.
 - [CI 이력](docs/ci-history-analysis.md)에 실행 전후 장비 부하와 메모리 압력을 기록하고, 요약에서 배정과 단계별 시간 초과를 구분합니다.
 - [선택형 CI 실행기](docs/490-executor-interface.md)는 등록된 프로필의 고정 커밋을 기존 큐에 제출하고 요청 재조회와 실패 후 명시적 재실행을 지원합니다(TASK-656).
@@ -74,12 +92,16 @@ All notable changes to DVA are documented here.
 - Pipechain 실행 단계에서 DVA 로컬 큐에 다시 접수하거나 대기 중인 요청을 실행하는 동작을
   거절합니다. [직접 실행과 조회 범위](docs/ci-queue.md)를 참고하세요.
 
-- **Breaking.** 프로필 이름 없는 `dva ci`(`--plan`·`--dry-run`·`--lookup`·`--queue` 포함)의 기본
-  프로필이 `commit`에서 `dev`로 바뀝니다. 빠른 편집 루프 검사가 기본이라는 이식 계약과 맞춥니다.
-  `dev`를 선언하지 않은 프로젝트에서는 실패하고, 오류가 선언된 프로필 이름을 보입니다.
+- **Breaking.** 프로필 이름 없는 `dva ci`는 검사를 실행하지 않습니다. 플래그가 없으면 도움말을 출력하고
+  0으로 끝나며, `--json`·`--queue` 같은 실행 플래그가 있으면 오류입니다. 이름 없는 `--plan`·`--dry-run`·
+  `--lookup`의 기본 프로필은 `commit`에서 `dev`로 바뀌고, `dev`를 선언하지 않았으면 실패합니다.
   기존 동작은 `dva ci commit`처럼 프로필을 적어 유지하십시오. 정의되지 않은 프로필 오류는 이제
   선언된 프로필 이름을 함께 보입니다. `commit`의 예산 상한(경고 5분·종료 10분)과
   `--static-only`는 그대로입니다(TASK-644).
+- **Breaking.** `<state>/dva`를 `<state>/sb/dva`로 옮긴 뒤 이전 자리에 symlink를 남기지 않습니다.
+  0.5.2부터 남기던 링크를 없앴으므로 이전 경로를 읽는 스크립트는 새 경로로 바꾸십시오.
+- **Breaking.** `dva ci history`는 항상 영수증을 조회합니다. 같은 이름의 프로필은 `dva ci run history`로
+  실행하십시오.
 - **Breaking.** 프로필 이름 `queue`는 `status`·`logs`처럼 `dva ci` 하위 명령 이름으로 예약되어
   검증 오류가 됩니다. 이 이름의 프로필은 다른 이름으로 바꾸십시오.
 - **Breaking.** `--queue --wait`가 기다림 한계에 닿으면 요청을 비동기 대기열에 넘기고
