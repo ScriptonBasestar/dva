@@ -36,8 +36,9 @@ Observed again on 2026-12-22 KST in the `full` request 20261220T172855Z-7f608630
 96207fd1, receipt 6eeb36452ac356f5ea18689bed6696e6. One package failed after 300.895
 seconds and the step ended after 720.962 seconds. The metrics name two unfinished
 tests, both in `internal/cirun`; one is `TestDrainJUnitRetention`. No assertion failure
-was reported. This narrows the package. It does not prove which test is slow, or
-whether host load is the cause.
+was reported, but collection was partial. The log hashes the failed package name, so
+`internal/cirun` is inferred from the unfinished tests. The evidence does not prove
+which test is slow, or whether host load is the cause.
 
 ## Expected vs Actual
 
