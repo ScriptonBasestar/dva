@@ -9,6 +9,32 @@ import (
 	"testing"
 )
 
+// agentContractProcess runs args through this test binary's helper branch of the
+// named test and returns the single stdout document, stderr and the exit error.
+func agentContractProcess(t *testing.T, test, dir string, env []string, args ...string) (map[string]json.RawMessage, string, error) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^" + test + "$", "--"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append([]string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + dir,
+		"DVA_FILE=" + filepath.Join(dir, "dva.yml"),
+		"DVA_AGENT_CONTRACT_HELPER=1",
+		// Keep instrumented helper output separate from the parent and its stderr contract.
+		"GOCOVERDIR=" + t.TempDir(),
+	}, env...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	var doc map[string]json.RawMessage
+	if stdout.Len() > 0 {
+		if decodeErr := json.Unmarshal(stdout.Bytes(), &doc); decodeErr != nil {
+			t.Fatalf("stdout is not one JSON document: %v: %q", decodeErr, stdout.String())
+		}
+	}
+	return doc, stderr.String(), err
+}
+
 // Execute is also the entire cmd/dva entry point. The helper runs it in a fresh
 // process so Cobra globals, streams, environment defaults and exits are real.
 func TestAgentContractProcess(t *testing.T) {
@@ -22,28 +48,7 @@ func TestAgentContractProcess(t *testing.T) {
 	config := filepath.Join(dir, "dva.yml")
 	run := func(env string, args ...string) (map[string]json.RawMessage, string, error) {
 		t.Helper()
-		argv := append([]string{"-test.run=^TestAgentContractProcess$", "--"}, args...)
-		cmd := exec.Command(os.Args[0], argv...)
-		cmd.Dir = dir
-		cmd.Env = []string{
-			"PATH=" + os.Getenv("PATH"),
-			"HOME=" + dir,
-			"DVA_FILE=" + config,
-			"DVA_OUTPUT=" + env,
-			"DVA_AGENT_CONTRACT_HELPER=1",
-			// Keep instrumented helper output separate from the parent and its stderr contract.
-			"GOCOVERDIR=" + t.TempDir(),
-		}
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		err := cmd.Run()
-		var doc map[string]json.RawMessage
-		if stdout.Len() > 0 {
-			if decodeErr := json.Unmarshal(stdout.Bytes(), &doc); decodeErr != nil {
-				t.Fatalf("stdout is not one JSON document: %v: %q", decodeErr, stdout.String())
-			}
-		}
-		return doc, stderr.String(), err
+		return agentContractProcess(t, "TestAgentContractProcess", dir, []string{"DVA_OUTPUT=" + env}, args...)
 	}
 
 	if err := os.WriteFile(config, []byte("version: '0.1.44'\n"), 0o600); err != nil {

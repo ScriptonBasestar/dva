@@ -20,7 +20,9 @@
         "profile": "agent",
         "machine": "json",
         "scope": "docs/cli-delivery.md",
-        "capabilities": [],
+        "capabilities": [
+          "async"
+        ],
         "discovery": "manifest",
         "compact": "json"
       }
