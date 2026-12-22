@@ -421,7 +421,7 @@ func buildManifest(c *config.Config) *Manifest {
 					"clear":     {Type: "mutation", Effects: []string{"local_write:queue_requests", "interactive:confirmation"}},
 					"prune":     {Type: "mutation", Effects: []string{"local_write:queue_requests"}},
 					"supersede": {Type: "mutation", Effects: []string{"local_write:queue_requests", "process_stop"}},
-					"drain":     {Type: "mutation", Effects: []string{"local_write:queue_requests", "local_write:ci_receipts", "process_start"}},
+					"drain":     {Type: "mutation", Effects: []string{"local_write:queue_requests", "local_write:ci_receipts", "local_write:git_worktree", "process_start"}},
 				}},
 			}},
 			"run": {Type: "dynamic_router"},

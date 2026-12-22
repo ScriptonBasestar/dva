@@ -8,6 +8,7 @@
 package cli
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -105,6 +106,10 @@ func TestStaticCommandsCoverEveryQueueCommand(t *testing.T) {
 		if static[name].Type != "query" {
 			t.Errorf("queue %s: type %q, want query", name, static[name].Type)
 		}
+	}
+	// drain registers a worktree in the requester's repository, outside DVA's own state.
+	if drain := static["drain"]; !slices.Contains(drain.Effects, "local_write:git_worktree") {
+		t.Errorf("queue drain: effects %v omit the Git worktree", drain.Effects)
 	}
 }
 
