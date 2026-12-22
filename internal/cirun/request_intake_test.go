@@ -499,3 +499,73 @@ func TestParseBatchCheck(t *testing.T) {
 		}
 	}
 }
+
+// The drain runs the config of the requested commit, so intake must judge that
+// config even when the worktree is on a commit with another one.
+func TestSubmitQueueRequestReadsTheRequestedCommitConfig(t *testing.T) {
+	admission := intakeConfig
+	noAdmission := strings.Replace(intakeConfig, `      admission:
+        class: heavy
+        priority: normal
+        wait_timeout: 10s
+`, "", 1)
+	if noAdmission == admission {
+		t.Fatal("the fixture config has no admission block to remove")
+	}
+	const override = "dva" + config.OverrideExt
+	module := func(profile string) string {
+		return strings.Replace(intakeConfig, "    full:\n", "    "+profile+":\n", 1)
+	}
+	modulePath := filepath.Join(config.DotDirName, "extra.yml")
+
+	for name, tc := range map[string]struct {
+		requested, worktree map[string]string
+		profile             string
+		reason              string
+	}{
+		"admission only in the requested commit": {
+			requested: map[string]string{config.FileName: admission},
+			worktree:  map[string]string{config.FileName: noAdmission},
+		},
+		"admission only in the worktree": {
+			requested: map[string]string{config.FileName: noAdmission},
+			worktree:  map[string]string{config.FileName: admission},
+			reason:    ReasonAdmissionRequired,
+		},
+		"profile only in the requested module": {
+			requested: map[string]string{config.FileName: "modules: [extra]\n", modulePath: module("moved")},
+			worktree:  map[string]string{config.FileName: "modules: [extra]\n", modulePath: module("other")},
+			profile:   "moved",
+		},
+		"admission only in the requested override": {
+			requested: map[string]string{config.FileName: noAdmission, override: admission},
+			worktree:  map[string]string{config.FileName: noAdmission, override: noAdmission},
+		},
+		"unreadable config only in the requested commit": {
+			requested: map[string]string{config.FileName: "ci: [\n"},
+			worktree:  map[string]string{config.FileName: admission},
+			reason:    ReasonConfigError,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newIntakeFixture(t, tc.requested)
+			requested := headOf(t, f.root)
+			for path, data := range tc.worktree {
+				writeTreeFile(t, filepath.Join(f.root, path), data)
+			}
+			commitIntakeFixture(t, f.root, "change the config")
+
+			res := f.submit(t, IntakeRequest{Head: requested, Profile: tc.profile})
+			if tc.reason == "" {
+				if res.Intake != IntakeRecorded || res.Record == nil {
+					t.Fatalf("result = %+v, want a recorded request", res)
+				}
+				return
+			}
+			wantRefusal(t, res, tc.reason)
+			if !strings.Contains(res.Detail, requested) {
+				t.Errorf("detail %q does not name the commit %s", res.Detail, requested)
+			}
+		})
+	}
+}

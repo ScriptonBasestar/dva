@@ -385,15 +385,24 @@ func worktreeDiffers(ctx context.Context, top, head string) (bool, error) {
 	return false, fmt.Errorf("git diff --quiet %s: %w: %s", head, err, bytes.TrimSpace(stderr.Bytes()))
 }
 
-// inspectRequestInputs loads the config and applies «요청 레코드»'s input
-// checks in their order, then fills the record for the store.
+// inspectRequestInputs loads the config of the requested commit and applies
+// «요청 레코드»'s input checks in their order, then fills the record for the
+// store.
 func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile string, in IntakeRequest, contract *string) (QueueRequestRecord, *IntakeResult, error) {
 	fail := func(r IntakeResult) (QueueRequestRecord, *IntakeResult, error) {
 		return QueueRequestRecord{}, &r, nil
 	}
-	c, err := config.Load(loc.root, config.ForCI(), config.FromFile(configFile))
-	if err != nil {
-		return fail(rejected(ReasonConfigError, err))
+	reader := headConfigReader{loc: loc}
+	c, err := config.Load(loc.root, config.FromFile(configFile), config.ForCIFrom(func(path string) ([]byte, error) {
+		return reader.read(ctx, path)
+	}))
+	switch {
+	case reader.gitErr != nil:
+		return QueueRequestRecord{}, nil, reader.gitErr
+	case reader.refused != nil:
+		return fail(*reader.refused)
+	case err != nil:
+		return fail(rejected(ReasonConfigError, fmt.Errorf("config of commit %s: %w", loc.head, err)))
 	}
 	if in.Subproject != "" {
 		if _, ok := c.Subprojects[in.Subproject]; !ok {
@@ -424,8 +433,10 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		return fail(rejected(ReasonConfigError, err))
 	}
 	// The files config.Load reads besides env files, named as Load names them
-	// (symlinks not resolved): the config, its override and its modules. A
-	// probe failure is a config error, which ranks before every later rule.
+	// (symlinks not resolved): the config, its override and the modules head
+	// names. Load read them from head; these rules refuse a worktree that has an
+	// input head lacks. A probe failure is a config error, which ranks before
+	// every later rule.
 	inputs := []string{configFile, strings.TrimSuffix(configFile, ".yml") + config.OverrideExt}
 	for _, mod := range c.Modules {
 		inputs = append(inputs, filepath.Join(filepath.Dir(configFile), config.DotDirName, mod+".yml"))
@@ -439,36 +450,22 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		presence[i] = statErr == nil
 	}
 	if profile.Admission == nil {
-		return fail(rejected(ReasonAdmissionRequired, fmt.Errorf("ci profile %q has no admission block; a queued run needs a resource admission lease", profileName)))
+		return fail(rejected(ReasonAdmissionRequired, fmt.Errorf("ci profile %q in commit %s has no admission block; a queued run needs a resource admission lease", profileName, loc.head)))
 	}
 
 	var ignored []string
 	for i, input := range inputs {
-		present := presence[i]
-		rel, err := insideTop(loc.top, input)
-		if err != nil {
-			return fail(rejected(ReasonConfigOutsideHead, fmt.Errorf("config input %s is outside the worktree %s", input, loc.top)))
-		}
-		if present {
-			if resolved, err := filepath.EvalSymlinks(input); err == nil {
-				if _, err := insideTop(loc.top, resolved); err != nil {
-					return fail(rejected(ReasonConfigOutsideHead, fmt.Errorf("config input %s resolves to %s outside the worktree %s", input, resolved, loc.top)))
-				}
-			}
-		}
-		kind, err := headObjectKind(ctx, loc.top, loc.head, rel)
+		refused, err := checkConfigInput(ctx, loc, input, presence[i])
 		if err != nil {
 			return QueueRequestRecord{}, nil, err
 		}
-		switch kind {
-		case "blob":
-		case "symlink":
-			return fail(rejected(ReasonConfigOutsideHead, fmt.Errorf("config input %s is a link in %s to a path outside the worktree or an absolute path", rel, loc.head)))
-		default:
-			if present {
-				ignored = append(ignored, rel)
-			}
+		if refused == nil {
+			continue
 		}
+		if refused.Reason != ReasonIgnoredInput {
+			return fail(*refused)
+		}
+		ignored = append(ignored, refused.Paths...)
 	}
 	if len(ignored) > 0 {
 		return fail(ignoredInput(ignored))
@@ -582,6 +579,81 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	return rec, nil, nil
 }
 
+// checkConfigInput checks one config input against head. It returns why the
+// request cannot use the input, or nil: the input lies or links outside the
+// worktree, or only the worktree has it.
+func checkConfigInput(ctx context.Context, loc requestLocation, input string, present bool) (*IntakeResult, error) {
+	outside := func(err error) (*IntakeResult, error) {
+		r := rejected(ReasonConfigOutsideHead, err)
+		return &r, nil
+	}
+	rel, err := insideTop(loc.top, input)
+	if err != nil {
+		return outside(fmt.Errorf("config input %s is outside the worktree %s", input, loc.top))
+	}
+	if present {
+		if resolved, err := filepath.EvalSymlinks(input); err == nil {
+			if _, err := insideTop(loc.top, resolved); err != nil {
+				return outside(fmt.Errorf("config input %s resolves to %s outside the worktree %s", input, resolved, loc.top))
+			}
+		}
+	}
+	kind, err := headObjectKind(ctx, loc.top, loc.head, rel)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case kind == "blob":
+	case kind == "symlink":
+		return outside(fmt.Errorf("config input %s is a link in %s to a path outside the worktree or an absolute path", rel, loc.head))
+	case present:
+		r := ignoredInput([]string{rel})
+		return &r, nil
+	}
+	return nil, nil
+}
+
+// headConfigReader reads config files from the requested commit, which is what
+// the drain runs with; the worktree may be on another commit or edited. When a
+// read fails for a reason other than the content, refused or gitErr says why.
+type headConfigReader struct {
+	loc     requestLocation
+	refused *IntakeResult
+	gitErr  error
+}
+
+func (r *headConfigReader) read(ctx context.Context, path string) ([]byte, error) {
+	rel, err := insideTop(r.loc.top, path)
+	if err != nil {
+		refused := rejected(ReasonConfigOutsideHead, fmt.Errorf("config input %s is outside the worktree %s", path, r.loc.top))
+		r.refused = &refused
+		return nil, err
+	}
+	kind, data, err := headObject(ctx, r.loc.top, r.loc.head, rel)
+	if err != nil {
+		r.gitErr = err
+		return nil, err
+	}
+	if kind == "blob" {
+		return data, nil
+	}
+	notRead := fmt.Errorf("%s in commit %s is not a readable file (%s)", rel, r.loc.head, kind)
+	if kind == "missing" {
+		notRead = fmt.Errorf("%s in commit %s: %w", rel, r.loc.head, fs.ErrNotExist)
+		// An override is optional. One that only the worktree has is refused
+		// with the other inputs, after the rules that rank before that.
+		if strings.HasSuffix(path, config.OverrideExt) {
+			return nil, notRead
+		}
+	}
+	_, statErr := os.Lstat(path)
+	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+		return nil, fmt.Errorf("config input %s: %w", path, statErr)
+	}
+	r.refused, r.gitErr = checkConfigInput(ctx, r.loc, path, statErr == nil)
+	return nil, notRead
+}
+
 // inspectRequestEnvFiles resolves every env_file declaration the way config
 // loading does and measures it in the requester's worktree, never in head.
 // missing lists the required declarations that are absent; an unresolved path
@@ -632,19 +704,40 @@ func inspectEnvFilesAt(c *config.Config, basePath, top string) (files []RequestE
 // loop, notdir or missing. One query per call, so only the first NUL record is
 // the answer (symlink and the three failures add a second one).
 func headObjectKind(ctx context.Context, top, head, rel string) (string, error) {
-	cmd := requestGit(ctx, top, "cat-file", "--batch-check", "--follow-symlinks", "-Z")
+	kind, _, err := catHeadObject(ctx, top, head, rel, "--batch-check")
+	return kind, err
+}
+
+// headObject is headObjectKind with the content of a blob.
+func headObject(ctx context.Context, top, head, rel string) (string, []byte, error) {
+	kind, rest, err := catHeadObject(ctx, top, head, rel, "--batch")
+	if err != nil || kind != "blob" {
+		return kind, nil, err
+	}
+	data, ok := bytes.CutSuffix(rest, []byte{0})
+	if !ok {
+		return "", nil, fmt.Errorf("git cat-file --batch %s:%s: unterminated content", head, rel)
+	}
+	return kind, data, nil
+}
+
+// catHeadObject asks git cat-file about <head>:<rel> and returns its kind and
+// the output after the first NUL record.
+func catHeadObject(ctx context.Context, top, head, rel, mode string) (kind string, rest []byte, err error) {
+	cmd := requestGit(ctx, top, "cat-file", mode, "--follow-symlinks", "-Z")
 	cmd.Stdin = strings.NewReader(head + ":" + rel + "\x00")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("git cat-file --batch-check %s:%s: %w: %s", head, rel, err, bytes.TrimSpace(stderr.Bytes()))
+		return "", nil, fmt.Errorf("git cat-file %s %s:%s: %w: %s", mode, head, rel, err, bytes.TrimSpace(stderr.Bytes()))
 	}
-	record, _, ok := bytes.Cut(out, []byte{0})
+	record, rest, ok := bytes.Cut(out, []byte{0})
 	if !ok {
-		return "", fmt.Errorf("git cat-file --batch-check %s:%s: unterminated answer %q", head, rel, out)
+		return "", nil, fmt.Errorf("git cat-file %s %s:%s: unterminated answer", mode, head, rel)
 	}
-	return parseBatchCheck(string(record))
+	kind, err = parseBatchCheck(string(record))
+	return kind, rest, err
 }
 
 func parseBatchCheck(record string) (string, error) {

@@ -1,75 +1,85 @@
 package statedir
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
-func TestRootUnderFreshBase(t *testing.T) {
-	base := t.TempDir()
-	root, err := RootUnder(base)
+// tree lists every path under base, to show that resolving changed nothing.
+func tree(t *testing.T, base string) []string {
+	t.Helper()
+	var paths []string
+	err := filepath.WalkDir(base, func(path string, _ fs.DirEntry, err error) error {
+		paths = append(paths, path)
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(base, "sb", "dva"); root != want {
-		t.Fatalf("root = %s, want %s", root, want)
-	}
-	if _, err := os.Lstat(filepath.Join(base, "dva")); !os.IsNotExist(err) {
-		t.Fatalf("fresh base must not gain a legacy link: %v", err)
+	return paths
+}
+
+func TestGroupDirResolvesWithoutChangingState(t *testing.T) {
+	const metrics = "dva-project-ci-metrics"
+	for name, tc := range map[string]struct {
+		tool string
+		dirs []string
+		link bool
+		want string
+	}{
+		"fresh base":             {tool: Tool, want: "sb/dva"},
+		"current layout":         {tool: Tool, dirs: []string{"sb/dva/ci"}, want: "sb/dva"},
+		"earlier layout":         {tool: Tool, dirs: []string{"dva/ci"}, want: "dva"},
+		"earlier, group exists":  {tool: Tool, dirs: []string{"dva/ci", "sb/other"}, want: "dva"},
+		"earlier named":          {tool: metrics, dirs: []string{metrics + "/key"}, want: metrics},
+		"alias of a moved state": {tool: metrics, dirs: []string{"sb/" + metrics}, link: true, want: "sb/" + metrics},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			for _, dir := range tc.dirs {
+				if err := os.MkdirAll(filepath.Join(base, filepath.FromSlash(dir)), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.link {
+				if err := os.Symlink(filepath.Join(Group, tc.tool), filepath.Join(base, tc.tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := tree(t, base)
+			got, err := GroupDir(base, tc.tool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := filepath.Join(base, filepath.FromSlash(tc.want)); got != want {
+				t.Errorf("dir = %s, want %s", got, want)
+			}
+			if after := tree(t, base); !slices.Equal(after, before) {
+				t.Errorf("resolving changed the state tree: %v, was %v", after, before)
+			}
+		})
 	}
 }
 
-func TestRootUnderMigratesWithoutLegacyAlias(t *testing.T) {
-	base := t.TempDir()
-	legacyFile := filepath.Join(base, "dva", "ci", "receipt.json")
-	if err := os.MkdirAll(filepath.Dir(legacyFile), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(legacyFile, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	root, err := RootUnder(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "ci", "receipt.json")); err != nil {
-		t.Fatalf("migrated data missing: %v", err)
-	}
-	if _, err := os.Lstat(filepath.Join(base, Tool)); !os.IsNotExist(err) {
-		t.Fatalf("migrated root must not gain a legacy alias: %v", err)
-	}
-	// Second call is a no-op.
-	if again, err := RootUnder(base); err != nil || again != root {
-		t.Fatalf("second call = %s, %v", again, err)
-	}
-}
-
-func TestGroupDirMigratesNamedDirectory(t *testing.T) {
-	base := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(base, "dva-project-ci-metrics", "key"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	dir, err := GroupDir(base, "dva-project-ci-metrics")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "key")); err != nil {
-		t.Fatalf("migrated data missing: %v", err)
-	}
-	if link, err := os.Readlink(filepath.Join(base, "dva-project-ci-metrics")); err != nil || link != filepath.Join("sb", "dva-project-ci-metrics") {
-		t.Fatalf("legacy link = %q, %v", link, err)
-	}
-}
-
-func TestRootUnderRefusesToMergeBothLayouts(t *testing.T) {
-	base := t.TempDir()
-	for _, dir := range []string{filepath.Join(base, "dva"), filepath.Join(base, "sb", "dva")} {
+func TestGroupDirRefusesAmbiguousState(t *testing.T) {
+	split := t.TempDir()
+	for _, dir := range []string{filepath.Join(split, Tool), filepath.Join(split, Group, Tool)} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := RootUnder(base); err == nil {
-		t.Fatal("expected an error when both legacy and new state exist")
+	if _, err := RootUnder(split); err == nil {
+		t.Error("expected an error when both the earlier and the current state exist")
+	}
+
+	file := t.TempDir()
+	if err := os.WriteFile(filepath.Join(file, Tool), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RootUnder(file); err == nil {
+		t.Error("expected an error when the earlier state is not a directory")
 	}
 }

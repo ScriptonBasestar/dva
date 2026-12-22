@@ -9,11 +9,11 @@
   "previous_commit": "7c45ecb71a0da9e349638c429b097206f7e4bb9b",
   "previous_sha256": "557f7bbec82039029c1e7f7fd8f1edc0a60cd63a8301c5efdfe1d0dce7afd598",
   "destinations": [
-    "/Users/archmagece/go/bin/dva",
-    "/Users/archmagece/.local/bin/dva"
+    "~/go/bin/dva",
+    "~/.local/bin/dva"
   ],
-  "selected_path": "/Users/archmagece/go/bin/dva",
-  "backup_directory": "/Users/archmagece/.local/state/dva/runtime-backups/rust-worker-3bbe76c7-20261014T1015",
+  "selected_path": "~/go/bin/dva",
+  "backup_directory": "~/.local/state/dva/runtime-backups/rust-worker-3bbe76c7-20261014T1015",
   "installer": "make install-binary INSTALL_SOURCE=<verified pinned binary>",
   "installer_exit_code": 0,
   "unit_command": "go test -race ./internal/cirun ./internal/config ./tools/installcheck",
@@ -22,7 +22,7 @@
   "fixture_scope": "Synthetic non-Git directories; no Rust compilation/performance or real-project isolation claim.",
   "phases": {
     "candidate": {
-      "binary": "/Users/archmagece/worktrees/misc/dva/codex__mbp__chore__install-rust-worker-runtime/tmp/rust-worker-install/source/bin/dva",
+      "binary": "~/worktrees/misc/dva/codex__mbp__chore__install-rust-worker-runtime/tmp/rust-worker-install/source/bin/dva",
       "scenarios": [
         {
           "scenario": "computed",
@@ -85,7 +85,7 @@
       "zero_tool_jobs_rejected": true
     },
     "installed-go": {
-      "binary": "/Users/archmagece/go/bin/dva",
+      "binary": "~/go/bin/dva",
       "scenarios": [
         {
           "scenario": "computed",
@@ -148,7 +148,7 @@
       "zero_tool_jobs_rejected": true
     },
     "installed-local": {
-      "binary": "/Users/archmagece/.local/bin/dva",
+      "binary": "~/.local/bin/dva",
       "scenarios": [
         {
           "scenario": "computed",

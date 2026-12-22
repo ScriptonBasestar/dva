@@ -45,15 +45,15 @@ Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 
 5. root·commit 검증(작업 트리가 아님, commit 형식·존재)에 걸리면 `invalid_request`(2). root가
    그 commit의 디렉터리가 아니면 `ignored_input`(1, 상태 `skipped`).
 6. `--head`가 없을 때 더러운 작업 트리는 `dirty_worktree`(2).
-7. 설정을 읽은 뒤 차례로: 설정 오류(읽기 실패, 모르는 subproject, 프로필 풀이 실패, 풀리지 않거나
+7. 요청한 commit의 설정을 읽은 뒤 차례로: 설정 오류(읽기 실패, 모르는 subproject, 프로필 풀이 실패, 풀리지 않거나
    읽을 수 없는 `env_file`)는 `config_error`(2), `admission` 블록이 없는 프로필은
    `admission_required`(2), 꼭대기 밖 설정은 `config_outside_head`(2), commit에 없는 입력은
    `ignored_input`(1), 없는 필수 `env_file`은 `env_incomplete`(2).
 
 ## 설정 입력
 
-drain은 commit의 설정으로 실행하므로, 요청자가 읽은 설정 파일(`dva.yml`, `dva.override.yml`,
-`.sb/dva/` 모듈)이 모두 그 commit에 일반 파일로 있어야 한다.
+drain처럼 요청도 그 commit의 설정 파일(`dva.yml`, `dva.override.yml`, `.sb/dva/` 모듈)로
+판정하며 작업 트리는 쓰지 않는다. 설정은 모두 그 commit에 일반 파일로 있어야 한다.
 
 - 경로나 symlink를 푼 경로가 작업 트리 꼭대기 밖이면 `config_outside_head`다. commit 안에서
   symlink인 입력도 같다.

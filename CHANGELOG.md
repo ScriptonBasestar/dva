@@ -9,6 +9,12 @@ All notable changes to DVA are documented here.
 - 선언한 에이전트 인터페이스 범위에 읽기 전용 CI 조회(진입점, 계획, 대기열, 요청 상태, 검증된 결과)를
   추가했습니다. [범위](docs/cli-delivery.md#에이전트-인터페이스-범위)
 - `dva manifest`가 `ci queue` 하위 명령과 상태 변경 여부를 표시합니다.
+- 상태 디렉터리를 자동으로 옮기지 않습니다. 예전 위치만 있으면 그대로 사용합니다.
+  [위치](docs/cli-delivery.md)
+
+### Fixed
+- `--queue --head <commit>` 요청을 작업 트리가 아니라 요청한 commit의 설정으로 판정합니다.
+  [설정 입력](docs/ci-queue-requests.md#설정-입력)
 
 ## [0.6.0] - 2026-12-22
 

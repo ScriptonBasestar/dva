@@ -4,12 +4,15 @@ title: "CLI contract delivery findings"
 type: bug
 priority: P3
 origin-key: "dva/cli-contract-delivery-findings"
-status: todo
+status: done
 ownership: local
 severity: low
 discovered-in: "CLI contract declaration delivery of develop 086adffb"
 discovered-at: 2026-12-23
 created: 2026-12-23
+resolution: fixed
+resolved-at: 2026-12-22T18:54:39Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary
@@ -44,3 +47,8 @@ paths under one user's home directory. The record needs a home-relative form.
 ## 소유권 — 이 저장소다
 
 상태 경로와 설치 기록이 모두 DVA에 있다. 다른 저장소의 변경 없이 고칠 수 있다.
+
+## Resolution
+
+F1: `GroupDir` returns the directory that exists and never renames or links it. Two
+real directories are still an error. F2: both record files use `~/`.

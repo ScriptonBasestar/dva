@@ -40,6 +40,21 @@ was reported, but collection was partial. The log hashes the failed package name
 `internal/cirun` is inferred from the unfinished tests. The evidence does not prove
 which test is slow, or whether host load is the cause.
 
+### Cause found on 2026-12-23
+
+The launchd job that drains the queue ran with `ProcessType` `Background`. macOS then
+clamps every child process. In temporary launchd jobs on the same host, a hash loop took
+2.5 to 2.8 seconds instead of 0.4, 60 `git --version` processes took 4.2 to 4.8 seconds
+instead of about 1, and creating six small repositories took 8.5 to 9.1 seconds instead
+of 1.6 to 2.0. `internal/cirun` starts many Git processes, and its top-level tests grew
+from 278 on 6bd08c21 (144 seconds) to 586. The hosted job finishes the package in 116
+seconds with one processor. The recorded managed runs since 2026-12-17 also show the other
+packages two to three times slower, so no single test explains the timeout.
+
+The setting is in the workstation configuration repository, which changes it to `Standard`
+with `Nice` 10. The budgets here stay unchanged. Close this card when a managed `core` or
+`full` run passes the unit step after that change is installed.
+
 ## Expected vs Actual
 
 ### F1 Queued core stopped before build
@@ -52,5 +67,5 @@ which test caused the delay. Preserve the local output privacy contract during d
 ## 소유권 — 이 저장소다
 
 DVA owns the package timeout in Makefile, the core step budget in dva.yml and
-the local diagnostic output in tools/internal/cimetrics. The cause of the observed
-delay remains unknown.
+the local diagnostic output in tools/internal/cimetrics. The job priority belongs to
+the workstation configuration, as recorded above.

@@ -24,6 +24,8 @@ type loadOptions struct {
 	collectEntryProblems bool
 	explicitFile         string
 	hasExplicitFile      bool
+	// readFile replaces os.ReadFile for the root config, modules and override.
+	readFile func(path string) ([]byte, error)
 }
 
 // CollectEntryProblems returns a LoadOption that records stack-entry shape errors
@@ -55,6 +57,17 @@ func SkipVersionCheck() LoadOption {
 func ForCI() LoadOption {
 	return func(o *loadOptions) {
 		o.ciProfileOnly = true
+	}
+}
+
+// ForCIFrom is ForCI with the root config, its modules and its override read
+// through read instead of the file system, such as from a Git commit. Paths keep
+// their usual meaning, so FileDir and relative env_file paths do not change. read
+// reports an absent file as fs.ErrNotExist; any other error stops loading.
+func ForCIFrom(read func(path string) ([]byte, error)) LoadOption {
+	return func(o *loadOptions) {
+		o.ciProfileOnly = true
+		o.readFile = read
 	}
 }
 
@@ -91,7 +104,13 @@ func Load(workDir string, opts ...LoadOption) (*Config, error) {
 		return nil, err
 	}
 
-	cfg, err := loadFile(filePath)
+	load, overrideAbsent := loadFile, isAbsentOverrideFile
+	if o.readFile != nil {
+		load = func(path string) (*Config, error) { return loadFileFrom(path, o.readFile) }
+		overrideAbsent = func(_ string, loadErr error) bool { return errors.Is(loadErr, fs.ErrNotExist) }
+	}
+
+	cfg, err := load(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("loading %s: %w", filePath, err)
 	}
@@ -111,7 +130,7 @@ func Load(workDir string, opts ...LoadOption) (*Config, error) {
 		modulesDir := filepath.Join(filepath.Dir(filePath), DotDirName)
 		for _, mod := range cfg.Modules {
 			modFile := filepath.Join(modulesDir, mod+".yml")
-			modCfg, err := loadFile(modFile)
+			modCfg, err := load(modFile)
 			if err != nil {
 				return nil, fmt.Errorf("loading module `%s`: %w", mod, err)
 			}
@@ -136,7 +155,7 @@ func Load(workDir string, opts ...LoadOption) (*Config, error) {
 
 	// Load override (if exists)
 	overrideFile := strings.TrimSuffix(filePath, ".yml") + OverrideExt
-	if overCfg, err := loadFile(overrideFile); err == nil {
+	if overCfg, err := load(overrideFile); err == nil {
 		if !o.skipVersionCheck {
 			if err := checkConfigVersion(overCfg); err != nil {
 				return nil, fmt.Errorf("loading override: %w", err)
@@ -150,7 +169,7 @@ func Load(workDir string, opts ...LoadOption) (*Config, error) {
 		}
 		cfg.setEnvFileOrigin(overCfg.EnvFile, EnvOriginOverride, overrideFile)
 		cfg.setEnvBridgeOrigin(overCfg.EnvBridge, EnvBridgeOriginOverride, overrideFile)
-	} else if !isAbsentOverrideFile(overrideFile, err) {
+	} else if !overrideAbsent(overrideFile, err) {
 		return nil, fmt.Errorf("loading override: %w", err)
 	} else {
 		cfg.configInputSnapshots = append(cfg.configInputSnapshots, ConfigInputSnapshot{Path: overrideFile})
@@ -481,7 +500,11 @@ func collectMergedMappingKeys(node *yaml.Node, keys map[string]bool, visited map
 }
 
 func loadFile(path string) (*Config, error) {
-	data, err := os.ReadFile(path)
+	return loadFileFrom(path, os.ReadFile)
+}
+
+func loadFileFrom(path string, read func(string) ([]byte, error)) (*Config, error) {
+	data, err := read(path)
 	if err != nil {
 		return nil, err
 	}

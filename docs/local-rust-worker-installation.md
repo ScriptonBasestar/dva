@@ -8,8 +8,8 @@
 
 - 소스: `3bbe76c7cba95764a752dbdc3e3e2dbae4c5af5b`, 버전 `0.3.0`.
 - 이전 설치: `7c45ecb7`. 두 설치 대상의 이전 파일은 동일한 해시였다.
-- 대상: `/Users/archmagece/go/bin/dva`, `/Users/archmagece/.local/bin/dva`.
-- 기본 PATH가 선택한 실행 파일은 `/Users/archmagece/go/bin/dva`다.
+- 대상: `~/go/bin/dva`, `~/.local/bin/dva`.
+- 기본 PATH가 선택한 실행 파일은 `~/go/bin/dva`다.
 
 당시 저장소 source는 별도 v0.4.0 후보 준비 커밋 `6c37f680`이었다. 이번 설치는
 사용자가 채택한 worker 커밋에 고정했다. 새 후보를 대신 설치하거나 release 설정을
@@ -42,7 +42,7 @@ Git attestation 증거가 아니다. 실제 Rust 빌드 성능, cold/warm 차이
 
 기존 실행 파일은 설치 전 다음 로컬 디렉터리에 보존했다.
 
-`/Users/archmagece/.local/state/dva/runtime-backups/rust-worker-3bbe76c7-20261014T1015`
+`~/.local/state/dva/runtime-backups/rust-worker-3bbe76c7-20261014T1015`
 
 `local-dva`와 `go-dva`가 각 대상의 이전 파일이다. 이 백업은 임시 검증 산출물이
 아니므로 유지한다. 추출 소스·후보·fixture는 증거 기록 후 이 작업의 `tmp/` 범위에서
