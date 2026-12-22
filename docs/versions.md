@@ -7,8 +7,8 @@ ROADMAP의 공개 기록, USAGE.md 지원표의 제공 시점처럼 특정 시�
 
 ## 최신 안정 공개판
 
-최신 안정 공개판은 **v0.4.4**다(2026-11-02,
-[Release](https://github.com/ScriptonBasestar/dva/releases/tag/v0.4.4)).
+최신 안정 공개판은 **v0.6.0**이다(2026-12-22,
+[Release](https://github.com/ScriptonBasestar/dva/releases/tag/v0.6.0)).
 
 공개판은 GitHub Release로만 판단한다. tag는 Release보다 먼저 push되고 Release 없이 남을 수
 있으므로(v0.4.0) tag만으로는 공개판이 아니며, Go의 `@latest`도 Release가 아닌 가장 높은
