@@ -32,6 +32,13 @@ Collection was partial with four unfinished events. This has not been reproduced
 the current develop tip. Compare a managed run with the same limits before attributing
 the delay to a specific test or changing the budgets.
 
+Observed again on 2026-12-22 KST in the `full` request 20261220T172855Z-7f608630 on
+96207fd1, receipt 6eeb36452ac356f5ea18689bed6696e6. One package failed after 300.895
+seconds and the step ended after 720.962 seconds. The metrics name two unfinished
+tests, both in `internal/cirun`; one is `TestDrainJUnitRetention`. No assertion failure
+was reported. This narrows the package. It does not prove which test is slow, or
+whether host load is the cause.
+
 ## Expected vs Actual
 
 ### F1 Queued core stopped before build
