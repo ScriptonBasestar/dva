@@ -43,8 +43,7 @@ ci:
 		t.Helper()
 		doc, stderr, err := agentContractProcess(t, "TestAgentContractCIProcess", dir, []string{storeEnv + "=" + store}, args...)
 		got := 0
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			got = exit.ExitCode()
 		} else if err != nil {
 			t.Fatal(err)

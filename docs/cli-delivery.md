@@ -6,6 +6,8 @@
 ## 에이전트 인터페이스 범위
 
 선택 계약의 대상은 아래 두 묶음의 로컬 조회다. 조회는 외부 네트워크나 대상 상태를 변경하지 않는다.
+예외로 예전 상태 디렉터리 `~/.local/state/dva`가 남아 있으면 첫 대기열 조회가 `~/.local/state/sb/dva`로
+한 번 옮긴다. 두 경로가 함께 있으면 옮기지 않고 저장소 오류로 끝난다.
 
 ### 명령 목록
 
@@ -24,7 +26,7 @@ manifest 자체에는 승인이 필요하지 않으며 자식 명령의 실행 �
 
 | 목적 | 명령 | 읽는 값 |
 |---|---|---|
-| 진입점 확인 | `dva ci --list --json` | `contract`, `required_entrypoints`, `optional_profiles` |
+| 진입점 확인 | `dva ci --list --json` | `optional_profiles`. 표준 CI를 선언한 프로젝트는 `contract`, `required_entrypoints`도 있다 |
 | 실행 전 계획 | `dva ci <프로필> --plan --json` | `profile.steps`, `dispatch`. 단계의 환경 값은 가린다 |
 | 대기 현황 | `dva ci queue list --json` | `requests`. 비어 있으면 빈 배열이다 |
 | 현황 요약 | `dva ci queue list --llm` | `states`는 표시 한도와 관계없이 전체를 집계하고 `omitted_groups`는 생략한 묶음 수다 |
@@ -32,12 +34,15 @@ manifest 자체에는 승인이 필요하지 않으며 자식 명령의 실행 �
 | 검증된 판정 | `dva ci queue result <요청 ID> --json` | `outcome`(`succeeded`·`failed`) |
 
 `list`는 기본적으로 대기·실행 중인 요청만 보인다. 끝난 요청의 실패까지 세려면 `--all`을 붙인다.
+이때도 저장소에 남아 있는 기록만 센다.
 `show`와 `result`의 종료 코드 0은 조회 성공이다. 실패한 CI도 0이므로 `state`와 `outcome`으로 판정한다.
-완료 전이거나 취소됐거나 영수증을 대조할 수 없는 요청의 `result`는 `result_unavailable`(2)이며
+완료 전, 취소, 건너뜀, 결과 미확인, 다른 실행에 합류했거나 영수증을 대조할 수 없는 요청의 `result`는 `result_unavailable`(2)이며
 실패로 단정하지 않는다. 없는 ID는 `unknown_request`(2), 저장소 오류는 5다. 연결이 끊기거나
-기다리다 멈췄다면 다시 접수하지 말고 접수 때 받은 요청 ID로 조회한다. 이 조회가 `async` 선언의 범위다.
+기다리다 멈췄다면 다시 접수하지 말고 접수 때 받은 요청 ID로 조회한다.
+ID를 받기 전에 끊겼다면 `list --all`에서 커밋과 프로필로 기존 요청을 먼저 찾는다. 이 조회가 `async` 선언의 범위다.
 
-계획과 상세 조회에는 명령 문자열, 로컬 경로, 처리기의 `PATH`·`HOME`이 포함되므로 공개 전에 확인한다.
+계획과 상세 조회에는 명령 문자열, 로컬 경로, 처리기의 환경 값(`PATH`·`HOME`·`XDG_CONFIG_HOME`)이 포함된다.
+`queue list`의 `--json`과 `--llm`, 오류의 `detail`에도 로컬 경로가 나올 수 있다. 모두 공개 전에 확인한다.
 상세 의미는 [요청 조회](ci-queue-observations.md)와 [접수](ci-queue-requests.md)가 정본이다.
 
 ### 제외 범위

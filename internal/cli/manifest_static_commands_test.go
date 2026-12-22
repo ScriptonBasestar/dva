@@ -83,6 +83,31 @@ func TestStaticCommandsCoverEveryRootCommand(t *testing.T) {
 	}
 }
 
+// TestStaticCommandsCoverEveryQueueCommand keeps the CI queue discoverable: the agent interface
+// names manifest as its discovery route and puts queue lookups in scope, so a queue command absent
+// here does not exist for an agent, and a changing one without effects reads as a lookup.
+func TestStaticCommandsCoverEveryQueueCommand(t *testing.T) {
+	static := buildManifest(&config.Config{}).StaticCommands["ci"].Subcommands["queue"].Subcommands
+	registered := ciQueueCmd.Commands()
+	if len(registered) == 0 || len(static) != len(registered) {
+		t.Errorf("registered=%d static=%d", len(registered), len(static))
+	}
+	for _, c := range registered {
+		entry := static[c.Name()]
+		if entry.Description != c.Short || (entry.Type != "query" && entry.Type != "mutation") {
+			t.Errorf("queue %s: entry %+v", c.Name(), entry)
+		}
+		if (entry.Type == "mutation") != (len(entry.Effects) > 0) {
+			t.Errorf("queue %s: type %q with effects %v", c.Name(), entry.Type, entry.Effects)
+		}
+	}
+	for _, name := range []string{"list", "show", "result"} {
+		if static[name].Type != "query" {
+			t.Errorf("queue %s: type %q, want query", name, static[name].Type)
+		}
+	}
+}
+
 // TestStaticCommandsAgreeWithReservedCommands checks the third source of truth. reservedCommands
 // decides which interaction keys get shadowed by a builtin, so a command present in root and in
 // the manifest but absent from reserved.go would let a user declare an interaction that silently

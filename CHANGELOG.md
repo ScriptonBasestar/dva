@@ -8,6 +8,7 @@ All notable changes to DVA are documented here.
 ### Changed
 - 선언한 에이전트 인터페이스 범위에 읽기 전용 CI 조회(진입점, 계획, 대기열, 요청 상태, 검증된 결과)를
   추가했습니다. [범위](docs/cli-delivery.md#에이전트-인터페이스-범위)
+- `dva manifest`가 `ci queue` 하위 명령과 상태 변경 여부를 표시합니다.
 
 ## [0.6.0] - 2026-12-22
 
