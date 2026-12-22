@@ -21,12 +21,18 @@ Since `2dae3483`, `executorRequest("start", ...)` sends an unissued plan, so aut
 
 ## Reproduction
 
-1. Read the `three` start in `TestExecutorQueueLifecycle` and the `retry` start in
-   `TestExecutorUncertainResultNeverResubmits` in `internal/cirun/executor_test.go`.
+1. In `internal/cirun/executor_test.go`, read the `three` start in `TestExecutorQueueLifecycle`, the `retry`
+   start in `TestExecutorUncertainResultNeverResubmits` and the `new` start in
+   `TestExecutorStandardOptionalProfile`. The last one covers a receipt with the wrong contract revision.
 2. Remove the `a.retry != ""` block from `executorAttempt.submit` in a disposable review copy.
-3. Run both tests through the remote test route. They are expected to pass without the guard.
+3. Run the three tests through the remote test route. They are expected to pass without the guard.
 
 ## Expected vs Actual
 
 - Expected: The negative re-run cases fail when the re-run guard is removed.
-- Actual: Both cases expect `conflict`, which the missing authorization also returns.
+- Actual: All three cases expect `conflict`, which the unissued plan reference also returns.
+
+## 소유권 — 이 저장소다
+
+재실행 조건과 이를 검사하는 테스트가 모두 DVA의 `internal/cirun`에 있다. 외부 실행 조정기나
+공통 실행기 계약의 변경 없이 이 저장소의 테스트만 고치면 된다.
