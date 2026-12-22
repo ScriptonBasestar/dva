@@ -12,11 +12,11 @@ import (
 func TestForCIFromReadsEveryConfigFileThroughRead(t *testing.T) {
 	dir := t.TempDir()
 	// The files on disk differ, so a direct read would show.
-	writeSopsTestFile(t, filepath.Join(dir, FileName), "ci: {profiles: {disk: {steps: [{name: a, run: a}]}}}\n")
+	writeSopsTestFile(t, filepath.Join(dir, FileName), "ci: {profiles: {disk: {timeout: 1m, steps: [{name: a, run: a}]}}}\n")
 	files := map[string]string{
-		FileName:                               "modules: [extra]\nci: {profiles: {root: {steps: [{name: a, run: a}]}}}\n",
-		filepath.Join(DotDirName, "extra.yml"): "ci: {profiles: {module: {steps: [{name: a, run: a}]}}}\n",
-		"dva" + OverrideExt:                    "ci: {profiles: {override: {steps: [{name: a, run: a}]}}}\n",
+		FileName:                               "modules: [extra]\nci: {profiles: {root: {timeout: 1m, steps: [{name: a, run: a}]}}}\n",
+		filepath.Join(DotDirName, "extra.yml"): "ci: {profiles: {module: {timeout: 1m, steps: [{name: a, run: a}]}}}\n",
+		"dva" + OverrideExt:                    "ci: {profiles: {override: {timeout: 1m, steps: [{name: a, run: a}]}}}\n",
 	}
 	read := func(path string) ([]byte, error) {
 		rel, err := filepath.Rel(dir, path)

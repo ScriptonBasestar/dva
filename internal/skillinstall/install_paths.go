@@ -107,7 +107,7 @@ func resolve(options Options) (Options, []destination, error) {
 		options.StateRoot = root
 		if options.ClaimRoot == "" {
 			// Claims live in the producer-neutral state base, not the sb group.
-			options.ClaimRoot = filepath.Dir(filepath.Dir(root))
+			options.ClaimRoot = statedir.BaseUnderHome(home)
 		}
 	}
 	state, err := filepath.Abs(options.StateRoot)

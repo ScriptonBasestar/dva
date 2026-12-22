@@ -23,24 +23,31 @@ const (
 // XDGRoot returns the state root under $XDG_STATE_HOME, or under ~/.local/state
 // when XDG_STATE_HOME is unset.
 func XDGRoot() (string, error) {
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		base = filepath.Join(home, ".local", "state")
+	if base := os.Getenv("XDG_STATE_HOME"); base != "" {
+		return RootUnder(base)
 	}
-	return RootUnder(base)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return RootUnderHome(home)
 }
 
 // RootUnderHome is XDGRoot with an explicit home directory used when
 // XDG_STATE_HOME is unset, for callers that accept a home override.
 func RootUnderHome(home string) (string, error) {
+	return RootUnder(BaseUnderHome(home))
+}
+
+// BaseUnderHome returns the state directory shared by every tool:
+// $XDG_STATE_HOME, or <home>/.local/state when it is unset. Use it for state
+// that is not DVA's own. The depth of a resolved root below this directory
+// depends on the layout in use, so the base cannot be derived from the root.
+func BaseUnderHome(home string) string {
 	if base := os.Getenv("XDG_STATE_HOME"); base != "" {
-		return RootUnder(base)
+		return base
 	}
-	return RootUnder(filepath.Join(home, ".local", "state"))
+	return filepath.Join(home, ".local", "state")
 }
 
 // HostRoot returns the state root under <uid home>/.local/state. It ignores HOME

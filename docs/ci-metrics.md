@@ -71,7 +71,7 @@ byte 단위 동일성을 보장하는 수집기가 아니며 부가 관측 때�
 ## 저장·보존·개인정보
 
 로컬 기본 위치는 `<state>/sb/dva-project-ci-metrics/<repository-key>/`다(state는 XDG_STATE_HOME,
-없으면 `~/.local/state`). 옛 위치는 첫 실행 때 옮기고 symlink를 남긴다. repository key는 Git common directory의
+없으면 `~/.local/state`). 옛 위치만 있으면 그대로 쓴다. repository key는 Git common directory의
 지문이라 task worktree를 회수해도 이력이 남는다.
 절대 경로 `DVA_PROJECT_CI_METRICS_DIR`가 전체 경로를 대신한다(테스트·별도 보관용).
 기존 DVA receipt/log의 저장·정리 정책은 바꾸지 않는다.
