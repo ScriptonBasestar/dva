@@ -3,7 +3,10 @@ id: TASK-656
 title: "선택형 CI executor 인터페이스"
 type: feature
 priority: P2
-status: review
+status: done
+quality-review: pass
+quality-reviewed-at: 2026-12-23
+quality-review-evidence: "Independent R3 review PASS on develop 086adffb. Executor tests passed without skips in GitHub Actions runs 50709647679 (00a072fe) and 51095003926 (086adffb)."
 created: 2026-12-20
 ---
 
