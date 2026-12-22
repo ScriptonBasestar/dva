@@ -3,7 +3,6 @@ package cirun
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"maps"
@@ -28,11 +27,6 @@ func terminalReceipt(r Report) bool {
 		return true
 	}
 	return false
-}
-
-func fileIdentity(info os.FileInfo, dev, ino uint64, sec, nsec int64) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%d:%d:%d:%d:%d:%s", dev, ino, info.Size(), info.ModTime().UnixNano(), sec, nsec, info.Name()))
-	return hex.EncodeToString(sum[:])
 }
 
 // ActiveForRoots reads the authoritative receipt directory on each call.
