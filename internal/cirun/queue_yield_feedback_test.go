@@ -15,6 +15,12 @@ func TestYieldBudgetReplacementRequiresUnclaimedOptionalLatest(t *testing.T) {
 	}{
 		{"latest pending", func(*QueueRequestRecord) {}, true},
 		{"typed load", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}} }, true},
+		{"typed swap", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdSwap}} }, true},
+		{"typed pressure", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdPressure}} }, true},
+		{"legacy swap ceiling", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: "swap used 12884901888 bytes is not below 12884901888"}}
+		}, true},
+		{"vague swap", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{Reason: "swap used lots"}} }, false},
 		{"legacy load", func(r *QueueRequestRecord) {
 			r.DrainAttempts = []DrainAttempt{{Reason: "5-minute load per CPU 0.586 is not below 0.500"}}
 		}, false},

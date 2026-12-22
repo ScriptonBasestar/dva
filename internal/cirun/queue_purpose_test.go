@@ -32,6 +32,32 @@ func TestReplacementRetentionReason(t *testing.T) {
 		{"series CPU hold", "requires_pair_verification", func(r *QueueRequestRecord) {
 			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}, {PreclaimHold: holdCPULoad}}
 		}},
+		{"series swap hold", "requires_pair_verification", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdSwap}, {Reason: "swap used 1 bytes is not below 2"}}
+		}},
+		{"latest resource holds", "requires_pair_verification", func(r *QueueRequestRecord) {
+			r.QueueSeries = ""
+			r.QueuePolicy = "latest-pending"
+			r.SupersedeBranch = "refs/heads/develop"
+			r.DrainAttempts = []DrainAttempt{
+				{Reason: "swap used 12884901888 bytes is not below 12884901888"},
+				{PreclaimHold: holdCPULoad},
+				{PreclaimHold: holdSwap},
+				{PreclaimHold: holdPressure},
+			}
+		}},
+		{"latest vague swap", "execution_or_hold_history", func(r *QueueRequestRecord) {
+			r.QueueSeries = ""
+			r.QueuePolicy = "latest-pending"
+			r.SupersedeBranch = "refs/heads/develop"
+			r.DrainAttempts = []DrainAttempt{{Reason: "swap used lots"}}
+		}},
+		{"latest swap with worker", "execution_or_hold_history", func(r *QueueRequestRecord) {
+			r.QueueSeries = ""
+			r.QueuePolicy = "latest-pending"
+			r.SupersedeBranch = "refs/heads/develop"
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdSwap, Worker: &QueueWorker{}}}
+		}},
 		{"series mixed holds", "execution_or_hold_history", func(r *QueueRequestRecord) {
 			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}, {Reason: reasonYieldFit}}
 		}},

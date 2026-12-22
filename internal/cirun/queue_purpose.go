@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"strconv"
+	"strings"
 )
 
 // QueueIntent describes the original submission, not the execution identity.
@@ -71,10 +73,15 @@ func (r QueueRequestRecord) ReplacementRetentionReason() string {
 	return "requires_pair_verification"
 }
 
-const holdCPULoad = "cpu_load"
+const (
+	holdCPULoad  = "cpu_load"
+	holdSwap     = "swap"
+	holdPressure = "device_pressure"
+)
 
-// Only replacement can discount load or yield holds. Pruning and expiration
-// still inspect the complete history. Never infer a load hold from legacy text.
+// Only replacement can discount these pre-claim resource holds, or the exact
+// historical swap-ceiling sentence. Pruning and expiration still inspect the
+// complete history. Never infer a hold from other load prose.
 func (r QueueRequestRecord) replaceableHistory() bool {
 	latest := r.QueuePolicy == "latest-pending" || r.QueuePolicy == "latest-only"
 	series := r.QueuePolicy == "" && r.QueueSeries != "" && r.replacementEnabled()
@@ -84,7 +91,8 @@ func (r QueueRequestRecord) replaceableHistory() bool {
 		attempts := make([]DrainAttempt, 0, len(r.DrainAttempts))
 		for _, a := range r.DrainAttempts {
 			yield := latest && a.Reason == reasonYieldFit && a.PreclaimHold == ""
-			if a.Worker == nil && a.Mode == "" && (yield || a.PreclaimHold == holdCPULoad) {
+			legacySwap := a.PreclaimHold == "" && legacySwapCeiling(a.Reason)
+			if a.Worker == nil && a.Mode == "" && (yield || resourcePreclaimHold(a.PreclaimHold) || legacySwap) {
 				continue
 			}
 			attempts = append(attempts, a)
@@ -94,6 +102,31 @@ func (r QueueRequestRecord) replaceableHistory() bool {
 		return copy.unjoinedBeforeClaim()
 	}
 	return r.unjoinedBeforeClaim() && (len(r.DrainAttempts) == 0 || r.QueuePurpose == "optional")
+}
+
+func resourcePreclaimHold(hold string) bool {
+	switch hold {
+	case holdCPULoad, holdSwap, holdPressure:
+		return true
+	default:
+		return false
+	}
+}
+
+// Older swap ceilings stored only the Gate sentence. Accept that decimal
+// sentence alone, never a prefix or other load prose.
+func legacySwapCeiling(reason string) bool {
+	body, ok := strings.CutPrefix(reason, "swap used ")
+	if !ok {
+		return false
+	}
+	used, limit, ok := strings.Cut(body, " bytes is not below ")
+	return ok && canonicalUint(used) && canonicalUint(limit)
+}
+
+func canonicalUint(s string) bool {
+	n, err := strconv.ParseUint(s, 10, 64)
+	return err == nil && strconv.FormatUint(n, 10) == s
 }
 
 func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {

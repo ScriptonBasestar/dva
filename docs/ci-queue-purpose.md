@@ -28,9 +28,9 @@
 소유자, 프로필, 하위 프로젝트, 상대 경로, 설정 경로, 비교 기준, 객체 형식과 환경 입력이
 같아야 한다. 같은 브랜치의 두 요청이 모두 optional이면 집중 시간대나 그 경계에서
 실행·자원 대기 시간이 부족해 보류한 요청도 대체할 수 있다.
-시도·claim·합류 전 `preclaim_hold: cpu_load`는 기본 정책의 명시적 선택 시리즈와
-`latest-pending`·`latest-only`에서 대체를 막지 않는다. 후자만 `yield_budget`도 허용한다.
-부하 문구만 남은 기록은 보존한다.
+claim 전 `cpu_load`·`swap`·`device_pressure`와 `swap used <정수> bytes is not below <정수>`는
+기본 정책의 명시적 선택 시리즈와 latest-pending·latest-only에서 대체를 막지 않는다.
+후자만 `yield_budget`도 허용한다. 다른 부하 문구는 보존한다.
 만료·prune 조건과 조상 관계·이력·잠금 안 재검사는 유지한다.
 
 [누적 원인](ci-queue-projection.md)

@@ -334,16 +334,19 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 	}
 	if host.SwapUsed >= s.Load.MaxSwapUsedBytes {
 		if heavy || !s.Load.AllowLightPressureRecovery || host.pressureReason == nil {
+			d.preclaimHold = holdSwap
 			d.Reason = fmt.Sprintf("swap used %d bytes is not below %d", host.SwapUsed, s.Load.MaxSwapUsedBytes)
 			return d
 		}
 		if reason := host.pressureReason(); reason != "" && (!host.stableWarning || !s.warningCandidate(host)) {
+			d.preclaimHold = holdPressure
 			d.Reason = "swap at or above limit: " + reason
 			return d
 		}
 	}
 	if heavy && host.pressureReason != nil && pressureSupported() {
 		if reason := host.pressureReason(); reason != "" {
+			d.preclaimHold = holdPressure
 			d.Reason = "heavy device pressure: " + reason
 			return d
 		}
