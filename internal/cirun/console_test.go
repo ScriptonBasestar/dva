@@ -26,8 +26,9 @@ func (c *stepStall) Write(p []byte) (int, error) {
 	return c.Buffer.Write(p)
 }
 
-// Without the relay the step's output copier blocks in the console write until
-// WaitDelay expires, and the step that exited 0 fails with exec.ErrWaitDelay.
+// The console is released only after Run returns. Without the relay Run would
+// never return here: exec waits for a copier blocked in the console write even
+// after WaitDelay, and only then reports exec.ErrWaitDelay for the passing step.
 func TestRelayedConsoleStallKeepsPassingRun(t *testing.T) {
 	state := t.TempDir()
 	console := &stepStall{stalled: make(chan struct{}), release: make(chan struct{})}

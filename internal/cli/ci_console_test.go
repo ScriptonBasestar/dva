@@ -34,9 +34,14 @@ func (c brokenConsole) Write([]byte) (int, error) { return 0, c.err }
 func consoleCI(t *testing.T, run func(context.Context, cirun.Options) (cirun.Report, error)) {
 	t.Helper()
 	t.Setenv(config.CIParentRunEnv, "")
-	t.Setenv(ciSupervisorEnv, "")
-	if err := os.Unsetenv(ciSupervisorEnv); err != nil {
-		t.Fatal(err)
+	t.Setenv(cirun.FederationEnv, "")
+	// Both are read with LookupEnv. A host resource policy would send the
+	// profile to the real cirun.RunDirect instead of the seam.
+	for _, name := range []string{ciSupervisorEnv, "DVA_RESOURCE_POLICY"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte("ci:\n  profiles:\n    commit:\n      steps:\n        - name: check\n          run: \"true\"\n"), 0o600); err != nil {
@@ -51,12 +56,20 @@ func consoleCI(t *testing.T, run func(context.Context, cirun.Options) (cirun.Rep
 	if oldContext == nil {
 		oldContext = context.Background()
 	}
-	runCI, ciProject = run, ""
+	ran := false
+	runCI = func(ctx context.Context, opts cirun.Options) (cirun.Report, error) {
+		ran = true
+		return run(ctx, opts)
+	}
+	ciProject = ""
 	ciCmd.SetContext(context.Background())
 	t.Cleanup(func() {
 		runCI, ciProject = oldRun, oldProject
 		ciCmd.SetContext(oldContext)
 		ciCmd.SetOut(nil)
+		if !ran {
+			t.Error("the command did not run the profile through the runCI seam")
+		}
 	})
 }
 

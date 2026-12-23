@@ -39,12 +39,13 @@ for a copier blocked in a write even after that timer. What stalled the console 
 ## Fix
 
 The command gives the run an `outrelay.Relay` instead of the console. Its `Write` queues the output and
-returns, so nothing inside the run waits for the console. The command waits for it only after the run has
+returns, so no step output waits for the console. The command waits for it only after the run has
 settled its result and released its locks. `dva ci queue drain` does the same. `WaitDelay` is unchanged, and
 `ErrWaitDelay` is still a failure: a descendant that keeps the pipe open is a separate, intended failure.
 
-A console write error used to fail the step that was writing. It no longer reaches the run: `dva ci` exits
-nonzero and keeps the run's status, and the drain keeps its exit code and reports the error in `detail`.
+A returned console write error used to fail the step that was writing. It no longer reaches the run: `dva ci`
+exits nonzero and keeps the run's status, and the drain keeps its exit code and reports the error in `detail`.
+A closed pipe on stdout or stderr returns no error: SIGPIPE ends DVA, as before. That is ISSUE-646.
 
 An earlier attempt relayed the log to the console inside `cirun.Run` and failed two reviews. Waiting there
 left every later judgement (direct-run classification, composition, queue drain) exposed to the stall.
