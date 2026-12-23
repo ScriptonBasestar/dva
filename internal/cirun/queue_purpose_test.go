@@ -73,6 +73,7 @@ func TestFocusHoldRequiresOptionalSuccessor(t *testing.T) {
 }
 
 func TestLatestDevelopFeedback(t *testing.T) {
+	t.Parallel()
 	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: feedback\n      queue_supersede_pending: true\n", 1)
 	for _, mode := range []string{"branch-pending", "branch-running", "series-running"} {
 		t.Run(mode, func(t *testing.T) {
@@ -132,6 +133,7 @@ func TestLatestDevelopFeedback(t *testing.T) {
 }
 
 func TestQueuePurpose(t *testing.T) {
+	t.Parallel()
 	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: feedback\n      queue_supersede_pending: true\n      queue_expire_after: 1h\n", 1)
 	for _, purpose := range []string{"required", "user"} {
 		t.Run(purpose, func(t *testing.T) {
@@ -205,6 +207,7 @@ func TestQueuePurpose(t *testing.T) {
 }
 
 func TestSupersededSeriesReplay(t *testing.T) {
+	t.Parallel()
 	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_allow_series: true\n", 1)
 	f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
 	in := IntakeRequest{Head: headOf(t, f.root), QueueIntent: QueueIntent{QueuePurpose: "optional", QueueSeries: "develop.full"}}
@@ -260,6 +263,7 @@ func TestSupersededSeriesReplay(t *testing.T) {
 }
 
 func TestExplicitSeriesSharesOriginalProfile(t *testing.T) {
+	t.Parallel()
 	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_allow_series: true\n", 1)
 	f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
 	in := IntakeRequest{Head: headOf(t, f.root), QueueIntent: QueueIntent{QueuePurpose: "optional", QueueSeries: "develop.full"}}

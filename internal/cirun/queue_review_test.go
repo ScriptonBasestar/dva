@@ -29,6 +29,7 @@ func TestQueueReviewSnapshotFields(t *testing.T) {
 }
 
 func TestQueueSupersedePending(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"opt-in", "default", "pinned", "joined", "other-branch", "rerun", "claimed", "new-pinned"} {
 		t.Run(mode, func(t *testing.T) {
 			spec := intakeConfig

@@ -101,6 +101,7 @@ func finishExecutorRequest(t *testing.T, s RequestStore, id, state string, revis
 }
 
 func TestExecutorQueueLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	head := headOf(t, f.root)
 	input := executorObject{"head": head}
@@ -160,6 +161,7 @@ func TestExecutorQueueLifecycle(t *testing.T) {
 }
 
 func TestExecutorUncertainResultNeverResubmits(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	input := executorObject{"head": headOf(t, f.root)}
 	start := f.approvedStart(t, "full", "lost", input)
@@ -196,6 +198,7 @@ func TestExecutorClosedWire(t *testing.T) {
 }
 
 func TestExecutorStandardOptionalProfile(t *testing.T) {
+	t.Parallel()
 	const spec = `ci:
   contract: standard
   dev: &check

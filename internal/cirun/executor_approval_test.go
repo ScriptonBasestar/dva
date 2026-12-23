@@ -47,6 +47,7 @@ func (f intakeFixture) approvedStart(t *testing.T, profile, key string, input ex
 }
 
 func TestExecutorAuthorization(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	input := executorObject{"head": headOf(t, f.root)}
 	c := f.executorConfig("full")
@@ -132,6 +133,7 @@ func TestExecutorPlanExpiryAndReplacement(t *testing.T) {
 }
 
 func TestExecutorRechecksBindingAndJoinedGrant(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	c := f.executorConfig("full")
 	input := executorObject{"head": headOf(t, f.root)}

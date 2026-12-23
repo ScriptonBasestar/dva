@@ -10,6 +10,7 @@ import (
 )
 
 func TestQueueConfiguredReplacement(t *testing.T) {
+	t.Parallel()
 	pick, err := drainPick(mustSchedule(t, adrSchedule), kst(t, "17:00"), true, heavyLimits(time.Minute), HostSample{CPUs: 4, Load5: 2})
 	if err != nil || pick.Start || pick.preclaimHold != holdCPULoad {
 		t.Fatalf("load hold: %+v, %v", pick, err)

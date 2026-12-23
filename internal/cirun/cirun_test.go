@@ -18,19 +18,31 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
+// hostTestEnv are the host variables no test may see. Clearing them once here,
+// not per test, lets tests that need nothing else run in parallel.
+var hostTestEnv = []string{"DVA_RESOURCE_POLICY", "DVA_RESOURCE_SUPERVISED", "DVA_RESOURCE_WORKER_LIMIT", parentRunEnv, config.EnvFileKey, "DVA_CI_SUPERVISOR"}
+
 func TestMain(m *testing.M) {
-	// Isolate the initial test process from host admission. Test subprocesses
+	// Isolate the initial test process from its host. Test subprocesses
 	// inherit the sentinel so explicitly constructed composition markers survive.
 	if os.Getenv("DVA_CIRUN_TEST_SANITIZED") != "1" {
-		for _, key := range []string{"DVA_RESOURCE_POLICY", "DVA_RESOURCE_SUPERVISED", "DVA_RESOURCE_WORKER_LIMIT", parentRunEnv} {
+		for _, key := range hostTestEnv {
 			if err := os.Unsetenv(key); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)
 			}
 		}
-		if err := os.Setenv("DVA_CIRUN_TEST_SANITIZED", "1"); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+		for key, value := range map[string]string{
+			"DVA_CIRUN_TEST_SANITIZED": "1",
+			// This path never exists, so the user's settings are not read.
+			"XDG_CONFIG_HOME": filepath.Join(os.TempDir(), fmt.Sprintf("dva-cirun-test-no-config-%d", os.Getpid())),
+			// Re-executed `go test -race` helpers otherwise sleep one second at exit.
+			"GORACE": strings.TrimSpace(os.Getenv("GORACE") + " atexit_sleep_ms=0"),
+		} {
+			if err := os.Setenv(key, value); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
 		}
 	}
 	os.Exit(m.Run())
@@ -38,15 +50,24 @@ func TestMain(m *testing.M) {
 
 func TestHostAdmissionEnvironmentIsolated(t *testing.T) {
 	if os.Getenv("DVA_CIRUN_ISOLATION_HELPER") == "1" {
-		for _, key := range []string{"DVA_RESOURCE_POLICY", "DVA_RESOURCE_SUPERVISED", "DVA_RESOURCE_WORKER_LIMIT", parentRunEnv} {
+		for _, key := range hostTestEnv {
 			if _, ok := os.LookupEnv(key); ok {
 				t.Fatalf("host environment leaked: %s", key)
 			}
 		}
+		if got := os.Getenv("XDG_CONFIG_HOME"); got == "/host-config" {
+			t.Fatal("host configuration directory leaked")
+		}
+		if got := os.Getenv("GORACE"); got != "halt_on_error=1 atexit_sleep_ms=0" {
+			t.Fatalf("GORACE = %q, want the host options kept", got)
+		}
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHostAdmissionEnvironmentIsolated$")
-	cmd.Env = append(os.Environ(), "DVA_CIRUN_TEST_SANITIZED=0", "DVA_CIRUN_ISOLATION_HELPER=1", "DVA_RESOURCE_POLICY=/host-policy", "DVA_RESOURCE_SUPERVISED=1", "DVA_RESOURCE_WORKER_LIMIT=2", parentRunEnv+"=host-parent")
+	cmd.Env = append(os.Environ(), "DVA_CIRUN_TEST_SANITIZED=0", "DVA_CIRUN_ISOLATION_HELPER=1", "XDG_CONFIG_HOME=/host-config", "GORACE=halt_on_error=1")
+	for _, key := range hostTestEnv {
+		cmd.Env = append(cmd.Env, key+"=host")
+	}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("isolated subprocess: %v: %s", err, output)
 	}

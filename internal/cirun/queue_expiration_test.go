@@ -10,6 +10,7 @@ import (
 )
 
 func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"eligible", "default", "pinned", "joined", "fresh", "rerun", "claimed", "held", "focus", "mixed", "before", "boundary", "watchdog"} {
 		t.Run(mode, func(t *testing.T) {
 			spec := intakeConfig

@@ -41,11 +41,12 @@ type intakeFixture struct {
 
 func newIntakeFixture(t *testing.T, files map[string]string) intakeFixture {
 	t.Helper()
+	// TestMain clears these once: t.Setenv here would forbid t.Parallel.
 	for _, name := range append(slices.Clone(requestDisqualifyingEnv), "DVA_RESOURCE_POLICY", "DVA_CI_SUPERVISOR") {
-		t.Setenv(name, "")
-		os.Unsetenv(name)
+		if os.Getenv(name) != "" {
+			t.Fatalf("%s is set before the intake fixture", name)
+		}
 	}
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -335,6 +336,7 @@ func TestSubmitQueueRequestEnvFiles(t *testing.T) {
 }
 
 func TestSubmitQueueRequestWorktreesShareTheKey(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	other := filepath.Join(t.TempDir(), "other")
 	if err := runGit(f.root, "worktree", "add", "-q", "--detach", other, "HEAD"); err != nil {
@@ -503,6 +505,7 @@ func TestParseBatchCheck(t *testing.T) {
 // The drain runs the config of the requested commit, so intake must judge that
 // config even when the worktree is on a commit with another one.
 func TestSubmitQueueRequestReadsTheRequestedCommitConfig(t *testing.T) {
+	t.Parallel()
 	admission := intakeConfig
 	noAdmission := strings.Replace(intakeConfig, `      admission:
         class: heavy

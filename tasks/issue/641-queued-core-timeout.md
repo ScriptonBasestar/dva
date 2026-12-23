@@ -55,6 +55,26 @@ The setting is in the workstation configuration repository, which changes it to 
 with `Nice` 10. The budgets here stay unchanged. Close this card when a managed `core` or
 `full` run passes the unit step after that change is installed.
 
+### Correction after the managed run on 2026-12-23
+
+That cause was real but not sufficient. With the new launchd setting installed, `core`
+request 20261223T073803Z-84cbaac0 on 6bd0810b (attempt 5976c790971b620b183d72a46db3ebb8)
+still failed. The unit step ended after 349 seconds, down from 507 to 761 seconds in earlier
+`full` runs, because `internal/cirun` reached its five-minute limit at 300.5 seconds. It was
+near the end of the package in source order, and no assertion failed, so it was slow and not
+hung. Two costs remain in the package:
+
+- Tests that start many Git processes are up to eight times slower on that host than on the
+  hosted runner. `TestQueueConfiguredReplacement` took 15.3 seconds there and 1.8 hosted.
+  Nearly every test ran one at a time.
+- A re-executed `go test -race` helper sleeps one second at exit. A small race binary took
+  1.08 seconds to exit, and 9 milliseconds with `GORACE=atexit_sleep_ms=0`.
+
+`TestMain` now clears the host environment once and removes that sleep for helpers, and the
+slowest Git-heavy intake tests run in parallel. Tests that change process-wide state stay
+sequential. The budgets stay unchanged. The effect on the managed host is not measured yet,
+and the closing condition above still applies.
+
 ## Expected vs Actual
 
 ### F1 Queued core stopped before build

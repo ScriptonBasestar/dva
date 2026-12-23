@@ -12,6 +12,7 @@ import (
 )
 
 func TestDrainReclaimedEnv(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"matching", "changed", "ignored", "symlink", "live deletion", "new optional", "runtime link", "runtime link changed input"} {
 		t.Run(scenario, func(t *testing.T) {
 			spec := "env_file:\n  - {path: .env.example, required: true}\n  - {path: .env, required: false}\n"
