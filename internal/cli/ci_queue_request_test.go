@@ -234,7 +234,7 @@ func TestQueueHandoffQueuesTheWaitedCommit(t *testing.T) {
 	cmd := &cobra.Command{Use: "ci"}
 	waitErr := &cirun.QueueWaitError{Head: head, Gate: "load"}
 	var err error
-	data := captureStdout(t, func() { err = queueHandoff(t.Context(), cmd, "full", waitErr) })
+	data := captureStdout(t, func() { err = queueHandoff(t.Context(), cmd, "full", waitErr, func() error { return nil }) })
 	if got := exitCodeOf(t, err); got != 1 || !errors.Is(err, cirun.ErrQueueWait) {
 		t.Fatalf("handoff error = %v (exit %d), want exit 1 wrapping ErrQueueWait", err, got)
 	}
@@ -256,14 +256,14 @@ func TestQueueHandoffQueuesTheWaitedCommit(t *testing.T) {
 	// A refused handoff still ends the call with 1 and reports the refusal.
 	output.ResetStdoutDocument()
 	refused := stubQueue(t, nil, cirun.IntakeResult{State: cirun.RequestRejected, Reason: cirun.ReasonDirtyWorktree, ExitCode: 2})
-	data = captureStdout(t, func() { err = queueHandoff(t.Context(), cmd, "full", waitErr) })
+	data = captureStdout(t, func() { err = queueHandoff(t.Context(), cmd, "full", waitErr, func() error { return nil }) })
 	handoff, _ = decodeDocument(t, data)["handoff"].(map[string]any)
 	if exitCodeOf(t, err) != 1 || handoff["reason"] != "dirty_worktree" || len(*refused) != 1 {
 		t.Fatalf("refused handoff %s, err %v", data, err)
 	}
 
 	// Without the waited commit there is nothing to hand off.
-	if err := queueHandoff(t.Context(), cmd, "full", cirun.ErrQueueWait); err == nil || exitCodeOfOrZero(err) != 0 {
+	if err := queueHandoff(t.Context(), cmd, "full", cirun.ErrQueueWait, func() error { return nil }); err == nil || exitCodeOfOrZero(err) != 0 {
 		t.Fatalf("handoff without a head = %v, want a plain error", err)
 	}
 }

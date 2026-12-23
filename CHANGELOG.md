@@ -15,6 +15,8 @@ All notable changes to DVA are documented here.
 ### Fixed
 - `--queue --head <commit>` 요청을 작업 트리가 아니라 요청한 commit의 설정으로 판정합니다.
   [설정 입력](docs/ci-queue-requests.md#설정-입력)
+- 콘솔이 출력을 읽지 않아도 통과한 CI 단계가 `WaitDelay expired`로 실패하지 않습니다.
+  [판독](docs/ci-failure-analysis.md#waitdelay-expired로-실패한-단계)
 
 ## [0.6.0] - 2026-12-22
 

@@ -18,6 +18,7 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/config"
 	dvaexec "github.com/ScriptonBasestar/dva/internal/exec"
 	"github.com/ScriptonBasestar/dva/internal/output"
+	"github.com/ScriptonBasestar/dva/internal/outrelay"
 )
 
 var ciProject, ciSubproject string
@@ -311,9 +312,26 @@ var ciCmd = &cobra.Command{
 		if jsonOutput {
 			writer = cmd.ErrOrStderr()
 		}
+		// The run must not wait for the console: a stalled one would hold a step's
+		// output copier past its WaitDelay and fail a passing step. The command
+		// waits for the console only after the run settled its result and
+		// released its locks. Stopping the signal context first lets the next
+		// signal end a process whose console never resumes.
+		finishConsole := func() error { return nil }
 		var logTail agentLog
 		if llmOutput {
 			writer = &logTail
+		} else {
+			console := outrelay.New(writer)
+			writer = console
+			finishConsole = func() error {
+				stop()
+				if err := console.Finish(); err != nil {
+					return fmt.Errorf("write ci console output: %w", err)
+				}
+				return nil
+			}
+			defer func() { _ = finishConsole() }() // Early returns already carry an error.
 		}
 		opts.Output = writer
 		var report cirun.Report
@@ -334,7 +352,7 @@ var ciCmd = &cobra.Command{
 			}
 			report, runErr = cirun.RunFederated(ctx, opts, source, req)
 			if errors.Is(runErr, cirun.ErrQueueWait) {
-				return queueHandoff(ctx, cmd, name, runErr)
+				return queueHandoff(ctx, cmd, name, runErr, finishConsole)
 			}
 		} else if ciQueue {
 			req, err := queueRequest(c, owned.report)
@@ -345,7 +363,7 @@ var ciCmd = &cobra.Command{
 			if errors.Is(runErr, cirun.ErrQueueWait) {
 				// The wait ended before the profile ran: queue the request
 				// instead of discarding it (ADR-0013 §5).
-				return queueHandoff(ctx, cmd, name, runErr)
+				return queueHandoff(ctx, cmd, name, runErr, finishConsole)
 			}
 		} else if cirun.ManagedDirect(opts) {
 			opts.WaitReporter = waitReporter
@@ -360,7 +378,7 @@ var ciCmd = &cobra.Command{
 		} else {
 			report, runErr = runCI(ctx, opts)
 		}
-		runErr = markExternalDeadline(report, runErr)
+		runErr = errors.Join(markExternalDeadline(report, runErr), finishConsole())
 		if llmOutput && runErr != nil && len(logTail.tail) > 0 {
 			if logTail.omitted > 0 {
 				_, err := fmt.Fprintf(cmd.ErrOrStderr(), "[%d bytes omitted, see log_path]\n", logTail.omitted)

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/outrelay"
 )
 
 // `dva ci queue drain` (dva TASK-639) runs the host's pending asynchronous CI
@@ -79,10 +80,20 @@ func runQueueDrain(cmd *cobra.Command) error {
 	policyPath, policyErr := resolveResourcePolicyPath(queueDrainPolicy)
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	// As in dva ci, step output must not wait for the console.
+	console := outrelay.New(cmd.ErrOrStderr())
 	doc := queueDrain(ctx, cirun.DrainOptions{
 		PolicyPath: policyPath, PolicyError: policyErr, SchedulePath: queueDrainSchedule,
-		YieldAt: yieldAt, FitBeforeYield: fit, DryRun: dryRun, Output: cmd.ErrOrStderr(),
+		YieldAt: yieldAt, FitBeforeYield: fit, DryRun: dryRun, Output: console,
 	})
+	stop()
+	if err := console.Finish(); err != nil {
+		// The exit code reports the drain, so the console error goes to the detail.
+		if doc.Detail != "" {
+			doc.Detail += "; "
+		}
+		doc.Detail += "write drain console output: " + err.Error()
+	}
 	return printRequestDocument(cmd.OutOrStdout(), doc, queueDrainLine(doc), doc.ExitCode)
 }
 

@@ -199,7 +199,7 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 // queueHandoff hands a --queue --wait whose waiting ended to the asynchronous
 // queue with the synchronous request's commit, profile, subproject and fresh.
 // It exits 1 whatever the handoff did: this call got no result.
-func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitErr error) error {
+func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitErr error, finishConsole func() error) error {
 	wait, ok := errors.AsType[*cirun.QueueWaitError](waitErr)
 	if !ok || wait.Head == "" {
 		return fmt.Errorf("queue wait ended without the keyed commit for the handoff: %w", waitErr)
@@ -213,8 +213,13 @@ func queueHandoff(ctx context.Context, cmd *cobra.Command, profile string, waitE
 		return errors.Join(waitErr, err)
 	}
 	fields := requestFieldsFor(result)
-	doc := handoffDocument{Reason: queueWaitEnded, Detail: waitErr.Error(), Handoff: fields, ExitCode: 1}
-	text := fmt.Sprintf("CI %s: %s; handoff: %s", queueWaitEnded, waitErr, requestLine(fields))
+	// The request is recorded; only its document waits for the console.
+	detail := waitErr.Error()
+	if err := finishConsole(); err != nil {
+		detail += "; " + err.Error()
+	}
+	doc := handoffDocument{Reason: queueWaitEnded, Detail: detail, Handoff: fields, ExitCode: 1}
+	text := fmt.Sprintf("CI %s: %s; handoff: %s", queueWaitEnded, detail, requestLine(fields))
 	err = printRequestDocument(cmd.OutOrStdout(), doc, text, 1)
 	if exit, ok := errors.AsType[*requestExit](err); ok {
 		exit.cause = waitErr
