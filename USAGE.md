@@ -726,7 +726,8 @@ stack:
 `stop_timeout`은 `dva stop`·`restart`·`down`이 SIGTERM을 보낸 뒤 프로세스가 끝나기를 기다리는
 시간(초)입니다. 넘기면 명령이 실패하고 프로세스는 강제로 끝내지 않습니다. 처리 중인 요청을 끝내고
 내려가는 서버는 그 한도보다 길게 잡습니다. 예를 들어 Spring Boot는 종료 단계마다 최대 30초를 기다립니다.
-`process` 러너에서도 같은 이름으로 씁니다.
+`process` 러너에서도 같은 이름으로 씁니다. `stop`과 `restart`는
+[호출자가 준 기한](docs/ci-budget.md#external-deadline)이 먼저 오면 그때 멈춥니다.
 
 > **기능 손실**: `applications.<name>.health.required: true`(엄격 준비 상태 — 미달 시
 > non-zero exit + `[FAIL]`)에 해당하는 스위치가 plan 경로에는 없습니다. 최상위
@@ -2339,7 +2340,7 @@ interaction:
 `kubectl`뿐입니다.** 그 밖의 값은 `dva config validate`, `dva run`, `--dry-run`이 모두 오류로
 거부합니다. `runner: native`도 interaction에서는 거부됩니다.
 stack 쪽 `native` 러너는 별개의 표면이고, 그쪽에도 `script_file:`은 없습니다
-(`NativeRunnerConfig`의 필드는 `dir`/`build`/`run`/`env` 넷뿐).
+(`NativeRunnerConfig`의 필드는 `dir`/`build`/`post_build`/`run`/`env`/`stop_timeout`뿐).
 
 **이 제약은 compose에도 그대로 적용됩니다.** 바로 위에서 말한 대로 compose 러너는
 `script:`/`script_file:`을 네이티브로 지원하지 않고 호스트 local 실행으로 폴백하므로, 실제로
