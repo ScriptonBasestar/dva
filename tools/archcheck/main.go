@@ -32,7 +32,7 @@ var allowedImports = map[string][]string{
 	"internal/cirun/ociexec":  {"internal/config"},
 	"internal/cli": {
 		"internal/agentdeny", "internal/cientrymonitor", "internal/ciretry", "internal/cirun", "internal/compare", "internal/config", "internal/deadline", "internal/exec",
-		"internal/jobrun", "internal/lifecycle", "internal/logger", "internal/output",
+		"internal/jobrun", "internal/lifecycle", "internal/logger", "internal/output", "internal/outrelay",
 		"internal/remotetarget", "internal/resourceadmission", "internal/runner", "internal/secretpush", "internal/skillinstall", "internal/statedir",
 	},
 	"internal/compare":           {"internal/config", "internal/lifecycle", "internal/worktarget"},
@@ -45,6 +45,7 @@ var allowedImports = map[string][]string{
 	"internal/logger":            {},
 	"internal/ociverify":         {},
 	"internal/output":            {},
+	"internal/outrelay":          {},
 	"internal/procgroup":         {},
 	"internal/remotetarget":      {},
 	"internal/resourceadmission": {"internal/statedir"},
