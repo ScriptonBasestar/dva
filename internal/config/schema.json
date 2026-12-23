@@ -998,7 +998,8 @@
         "build": { "type": "string", "description": "Build command" },
         "post_build": { "type": "string", "description": "Post-build shell command (runs after build)" },
         "run": { "type": "string", "description": "Run command" },
-        "env": { "type": "object", "additionalProperties": { "type": "string" } }
+        "env": { "type": "object", "additionalProperties": { "type": "string" } },
+        "stop_timeout": { "type": "integer", "minimum": 1, "description": "Seconds to wait for the process to exit after SIGTERM on stop, restart and down (default: 10). On expiry the command fails and the process is left running" }
       }
     },
     "docker_runner_config": {
@@ -1831,7 +1832,8 @@
             "properties": {
               "command": { "type": "string", "description": "Command to run" },
               "dir": { "type": "string", "description": "Working directory" },
-              "ready_timeout": { "type": "integer", "description": "Timeout in seconds to wait for readiness" }
+              "ready_timeout": { "type": "integer", "description": "Timeout in seconds to wait for readiness" },
+              "stop_timeout": { "type": "integer", "minimum": 1, "description": "Seconds to wait for the process to exit after SIGTERM on stop, restart and down (default: 10). On expiry the command fails and the process is left running" }
             }
           },
           "script": {

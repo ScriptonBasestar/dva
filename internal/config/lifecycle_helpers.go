@@ -57,7 +57,7 @@ func (e *LifecycleEntry) applyRunnerConfig(cfg any) bool {
 		e.Process = c
 	case *NativeRunnerConfig:
 		// Alias runners.native → process plugin (TASK-050 Option A).
-		e.Process = &ProcessPluginConfig{Command: c.Run, Dir: c.Dir}
+		e.Process = c.ProcessConfig()
 		// env has no home on ProcessPluginConfig, so it rides Vars, which the orchestrator
 		// merges into the entry Environment and startLocalProcess hands to the command. The
 		// plan path does the same merge in resolver.go; this covers the entries reached

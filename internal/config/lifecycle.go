@@ -130,11 +130,19 @@ func (s *SourceConfig) Validate() error {
 }
 
 type NativeRunnerConfig struct {
-	Dir       string            `yaml:"dir"`
-	Build     string            `yaml:"build"`
-	PostBuild string            `yaml:"post_build"`
-	Run       string            `yaml:"run"`
-	Env       map[string]string `yaml:"env"`
+	Dir         string            `yaml:"dir"`
+	Build       string            `yaml:"build"`
+	PostBuild   string            `yaml:"post_build"`
+	Run         string            `yaml:"run"`
+	Env         map[string]string `yaml:"env"`
+	StopTimeout int               `yaml:"stop_timeout"` // seconds to wait for exit after SIGTERM; 0 uses the default
+}
+
+// ProcessConfig is the process plugin's view of a native runner. Every path that runs a
+// native entry goes through it, so a new field cannot reach one path and miss another.
+// Env is not part of it: ProcessPluginConfig has no Env, and callers merge it into Vars.
+func (c *NativeRunnerConfig) ProcessConfig() *ProcessPluginConfig {
+	return &ProcessPluginConfig{Command: c.Run, Dir: c.Dir, StopTimeout: c.StopTimeout}
 }
 
 type DockerRunnerConfig struct {

@@ -15,13 +15,22 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/deadline"
 )
 
-// haltExitTimeout bounds the wait for a SIGTERM'd process in Stop and Down.
+// haltExitTimeout bounds the wait for a SIGTERM'd process in Stop and Down unless the entry
+// declares stop_timeout. Ten seconds is Docker's default stop grace period.
 // Both retain the PID file until exit is confirmed so Up cannot launch a
 // replacement while the original process is still shutting down.
 const (
-	haltExitTimeout      = 5 * time.Second
+	haltExitTimeout      = 10 * time.Second
 	haltExitPollInterval = 50 * time.Millisecond
 )
+
+// stopTimeout is how long Stop and Down wait for this entry to exit after SIGTERM.
+func stopTimeout(cfg *config.ProcessPluginConfig) time.Duration {
+	if cfg == nil || cfg.StopTimeout <= 0 {
+		return haltExitTimeout
+	}
+	return time.Duration(cfg.StopTimeout) * time.Second
+}
 
 // waitForProcessExit polls until pid is no longer running, ctx is cancelled, or timeout
 // elapses. It returns false (not true) on cancellation or timeout so the caller can decide
@@ -181,13 +190,14 @@ func (p *ProcessPlugin) Status(ctx context.Context, pctx *PluginContext) ([]Serv
 // haltProcess sends SIGTERM but preserves the PID file so the process
 // can be restarted quickly via `dva stack up` (Vagrant halt semantics).
 //
-// It waits (bounded by haltExitTimeout) for the process to actually exit before returning,
+// It waits (bounded by stopTimeout) for the process to actually exit before returning,
 // so a caller that immediately re-checks or re-starts this same entry — e.g. Orchestrator's
 // Restart, which is Stop followed by Up — never observes the still-shutting-down process
 // through Up's "already running" PID-file check and mistakenly skips starting a replacement.
 func (p *ProcessPlugin) haltProcess(ctx context.Context, pctx *PluginContext) error {
 	name := pctx.Entry.Name
 	pidFile := pctx.PidFile(name)
+	timeout := stopTimeout(pctx.Entry.Process)
 
 	data, err := os.ReadFile(pidFile)
 	if err != nil {
@@ -209,14 +219,14 @@ func (p *ProcessPlugin) haltProcess(ctx context.Context, pctx *PluginContext) er
 	if pid > 0 && IsProcessRunning(pid) {
 		if err := terminateProcessGroup(pid); err == nil {
 			fmt.Fprintf(os.Stderr, "[-] stopped %s (pid %d)\n", name, pid)
-			if !waitForProcessExit(ctx, pid, haltExitTimeout) {
-				fmt.Fprintf(os.Stderr, "[warn] %s (pid %d) did not exit within %s of stop\n", name, pid, haltExitTimeout)
-				// The process ignored SIGTERM past haltExitTimeout and is still running.
+			if !waitForProcessExit(ctx, pid, timeout) {
+				fmt.Fprintf(os.Stderr, "[warn] %s (pid %d) did not exit within %s of stop\n", name, pid, timeout)
+				// The process ignored SIGTERM past its stop timeout and is still running.
 				// Report this as a real failure — not nil/success — so a caller that only
 				// checks the exit code (CI, scripts, or Restart's Stop-then-Up sequencing)
 				// doesn't believe stop/restart worked when the original process is still
 				// alive and no replacement was started.
-				return fmt.Errorf("stop %s: pid %d did not exit within %s", name, pid, haltExitTimeout)
+				return fmt.Errorf("stop %s: pid %d did not exit within %s", name, pid, timeout)
 			}
 			// Only a stop that ended the process itself is marked: a pid already dead
 			// here may have left an escaped server behind, which status keeps reporting.
@@ -235,6 +245,7 @@ func (p *ProcessPlugin) haltProcess(ctx context.Context, pctx *PluginContext) er
 func (p *ProcessPlugin) removeProcess(ctx context.Context, pctx *PluginContext) error {
 	name := pctx.Entry.Name
 	pidFile := pctx.PidFile(name)
+	timeout := stopTimeout(pctx.Entry.Process)
 	logFile := pctx.LogFile(name)
 
 	data, err := os.ReadFile(pidFile)
@@ -256,11 +267,11 @@ func (p *ProcessPlugin) removeProcess(ctx context.Context, pctx *PluginContext) 
 			if err := terminateProcessGroup(pid); err != nil {
 				return fmt.Errorf("remove %s: terminate pid %d: %w", name, pid, err)
 			}
-			if !waitForProcessExit(ctx, pid, haltExitTimeout) {
+			if !waitForProcessExit(ctx, pid, timeout) {
 				if err := ctx.Err(); err != nil {
 					return fmt.Errorf("remove %s: pid %d did not exit: %w", name, pid, err)
 				}
-				return fmt.Errorf("remove %s: pid %d did not exit within %s", name, pid, haltExitTimeout)
+				return fmt.Errorf("remove %s: pid %d did not exit within %s", name, pid, timeout)
 			}
 		}
 	}

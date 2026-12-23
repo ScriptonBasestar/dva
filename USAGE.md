@@ -718,9 +718,15 @@ stack:
         dir: ./api
         build: go build -o bin/api ./cmd/api
         run: ./bin/api
+        stop_timeout: 40       # 기본값: 10 (초)
         env:
           PORT: "8080"
 ```
+
+`stop_timeout`은 `dva stop`·`restart`·`down`이 SIGTERM을 보낸 뒤 프로세스가 끝나기를 기다리는
+시간(초)입니다. 넘기면 명령이 실패하고 프로세스는 강제로 끝내지 않습니다. 처리 중인 요청을 끝내고
+내려가는 서버는 그 한도보다 길게 잡습니다. 예를 들어 Spring Boot는 종료 단계마다 최대 30초를 기다립니다.
+`process` 러너에서도 같은 이름으로 씁니다.
 
 > **기능 손실**: `applications.<name>.health.required: true`(엄격 준비 상태 — 미달 시
 > non-zero exit + `[FAIL]`)에 해당하는 스위치가 plan 경로에는 없습니다. 최상위

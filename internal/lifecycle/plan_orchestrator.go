@@ -89,7 +89,7 @@ func materializeResolvedEntry(resolved ResolvedEntry) (config.LifecycleEntry, er
 	switch runner := resolved.RunnerConfig.(type) {
 	case *config.NativeRunnerConfig:
 		entry.Plugin = "process"
-		entry.Process = &config.ProcessPluginConfig{Command: runner.Run, Dir: runner.Dir}
+		entry.Process = runner.ProcessConfig()
 	case *config.ComposePluginConfig:
 		entry.Plugin, entry.Compose = "compose", runner
 	case *config.ProcessPluginConfig:

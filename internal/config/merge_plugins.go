@@ -187,6 +187,9 @@ func mergeNativeRunnerConfig(base, other *NativeRunnerConfig) {
 	if other.Run != "" {
 		base.Run = other.Run
 	}
+	if other.StopTimeout != 0 {
+		base.StopTimeout = other.StopTimeout
+	}
 	base.Env = mergeStringMap(base.Env, other.Env)
 }
 
@@ -199,6 +202,9 @@ func mergeProcessConfig(base, other *ProcessPluginConfig) {
 	}
 	if other.ReadyTimeout != 0 {
 		base.ReadyTimeout = other.ReadyTimeout
+	}
+	if other.StopTimeout != 0 {
+		base.StopTimeout = other.StopTimeout
 	}
 }
 

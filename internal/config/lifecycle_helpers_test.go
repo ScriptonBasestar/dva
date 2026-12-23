@@ -402,6 +402,22 @@ stack:
 	}
 }
 
+func TestSortedStackCarriesNativeStopTimeoutToProcessPlugin(t *testing.T) {
+	cfg := loadStackConfig(t, `version: "0.1.0"
+stack:
+  api:
+    default_runner: native
+    runners:
+      native:
+        run: java -jar api.jar
+        stop_timeout: 40
+`)
+	entry := sortedEntry(t, cfg, "api")
+	if entry.Process == nil || entry.Process.StopTimeout != 40 {
+		t.Fatalf("Process = %+v, want StopTimeout 40", entry.Process)
+	}
+}
+
 func TestSortedStackComposeFallbackWithoutDefaultRunner(t *testing.T) {
 	cfg := loadStackConfig(t, `version: "0.1.0"
 stack:

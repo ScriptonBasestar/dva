@@ -23,6 +23,7 @@ type ProcessPluginConfig struct {
 	Command      string `yaml:"command"`
 	Dir          string `yaml:"dir"`
 	ReadyTimeout int    `yaml:"ready_timeout"`
+	StopTimeout  int    `yaml:"stop_timeout"` // seconds to wait for exit after SIGTERM; 0 uses the default
 }
 
 // ScriptPluginConfig holds shell script plugin settings.

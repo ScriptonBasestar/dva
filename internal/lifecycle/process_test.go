@@ -298,7 +298,7 @@ stack:
 }
 
 // TestProcessPlugin_Restart_HungProcess reproduces TASK-299: a process-plugin entry that
-// ignores SIGTERM past haltExitTimeout made Orchestrator.Restart (Stop then Up) a silent
+// ignores SIGTERM past its stop timeout made Orchestrator.Restart (Stop then Up) a silent
 // no-op — haltProcess warned on stderr but returned nil, so Stop "succeeded", Up's
 // already-running PID-file check observed the still-live original process and started
 // nothing, and Restart reported success (nil error, exit code 0) despite doing nothing.
@@ -324,6 +324,7 @@ stack:
     runners:
       process:
         command: "trap '' TERM; while true; do sleep 0.05; done"
+        stop_timeout: 1
 `)
 
 	cfg, err := config.Load(dir)
@@ -354,9 +355,9 @@ stack:
 
 	restartErr := orch.Restart(ctx, UpOptions{})
 	if restartErr == nil {
-		t.Fatal("Restart: expected a non-nil error for a process that ignores SIGTERM past haltExitTimeout, got nil")
+		t.Fatal("Restart: expected a non-nil error for a process that ignores SIGTERM past its stop timeout, got nil")
 	}
-	if wantSubstr := "did not exit within"; !strings.Contains(restartErr.Error(), wantSubstr) {
+	if wantSubstr := "did not exit within 1s"; !strings.Contains(restartErr.Error(), wantSubstr) {
 		t.Fatalf("Restart error = %q, want it to mention %q", restartErr.Error(), wantSubstr)
 	}
 
