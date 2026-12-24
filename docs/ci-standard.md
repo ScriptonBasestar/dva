@@ -64,7 +64,9 @@ DVA는 이름을 자동 변경하지 않는다. 사용하지 않는 check와 동
 비동기 대기열에 표준 `full`을 제출하려면 `ci.full.admission`을 직접 선언한다. 기존
 프로필 전용 설정의 실행 의미는 바뀌지 않는다. 위 예시의 `when-policy-configured`는 자원
 정책이 없는 장비에서도 직접 `dva ci full` 실행을 허용하지만, 대기열 제출에는 실행 장비의
-자원 정책이 필요하다. `wait_timeout`은 입장 대기 예산이고 profile `timeout`은 검사 실행 예산이다.
+자원 정책이 필요하다. 대기열로 실행할 때 `wait_timeout`은 입장 대기 예산이고 profile `timeout`은
+입장한 뒤의 검사 실행 예산이다. 관리형으로 직접 실행하는 `full`은 다르다. profile `timeout`이 전체
+한도이며 입장 대기도 그 안에 들어간다. 직접 실행의 시간 규칙은 [관리되는 직접 실행](ci-device.md)을 따른다.
 
 제품 루트에서 `dva ci full --plan --json`의 `profile.admission`을 확인한다. 이것이 제품의
 선언이며, DVA가 직접 실행용으로 보완할 수 있는 `dispatch.admission`은 대기열 제출 요건을
