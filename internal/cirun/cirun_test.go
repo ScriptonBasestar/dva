@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,8 +46,37 @@ func TestMain(m *testing.M) {
 				os.Exit(1)
 			}
 		}
+		if err := bypassGitShim(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	os.Exit(m.Run())
+}
+
+// bypassGitShim makes the tests start the real Git on macOS. /usr/bin/git there
+// is a relay that locates the active developer directory on every call, which
+// more than doubles the cost of a short Git command, and this package starts
+// thousands. Placing that directory just before /usr/bin hides only relays to
+// the same tools. A Git found earlier in PATH is left alone.
+func bypassGitShim() error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	if git, err := exec.LookPath("git"); err != nil || git != "/usr/bin/git" {
+		return nil // no Git, or already a real one
+	}
+	out, err := exec.Command("/usr/bin/xcrun", "--find", "git").Output()
+	if err != nil {
+		return fmt.Errorf("locate the Git behind /usr/bin/git: %w", err)
+	}
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	at := slices.Index(dirs, "/usr/bin")
+	if at < 0 {
+		return nil
+	}
+	dirs = slices.Insert(dirs, at, filepath.Dir(strings.TrimSpace(string(out))))
+	return os.Setenv("PATH", strings.Join(dirs, string(os.PathListSeparator)))
 }
 
 func TestHostAdmissionEnvironmentIsolated(t *testing.T) {
@@ -824,6 +855,7 @@ func TestFingerprintAttestsMissingAndDeletedTrackedInput(t *testing.T) {
 }
 
 func TestFingerprintAttestsInitializedGitlinkHeadAndWorkingTree(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := runGit(root, "init"); err != nil {
 		t.Skipf("git unavailable: %v", err)
@@ -895,6 +927,7 @@ func TestFingerprintAttestsInitializedGitlinkHeadAndWorkingTree(t *testing.T) {
 }
 
 func TestFingerprintAttestsNestedGitlinkWorkingTree(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := runGit(root, "init"); err != nil {
 		t.Skipf("git unavailable: %v", err)

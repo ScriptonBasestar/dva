@@ -15,6 +15,7 @@ import (
 )
 
 func TestStepReuseUsesDeclaredInputAndFreshBypasses(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := runGit(root, "init"); err != nil {
 		t.Skipf("git unavailable: %v", err)
@@ -88,6 +89,7 @@ func TestStepReuseSeparatesSelectedTargets(t *testing.T) {
 }
 
 func TestStepReuseRejectsChangedInputsAndMissingOutputs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := runGit(root, "init"); err != nil {
 		t.Skipf("git unavailable: %v", err)
@@ -356,6 +358,7 @@ func TestRunMiseWhichHonorsParentDeadline(t *testing.T) {
 }
 
 func TestReuseIgnoredInputsAcrossWorktrees(t *testing.T) {
+	t.Parallel()
 	root, other, step, opts := repositoryFixture(t)
 	step.Reuse.Outputs = nil
 	key := func(dir string) string {

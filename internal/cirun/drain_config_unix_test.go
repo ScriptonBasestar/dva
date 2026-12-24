@@ -118,6 +118,7 @@ func TestReadDrainConfigAcceptsTheRecordedProfile(t *testing.T) {
 }
 
 func TestReadDrainConfigCarriesStandardEvidenceIntoReceipt(t *testing.T) {
+	t.Parallel()
 	const standardConfig = `ci:
   contract: standard
   dev:
@@ -178,6 +179,7 @@ func TestReadDrainConfigCarriesStandardEvidenceIntoReceipt(t *testing.T) {
 
 // An ancestor dva.yml found in place of the recorded one is config_drift.
 func TestReadDrainConfigAncestorConfigIsDrift(t *testing.T) {
+	t.Parallel()
 	sub := filepath.Join("sub", config.FileName)
 	f := newIntakeFixture(t, map[string]string{sub: intakeConfig})
 	rec := f.recorded(t, IntakeRequest{Dir: filepath.Join(f.root, "sub")})
@@ -194,6 +196,7 @@ func TestReadDrainConfigAncestorConfigIsDrift(t *testing.T) {
 // without admission and with a host_slot step (admission_required) nor a file
 // outside the head (config_outside_head) wins.
 func TestReadDrainConfigAncestorOutsideTheTreeIsDriftFirst(t *testing.T) {
+	t.Parallel()
 	admission := "      admission:\n        class: heavy\n        priority: normal\n        wait_timeout: 10s\n"
 	for name, content := range map[string]string{
 		"does not load": "ci: [unclosed\n",
@@ -218,6 +221,7 @@ func TestReadDrainConfigAncestorOutsideTheTreeIsDriftFirst(t *testing.T) {
 }
 
 func TestReadDrainConfigSubmodulesAreSkipped(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, map[string]string{".gitmodules": "[submodule \"x\"]\n\tpath = x\n\turl = ./x\n"})
 	rec := f.recorded(t, IntakeRequest{})
 	_, _, skip := readDrainConfig(context.Background(), rec, drainTree(t, rec), drainTestPolicy())
@@ -225,6 +229,7 @@ func TestReadDrainConfigSubmodulesAreSkipped(t *testing.T) {
 }
 
 func TestReadDrainConfigEnvFileDrift(t *testing.T) {
+	t.Parallel()
 	optional := strings.Replace(intakeConfig, "ci:\n", "env_file:\n  - {path: .env}\nci:\n", 1)
 	f := newIntakeFixture(t, map[string]string{config.FileName: optional, ".gitignore": ".env\n"})
 	writeIntakeFile(t, filepath.Join(f.root, ".env"), "TOKEN=one\n")
@@ -333,6 +338,7 @@ const joinEnvConfig = "env_file:\n  - {path: .env}\n"
 // The drain joins a leader's done record when the env file in the
 // requester's tree still has the content the request measured.
 func TestDrainJoinsALeaderWithTheSameEnvFile(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, map[string]string{config.FileName: joinEnvConfig + intakeConfig, ".gitignore": ".env\n"})
 	writeIntakeFile(t, filepath.Join(f.root, ".env"), "A=1\n")
 	if c := newJoinCase(t, f); !c.join(t) {
@@ -342,6 +348,7 @@ func TestDrainJoinsALeaderWithTheSameEnvFile(t *testing.T) {
 
 // A changed env file is another key: no join, and the head check skips it.
 func TestDrainDoesNotJoinAfterTheEnvFileChanged(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, map[string]string{config.FileName: joinEnvConfig + intakeConfig, ".gitignore": ".env\n"})
 	writeIntakeFile(t, filepath.Join(f.root, ".env"), "A=1\n")
 	c := newJoinCase(t, f)
@@ -356,6 +363,7 @@ func TestDrainDoesNotJoinAfterTheEnvFileChanged(t *testing.T) {
 // A committed config link inside the head is neither config_drift nor a
 // different key: the drain joins through it.
 func TestDrainJoinsThroughACommittedConfigLink(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, map[string]string{filepath.Join("ci", "real.yml"): intakeConfig})
 	link := filepath.Join(f.root, config.FileName)
 	if err := os.Remove(link); err != nil {

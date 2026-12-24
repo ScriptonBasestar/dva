@@ -11,6 +11,7 @@ import (
 )
 
 func TestDrainReuseChangesOnlyPinnedPaths(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := t.TempDir()
 	buildIntakeRepo(t, root, map[string]string{"src/keep": "kept", "src/delete": "old", "src/other": "old"})

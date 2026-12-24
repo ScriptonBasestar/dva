@@ -11,6 +11,7 @@ import (
 // These assertions concern individual step artifacts, not whole-run receipts or
 // authorization to integrate a candidate into the target branch.
 func TestRepositoryStepReuseAfterTargetRebase(t *testing.T) {
+	t.Parallel()
 	for _, targetDependent := range []bool{false, true} {
 		name := "independent"
 		if targetDependent {

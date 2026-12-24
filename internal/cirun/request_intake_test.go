@@ -184,6 +184,7 @@ func TestQueueComparisonBaseBindsIntakeAndDrain(t *testing.T) {
 // The estimate carries admission.cores as declared, and nothing when the
 // profile keeps the class default (dva TASK-638).
 func TestSubmitQueueRequestEstimateCores(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	if res := f.submit(t, IntakeRequest{CheckDirty: true}); res.Record == nil || res.Record.Estimate.Cores != 0 {
 		t.Fatalf("estimate without cores = %+v", res)
@@ -195,6 +196,7 @@ func TestSubmitQueueRequestEstimateCores(t *testing.T) {
 }
 
 func TestSubmitQueueRequestRecordsDedupsAndReruns(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	first := f.submit(t, IntakeRequest{CheckDirty: true})
 	if first.Intake != IntakeRecorded || first.State != RequestPending || first.ExitCode != 0 || first.Record == nil {
@@ -241,6 +243,7 @@ func TestSubmitQueueRequestRefusesNestedOrRedirectedRuns(t *testing.T) {
 }
 
 func TestSubmitQueueRequestRootIsTheDiscoveredConfigDir(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	res := f.submit(t, IntakeRequest{Dir: filepath.Join(f.root, "src"), CheckDirty: true})
 	if res.Intake != IntakeRecorded || res.Record.Root != f.root || res.Record.RelPath != "." {
@@ -262,6 +265,7 @@ func TestSubmitQueueRequestRootOutsideHeadIsIgnoredInput(t *testing.T) {
 }
 
 func TestSubmitQueueRequestDirtyWorktreeAndHead(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	head := headOf(t, f.root)
 	writeIntakeFile(t, filepath.Join(f.root, "src", "input"), "changed\n")
@@ -277,6 +281,7 @@ func TestSubmitQueueRequestDirtyWorktreeAndHead(t *testing.T) {
 }
 
 func TestSubmitQueueRequestConfigRules(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	wantRefusal(t, f.submit(t, IntakeRequest{Profile: "plain", CheckDirty: true}), ReasonAdmissionRequired)
 	wantRefusal(t, f.submit(t, IntakeRequest{Profile: "missing", CheckDirty: true}), ReasonConfigError)
@@ -311,6 +316,7 @@ func TestSubmitQueueRequestConfigRules(t *testing.T) {
 }
 
 func TestSubmitQueueRequestEnvFiles(t *testing.T) {
+	t.Parallel()
 	required := strings.Replace(intakeConfig, "ci:\n", "env_file:\n  - {path: .env.ci, required: true}\nci:\n", 1)
 	f := newIntakeFixture(t, map[string]string{config.FileName: required})
 	wantRefusal(t, f.submit(t, IntakeRequest{CheckDirty: true}), ReasonEnvIncomplete)
@@ -410,6 +416,7 @@ func TestCheckCatFileNUL(t *testing.T) {
 // to an absolute path) is config_outside_head even when the worktree no longer
 // has the file, so only the commit can show it.
 func TestSubmitQueueRequestCommittedSymlinkInput(t *testing.T) {
+	t.Parallel()
 	for name, target := range map[string]string{
 		"relative escape": "../outside" + config.OverrideExt,
 		"absolute":        filepath.Join(os.TempDir(), "dva-absent"+config.OverrideExt),
@@ -438,6 +445,7 @@ func TestSubmitQueueRequestCommittedSymlinkInput(t *testing.T) {
 // a committed module is an input like the config, and a module the commit
 // does not have is ignored_input named by its worktree-relative path.
 func TestSubmitQueueRequestModuleInputs(t *testing.T) {
+	t.Parallel()
 	const module = "ci:\n  profiles:\n    extra:\n      timeout: 1m\n      steps:\n        - name: unit\n          run: \"true\"\n"
 	withModule := "modules: [extra]\n" + intakeConfig
 	modulePath := filepath.Join(config.DotDirName, "extra.yml")

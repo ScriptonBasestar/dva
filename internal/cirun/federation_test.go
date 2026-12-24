@@ -44,6 +44,7 @@ func TestSharedKeySeparatesVerificationInputs(t *testing.T) {
 }
 
 func TestFederationReceiptBindsLocalRequestAndRejectsDrift(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fx := newIntakeFixture(t, map[string]string{"dva.yml": intakeConfig})
 	a, err := fingerprint(ctx, fx.root)

@@ -34,6 +34,7 @@ func repositoryFixture(t *testing.T) (string, string, config.CIStep, Options) {
 }
 
 func TestRepositoryReuseAndLookupWorktrees(t *testing.T) {
+	t.Parallel()
 	root, other, step, opts := repositoryFixture(t)
 	step.Reuse.Environment = []string{"DVA_TEST_VALUE"}
 	opts.Profile = profile(step)
@@ -228,6 +229,7 @@ func TestLookupExpiredCacheIsStale(t *testing.T) {
 }
 
 func TestRepositoryReuseToolMutationAndReadOnlyHit(t *testing.T) {
+	t.Parallel()
 	root, other, step, opts := repositoryFixture(t)
 	tools, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -281,6 +283,7 @@ func TestRepositoryReuseToolMutationAndReadOnlyHit(t *testing.T) {
 }
 
 func TestLookupRevalidatesEarlierCoveredStep(t *testing.T) {
+	t.Parallel()
 	for _, mutation := range []string{"input", "output"} {
 		t.Run(mutation, func(t *testing.T) {
 			root, step := reuseFixture(t)
@@ -356,6 +359,7 @@ func TestLookupFreshDoesNotReadMalformedCache(t *testing.T) {
 // entry holds no tool, so repository scope keys its state instead of failing,
 // and the key moves when the entry appears or changes kind.
 func TestRepositoryReuseKeysMissingAndNonDirectoryPathEntries(t *testing.T) {
+	t.Parallel()
 	root, other, step, opts := repositoryFixture(t)
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

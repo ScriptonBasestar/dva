@@ -12,6 +12,7 @@ import (
 )
 
 func TestQueueResult(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	dir := filepath.Join(filepath.Dir(s.Dir), "ci")
 	if err := os.Mkdir(dir, 0700); err != nil {

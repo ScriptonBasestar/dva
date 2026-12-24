@@ -57,6 +57,7 @@ func reuseFixture(t *testing.T) (string, config.CIStep) {
 }
 
 func TestReuseKeyMutationMatrix(t *testing.T) {
+	t.Parallel()
 	// The former "workers" row asserted that a DVA_CI_JOBS change alone
 	// differentiated the key. TASK-622 removed that entry from the key after
 	// measuring that the value is DVA's own computed budget, ambient-proof and
@@ -178,6 +179,7 @@ func TestReuseOutputAndRecordIntegrity(t *testing.T) {
 }
 
 func TestReusableStepFailureAndFreshPreconditions(t *testing.T) {
+	t.Parallel()
 	root, step := reuseFixture(t)
 	state := t.TempDir()
 	run := func(ctx context.Context, p config.CIProfile, fresh bool) (Report, error) {

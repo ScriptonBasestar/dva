@@ -64,16 +64,33 @@ still failed. The unit step ended after 349 seconds, down from 507 to 761 second
 near the end of the package in source order, and no assertion failed, so it was slow and not
 hung. Two costs remain in the package:
 
-- Tests that start many Git processes are up to eight times slower on that host than on the
+- Tests that start many Git processes are about eight times slower on that host than on the
   hosted runner. `TestQueueConfiguredReplacement` took 15.3 seconds there and 1.8 hosted.
   Nearly every test ran one at a time.
 - A re-executed `go test -race` helper sleeps one second at exit. A small race binary took
   1.08 seconds to exit, and 9 milliseconds with `GORACE=atexit_sleep_ms=0`.
 
-`TestMain` now clears the host environment once and removes that sleep for helpers, and the
-slowest Git-heavy intake tests run in parallel. Tests that change process-wide state stay
-sequential. The budgets stay unchanged. The effect on the managed host is not measured yet,
-and the closing condition above still applies.
+`TestMain` now clears the host environment once and removes that sleep for helpers that
+inherit its environment, and the slowest Git-heavy intake tests run in parallel. Tests that change process-wide state stay
+sequential. The budgets stay unchanged.
+
+### Managed run on 2026-12-23 passed with little room
+
+`core` request 20261223T130426Z-55cd4772 on 039d08e5 (attempt 817c33f2586ee1423b70f279d57cb474)
+passed, but `internal/cirun` took 284.9 of its 300 seconds. That meets the closing condition
+above and is too close to the limit to call this fixed. Tests that still ran one at a time fell
+from 230 to 206 seconds. The 15 parallel tests gained almost nothing in wall time; the cause of
+that is not known.
+
+One cost explains why Git-heavy tests are slow on that host only. `/usr/bin/git` on macOS is a
+relay that starts the Git of the active developer directory. On this host `git rev-parse` took
+15.6 milliseconds through the relay and 7.3 directly, and `git commit` 30 and 21. `TestMain` now
+puts that directory just before `/usr/bin` in `PATH`, and 34 more tests that change no
+process-wide state and assert no timing run in parallel. The effect on the managed host is not
+measured yet.
+
+Close this card when a managed `core` or `full` run finishes `internal/cirun` in 240 seconds or
+less, which leaves a fifth of the limit free. This replaces the closing condition above.
 
 ## Expected vs Actual
 

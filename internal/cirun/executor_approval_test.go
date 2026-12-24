@@ -110,6 +110,7 @@ func TestExecutorAuthorization(t *testing.T) {
 }
 
 func TestExecutorPlanExpiryAndReplacement(t *testing.T) {
+	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	input := executorObject{"head": headOf(t, f.root)}
 	req := f.approvedStart(t, "full", "one", input)

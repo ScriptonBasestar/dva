@@ -54,6 +54,7 @@ func TestQueueInputContract(t *testing.T) {
 }
 
 func TestQueueInputsUsePinnedFiles(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	rawCommon, _ := gitRepo(t)
 	source := filepath.Dir(rawCommon)
