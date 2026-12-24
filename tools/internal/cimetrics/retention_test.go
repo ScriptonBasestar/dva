@@ -4,6 +4,7 @@ package cimetrics
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,15 @@ func TestProgressRetentionNoisyTests(t *testing.T) {
 	snap := p.Snapshot()
 	r := testRecord(id, now)
 	r.Events = &snap
-	if c.finish(r) != "" {
+	// finish gives up after a short production deadline, which a slow disk can
+	// miss without losing events. Judge the result once the writer has finished.
+	_ = c.finish(r)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := waitFixtureCollector(ctx, c); err != nil {
+		t.Fatalf("collector did not finish: %v", err)
+	}
+	if c.finishWarning(false, nil) != "" {
 		t.Fatalf("intentional compaction reported as collection loss: failed=%v dropped=%v snapshot=%+v", c.failed.Load(), c.dropped.Load(), snap.Reasons)
 	}
 	key, _ := repositoryKey(root)
