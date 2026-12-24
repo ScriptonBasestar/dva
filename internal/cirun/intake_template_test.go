@@ -12,19 +12,22 @@ import (
 	"testing/fstest"
 )
 
-// Snapshot only the default repository, never its request store. No temporary
+// Snapshot only a committed repository, never its request store. No temporary
 // path or hard link survives the first test. Publish only a complete snapshot.
-var defaultIntake struct {
+var repoTemplates = struct {
 	sync.Mutex
-	tree fstest.MapFS
-}
+	trees map[string]fstest.MapFS
+}{trees: map[string]fstest.MapFS{}}
 
-func copyDefaultIntake(t *testing.T, root string) {
+// copyRepoTemplate fills the empty root with the repository build makes, and
+// runs build only for the first root of each key. File modes become 0666 under
+// the umask.
+func copyRepoTemplate(t *testing.T, root, key string, build func()) {
 	t.Helper()
-	defaultIntake.Lock()
-	defer defaultIntake.Unlock()
-	if defaultIntake.tree == nil {
-		buildIntakeRepo(t, root, map[string]string{})
+	repoTemplates.Lock()
+	defer repoTemplates.Unlock()
+	if repoTemplates.trees[key] == nil {
+		build()
 		tree := fstest.MapFS{}
 		source := os.DirFS(root)
 		err := fs.WalkDir(source, ".", func(name string, entry fs.DirEntry, err error) error {
@@ -47,11 +50,24 @@ func copyDefaultIntake(t *testing.T, root string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defaultIntake.tree = tree
+		repoTemplates.trees[key] = tree
 		return
 	}
-	if err := os.CopyFS(root, defaultIntake.tree); err != nil {
+	if err := os.CopyFS(root, repoTemplates.trees[key]); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestIntakeTemplatesFollowTheirFiles(t *testing.T) {
+	files := func(input string) map[string]string { return map[string]string{"src/input": input} }
+	first, second := newIntakeFixture(t, files("a\n")), newIntakeFixture(t, files("a\n"))
+	other := newIntakeFixture(t, files("b\n"))
+	if headOf(t, first.root) != headOf(t, second.root) || headOf(t, first.root) == headOf(t, other.root) {
+		t.Fatal("a template does not match its files")
+	}
+	data, err := os.ReadFile(filepath.Join(other.root, "src/input"))
+	if err != nil || string(data) != "b\n" {
+		t.Fatalf("copied input %q, %v", data, err)
 	}
 }
 

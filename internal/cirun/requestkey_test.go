@@ -108,3 +108,54 @@ func TestKeyLocationOfWorktrees(t *testing.T) {
 		t.Fatalf("other worktree: %s %s %s %v", otherCommon, otherTop, otherRel, err)
 	}
 }
+
+// A newline in a path makes the joint rev-parse answer ambiguous.
+func TestKeyLocationOfAPathWithANewline(t *testing.T) {
+	t.Parallel()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "a\nb")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	buildIntakeRepo(t, root, map[string]string{})
+	common, top, rel, err := KeyLocation(context.Background(), root)
+	if err != nil || common != filepath.Join(root, ".git") || top != root || rel != "." {
+		t.Fatalf("location: %q %q %q %v", common, top, rel, err)
+	}
+	loc, refused, err := resolveRequestLocation(context.Background(), root, "")
+	if err != nil || refused != nil || loc.top != root || loc.commonDir != common || loc.objectFormat != "sha1" || loc.head != headOf(t, root) {
+		t.Fatalf("request location: %+v %+v %v", loc, refused, err)
+	}
+}
+
+func TestBranchAtNamesOnlyTheBranchHoldingHead(t *testing.T) {
+	t.Parallel()
+	f := newIntakeFixture(t, nil)
+	ctx, old := context.Background(), headOf(t, f.root)
+	git := func(args ...string) {
+		t.Helper()
+		if err := runGit(f.root, args...); err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+	}
+	git("checkout", "-q", "-b", "topic/one")
+	if got := branchAt(ctx, f.root, old); got != "refs/heads/topic/one" {
+		t.Fatalf("branch: %q", got)
+	}
+	writeTreeFile(t, filepath.Join(f.root, "src/input"), "two\n")
+	commitIntakeFixture(t, f.root, "two")
+	if got := branchAt(ctx, f.root, old); got != "" {
+		t.Fatalf("a moved branch was named: %q", got)
+	}
+	git("checkout", "-q", "--detach")
+	if got := branchAt(ctx, f.root, headOf(t, f.root)); got != "" {
+		t.Fatalf("a detached HEAD was named: %q", got)
+	}
+	git("checkout", "-q", "--orphan", "unborn")
+	if got := branchAt(ctx, f.root, old); got != "" {
+		t.Fatalf("an unborn branch was named: %q", got)
+	}
+}

@@ -105,18 +105,17 @@ func KeyLocation(ctx context.Context, root string) (commonDir, top, relPath stri
 	if err != nil {
 		return "", "", "", fmt.Errorf("ci root: %w", err)
 	}
-	commonOut, err := gitStdout(ctx, root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	answers, err := revParseAll(func(args ...string) (string, error) {
+		out, err := gitStdout(ctx, root, args...)
+		return string(out), err
+	}, "--git-common-dir", "--show-toplevel")
 	if err != nil {
-		return "", "", "", fmt.Errorf("read git common dir: %w", gitError(err))
+		return "", "", "", fmt.Errorf("read git common dir and worktree top: %w", gitError(err))
 	}
-	topOut, err := gitStdout(ctx, root, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", "", "", fmt.Errorf("read git worktree top: %w", gitError(err))
-	}
-	if commonDir, err = canonicalPath(strings.TrimSpace(string(commonOut))); err != nil {
+	if commonDir, err = canonicalPath(answers[0]); err != nil {
 		return "", "", "", err
 	}
-	if top, err = canonicalPath(strings.TrimSpace(string(topOut))); err != nil {
+	if top, err = canonicalPath(answers[1]); err != nil {
 		return "", "", "", err
 	}
 	if relPath, err = insideTop(top, root); err != nil {

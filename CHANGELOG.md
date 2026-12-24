@@ -16,6 +16,7 @@ All notable changes to DVA are documented here.
 - `dva manifest`가 `ci queue` 하위 명령과 상태 변경 여부를 표시합니다.
 - 상태 디렉터리를 자동으로 옮기지 않습니다. 예전 위치만 있으면 그대로 사용합니다.
   [위치](docs/cli-delivery.md)
+- `dva ci --queue` 접수가 Git 프로세스를 덜 시작합니다. 판정과 기록은 같습니다.
 
 ### Fixed
 - `--queue --head <commit>` 요청을 작업 트리가 아니라 요청한 commit의 설정으로 판정합니다.

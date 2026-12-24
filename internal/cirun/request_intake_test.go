@@ -4,6 +4,7 @@ package cirun
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,10 +53,10 @@ func newIntakeFixture(t *testing.T, files map[string]string) intakeFixture {
 		t.Fatal(err)
 	}
 	if files == nil {
-		copyDefaultIntake(t, root)
-	} else {
-		buildIntakeRepo(t, root, files)
+		files = map[string]string{}
 	}
+	// %q prints a map in key order, so equal files give an equal key.
+	copyRepoTemplate(t, root, fmt.Sprintf("intake %q", files), func() { buildIntakeRepo(t, root, files) })
 	return intakeFixture{root: root, store: RequestStore{Dir: filepath.Join(t.TempDir(), "requests")}}
 }
 
@@ -106,7 +107,7 @@ func writeTreeFile(t *testing.T, path, data string) {
 
 func commitIntakeFixture(t *testing.T, root, msg string) {
 	t.Helper()
-	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", msg}} {
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "maintenance.auto=false", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", msg}} {
 		if err := runGit(root, args...); err != nil {
 			t.Fatalf("git %v: %v", args, err)
 		}

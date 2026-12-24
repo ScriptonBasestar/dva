@@ -124,17 +124,19 @@ func newQueueFixture(t *testing.T) queueFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runGit(root, "init", "-q"); err != nil {
-		t.Skipf("git unavailable: %v", err)
-	}
-	for name, data := range map[string]string{"input": "one\n", "dva.yml": "ci: {}\n"} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
-			t.Fatal(err)
+	files := map[string]string{"input": "one\n", "dva.yml": "ci: {}\n"}
+	copyRepoTemplate(t, root, "queue", func() {
+		if err := runGit(root, "init", "-q", "--template="); err != nil {
+			t.Skipf("git unavailable: %v", err)
 		}
-	}
-	for _, args := range [][]string{{"add", "input", "dva.yml"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init"}} {
-		if err := runGit(root, args...); err != nil {
-			t.Fatalf("git %v: %v", args, err)
+		for name, data := range files {
+			writeIntakeFile(t, filepath.Join(root, name), data)
+		}
+		commitIntakeFixture(t, root, "init")
+	})
+	for name := range files {
+		if err := os.Chmod(filepath.Join(root, name), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
 	outside := t.TempDir()

@@ -144,11 +144,8 @@ func queueSubmission(ctx context.Context, rec QueueRequestRecord) QueueSubmissio
 			s.HostID = submissionLabel(strings.TrimSpace(host))
 		}
 	}
-	ref, err := requestGitOutput(ctx, rec.Top, "symbolic-ref", "--quiet", "HEAD")
-	if ref = strings.TrimSpace(ref); err == nil && queueBranch.MatchString(ref) {
-		if tip, err := requestGitOutput(ctx, rec.Top, "rev-parse", "--verify", ref); err == nil && strings.TrimSpace(tip) == rec.Head {
-			s.Branch = ref
-		}
+	if ref := branchAt(ctx, rec.Top, rec.Head); queueBranch.MatchString(ref) {
+		s.Branch = ref
 	}
 	resolveQueueContext(ctx, rec, &s)
 	return s

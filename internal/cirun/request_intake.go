@@ -295,11 +295,13 @@ func resolveRequestLocation(ctx context.Context, root, head string) (requestLoca
 	if err != nil {
 		return invalid(fmt.Errorf("ci root: %w", err))
 	}
-	topOut, err := requestGitOutput(ctx, root, "rev-parse", "--show-toplevel")
+	answers, err := revParseAll(func(args ...string) (string, error) {
+		return requestGitOutput(ctx, root, args...)
+	}, "--show-toplevel", "--git-common-dir", "--show-object-format")
 	if err != nil {
 		return invalid(fmt.Errorf("%s is not in a Git worktree: %w", root, err))
 	}
-	top, err := canonicalPath(strings.TrimSpace(topOut))
+	top, err := canonicalPath(answers[0])
 	if err != nil {
 		return invalid(fmt.Errorf("worktree top: %w", err))
 	}
@@ -307,11 +309,7 @@ func resolveRequestLocation(ctx context.Context, root, head string) (requestLoca
 	if err != nil {
 		return invalid(fmt.Errorf("ci root: %w", err))
 	}
-	commonOut, err := requestGitOutput(ctx, root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return invalid(fmt.Errorf("read git common dir: %w", err))
-	}
-	commonDir, err := canonicalPath(strings.TrimSpace(commonOut))
+	commonDir, err := canonicalPath(answers[1])
 	if err != nil {
 		return invalid(fmt.Errorf("git common dir: %w", err))
 	}
@@ -324,17 +322,15 @@ func resolveRequestLocation(ctx context.Context, root, head string) (requestLoca
 	if keyCommon != commonDir || keyTop != top || keyRel != rel {
 		return invalid(fmt.Errorf("the Git environment changes where %s resolves (%s %s %s against %s %s %s)", root, keyCommon, keyTop, keyRel, commonDir, top, rel))
 	}
-	formatOut, err := requestGitOutput(ctx, root, "rev-parse", "--show-object-format")
-	if err != nil {
-		return invalid(fmt.Errorf("read object format: %w", err))
-	}
-	format := strings.TrimSpace(formatOut)
+	format := answers[2]
 	pattern, ok := hexObjectName[format]
 	if !ok {
 		return invalid(fmt.Errorf("unsupported object format %q", format))
 	}
-	if head == "" {
-		out, err := requestGitOutput(ctx, root, "rev-parse", "HEAD")
+	implicitHead := head == ""
+	if implicitHead {
+		// Peeling reads the object, so this also proves HEAD is a commit.
+		out, err := requestGitOutput(ctx, root, "rev-parse", "--verify", "HEAD^{commit}")
 		if err != nil {
 			return invalid(fmt.Errorf("read HEAD: %w", err))
 		}
@@ -344,8 +340,10 @@ func resolveRequestLocation(ctx context.Context, root, head string) (requestLoca
 	if !pattern.MatchString(head) {
 		return invalid(fmt.Errorf("head %q is not a full %s object name", head, format))
 	}
-	if _, err := requestGitOutput(ctx, root, "cat-file", "-e", head+"^{commit}"); err != nil {
-		return invalid(fmt.Errorf("head %s is not a commit in %s: %w", head, top, err))
+	if !implicitHead {
+		if _, err := requestGitOutput(ctx, root, "cat-file", "-e", head+"^{commit}"); err != nil {
+			return invalid(fmt.Errorf("head %s is not a commit in %s: %w", head, top, err))
+		}
 	}
 	loc := requestLocation{root: root, top: top, rel: rel, commonDir: commonDir, objectFormat: format, head: head}
 	if rel != "." {
@@ -392,7 +390,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	fail := func(r IntakeResult) (QueueRequestRecord, *IntakeResult, error) {
 		return QueueRequestRecord{}, &r, nil
 	}
-	reader := headConfigReader{loc: loc}
+	reader := headConfigReader{loc: loc, kinds: map[string]string{}}
 	c, err := config.Load(loc.root, config.FromFile(configFile), config.ForCIFrom(func(path string) ([]byte, error) {
 		return reader.read(ctx, path)
 	}))
@@ -455,7 +453,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 
 	var ignored []string
 	for i, input := range inputs {
-		refused, err := checkConfigInput(ctx, loc, input, presence[i])
+		refused, err := reader.check(ctx, input, presence[i])
 		if err != nil {
 			return QueueRequestRecord{}, nil, err
 		}
@@ -559,16 +557,12 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	rec.QueueIntent = in.QueueIntent
 	implicit := in.CheckDirty && in.Head == ""
 	if !in.protected() && (wantsSupersede || wantsExpiry) && in.QueueSeries == "" && (implicit || latest) && !in.Rerun && !rec.Fresh {
-		branch, err := requestGitOutput(ctx, loc.top, "symbolic-ref", "--quiet", "HEAD")
-		if err == nil && strings.HasPrefix(branch, "refs/heads/") {
-			ref := strings.TrimSpace(branch)
-			if tip, err := requestGitOutput(ctx, loc.top, "rev-parse", "--verify", ref); err == nil && strings.TrimSpace(tip) == rec.Head {
-				if wantsSupersede {
-					rec.SupersedeBranch = ref
-				}
-				if wantsExpiry && implicit {
-					rec.QueueExpireAfter = *profile.QueueExpireAfter
-				}
+		if ref := branchAt(ctx, loc.top, rec.Head); ref != "" {
+			if wantsSupersede {
+				rec.SupersedeBranch = ref
+			}
+			if wantsExpiry && implicit {
+				rec.QueueExpireAfter = *profile.QueueExpireAfter
 			}
 		}
 	}
@@ -579,10 +573,11 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	return rec, nil, nil
 }
 
-// checkConfigInput checks one config input against head. It returns why the
-// request cannot use the input, or nil: the input lies or links outside the
-// worktree, or only the worktree has it.
-func checkConfigInput(ctx context.Context, loc requestLocation, input string, present bool) (*IntakeResult, error) {
+// check checks one config input against head. It returns why the request
+// cannot use the input, or nil: the input lies or links outside the worktree,
+// or only the worktree has it.
+func (r *headConfigReader) check(ctx context.Context, input string, present bool) (*IntakeResult, error) {
+	loc := r.loc
 	outside := func(err error) (*IntakeResult, error) {
 		r := rejected(ReasonConfigOutsideHead, err)
 		return &r, nil
@@ -598,17 +593,19 @@ func checkConfigInput(ctx context.Context, loc requestLocation, input string, pr
 			}
 		}
 	}
-	kind, err := headObjectKind(ctx, loc.top, loc.head, rel)
-	if err != nil {
-		return nil, err
+	kind, known := r.kinds[rel]
+	if !known {
+		if kind, err = headObjectKind(ctx, loc.top, loc.head, rel); err != nil {
+			return nil, err
+		}
 	}
 	switch {
 	case kind == "blob":
 	case kind == "symlink":
 		return outside(fmt.Errorf("config input %s is a link in %s to a path outside the worktree or an absolute path", rel, loc.head))
 	case present:
-		r := ignoredInput([]string{rel})
-		return &r, nil
+		ignored := ignoredInput([]string{rel})
+		return &ignored, nil
 	}
 	return nil, nil
 }
@@ -616,8 +613,11 @@ func checkConfigInput(ctx context.Context, loc requestLocation, input string, pr
 // headConfigReader reads config files from the requested commit, which is what
 // the drain runs with; the worktree may be on another commit or edited. When a
 // read fails for a reason other than the content, refused or gitErr says why.
+// kinds keeps the kind of each path read: a commit's content never changes, so
+// check does not ask Git again.
 type headConfigReader struct {
 	loc     requestLocation
+	kinds   map[string]string
 	refused *IntakeResult
 	gitErr  error
 }
@@ -634,6 +634,7 @@ func (r *headConfigReader) read(ctx context.Context, path string) ([]byte, error
 		r.gitErr = err
 		return nil, err
 	}
+	r.kinds[rel] = kind
 	if kind == "blob" {
 		return data, nil
 	}
@@ -650,7 +651,7 @@ func (r *headConfigReader) read(ctx context.Context, path string) ([]byte, error
 	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
 		return nil, fmt.Errorf("config input %s: %w", path, statErr)
 	}
-	r.refused, r.gitErr = checkConfigInput(ctx, r.loc, path, statErr == nil)
+	r.refused, r.gitErr = r.check(ctx, path, statErr == nil)
 	return nil, notRead
 }
 
@@ -780,6 +781,43 @@ func requestGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	}
 	cmd.Env = append(cmd.Env, "LC_ALL=C")
 	return cmd
+}
+
+// revParseAll answers several git rev-parse options with one process, paths
+// absolute and in the order asked. A path may hold a newline, which makes the
+// joint answer ambiguous; each option is then asked alone.
+func revParseAll(git func(args ...string) (string, error), options ...string) ([]string, error) {
+	out, err := git(append([]string{"rev-parse", "--path-format=absolute"}, options...)...)
+	if err != nil {
+		return nil, err
+	}
+	answers := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(answers) != len(options) {
+		answers = make([]string, len(options))
+		for i, option := range options {
+			if answers[i], err = git("rev-parse", "--path-format=absolute", option); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for i := range answers {
+		answers[i] = strings.TrimSpace(answers[i])
+	}
+	return answers, nil
+}
+
+// branchAt names the branch checked out in top, or "" when HEAD is detached,
+// unborn or not at head. One process reads both, so they describe one state.
+func branchAt(ctx context.Context, top, head string) string {
+	out, err := requestGitOutput(ctx, top, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD")
+	if err != nil {
+		return ""
+	}
+	tip, ref, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	if tip != head || !strings.HasPrefix(ref, "refs/heads/") {
+		return ""
+	}
+	return ref
 }
 
 func requestGitOutput(ctx context.Context, dir string, args ...string) (string, error) {
