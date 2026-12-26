@@ -49,3 +49,7 @@ Keeping it is correct, but nothing says so: intake reports `replacement.enabled:
       content.
 - [ ] A tracked `env_file` is recorded from the pinned commit, with a test that submits from another branch.
 - [ ] The other findings are fixed, or each is closed here with its reason.
+
+## 소유권 — 이 저장소다
+
+큐 접수·대체 판정과 `env_file` 기록은 모두 DVA 코드이므로 이 저장소에서 고친다.
