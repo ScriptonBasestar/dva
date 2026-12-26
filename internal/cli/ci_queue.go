@@ -127,7 +127,7 @@ func requestLine(f requestFields) string {
 		}
 	}
 	if f.Replacement != nil {
-		b.WriteString(" (" + replacementText(*f.Replacement) + ")")
+		fmt.Fprintf(&b, " (%s)", replacementText(*f.Replacement))
 	}
 	return b.String()
 }
@@ -353,7 +353,7 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 		priority := rec.PriorityAt(time.Now())
 		text.WriteString(priorityText(priority))
 		replacement, source := rec.Replacement(), queueSourceOf(rec)
-		text.WriteString("\n" + replacementText(replacement) + "\n" + source.text())
+		fmt.Fprintf(&text, "\n%s\n%s", replacementText(replacement), source.text())
 		for _, a := range rec.DrainAttempts {
 			fmt.Fprintf(&text, "\ndrain %s %s", a.At.Format(time.RFC3339), a.Reason)
 			if a.Detail != "" {
