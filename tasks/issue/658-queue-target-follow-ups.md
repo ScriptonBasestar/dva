@@ -16,8 +16,8 @@ created: 2026-12-26
 ## Summary
 
 `ci.queue_target` replaces an older optional pending request from any worktree. In first use an older request
-of the same target and profile stayed pending because its folder had a local `.env` and the newer folder did not.
-Keeping it is correct, but nothing says so: intake reports `replacement.enabled: true` and
+of the same target and profile stayed pending because two env files differed: its folder had a local `.env` and
+the newer folder did not, and its `.env.example` came from another branch. Nothing says so: intake reports `replacement.enabled: true` and
 `dva ci queue explain` reports only `requires_pair_verification`.
 
 ## Reproduction
@@ -29,26 +29,28 @@ Keeping it is correct, but nothing says so: intake reports `replacement.enabled:
 
 ## Expected vs Actual
 
-- Expected: intake lists same-group requests it kept, each with its reason, such as a different env file location.
+- Expected: intake and `queue explain` list same-group requests that were kept, each with its reason, such as the
+  env file locations that differ.
 - Actual: replacement looks enabled, while both runs stay queued.
 
 ## Related findings
 
 - A tracked `env_file` is read from the submitting folder instead of the pinned commit. A folder on another
-  branch therefore records different content than the commit it queues, and that also blocks replacement.
+  branch therefore records different content than the commit it queues, and that also blocks replacement. The
+  `.env.example` above is such a case. The drain measures and loads env files from that folder too, so intake and
+  drain must change together; otherwise the request ends as `env_file_drift`.
 - A pinned request of a profile with only `queue_expire_after` reports `pinned_without_latest_policy`; the
   accurate reason is `policy_not_enabled`.
-- An implicit request without a purpose under the older `queue_supersede_pending` may replay a previous
+- In a `queue_target` group, an implicit request without a purpose under the older `queue_supersede_pending` may replay a previous
   cancellation and exit 1.
-- `schema.json` accepts branch names that the Go check rejects (`a..b`, `a.lock`), and the Go check accepts `HEAD`.
+- `schema.json` accepts branch names that the Go check rejects (`a..b`, `a.lock`, `refs/…`, a component ending in `.`), and the Go check accepts `HEAD`.
 - `sameReplacementScope` ignores `FederationScope` and `Executor`. This predates the target setting.
 
 ## Completion Criteria
 
-- [ ] Intake and `queue explain` name the kept same-group request and the differing env file location, never its
-      content.
-- [ ] A tracked `env_file` is recorded from the pinned commit, with a test that submits from another branch.
-- [ ] The other findings are fixed, or each is closed here with its reason.
+- [ ] Intake and `queue explain` name the kept same-group request and every differing env file location, never the content | verify: human — a new `internal/cirun` test repeats the reproduction above and passes
+- [ ] Intake and drain both take a tracked `env_file` from the pinned commit | verify: human — a new `internal/cirun` test submits from a folder on another branch and passes
+- [ ] The other findings are fixed, or each is closed here with its reason | verify: human — compare the list above with the change
 
 ## 소유권 — 이 저장소다
 
