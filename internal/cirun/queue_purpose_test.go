@@ -181,21 +181,18 @@ func TestQueuePurpose(t *testing.T) {
 				in.QueueSeries = "web.2"
 			}
 			if mode == "dirty" {
+				// The pinned commit supplies the config and the key, not these files.
 				writeTreeFile(t, filepath.Join(other, "src/input"), "three\n")
 			}
 			next := f.submit(t, in)
-			if mode == "dirty" {
-				if next.Reason != ReasonDirtyWorktree {
-					t.Fatalf("dirty: %+v", next)
-				}
-			} else if next.Intake != IntakeRecorded || next.Detail != "" {
+			if next.Intake != IntakeRecorded || next.Detail != "" {
 				t.Fatalf("next: %+v", next)
 			}
 			got, err := f.store.Get(old.Record.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "replace" || mode == "focus" {
+			if mode == "replace" || mode == "focus" || mode == "dirty" {
 				if got.State != RequestCancelled || got.Reason != "superseded" || got.SupersededBy != next.Record.ID || got.ReplacementID() != next.Record.ID {
 					t.Fatalf("not replaced: %+v", got)
 				}
@@ -206,7 +203,7 @@ func TestQueuePurpose(t *testing.T) {
 	}
 }
 
-func TestSupersededSeriesReplay(t *testing.T) {
+func TestSupersededReplay(t *testing.T) {
 	t.Parallel()
 	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_allow_series: true\n", 1)
 	f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
@@ -237,7 +234,7 @@ func TestSupersededSeriesReplay(t *testing.T) {
 		t.Fatalf("unexpected records: %d, %v", len(rows), err)
 	}
 	rows[2].State = RequestRunning
-	if supersededSeriesReplay(rows, replay) == nil {
+	if supersededReplay(rows, replay) == nil {
 		t.Fatal("lost running successor")
 	}
 	for _, change := range []func(*QueueRequestRecord){
@@ -248,12 +245,12 @@ func TestSupersededSeriesReplay(t *testing.T) {
 	} {
 		cp := slices.Clone(rows)
 		change(&cp[2])
-		if supersededSeriesReplay(cp, replay) != nil {
+		if supersededReplay(cp, replay) != nil {
 			t.Fatal("suppressed without a matching live chain")
 		}
 	}
 	rows[0].SupersededBy = ""
-	if supersededSeriesReplay(rows, replay) != nil {
+	if supersededReplay(rows, replay) != nil {
 		t.Fatal("used display text for suppression")
 	}
 	replay.QueueIntent = QueueIntent{QueuePurpose: "required"}

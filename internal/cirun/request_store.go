@@ -101,8 +101,13 @@ type QueueRequestRecord struct {
 	// Nil means observation did not start at intake (legacy record).
 	LiveJoins      *uint64   `json:"live_joins,omitempty"`
 	FirstClaimedAt time.Time `json:"first_claimed_at,omitzero"`
-	// Only implicit, opt-in branch submissions may replace one another.
+	// SupersedeBranch is the group whose opted-in requests may replace one
+	// another: refs/heads/* for one worktree at that branch tip, or the
+	// refs/remotes/origin/* ref of ci.queue_target for every worktree.
 	SupersedeBranch string `json:"supersede_branch,omitempty"`
+	// ReplacementOff is why intake put the request in no group. Records
+	// written before this field have neither a group nor a reason.
+	ReplacementOff string `json:"replacement_off_reason,omitempty"`
 	// RetryQueuedAt records when a counted unknown result returned to pending.
 	// Older records and requests without a retry use RequestedAt for ordering.
 	RetryQueuedAt time.Time `json:"retry_queued_at,omitzero"`
@@ -434,6 +439,10 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 			source.Outcome = "joined"
 			if rec.QueuePurpose == "optional" && r.QueuePurpose == "optional" && r.sameReplacementScope(rec) {
 				source.Outcome = "repeated"
+			} else if r.joinsTarget(rec) {
+				// A join here would pin the commit for good once it is integrated.
+				r.SupersedeBranch = rec.SupersedeBranch
+				source.Outcome = "repeated"
 			} else if r.LiveJoins != nil {
 				*r.LiveJoins++
 			}
@@ -467,8 +476,8 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 		if !now.After(last.RequestedAt) {
 			now = last.RequestedAt.Add(time.Nanosecond)
 		}
-	} else if rec.FederationScope == "" && !rerun && rec.QueueSeries != "" && !rec.Fresh {
-		if prior := supersededSeriesReplay(records, rec); prior != nil {
+	} else if rec.FederationScope == "" && !rerun && (rec.QueueSeries != "" || rec.targetGroup()) && !rec.Fresh {
+		if prior := supersededReplay(records, rec); prior != nil {
 			return submitResult{Record: *prior, Outcome: submitFinished}, nil
 		}
 	}

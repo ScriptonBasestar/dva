@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"reflect"
-	"slices"
 	"time"
 )
 
@@ -29,7 +28,7 @@ func (s RequestStore) SupersedeRunning(ctx context.Context, keepID string) (int,
 	}
 	var proven []QueueRequestRecord
 	for _, old := range all {
-		if old.State == RequestRunning && old.UID == next.UID && old.QueuePurpose == "optional" && old.LiveJoins != nil && *old.LiveJoins == 0 && old.LeaseClaim != "" && old.InterruptBy == "" && old.sameReplacementScope(next) && old.RequestedAt.Before(next.RequestedAt) && old.Head != next.Head && slices.Equal(old.EnvFiles, next.EnvFiles) && queueAncestry(ctx, &old, next.Head) == "ancestor" {
+		if old.State == RequestRunning && old.UID == next.UID && old.QueuePurpose == "optional" && old.LiveJoins != nil && *old.LiveJoins == 0 && old.LeaseClaim != "" && old.InterruptBy == "" && old.sameReplacementScope(next) && old.RequestedAt.Before(next.RequestedAt) && old.Head != next.Head && equalEnvStates(old.EnvFiles, next.EnvFiles) && queueAncestry(ctx, &old, next.Head) == "ancestor" {
 			proven = append(proven, old)
 		}
 	}

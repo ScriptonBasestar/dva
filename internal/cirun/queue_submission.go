@@ -28,6 +28,8 @@ type QueueSubmission struct {
 	PurposeSource     string    `json:"purpose_source,omitempty"`
 	IntakePath        string    `json:"intake_path,omitempty"`
 	Branch            string    `json:"branch,omitempty"`
+	SourceBranch      string    `json:"source_branch,omitempty"`
+	SourceBranchFrom  string    `json:"source_branch_from,omitempty"`
 	RepositoryID      string    `json:"repository_id,omitempty"`
 	RepositoryLocalID string    `json:"repository_local_id,omitempty"`
 	WorktreeID        string    `json:"worktree_hash,omitempty"`
@@ -136,6 +138,13 @@ func queueSubmission(ctx context.Context, rec QueueRequestRecord) QueueSubmissio
 	s.Version, s.Revision = config.Version, config.ResolvedCommit().Value
 	s.RepositoryLocalID = localCloneID(rec.CommonDir)
 	s.WorktreeID = fmt.Sprintf("%x", sha256.Sum256([]byte(rec.Top)))
+	resolveSubmissionCheckout(ctx, rec, &s)
+	// Last and with its own budget: the CE lookup is slow.
+	resolveSourceBranch(ctx, rec, &s)
+	return s
+}
+
+func resolveSubmissionCheckout(ctx context.Context, rec QueueRequestRecord, s *QueueSubmission) {
 	// Only claim a branch when the local ref actually names the requested commit.
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
@@ -147,6 +156,5 @@ func queueSubmission(ctx context.Context, rec QueueRequestRecord) QueueSubmissio
 	if ref := branchAt(ctx, rec.Top, rec.Head); queueBranch.MatchString(ref) {
 		s.Branch = ref
 	}
-	resolveQueueContext(ctx, rec, &s)
-	return s
+	resolveQueueContext(ctx, rec, s)
 }

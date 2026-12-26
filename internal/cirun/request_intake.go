@@ -153,19 +153,39 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	if source.Kind == "ai_agent" && in.QueuePurpose == "" && in.IntakePath != IntakePathWaitHandoff {
 		out.Warnings = append(out.Warnings, IntakeWarningPurposeOmitted)
 	}
-	if submitted.Outcome == submitRecorded && submitted.Record.replacementEnabled() {
-		// The new request is durable. Never report it as rejected on cleanup failure.
+	if submitted.reviewsAncestors() {
+		// The request is durable. Never report it as rejected on cleanup failure.
+		stored := "request recorded"
+		if submitted.Outcome == submitLive {
+			stored = "request already queued"
+		}
 		if err := store.supersedePending(ctx, submitted.Record); err != nil {
-			out.Detail = "request recorded; pending review incomplete: " + err.Error()
+			out.Detail = stored + "; pending review incomplete: " + err.Error()
 			out.Warnings = append(out.Warnings, IntakeWarningPendingReviewIncomplete)
 		} else if submitted.Record.QueuePolicy == "latest-only" {
 			if _, err := store.SupersedeRunning(ctx, submitted.Record.ID); err != nil {
-				out.Detail = "request recorded; interruption incomplete: " + err.Error()
+				out.Detail = stored + "; interruption incomplete: " + err.Error()
 				out.Warnings = append(out.Warnings, IntakeWarningInterruptionIncomplete)
 			}
 		}
 	}
 	return out, nil
+}
+
+// reviewsAncestors reports whether older requests of the group need a review
+// now. A repeat reviews only a target group: the live request may just have
+// moved there, past ancestors that its own intake compared as another group.
+// The request keeps its original time, so only requests older than it qualify.
+func (s submitResult) reviewsAncestors() bool {
+	r := s.Record
+	switch s.Outcome {
+	case submitRecorded:
+		return r.replacementEnabled()
+	case submitLive:
+		return r.targetGroup() && r.QueuePurpose == "optional" && r.ReplacementRetentionReason() == "requires_pair_verification"
+	default:
+		return false
+	}
 }
 
 // prepareQueueRequest checks admission inputs without writing to the queue.
@@ -199,13 +219,13 @@ func prepareQueueRequest(ctx context.Context, in IntakeRequest, contract *string
 			return refuse(rejected(ReasonInvalidRequest, err))
 		}
 	}
-	if in.CheckDirty || in.QueueSeries != "" {
+	if in.CheckDirty {
 		dirty, err := worktreeDiffers(ctx, loc.top, loc.head)
 		if err != nil {
 			return QueueRequestRecord{}, nil, err
 		}
 		if dirty {
-			return refuse(rejected(ReasonDirtyWorktree, fmt.Errorf("tracked files in %s differ from %s; commit them or name a commit with --head without a series", loc.top, loc.head)))
+			return refuse(rejected(ReasonDirtyWorktree, fmt.Errorf("tracked files in %s differ from %s; commit them or name a commit with --head", loc.top, loc.head)))
 		}
 	}
 	return inspectRequestInputs(ctx, loc, configFile, in, contract)
@@ -556,14 +576,27 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	}
 	rec.QueueIntent = in.QueueIntent
 	implicit := in.CheckDirty && in.Head == ""
-	if !in.protected() && (wantsSupersede || wantsExpiry) && in.QueueSeries == "" && (implicit || latest) && !in.Rerun && !rec.Fresh {
-		if ref := branchAt(ctx, loc.top, rec.Head); ref != "" {
-			if wantsSupersede {
-				rec.SupersedeBranch = ref
-			}
-			if wantsExpiry && implicit {
-				rec.QueueExpireAfter = *profile.QueueExpireAfter
-			}
+	switch {
+	case in.QueueSeries != "":
+	case in.protected():
+		rec.ReplacementOff = replacementOffProtected
+	case in.Rerun || rec.Fresh:
+		rec.ReplacementOff = replacementOffRerunFresh
+	case in.IntakePath == IntakePathWaitHandoff:
+		rec.ReplacementOff = replacementOffWaitHandoff
+	case !wantsSupersede && !wantsExpiry:
+		rec.ReplacementOff = replacementOffPolicy
+	case !implicit && !latest:
+		rec.ReplacementOff = replacementOffPinned
+	default:
+		branch := branchAt(ctx, loc.top, rec.Head)
+		rec.ReplacementOff = replacementOffPolicy
+		if wantsSupersede {
+			rec.SupersedeBranch, rec.ReplacementOff = replacementGroup(ctx, rec, c.CI.QueueTarget, branch)
+		}
+		// Expiry still follows the submitting checkout alone.
+		if wantsExpiry && implicit && branch != "" {
+			rec.QueueExpireAfter = *profile.QueueExpireAfter
 		}
 	}
 	if latest && rec.replacementEnabled() && !in.NoDebounce {

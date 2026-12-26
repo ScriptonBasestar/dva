@@ -68,8 +68,9 @@ func (c *Config) mergeFrom(other *Config) error {
 		}
 	}
 
-	// ci: contract and family replace when non-empty; checks replace by key;
-	// profile scalars replace when non-zero, maps merge, and step lists replace.
+	// ci: contract, family and queue_target replace when non-empty; checks
+	// replace by key; profile scalars replace when non-zero, maps merge, and
+	// step lists replace.
 	if other.CI != nil {
 		if c.CI == nil {
 			c.CI = &CIConfig{Profiles: make(map[string]CIProfile)}
@@ -79,6 +80,9 @@ func (c *Config) mergeFrom(other *Config) error {
 		}
 		if other.CI.Family != "" {
 			c.CI.Family = other.CI.Family
+		}
+		if other.CI.QueueTarget != "" {
+			c.CI.QueueTarget = other.CI.QueueTarget
 		}
 		if other.CI.Checks != nil {
 			if c.CI.Checks == nil {

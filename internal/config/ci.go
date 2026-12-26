@@ -43,14 +43,36 @@ const CISubprojectEnv = "DVA_CI_SUBPROJECT"
 
 // CIConfig declares named CI gate profiles.
 type CIConfig struct {
-	Contract  string               `yaml:"contract,omitempty" json:"contract,omitempty"`
-	Family    string               `yaml:"family,omitempty" json:"family,omitempty"`
+	Contract string `yaml:"contract,omitempty" json:"contract,omitempty"`
+	Family   string `yaml:"family,omitempty" json:"family,omitempty"`
+	// QueueTarget is the integration branch whose commits replace one another
+	// in the CI queue, whichever worktree submits them.
+	QueueTarget string `yaml:"queue_target,omitempty" json:"queue_target,omitempty"`
+
 	Checks    map[string]CIStep    `yaml:"checks,omitempty" json:"checks,omitempty"`
 	Dev       *CIProfile           `yaml:"dev,omitempty" json:"dev,omitempty"`
 	Commit    *CIProfile           `yaml:"commit,omitempty" json:"commit,omitempty"`
 	Integrate *CIProfile           `yaml:"integrate,omitempty" json:"integrate,omitempty"`
 	Full      *CIProfile           `yaml:"full,omitempty" json:"full,omitempty"`
 	Profiles  map[string]CIProfile `yaml:"profiles" json:"profiles"`
+}
+
+// branchName accepts components that start with a letter, digit or underscore,
+// so a leading '-', '/' or '.' and an empty component never match.
+var branchName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`)
+
+// PlainBranchName reports whether name is a short branch name that is safe to
+// append to a ref prefix. It is stricter than git check-ref-format.
+func PlainBranchName(name string) bool {
+	if len(name) > 180 || !branchName.MatchString(name) || strings.HasPrefix(name, "refs/") || strings.Contains(name, "..") {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
 }
 
 const StandardCIContract = "standard"
@@ -242,6 +264,9 @@ func (c *Config) validateCIProfiles() error {
 	}
 	if err := c.CI.validateContract(); err != nil {
 		return err
+	}
+	if c.CI.QueueTarget != "" && !PlainBranchName(c.CI.QueueTarget) {
+		return fmt.Errorf("ci.queue_target %q must be a plain branch name such as develop", c.CI.QueueTarget)
 	}
 	checkNames := make([]string, 0, len(c.CI.Checks))
 	for name := range c.CI.Checks {

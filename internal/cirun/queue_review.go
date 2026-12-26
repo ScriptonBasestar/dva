@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 )
@@ -60,12 +59,17 @@ func (r QueueRequestRecord) unattempted() bool {
 }
 
 // ReviewQueue takes a request-ordered snapshot after List has released its lock.
-// Compare only the latest pending head in each worktree and scope, in linear
-// time and with a shared deadline for all local Git lookups.
+// Compare only the latest pending head in each target group and then in each
+// worktree and scope, in linear time and with a shared deadline for all local
+// Git lookups.
 func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]QueueReview {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	latest := make(map[reviewScope]*QueueRequestRecord)
+	type reviewGroup struct {
+		reviewScope
+		target string
+	}
+	latest := make(map[reviewGroup]*QueueRequestRecord)
 	out := make(map[string]QueueReview)
 	for i := len(records) - 1; i >= 0; i-- {
 		r := &records[i]
@@ -85,32 +89,43 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 		if !r.unattempted() && !optionalBeforeClaim {
 			continue
 		}
-		k := r.reviewScope()
-		newer := latest[k]
-		if newer == nil {
-			latest[k] = r
-			continue
+		groups := []reviewGroup{{reviewScope: r.reviewScope()}}
+		if r.targetGroup() {
+			group := reviewGroup{r.reviewScope(), r.SupersedeBranch}
+			group.top = ""
+			groups = []reviewGroup{group, groups[0]}
 		}
-		if r.Head == newer.Head || !r.RequestedAt.Before(newer.RequestedAt) || !slices.Equal(r.EnvFiles, newer.EnvFiles) {
-			continue
+		for _, k := range groups {
+			newer := latest[k]
+			if newer == nil {
+				latest[k] = r
+				continue
+			}
+			if review.Relation == "ancestor" || review.NewerID == newer.ID || r.Head == newer.Head ||
+				!r.RequestedAt.Before(newer.RequestedAt) || !equalEnvStates(r.EnvFiles, newer.EnvFiles) {
+				continue
+			}
+			relation := queueAncestry(ctx, r, newer.Head)
+			if review.NewerID == "" || relation == "ancestor" {
+				review.NewerID, review.Relation = newer.ID, relation
+			}
 		}
-		review.NewerID = newer.ID
-		review.Relation = queueAncestry(ctx, r, newer.Head)
 		out[r.ID] = review
 	}
 	return out
 }
 
-// supersededSeriesReplay reads the locked, request-ordered snapshot. Only
-// durable successor links justify suppression, never free-form cancel text.
-// Returning the original cancellation cannot certify another commit.
-func supersededSeriesReplay(records []QueueRequestRecord, rec QueueRequestRecord) *QueueRequestRecord {
+// supersededReplay reads the locked, request-ordered snapshot of a series or
+// target group. Only durable successor links justify suppression, never
+// free-form cancel text. Returning the original cancellation cannot certify
+// another commit.
+func supersededReplay(records []QueueRequestRecord, rec QueueRequestRecord) *QueueRequestRecord {
 	for i := len(records) - 1; i >= 0; i-- {
 		first := &records[i]
 		if first.Key != rec.Key || !first.sameReplacementScope(rec) {
 			continue
 		}
-		if first.Head != rec.Head || first.Fresh || !slices.Equal(first.EnvFiles, rec.EnvFiles) {
+		if first.Head != rec.Head || first.Fresh || !equalEnvStates(first.EnvFiles, rec.EnvFiles) {
 			return nil
 		}
 		previous := first
@@ -123,7 +138,7 @@ func supersededSeriesReplay(records []QueueRequestRecord, rec QueueRequestRecord
 				continue
 			}
 			if !previous.RequestedAt.Before(next.RequestedAt) || next.Fresh || next.Head == previous.Head ||
-				!next.sameReplacementScope(rec) || !slices.Equal(next.EnvFiles, rec.EnvFiles) {
+				!next.sameReplacementScope(rec) || !equalEnvStates(next.EnvFiles, rec.EnvFiles) {
 				return nil
 			}
 			if next.Live() {
@@ -151,7 +166,7 @@ func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRec
 	for _, r := range records {
 		if r.sameReplacementScope(next) && r.replaceableHistory() &&
 			r.RequestedAt.Before(next.RequestedAt) && r.Head != next.Head &&
-			slices.Equal(r.EnvFiles, next.EnvFiles) {
+			equalEnvStates(r.EnvFiles, next.EnvFiles) {
 			candidates = append(candidates, r)
 		}
 	}

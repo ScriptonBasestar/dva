@@ -104,8 +104,8 @@ func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 		return false
 	}
 	a, b := r.reviewScope(), next.reviewScope()
-	if r.QueueSeries != "" {
-		// An explicit series spans worktrees in one Git common directory.
+	if r.QueueSeries != "" || r.targetGroup() {
+		// A series and a target branch span worktrees in one Git common directory.
 		a.top, b.top = "", ""
 	}
 	return r.SupersedeBranch == next.SupersedeBranch && a == b

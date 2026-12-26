@@ -8,8 +8,14 @@ All notable changes to DVA are documented here.
 ### Added
 - `native`·`process` 러너의 `stop_timeout`으로 `stop`·`restart`·`down`이 종료를 기다리는 시간을 정합니다.
   [사용법](USAGE.md)
+- `ci.queue_target`으로 통합 브랜치에 든 커밋의 선택 요청을 작업 트리와 관계없이 최신 커밋으로 대체합니다.
+  [통합 브랜치 단위 대체](docs/ci-queue-target.md)
+- 비동기 접수와 `dva ci queue show`·`explain`이 자동 대체 여부, 묶음과 꺼진 이유를 표시합니다.
+  [상태 확인](docs/ci-queue-target.md#상태-확인)
+- 비동기 요청에 작업의 원 브랜치와 그 근거를 기록합니다. [원 브랜치 기록](docs/ci-queue-target.md#원-브랜치-기록)
 
 ### Changed
+- `--queue-series` 요청은 깨끗한 작업 트리를 요구하지 않습니다. 설정과 키는 `--head`로 지정한 커밋에서 읽습니다.
 - 프로세스 종료를 기다리는 기본 시간을 5초에서 10초로 늘렸습니다.
 - 선언한 에이전트 인터페이스 범위에 읽기 전용 CI 조회(진입점, 계획, 대기열, 요청 상태, 검증된 결과)를
   추가했습니다. [범위](docs/cli-delivery.md#에이전트-인터페이스-범위)

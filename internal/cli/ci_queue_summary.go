@@ -333,7 +333,9 @@ type queueExplainDocument struct {
 	CurrentEligibility         string                    `json:"current_eligibility"`
 	CurrentWindow              *queueExplainWindow       `json:"current_window,omitempty"`
 	ReplacementRetentionReason string                    `json:"replacement_retention_reason,omitempty"`
-	ExitCode                   int                       `json:"exit_code"`
+	Replacement                cirun.QueueReplacement    `json:"replacement"`
+	queueSource
+	ExitCode int `json:"exit_code"`
 }
 
 // The base order is observational and does not establish current admission.
@@ -420,6 +422,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	doc.CurrentWindow = explainCurrentWindow(r)
 	doc.ReplacementRetentionReason = r.ReplacementRetentionReason()
 	doc.SupersededBy = r.ReplacementID()
+	doc.Replacement, doc.queueSource = r.Replacement(), queueSourceOf(r)
 	if len(r.DrainAttempts) > 0 {
 		last := r.DrainAttempts[len(r.DrainAttempts)-1]
 		// Environment belongs to the full record in queue show, not this summary.
@@ -437,6 +440,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	if doc.ReplacementRetentionReason != "" {
 		text += "\nreplacement retention: " + doc.ReplacementRetentionReason
 	}
+	text += "\n" + replacementText(doc.Replacement) + "\n" + doc.text()
 	if doc.LastDrain == nil {
 		text += "\nlast drain decision unobserved"
 	} else {

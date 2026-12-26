@@ -15,8 +15,7 @@
 승인하거나 예약을 취소하지 않는다.
 
 [일반적인 고정 커밋 보존 규칙](ci-queue-observations.md)에는 명시적으로 대체를 요청한 경우만 예외가 있다.
-이 저장소의 `full`은 `queue_allow_series: true`로 같은 작업의 후속 후보를 묶을 수 있다.
-별도 프로필 없이 실행 키를 공유한다. 이 설정은 `purpose`가 없거나 `feedback`이고 `fresh`가 거짓일 때만 쓸 수 있다.
+이 저장소의 `full`은 `queue_allow_series: true`로 같은 작업의 후속 후보를 묶는다. 이 설정은 `purpose`가 없거나 `feedback`이고 `fresh`가 거짓일 때만 쓸 수 있다.
 브랜치 자동 대체나 만료는 켜지지 않는다. 기존
 `purpose: feedback`과 `queue_supersede_pending: true` 조합도 시리즈를 허용한다.
 호출자가 `--queue --head <전체 SHA> --queue-purpose optional --queue-series <이름>`을
@@ -24,7 +23,7 @@
 대체할 수 있다. 이름은 같은 검증 의무를 공유하는 작업 단위마다 고유하게 정한다.
 영문·숫자로 시작하는 1~64자의 영문·숫자·점·밑줄·하이픈만 쓰며 비밀값을 넣지 않는다.
 
-추적 파일은 지정한 커밋과 일치해야 한다. fresh·rerun·동기 대기는 허용하지 않는다.
+설정과 키는 지정한 커밋에서 읽는다. fresh·rerun·동기 대기는 허용하지 않는다.
 소유자, 프로필, 하위 프로젝트, 상대 경로, 설정 경로, 비교 기준, 객체 형식과 환경 입력이
 같아야 한다. 같은 브랜치의 두 요청이 모두 optional이면 집중 시간대나 그 경계에서
 실행·자원 대기 시간이 부족해 보류한 요청도 대체할 수 있다.
@@ -41,12 +40,12 @@
 
 대체된 요청은 `cancelled`로 남는다. 새 기록은 `show --json`의 `superseded_by`에
 바로 다음 요청 ID를 저장한다. `dva ci queue explain <요청 ID> --json`은 구기록의
-정해진 취소 문구에서도 ID를 읽는다. `list --review`의 비교는 작업 트리별이다.
+정해진 취소 문구에서도 ID를 읽는다. `list --review`는 작업 트리와 target 묶음별로 비교한다.
 `summary --json`의 `retained_superseded_by_final_state`는 대체로 취소된 원래 요청마다
 연결을 따라 마지막 요청의 상태를 집계한다. 연결이 끊기거나 순환하면 `unresolved`로 센다.
 후속 검사가 성공해도 이전 커밋의 통과 증거로 쓸 수 없다.
 
-같은 명시적 선택 시리즈에서 이미 대체된 실행 키를 다시 제출하면, 저장된
+같은 선택 시리즈나 [target 묶음](ci-queue-target.md)에서 이미 대체된 실행 키를 다시 제출하면, 저장된
 `superseded_by` 연결이 같은 범위와 환경의 대기·실행 중인 후속 요청까지 이어질 때만
 기존 취소 결과를 반환한다(`finished`, `cancelled`, 종료 코드 1). 새 요청은 만들지 않는다.
 연결이 없거나 후속 요청이 끝났으면 일반 접수 규칙을 따른다. 필수·사용자 지정 요청에는 적용하지 않는다.
@@ -84,7 +83,7 @@
 최초 목적을 표시하므로 `optional` 건수로 취소 가능 여부를 판단하지 않는다.
 
 - `list --json`의 `submitter`는 최초 제출이다. `show <ID> --json`의 `submissions`는
-  신규 접수(`recorded`), 다른 의무의 합류(`joined`), 같은 선택 시리즈의 재제출(`repeated`)을
+  신규 접수(`recorded`), 다른 의무의 합류(`joined`), 같은 묶음의 재제출(`repeated`)을
   접수 잠금 안에서 요청과 함께 기록한다. 거부와 종료 결과 재조회는 포함하지 않는다.
 - 요청마다 첫 관측과 최근 31건을 남기고 초과 건수는 `submissions_dropped`에 기록한다.
   집계의 `dropped_in_matching_requests`는 일치한 요청 전체의 누락량이다.
@@ -94,7 +93,7 @@
   DVA 버전·리비전, 시도 번호를 기록한다. 단순 대기에는 붙지 않는다. 실행 성공은 결과로 확인한다.
 
 출처는 호출자가 제공하는 진단용 정보다. 승인, 스케줄링, 실행 키, 취소 여부를 결정하지 않는다.
-브랜치는 현재 로컬 브랜치가 요청 커밋을 가리킬 때만 기록한다. `repository_local_id`는
+브랜치는 현재 로컬 브랜치가 요청 커밋을 가리킬 때만 기록한다. [원 브랜치](ci-queue-target.md)도 남긴다. `repository_local_id`는
 실행 기록과 같은 Git 공통 디렉터리 해시이고 `worktree_hash`는 요청 작업 트리 경로의 해시다.
 
 | 입력 | 기록 규칙 |

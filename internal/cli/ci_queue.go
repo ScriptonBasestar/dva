@@ -65,13 +65,14 @@ func (e *requestExit) Unwrap() error { return e.cause }
 type requestFields struct {
 	Warnings []string `json:"warnings,omitempty"`
 	cirun.QueueIntent
-	RequestID string   `json:"request_id,omitempty"`
-	Intake    string   `json:"intake,omitempty"`
-	State     string   `json:"state"`
-	Reason    string   `json:"reason,omitempty"`
-	Receipt   string   `json:"receipt,omitempty"`
-	Paths     []string `json:"paths,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
+	RequestID   string                  `json:"request_id,omitempty"`
+	Intake      string                  `json:"intake,omitempty"`
+	State       string                  `json:"state"`
+	Reason      string                  `json:"reason,omitempty"`
+	Receipt     string                  `json:"receipt,omitempty"`
+	Paths       []string                `json:"paths,omitempty"`
+	Detail      string                  `json:"detail,omitempty"`
+	Replacement *cirun.QueueReplacement `json:"replacement,omitempty"`
 }
 
 type requestDocument struct {
@@ -91,6 +92,8 @@ func requestFieldsFor(r cirun.IntakeResult) requestFields {
 	if r.Record != nil {
 		f.QueueIntent = r.Record.QueueIntent
 		f.RequestID, f.Receipt = r.Record.ID, r.Record.Receipt
+		replacement := r.Record.Replacement()
+		f.Replacement = &replacement
 	}
 	return f
 }
@@ -122,6 +125,9 @@ func requestLine(f requestFields) string {
 		if warning == cirun.IntakeWarningPurposeOmitted {
 			b.WriteString(" (agent omitted --queue-purpose; specify required, user or optional on future submissions)")
 		}
+	}
+	if f.Replacement != nil {
+		b.WriteString(" (" + replacementText(*f.Replacement) + ")")
 	}
 	return b.String()
 }
@@ -255,8 +261,10 @@ type queueListDocument struct {
 }
 
 type queueShowDocument struct {
-	Priority cirun.PriorityObservation `json:"priority"`
-	Binding  string                    `json:"binding,omitempty"`
+	Priority    cirun.PriorityObservation `json:"priority"`
+	Binding     string                    `json:"binding,omitempty"`
+	Replacement cirun.QueueReplacement    `json:"replacement"`
+	queueSource
 	cirun.QueueRequestRecord
 	ExitCode int `json:"exit_code"`
 }
@@ -344,13 +352,15 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 		fmt.Fprintf(&text, "\nprofile %s head %s root %s attempts %d", rec.Profile, rec.Head, rec.Root, rec.Attempts)
 		priority := rec.PriorityAt(time.Now())
 		text.WriteString(priorityText(priority))
+		replacement, source := rec.Replacement(), queueSourceOf(rec)
+		text.WriteString("\n" + replacementText(replacement) + "\n" + source.text())
 		for _, a := range rec.DrainAttempts {
 			fmt.Fprintf(&text, "\ndrain %s %s", a.At.Format(time.RFC3339), a.Reason)
 			if a.Detail != "" {
 				fmt.Fprintf(&text, ": %s", a.Detail)
 			}
 		}
-		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{Priority: priority, QueueRequestRecord: rec, Binding: binding}, text.String(), 0)
+		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{Priority: priority, Replacement: replacement, queueSource: source, QueueRequestRecord: rec, Binding: binding}, text.String(), 0)
 	case errors.Is(err, cirun.ErrResultUnavailable):
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{requestFields{State: cirun.RequestRejected, Reason: "result_unavailable"}, 2}, "result_unavailable", 2)
 	case errors.Is(err, cirun.ErrUnknownRequest):

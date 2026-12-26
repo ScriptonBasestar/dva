@@ -30,27 +30,28 @@ func (c queueCEContext) matches(rec QueueRequestRecord, branch string) bool {
 
 // boundedOutput avoids retaining arbitrary context or repository content.
 func boundedOutput(cmd *exec.Cmd, max int64) ([]byte, error) {
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
+	out := limitedBuffer{max: max}
 	cmd.Stdin = nil
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
+	// Not StdoutPipe: Run ends WaitDelay after the deadline even when a
+	// grandchild of the killed command still holds the pipe.
+	cmd.Stdout, cmd.Stderr = &out, io.Discard
+	if err := cmd.Run(); err != nil {
 		return nil, err
 	}
-	data, readErr := io.ReadAll(io.LimitReader(stdout, max+1))
-	waitErr := cmd.Wait()
-	if readErr != nil {
-		return nil, readErr
+	return out.data, nil
+}
+
+type limitedBuffer struct {
+	data []byte
+	max  int64
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if int64(len(b.data)+len(p)) > b.max {
+		return 0, io.ErrShortBuffer
 	}
-	if waitErr != nil {
-		return nil, waitErr
-	}
-	if int64(len(data)) > max {
-		return nil, io.ErrShortBuffer
-	}
-	return data, nil
+	b.data = append(b.data, p...)
+	return len(p), nil
 }
 
 func committedRepositoryID(ctx context.Context, rec QueueRequestRecord) string {
@@ -75,13 +76,20 @@ func committedRepositoryID(ctx context.Context, rec QueueRequestRecord) string {
 	return submissionLabel(declaration.RepositoryID)
 }
 
-func readQueueCEContext(ctx context.Context, top string) (queueCEContext, error) {
-	var result queueCEContext
+func cePath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return result, os.ErrNotExist
+		return "", os.ErrNotExist
 	}
-	ce := filepath.Join(home, ".local", "share", "ce", "bin", "ce")
+	return filepath.Join(home, ".local", "share", "ce", "bin", "ce"), nil
+}
+
+func readQueueCEContext(ctx context.Context, top string) (queueCEContext, error) {
+	var result queueCEContext
+	ce, err := cePath()
+	if err != nil {
+		return result, err
+	}
 	cmd := exec.CommandContext(ctx, ce, "task", "context", "show", "--json")
 	cmd.Dir = top
 	cmd.WaitDelay = time.Second
@@ -103,6 +111,13 @@ func (rec QueueRequestRecord) LocalCloneID() string {
 	return localCloneID(rec.CommonDir)
 }
 
+// linkedWorktree reports whether top has a regular .git file. Primary checkouts
+// and unbound Git fixtures need no CE subprocess.
+func linkedWorktree(top string) bool {
+	info, err := os.Lstat(filepath.Join(top, ".git"))
+	return err == nil && info.Mode().IsRegular()
+}
+
 func resolveQueueContext(ctx context.Context, rec QueueRequestRecord, s *QueueSubmission) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
@@ -114,10 +129,7 @@ func resolveQueueContext(ctx context.Context, rec QueueRequestRecord, s *QueueSu
 	if s.Branch == "" || s.TaskID != "" || s.Kind == "ci" {
 		return
 	}
-	// A regular .git file identifies a linked worktree. Primary checkouts and
-	// unbound Git fixtures need no CE subprocess.
-	info, err := os.Lstat(filepath.Join(rec.Top, ".git"))
-	if err != nil || !info.Mode().IsRegular() {
+	if !linkedWorktree(rec.Top) {
 		return
 	}
 	if c, err := readQueueCEContext(ctx, rec.Top); err == nil && c.matches(rec, s.Branch) {

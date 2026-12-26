@@ -88,7 +88,7 @@ drain처럼 요청도 그 commit의 설정 파일(`dva.yml`, `dva.override.yml`,
 `dva ci queue cancel <요청 ID> [--reason 사유] [--json]`은 본인의 실행권 없는
 `pending` 요청만 `cancelled`로 종료한다. 사유는 UTF-8 한 줄 512바이트 이내로
 남긴다. 종료 0은 취소 확인(반복 가능), 2는 거부, 5는 저장소 오류다.
-취소는 검증 통과가 아니다. 기록은 `show`로 조회한다.
+취소는 통과가 아니다.
 
 ## 출력과 종료 코드
 
@@ -98,7 +98,7 @@ drain처럼 요청도 그 commit의 설정 파일(`dva.yml`, `dva.override.yml`,
 {"request_id": "20261205T010203Z-0123abcd", "intake": "recorded", "state": "pending", "exit_code": 0}
 ```
 
-레코드가 있으면 `request_id`와 `receipt`를, 무시된 입력이면 `paths`를 포함한다.
+레코드가 있으면 `request_id`, `receipt`, [`replacement`](ci-queue-target.md)를, 무시된 입력이면 `paths`를 포함한다.
 `warnings`의 `pending_review_incomplete` 또는 `interruption_incomplete`는 접수 후
 교체·중단이 미완료임을 뜻한다. 중복 제출을 멈춘다.
 종료 0의 pending·running은 통과가 아니다.

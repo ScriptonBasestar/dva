@@ -58,7 +58,8 @@
 - [로컬 자원 입장](ci-resource-admission.md)
 - [CI 대기열 (`dva ci --queue --wait`)](ci-queue.md), [비동기 CI 요청](ci-queue-requests.md),
   [실행 창과 창 질의](ci-queue-schedule.md), [비동기 CI 요청 drain](ci-queue-drain.md),
-  [drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md)
+  [drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md),
+  [통합 브랜치 단위 대체](ci-queue-target.md)
 - [Env 경고 후속 항목 재현](env-warning-reproduction.md)
 - [선택적 완료 근거](evidence-capture.md)
 
