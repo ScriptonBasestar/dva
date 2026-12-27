@@ -2372,6 +2372,10 @@ interaction 커맨드에는 **파일에서 환경변수를 읽는 필드가 없�
 `dva config migrate`는 파일을 고치지 않은 채 `Blocked`로 보고합니다. 최상위 `env_file:`은
 그대로 유효합니다.
 
+### Seed 단축 명령
+
+`seed-list`와 `seed-plan`을 단일 command로 정의하면 `dva seed list`, `dva seed plan --dataset ID`를 쓸 수 있습니다. 계획의 기본값은 `--profile development`입니다. 실행은 `seed`도 정의하고 `dva seed --profile NAME`으로 요청합니다. 같은 이름의 기존 seed 하위 명령이 우선합니다. 원래 호출은 `dva run seed -- …`입니다.
+
 ### interaction.subcommands (`default_args` 상속)
 
 `subcommands:`의 자식은 부모의 필드를 물려받습니다. 대부분은 "자식이 선언하면 자식 값,

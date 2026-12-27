@@ -6,6 +6,7 @@ All notable changes to DVA are documented here.
 ## [Unreleased]
 
 ### Added
+- 프로젝트가 정의한 시드 목록·계획·프로필 실행을 `dva seed`로 호출합니다. [사용법](USAGE.md#seed-단축-명령)
 - `native`·`process` 러너의 `stop_timeout`으로 `stop`·`restart`·`down`이 종료를 기다리는 시간을 정합니다.
   [사용법](USAGE.md)
 - `ci.queue_target`으로 통합 브랜치에 든 커밋의 선택 요청을 작업 트리와 관계없이 최신 커밋으로 대체합니다.

@@ -240,6 +240,11 @@ func Execute() {
 		firstArg := args[0]
 		if !isTopLevelCommand(firstArg) && !isFlag(firstArg) {
 			if c, err := loadConfig(); err == nil {
+				args, err = seedRunArgs(args, c)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+					os.Exit(2)
+				}
 				args = dynamicRunArgs(args, c)
 				os.Args = append([]string{os.Args[0]}, args...)
 			} else if shouldSurfaceDynamicRoutingConfigError(err) {
