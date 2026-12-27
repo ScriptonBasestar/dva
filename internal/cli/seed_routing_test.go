@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
@@ -39,5 +41,24 @@ func TestSeedRouting(t *testing.T) {
 	delete(c.Interaction, "seed-plan")
 	if got, err := seedRunArgs(args, c); err != nil || !slices.Equal(got, args) {
 		t.Fatal(got, err)
+	}
+}
+
+// A one-element sequence has a nonempty Command but drops the selector.
+func TestSeedRoutingRejectsCommandLists(t *testing.T) {
+	for _, key := range []string{"seed", "seed-list", "seed-plan"} {
+		t.Run(key, func(t *testing.T) {
+			c := &config.Config{Interaction: map[string]*config.InteractionCommand{
+				"seed":      {Command: "write"},
+				"seed-list": {Command: "list"},
+				"seed-plan": {Command: "plan"},
+			}}
+			if err := yaml.Unmarshal([]byte(`command: ["./seed"]`), c.Interaction[key]); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := seedRunArgs([]string{"seed", "--profile", "baseline"}, c); err == nil {
+				t.Fatal("accepted a command list")
+			}
+		})
 	}
 }

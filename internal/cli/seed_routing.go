@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"regexp"
+	"strings"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
@@ -26,9 +27,18 @@ func seedRunArgs(args []string, c *config.Config) ([]string, error) {
 	case "--", "--help", "-h", "--explain":
 		return args, nil
 	}
-	cmd := c.Interaction[name]
-	if cmd == nil || cmd.Command == "" || (name != "seed" && len(cmd.Subcommands) > 0) {
-		return nil, errors.New("seed shorthand requires a single command for " + name)
+	// Command also contains the first item of a YAML list. List and script
+	// runners discard argv, which could silently select the default profile.
+	for _, key := range []string{"seed-list", "seed-plan", "seed"} {
+		if key == "seed" && name != "seed" {
+			continue
+		}
+		cmd := c.Interaction[key]
+		if cmd == nil || strings.TrimSpace(cmd.Command) == "" || cmd.HasMultiCommand() ||
+			cmd.HasScript() || cmd.HasScriptFile() || cmd.HasSteps() || cmd.HasHooks() ||
+			(key != "seed" && len(cmd.Subcommands) > 0) {
+			return nil, errors.New("seed shorthand requires a single command for " + key)
+		}
 	}
 	if name == "seed-list" && len(rest) == 0 {
 		return []string{"run", name}, nil
