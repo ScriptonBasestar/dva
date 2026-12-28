@@ -132,16 +132,9 @@ ci:
         # Keep a single Go build-cache identity across validators, vet, build and helper tests.
         # -trimpath also removes the temporary checkout path from package build IDs.
         environment: &dev-static-env {GOMAXPROCS: "1", GOFLAGS: "-p=1 -trimpath", MAKEFLAGS: "-j1"}
-        # A whole-tree miss still allows per-file reuse across task worktrees.
-        # Fresh checks bypass both layers. Keep the full CI formatter independent.
-        run: 'GOWORK=off go run -buildvcs=false ./tools/fmtcheck'
-        reuse:
-          scope: repository
-          include_ignored: true
-          inputs: ["*.go", go.mod, go.sum, .mise.toml]
-          tools: [go, gofmt]
-          environment: [GOFLAGS, GOTOOLCHAIN, GOROOT, GOOS, GOARCH, GOEXPERIMENT]
-          max_age: 12h
+        # fmtcheck owns the 12h per-file verdicts, including ignored files.
+        # An outer step cache would extend their lifetime on partial refresh.
+        run: 'GOWORK=off go run -buildvcs=false -ldflags="-s -w" ./tools/fmtcheck'
       # The validators below each take under about two seconds warm, so the edit loop runs
       # them too; core/full keep their own copies.
       - name: check-generate

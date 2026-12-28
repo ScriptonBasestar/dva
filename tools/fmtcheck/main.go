@@ -1,5 +1,5 @@
 // Command fmtcheck rechecks only Go sources without a recent gofmt -s verdict.
-// DVA still fingerprints the whole input set before and after the dev step.
+// The command owns expiry and validates the entire tree before publishing.
 package main
 
 import (
@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -56,19 +58,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	id, err := digest(tool)
-	if err != nil {
-		return err
-	}
 	var cache string
 	if os.Getenv("DVA_CI_FRESH") != "1" {
 		root, err := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 		if err != nil {
 			return err
 		}
-		cache = filepath.Join(strings.TrimSuffix(string(root), "\n"), "dva-fmtcheck-v1.json")
+		cache = filepath.Join(strings.TrimSuffix(string(root), "\n"), "dva-fmtcheck-v2.json")
 	}
-	return check(".", cache, id, time.Now(), func(paths []string) error {
+	return check(".", cache, tool, time.Now(), func(paths []string) error {
+		// Keep the original single traversal for cold or broad changes.
+		if len(paths) > 128 {
+			paths = []string{"."}
+		}
 		cmd := exec.Command(tool, append([]string{"-s", "-l"}, paths...)...)
 		cmd.Stderr = os.Stderr
 		bad, err := cmd.Output()
@@ -82,19 +84,13 @@ func run() error {
 	})
 }
 
-func check(root, cache, tool string, now time.Time, format func([]string) error) error {
-	next := receipt{tool, now, map[string]string{}}
-	var old receipt
-	if cache != "" {
-		data, err := os.ReadFile(cache)
-		if err == nil && json.Unmarshal(data, &old) == nil && old.Tool == tool && !now.Before(old.Since) && now.Sub(old.Since) < 12*time.Hour {
-			next.Since = old.Since // a partial refresh must not extend older proofs
-		} else {
-			old.Files = nil
-		}
+func snapshot(root, tool string) (receipt, error) {
+	id, err := digest(tool)
+	if err != nil {
+		return receipt{}, err
 	}
-	var changed []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	next := receipt{Tool: id, Files: map[string]string{}}
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -106,41 +102,57 @@ func check(root, cache, tool string, now time.Time, format func([]string) error)
 			return err
 		}
 		next.Files[path] = sum
-		if old.Files[path] != sum {
-			changed = append(changed, path)
-		}
 		return nil
 	})
 	if err != nil {
-		return err
+		return receipt{}, err
 	}
 	if len(next.Files) == 0 {
-		return fmt.Errorf("no Go files found")
+		return receipt{}, fmt.Errorf("no Go files found")
 	}
-	for start := 0; start < len(changed); start += 128 {
-		batch := changed[start:min(start+128, len(changed))]
-		args := make([]string, len(batch))
-		for i, path := range batch {
-			args[i] = path
-			if strings.HasPrefix(path, "-") {
-				args[i] = "./" + path
-			}
+	return next, nil
+}
+
+func check(root, cache, tool string, now time.Time, format func([]string) error) error {
+	next, err := snapshot(root, tool)
+	if err != nil {
+		return err
+	}
+	next.Since = now
+	var old receipt
+	if cache != "" {
+		data, err := os.ReadFile(cache)
+		if err == nil && json.Unmarshal(data, &old) == nil && old.Tool == next.Tool && !now.Before(old.Since) && now.Sub(old.Since) < 12*time.Hour {
+			next.Since = old.Since // a partial refresh must not extend older proofs
+		} else {
+			old.Files = nil
 		}
-		if err := format(args); err != nil {
+	}
+	var changed []string
+	for path, sum := range next.Files {
+		if old.Files[path] == sum {
+			continue
+		}
+		if strings.HasPrefix(path, "-") {
+			path = "./" + path
+		}
+		changed = append(changed, path)
+	}
+	if len(changed) > 0 {
+		slices.Sort(changed)
+		if err := format(changed); err != nil {
 			return err
 		}
-		for _, path := range batch {
-			sum, err := digest(path)
-			if err != nil {
-				return err
-			}
-			if sum != next.Files[path] {
-				return fmt.Errorf("source changed during format check: %s", path)
-			}
-		}
+	}
+	after, err := snapshot(root, tool)
+	if err != nil {
+		return err
+	}
+	if after.Tool != next.Tool || !maps.Equal(after.Files, next.Files) {
+		return fmt.Errorf("inputs changed during format check")
 	}
 	fmt.Printf("gofmt -s: checked=%d reused=%d\n", len(changed), len(next.Files)-len(changed))
-	if cache == "" {
+	if cache == "" || len(changed) == 0 {
 		return nil
 	}
 	data, err := json.Marshal(next)

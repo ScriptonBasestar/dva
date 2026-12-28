@@ -12,6 +12,7 @@ import (
 func TestFormatReuse(t *testing.T) {
 	root := t.TempDir()
 	cache := filepath.Join(t.TempDir(), "receipt")
+	binary := filepath.Join(t.TempDir(), "formatter")
 	now := time.Unix(1000, 0)
 	a, b := filepath.Join(root, "a.go"), filepath.Join(root, "b.go")
 	write := func(path, body string) {
@@ -26,7 +27,8 @@ func TestFormatReuse(t *testing.T) {
 	verify := func(tool string, want ...string) {
 		t.Helper()
 		var got []string
-		err := check(root, cache, tool, now, func(paths []string) error { got = append(got, paths...); return nil })
+		write(binary, tool)
+		err := check(root, cache, binary, now, func(paths []string) error { got = append(got, paths...); return nil })
 		if err != nil || !slices.Equal(got, want) {
 			t.Fatalf("checked %q, want %q: %v", got, want, err)
 		}
@@ -36,7 +38,7 @@ func TestFormatReuse(t *testing.T) {
 	now = now.Add(time.Hour)
 	write(b, "changed")
 	failed := errors.New("unformatted")
-	if err := check(root, cache, "one", now, func([]string) error { return failed }); !errors.Is(err, failed) {
+	if err := check(root, cache, binary, now, func([]string) error { return failed }); !errors.Is(err, failed) {
 		t.Fatalf("lost formatter failure: %v", err)
 	}
 	verify("one", b)
@@ -50,9 +52,14 @@ func TestFormatReuse(t *testing.T) {
 	write(cache, "{broken")
 	verify("two", a, b)
 	write(a, "new")
-	if err := check(root, cache, "two", now, func([]string) error { write(a, "during"); return nil }); err == nil {
+	if err := check(root, cache, binary, now, func([]string) error { write(b, "during"); return nil }); err == nil {
 		t.Fatal("accepted changing source")
 	}
-	write(a, "new")
+	write(b, "changed")
 	verify("two", a)
+	write(b, "next")
+	if err := check(root, cache, binary, now, func([]string) error { write(binary, "changed"); return nil }); err == nil {
+		t.Fatal("accepted changing tool")
+	}
+	verify("two", b)
 }
