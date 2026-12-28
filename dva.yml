@@ -132,11 +132,15 @@ ci:
         # Keep a single Go build-cache identity across validators, vet, build and helper tests.
         # -trimpath also removes the temporary checkout path from package build IDs.
         environment: &dev-static-env {GOMAXPROCS: "1", GOFLAGS: "-p=1 -trimpath", MAKEFLAGS: "-j1"}
-        run: 'bad=$(gofmt -s -l .); test -z "$bad" || { printf "%s\n" "$bad"; exit 1; }'
-        reuse: &reuse-format
-          inputs: ["*.go"]
-          tools: [gofmt]
-          environment: [GOFLAGS]
+        # A whole-tree miss still allows per-file reuse across task worktrees.
+        # Fresh checks bypass both layers. Keep the full CI formatter independent.
+        run: 'GOWORK=off go run -buildvcs=false ./tools/fmtcheck'
+        reuse:
+          scope: repository
+          include_ignored: true
+          inputs: ["*.go", go.mod, go.sum, .mise.toml]
+          tools: [go, gofmt]
+          environment: [GOFLAGS, GOTOOLCHAIN, GOROOT, GOOS, GOARCH, GOEXPERIMENT]
           max_age: 12h
       # The validators below each take under about two seconds warm, so the edit loop runs
       # them too; core/full keep their own copies.
@@ -185,7 +189,7 @@ ci:
         depends_on: [commit-subjects]
       - name: ci-helper-tests
         environment: *dev-static-env
-        run: go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 10s ./tools/commitverify ./tools/affectedtests
+        run: go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 10s ./tools/commitverify ./tools/affectedtests ./tools/fmtcheck
         depends_on: [build]
         timeout: 15s
   commit:
@@ -235,7 +239,11 @@ ci:
           <<: &ci-format
               name: format
               run: 'bad=$(gofmt -s -l .); test -z "$bad" || { printf "%s\n" "$bad"; exit 1; }'
-              reuse: *reuse-format
+              reuse:
+                inputs: ["*.go"]
+                tools: [gofmt]
+                environment: [GOFLAGS]
+                max_age: 12h
         - timeout: 1m
           <<: &ci-docs
               name: docs
