@@ -235,35 +235,15 @@ Size exemptions (lookup / contract documents — splitting harms the use case; l
 
 The checker inventories **tracked files that still exist in the worktree + non-ignored untracked** files (tracked deletions are excluded so mid-move index blobs cannot mask broken links; ignored `tmp/` cannot make a miss look valid), skips git symlink aliases (mode `120000`) and checks the canonical target once, and fails on zero candidates/links, any broken relative link/anchor in repository Markdown, or oversized docs under the size-enforced paths.
 
-**Task links survive state transitions (TASK-143).** A task's identity is its number (`NNN-slug.md`); its directory is its state (`todo`/`done`/`archive`/…), which changes when it is worked or archived. The checker resolves a `tasks/<state>/NNN-…` markdown link — and the same path written inside inline code (where `verify:` bindings live, invisible to the link scan) — to whichever state directory actually holds `NNN-…`. One match resolves the reference; zero is a genuine broken link; more than one is an ambiguity the gate refuses to guess. So archiving a task no longer breaks inbound links: `make doc-check` stays green across a move without a repoint pass.
+**Task references and bindings.** Doccheck resolves a card by its unique
+number and slug across state directories. Missing or ambiguous targets fail.
+Keep state directories out of `verify:` commands. Use `command find` and
+`command grep` so shell wrappers cannot change results. Doccheck checks the
+first inline-code span after `verify:` outside fenced examples. Write human
+checks as unquoted text (`verify: human — …`).
 
-**Verify bindings must not depend on agent shell wrappers (TASK-221).** On a task criterion
-line, doccheck reads the first inline-code span after `verify:` after removing fenced examples;
-later spans are annotations. Human-only checks use unquoted `verify: human — …`; a backticked
-`human —` span is mechanical like any other inline binding. Mechanical bindings invoke `grep` and `find` through the
-POSIX `command` builtin (`command grep`, `command find`; `command -p grep` also passes), which
-bypasses shell functions and aliases and still searches `PATH`, so the recorded corpus and
-ordering are reproducible in an ordinary shell on any host, including those without
-`/usr/bin` tools. An absolute path (`/usr/bin/grep`) still passes for existing cards;
-`command -v grep` is a lookup, not an invocation. `wrapped_tool_bindings` reports the declared
-population and `bare_tool_bindings` must remain zero.
-
-**The validator's volatile-zone suggestion needs one edit before it passes here (ISSUE-011).**
-`ce task validate` rejects a binding that names a card by its state directory and suggests a
-replacement of the form ``find tasks -name '…'`` or ``grep -rq --include='…' … tasks``. Taken
-literally that suggestion fails the rule above, because both tools are named bare. Prefix them
-(`command find`, `command grep`) and both gates pass. The two checks are each correct and a
-form satisfying both exists; only the advice is one edit short, so write the prefixed form
-directly instead of discovering it at the second gate.
-
-**ISSUE-013 was fixed upstream, but an installed `ce` may predate the fix.** Commit
-`8f2ed451` makes current CE source write frontmatter `status:` during `move`, `resolve`,
-and `archive`. This workstation's installed binary may lag that source: an older binary
-can move a card and sync a body `**Status**` cell without updating frontmatter, and the
-board validator may still report READY. After `ce task move`, verify the frontmatter
-matches the destination; correct it manually only if stale, then run `make doc-check`
-before committing a zone change. This keeps the 2026-09-14 ISSUE-013 observation useful
-for older installed versions without describing it as current source behavior.
+After moving a card, check that its frontmatter status matches its destination.
+Correct stale status before running `make doc-check`.
 
 ## Flow decision-path gate (flowcheck)
 
