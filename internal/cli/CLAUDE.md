@@ -5,7 +5,7 @@ Cobra 기반 CLI 명령어 구현. 전역 설정 로드 및 서브커맨드 등�
 ## Command Registration
 
 [root.go](root.go)의 `init`에서 명령 그룹과 플래그를 등록한다.
-전역 출력 설정은 `PersistentPreRun`에서 준비한다. 명령별 설정 로드는
+전역 출력 설정은 `PersistentPreRunE`가 `configureAgentOutput`을 호출해 준비한다. 명령별 설정 로드는
 `loadConfig`와 실행 경로를 따라 확인한다. 계획과 사용자 명령의 소유자 판정은
 [plan_runtime.go](plan_runtime.go)와 [command_runtime.go](command_runtime.go)를 참조한다.
 
