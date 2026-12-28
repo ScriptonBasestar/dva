@@ -1,0 +1,92 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/config"
+)
+
+func init() { ciQueueCmd.AddCommand(queueClassifyCommand()) }
+
+type queueClassification struct {
+	Schema  string `json:"schema"`
+	Kind    string `json:"kind"`
+	Profile string `json:"profile"`
+	Head    string `json:"head"`
+	Purpose string `json:"purpose"`
+}
+
+func queueClassifyCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:                "classify -- <profile> --queue --head <commit> --queue-purpose <purpose>",
+		Short:              "Classify a pinned asynchronous CI request as JSON without submitting it",
+		Long:               "Parse the CI arguments after -- without loading project settings, checking Git or opening the queue. A successful classification describes the command shape only.",
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+				return cmd.Help()
+			}
+			if len(args) < 2 || args[0] != "--" {
+				return errors.New("expected -- followed by CI arguments")
+			}
+			doc, err := classifyQueueIntake(args[1:])
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(doc)
+		},
+	}
+}
+
+func classifyQueueIntake(args []string) (queueClassification, error) {
+	var result queueClassification
+	// Resolve the actual command before parsing flags. A subcommand such as
+	// queue drain must never be mistaken for a profile.
+	route, _, err := ciCmd.Find(args)
+	if err != nil || route != ciCmd {
+		return result, errors.New("expected a CI profile, not a subcommand")
+	}
+	var in cirun.IntakeRequest
+	var queue, jsonOutput bool
+	parser := &cobra.Command{Use: "ci", SilenceErrors: true}
+	bindQueueIntakeFlags(parser, &queue, &in.Head, &in.Base, &in.QueuePurpose, &in.QueueSeries, &in.Priority, &in.Rerun)
+	parser.Flags().BoolVar(&jsonOutput, "json", false, "Full JSON output")
+	seen := make(map[string]bool)
+	for _, arg := range args {
+		if arg == "--" {
+			return result, errors.New("unexpected second --")
+		}
+		if strings.HasPrefix(arg, "--") {
+			name, _, _ := strings.Cut(arg, "=")
+			if seen[name] {
+				return result, fmt.Errorf("%s may only be specified once", name)
+			}
+			seen[name] = true
+		}
+	}
+	if err := parser.ParseFlags(args); err != nil {
+		return result, err
+	}
+	flags := parser.Flags()
+	if !queue || flags.NArg() != 1 || !config.IsCIName(flags.Arg(0)) {
+		return result, errors.New("expected one profile and --queue")
+	}
+	for _, name := range []string{"base", "priority", "queue-series"} {
+		if flags.Changed(name) && flags.Lookup(name).Value.String() == "" {
+			return result, fmt.Errorf("--%s requires a value", name)
+		}
+	}
+	if err := in.ValidatePinnedIntakeSyntax(); err != nil {
+		return result, err
+	}
+	return queueClassification{
+		Schema: "dva-ci-classification/1", Kind: "queue-intake",
+		Profile: flags.Arg(0), Head: in.Head, Purpose: in.QueuePurpose,
+	}, nil
+}

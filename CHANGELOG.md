@@ -6,6 +6,8 @@ All notable changes to DVA are documented here.
 ## [Unreleased]
 
 ### Added
+- `dva ci queue classify`로 고정된 CI 요청의 구문을 실행이나 접수 없이 JSON으로 확인합니다.
+  [고정 요청의 구문 확인](USAGE.md#고정-요청의-구문-확인)
 - 프로젝트가 정의한 시드 목록·계획·프로필 실행을 `dva seed`로 호출합니다. `seed-dataset`을 별도로 등록하면 `dva seed --dataset ID`로 해당 데이터셋을 실행합니다. [사용법](USAGE.md#seed-단축-명령)
 - `native`·`process` 러너의 `stop_timeout`으로 `stop`·`restart`·`down`이 종료를 기다리는 시간을 정합니다.
   [사용법](USAGE.md)

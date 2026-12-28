@@ -293,6 +293,28 @@ var hexObjectName = map[string]*regexp.Regexp{
 	"sha256": regexp.MustCompile(`^[0-9a-f]{64}$`),
 }
 
+// ValidatePinnedIntakeSyntax checks only explicit request values. The actual
+// intake still resolves the commits and verifies the profile and host policy.
+func (in IntakeRequest) ValidatePinnedIntakeSyntax() error {
+	if in.QueuePurpose == "" {
+		return errors.New("expected an explicit --queue-purpose")
+	}
+	if err := in.validate(true, in.Rerun, in.Fresh, true); err != nil {
+		return err
+	}
+	if in.Priority != "" {
+		if err := validateQueuePriority(in.Priority); err != nil {
+			return err
+		}
+	}
+	for _, pattern := range hexObjectName {
+		if pattern.MatchString(in.Head) && (in.Base == "" || pattern.MatchString(in.Base)) {
+			return nil
+		}
+	}
+	return errors.New("expected full lowercase commit IDs of the same format")
+}
+
 func validateQueueBase(ctx context.Context, root, format, base string) error {
 	pattern := hexObjectName[format]
 	if pattern == nil || !pattern.MatchString(base) {

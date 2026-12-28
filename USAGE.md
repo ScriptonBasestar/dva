@@ -138,6 +138,18 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 CI 실행은 단계별 상태 집계와 실패 정보를 표시한다. 실패한 실행의 터미널 로그는 마지막
 4096바이트까지 표시하고 전체 기록은 `log_path`로 찾는다. `dva ci logs` 요약은 마지막 N줄이다.
 
+### 고정 요청의 구문 확인
+
+`dva ci queue classify -- full --queue --head <전체 SHA> --queue-purpose optional`은
+`--` 뒤의 인자를 CI 요청과 같은 플래그 정의로 해석한다. 프로필 하나와 전체 커밋,
+목적을 명시한다. `--base`, `--queue-series`, `--priority`, `--rerun`, `--json`도
+검사한다. `--wait`, 실행 명령, 중복 옵션과 지원 범위 밖의 플래그는 오류로 끝난다.
+
+종료 코드 0이면 표준 출력에 JSON 한 건을 쓴다. `schema`는
+`dva-ci-classification/1`, `kind`는 `queue-intake`이며 `profile`, `head`,
+`purpose`는 해석한 값이다. 요청 저장소나 프로젝트 설정을 열지 않고 검사도 실행하지 않는다.
+커밋 존재 여부와 프로필의 예약 허용, 자원 정책은 실제 접수에서 확인한다.
+
 ## Commands
 
 ### Command Quick Reference

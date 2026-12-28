@@ -43,7 +43,11 @@ func (r *QueueRequestRecord) setPriority(request, profile string) error {
 	default:
 		r.QueuePriority, r.PrioritySource = "normal", "default"
 	}
-	switch r.QueuePriority {
+	return validateQueuePriority(r.QueuePriority)
+}
+
+func validateQueuePriority(priority string) error {
+	switch priority {
 	case "low", "normal", "high", "urgent":
 		return nil
 	}

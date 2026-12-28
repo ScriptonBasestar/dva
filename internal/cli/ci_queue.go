@@ -398,7 +398,7 @@ func runQueueCancel(cmd *cobra.Command, id string) error {
 var ciQueueCmd = &cobra.Command{
 	Use:   "queue",
 	Short: "Inspect and drain asynchronous CI requests queued with dva ci --queue",
-	Long:  "Read queued CI requests (list, show, result), cancel one pending request (cancel), check the schedule (window), or run pending requests (drain). Cancel records a terminal non-success state and never stops a running process.",
+	Long:  "Read queued CI requests (list, show, result), cancel one pending request (cancel), check the schedule (window), or run pending requests (drain). Cancel records a terminal non-success state and never stops a running process. Use classify to inspect a pinned request without submitting it (JSON schema dva-ci-classification/1).",
 }
 
 func init() {

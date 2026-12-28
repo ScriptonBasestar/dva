@@ -450,18 +450,12 @@ func init() {
 	ciCmd.Flags().StringVar(&ciTarget, "target", "", "Target accepted by the selected step's target_pattern")
 	ciCmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "Run the registered host static provider independently of project CI commands")
 	ciCmd.Flags().BoolVar(&ciFresh, "fresh", false, "Execute all steps without result reuse; exports DVA_CI_FRESH=1 for project-owned test caches")
-	ciCmd.Flags().BoolVar(&ciQueue, "queue", false, "Queue the run: alone, record an asynchronous request of the committed head and exit; with --wait, wait for the window gate, the root and an identical run instead of failing busy. Requires a profile with admission")
+	bindQueueIntakeFlags(ciCmd, &ciQueue, &ciHead, &ciBase, &ciQueuePurpose, &ciQueueSeries, &ciQueuePriority, &ciRerun)
 	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m; when it ends first the request is queued asynchronously")
 	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue --wait, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
-	ciCmd.Flags().StringVar(&ciQueuePurpose, "queue-purpose", "", "Asynchronous queue intent: required, user, or optional. Required and user disable automatic expiry and replacement")
 	ciCmd.Flags().StringVar(&ciQueuePolicy, "policy", "", "Asynchronous queue policy: latest-pending, latest-only, all")
-	ciCmd.Flags().StringVar(&ciQueuePriority, "priority", "", "Asynchronous queue priority: urgent, high, normal, low")
 	ciCmd.Flags().BoolVar(&ciNoDebounce, "no-debounce", false, "Skip the configured quiet period for a new asynchronous request")
-	ciCmd.Flags().StringVar(&ciQueueSeries, "queue-series", "", "Explicit optional feedback series across worktrees; requires --head and profile opt-in")
 	ciCmd.Flags().StringVar(&ciExecutor, "executor", "", "Direct an asynchronous shared queue request to a named worker")
-	ciCmd.Flags().StringVar(&ciHead, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")
-	ciCmd.Flags().StringVar(&ciBase, "base", "", "With --queue (no --wait), the full object name of the comparison commit")
-	ciCmd.Flags().BoolVar(&ciRerun, "rerun", false, "With --queue (no --wait), queue once more when the last identical request did not pass")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
 	var roots []string
@@ -552,6 +546,17 @@ func init() {
 	ciCmd.AddCommand(retention)
 	ciCmd.AddCommand(newCIRunCommand(ciCmd))
 	rootCmd.AddCommand(ciCmd)
+}
+
+// Both submission and classification use the same flag types and defaults.
+func bindQueueIntakeFlags(cmd *cobra.Command, queue *bool, head, base, purpose, series, priority *string, rerun *bool) {
+	cmd.Flags().BoolVar(queue, "queue", false, "Queue the run: alone, record an asynchronous request of the committed head and exit; with --wait, wait for the window gate, the root and an identical run instead of failing busy. Requires a profile with admission")
+	cmd.Flags().StringVar(purpose, "queue-purpose", "", "Asynchronous queue intent: required, user, or optional. Required and user disable automatic expiry and replacement")
+	cmd.Flags().StringVar(priority, "priority", "", "Asynchronous queue priority: urgent, high, normal, low")
+	cmd.Flags().StringVar(series, "queue-series", "", "Explicit optional feedback series across worktrees; requires --head and profile opt-in")
+	cmd.Flags().StringVar(head, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")
+	cmd.Flags().StringVar(base, "base", "", "With --queue (no --wait), the full object name of the comparison commit")
+	cmd.Flags().BoolVar(rerun, "rerun", false, "With --queue (no --wait), queue once more when the last identical request did not pass")
 }
 
 // checkQueueFlags enforces the queue flag combinations before anything is read.
