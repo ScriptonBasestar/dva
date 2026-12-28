@@ -26,6 +26,7 @@ func (r *QueueRequestRecord) setPriority(request, profile string) error {
 	if mode != "" && mode != "standard" && mode != "purpose" {
 		return errors.New(priorityPolicyEnv + " must be standard or purpose")
 	}
+	r.WeightedTurns = mode == "purpose"
 	// Explicit requests win. Required work outranks background defaults,
 	// while an explicitly prioritized profile can opt out of the bulk tier.
 	switch {

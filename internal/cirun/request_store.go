@@ -68,6 +68,7 @@ type QueueRequestRecord struct {
 	QueuePolicy        string              `json:"queue_policy,omitempty"`
 	PrioritySource     string              `json:"queue_priority_source,omitempty"`
 	QueuePriority      string              `json:"queue_priority,omitempty"`
+	WeightedTurns      bool                `json:"weighted_turns,omitempty"`
 	QueueDebounce      time.Duration       `json:"queue_debounce_ns,omitempty"`
 	QueueMaxWait       time.Duration       `json:"queue_max_wait_ns,omitempty"`
 	FirstQueuedAt      time.Time           `json:"first_queued_at,omitzero"`

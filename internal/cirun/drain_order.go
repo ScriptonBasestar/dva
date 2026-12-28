@@ -29,8 +29,10 @@ func IdleQueuePosition(records []QueueRequestRecord, id string, cutoff, now time
 
 func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []QueueRequestRecord {
 	served := make(map[string]time.Time)
+	turns := newWeightedTurns()
 	pending := records[:0]
 	for _, r := range records {
+		turns.observe(r, cutoff)
 		if r.State == RequestPending {
 			pending = append(pending, r)
 		}
@@ -92,6 +94,7 @@ func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []Queue
 		}
 		return a.ID < b.ID
 	})
+	turns.order(records, now)
 	return records
 }
 
