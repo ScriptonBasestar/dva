@@ -2,36 +2,18 @@
 
 Cobra 기반 CLI 명령어 구현. 전역 설정 로드 및 서브커맨드 등록.
 
-## Global State
+## Command Registration
 
-```go
-var cfg     *config.Config       // dva.yml 파싱 결과
-var env     *config.Environment  // 활성 환경 프로필
-var debug   bool
-var dryRun  bool
-var jsonOutput bool
-```
-
-`PersistentPreRun`에서 로거 초기화, config 로드는 각 명령어에서 개별 수행.
-
-## Command Groups
-
-| Group ID | 설명 | 주요 파일 |
-|---|---|---|
-| `core` | ls, run, version | list.go, run.go, version.go |
-| `project` | show, status, config, doctor | show.go, status.go, config_dump.go, doctor.go |
-| `lifecycle` | up, down, stop, restart, build, logs | plan_lifecycle.go, compose.go, build.go, logs.go |
-| `integration` | compose, ktl, ssh | compose.go, kubectl.go, ssh.go |
-| `advanced` | manifest, console, provision, validate | manifest.go, console.go, provision.go, validate.go |
-
-lifecycle 동사는 전부 plan(`<name>`) 기준 단일 세대입니다. `stack`/`app`/`infra`/`clean`은
-제거됐고 (docs/43) `stack.go`·`app.go`·`infra.go`도 함께 사라졌습니다. 엔트리 부분 실행은
-plan 선언으로 표현합니다.
+[root.go](root.go)의 `init`에서 명령 그룹과 플래그를 등록한다.
+전역 출력 설정은 `PersistentPreRun`에서 준비한다. 명령별 설정 로드는
+`loadConfig`와 실행 경로를 따라 확인한다. 계획과 사용자 명령의 소유자 판정은
+[plan_runtime.go](plan_runtime.go)와 [command_runtime.go](command_runtime.go)를 참조한다.
 
 ## Dynamic Commands
 
-`dva.yml`의 `interaction:` 섹션 키가 동적 서브커맨드로 등록됨.
-`isTopLevelCommand()` → `config.IsReservedCommand()`로 충돌 방지.
+[root.go](root.go)의 `dynamicRunArgs`가 사용자 명령을 `run`으로 연결한다.
+내장 명령과의 충돌은 [reserved.go](../config/reserved.go)에서 확인한다.
+동사와 계획의 관계는 [CLI 레퍼런스](../../USAGE.md)를 따른다.
 
 ## Embedded Files
 
@@ -50,4 +32,5 @@ plan 경로를 공유하는 lifecycle 동사는 `plan_lifecycle.go`에 모입니
 
 ## Output Formatting
 
-`--json` 플래그 → `output.go`의 JSON 포맷터 사용 (LLM 파이프라인용).
+일반 JSON 출력은 [output.go](../output/output.go), 에이전트용 출력 모드 선택은
+[agent_output.go](agent_output.go)에서 확인한다.

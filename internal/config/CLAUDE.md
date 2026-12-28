@@ -4,35 +4,22 @@
 
 ## Core Types
 
-- **`Config`** — `dva.yml` 전체 구조 (config.go)
-- **`LifecycleEntry`** — `stack:` 항목, `default_runner`+`runners` 기반 실행 선언 (lifecycle.go)
-- **`PlanConfig`** — `plans.<name>`, 실행 가능한 이름 (환경·site·엔트리 조합) (config.go)
-- **`Environment`** — 활성 환경 프로필 및 env_file 병합 결과 (environment.go)
+[config.go](config.go)의 `Config`와 `PlanConfig`, [lifecycle.go](lifecycle.go)의
+`LifecycleEntry`, [environment.go](environment.go)의 `Environment`를 참조한다.
+이전 선언을 변환할 때는 [마이그레이션](../../docs/42-migration-and-compatibility.md)과
+[migrate.go](migrate.go)를 확인한다.
 
-`applications:`와 그 타입(`ApplicationConfig`, `AppVariant`, `AppExecPaths`)은 제거됐습니다
-(docs/43). 변환은 `dva config migrate`가 담당합니다 (migrate.go).
+## Plugin Resolution
 
-## Plugin Resolution (lifecycle.go)
+러너 선언과 호환 경로는 [lifecycle.go](lifecycle.go)의 `GetRunnerConfig`와
+`ResolvePluginFromName`에서 확인한다. 실행 계획의 선택 규칙은
+[계획 해석](../../docs/31-execution-plan-resolution.md)을 따른다.
 
-`LifecycleEntry`의 실행 설정은 우선 `runners`에서 해석됩니다.
-Legacy non-compose 플러그인은 명시적 `plugin:` 또는 entry 이름 자동 추론도 지원합니다.
+## Merge and Validation
 
-`rawNode`에 YAML 원본 저장 → 타입 확정 후 재파싱.
-
-## Merge (merge.go)
-
-```
-base config ← modules[*] ← imported subprojects[*]
-```
-
-- `stack:` — 이름 기준 병합, `order` 중복 시 경고
-- `environment:` — 후순위 덮어쓰기
-- `interaction:` — 이름 충돌 시 에러
-
-## Validation (validate.go)
-
-JSON Schema (`schema.json`) + Go 검증 2단계.
-경고(`validate_warnings.go`)는 에러가 아닌 출력으로만 표시.
+[병합 규칙](../../docs/30-config-merge-semantics.md)과 [merge.go](merge.go)를 함께 본다.
+[스키마 검사](validate_schema.go), [의미 검증](validate.go), [진단](validate_warnings.go)의
+각 책임을 확인한다.
 
 ## Reserved Commands (reserved.go)
 
@@ -41,5 +28,5 @@ JSON Schema (`schema.json`) + Go 검증 2단계.
 
 ## env_file Handling (envfile.go)
 
-`env_file:` 필드는 `string | []string | map[string]string` 형태 모두 허용 (`any` 타입).
-환경별 env_file 선택 로직 포함.
+[envfile.go](envfile.go)에서 입력 정규화, CI 대상 선택과 dotenv 파싱을 확인한다.
+환경별 적용 순서는 [사용자 레퍼런스](../../USAGE.md)를 따른다.
