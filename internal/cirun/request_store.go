@@ -401,14 +401,10 @@ type submitResult struct {
 	RerunLimit bool
 }
 
-// submitObserved applies the dedup and --rerun rules to rec.Key under the exclusive
+// submitWithDecision applies the dedup and --rerun rules to rec.Key under the exclusive
 // lock and writes rec as a new pending request when they allow one. The rules
 // are decided here, immediately before the rename, so a request another
 // process created since the caller's checks is returned instead of duplicated.
-func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source QueueSubmission) (submitResult, error) {
-	return s.submitWithDecision(rec, rerun, source, nil)
-}
-
 func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult) (submitResult, error) {
 	lock, err := s.lock(true)
 	if err != nil {

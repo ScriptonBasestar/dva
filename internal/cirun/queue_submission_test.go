@@ -14,6 +14,11 @@ func (s RequestStore) submit(rec QueueRequestRecord, rerun bool) (submitResult, 
 	return s.submitObserved(rec, rerun, QueueSubmission{QueueIntent: rec.QueueIntent})
 }
 
+// submitObserved exercises store deduplication without an intake decision.
+func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source QueueSubmission) (submitResult, error) {
+	return s.submitWithDecision(rec, rerun, source, nil)
+}
+
 func TestSubmissionOrigin(t *testing.T) {
 	env := map[string]string{"CODEX_THREAD_ID": "private-thread", "GIT_WORK_HOST": "mst", "DVA_CI_TRIGGER": "post_integration", "CE_TASK_ID": "task-7", "DVA_CI_REPOSITORY_ID": "dva", "DVA_CI_ORCHESTRATOR": "herdr"}
 	read := func(k string) string { return env[k] }
