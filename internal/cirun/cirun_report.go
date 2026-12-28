@@ -93,11 +93,14 @@ type HeldLease struct {
 
 // RequestObservation ties a drain receipt to its queued request record.
 type RequestObservation struct {
-	ID      string `json:"id"`
-	Root    string `json:"root"`
-	Head    string `json:"head"`
-	Base    string `json:"base,omitempty"`
-	Attempt int    `json:"attempt"`
+	// DetachedExecution marks a drain using a separate checkout and no
+	// requester-owned DVA inputs. Missing means independence is unconfirmed.
+	DetachedExecution bool   `json:"detached_execution,omitempty"`
+	ID                string `json:"id"`
+	Root              string `json:"root"`
+	Head              string `json:"head"`
+	Base              string `json:"base,omitempty"`
+	Attempt           int    `json:"attempt"`
 }
 
 type StepReport struct {

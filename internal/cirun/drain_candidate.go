@@ -531,6 +531,42 @@ func resultState(status string) string {
 	}
 }
 
+// detachedExecution checks DVA's own dependencies, including the Git common
+// directory. The main checkout can contain it even for a detached drain tree.
+func (d *drainer) detachedExecution(rec QueueRequestRecord, root string, note drainNote) bool {
+	if len(rec.EnvFiles) != 0 || note.inputs != nil || !filepath.IsAbs(rec.Top) || !filepath.IsAbs(rec.Root) {
+		return false
+	}
+	if inside, err := pathInside(rec.Top, rec.Root); err != nil || !inside {
+		return false
+	}
+	paths := []string{root, rec.CommonDir, d.paths.Drain, d.paths.Store.Dir, d.paths.Claims, d.state, d.opts.PolicyPath}
+	schedule := d.opts.SchedulePath
+	if schedule == "" {
+		schedule = os.Getenv(ScheduleEnv)
+	}
+	paths = append(paths, schedule)
+	if rec.FederationScope != "" {
+		paths = append(paths, os.Getenv(FederationEnv))
+	}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) {
+			return false
+		}
+		resolved, err := canonicalPath(path)
+		if err != nil {
+			return false
+		}
+		if inside, err := pathInside(rec.Top, resolved); err != nil || inside {
+			return false
+		}
+		if inside, err := pathInside(resolved, rec.Top); err != nil || inside {
+			return false
+		}
+	}
+	return true
+}
+
 // execute runs the request under the held lease and records the result: the
 // lease is completed, or quarantined with the tree kept when the run could
 // not confirm its process cleanup.
@@ -550,7 +586,10 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	if heavy && (d.activeIdle != nil || d.sched.ModeAt(queueNow()) == modeFocus) {
 		opts.HeldLease.WorkerCap = d.sched.FocusHeavyWorkers
 	}
-	opts.Request = &RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: running.Attempts + 1}
+	opts.Request = &RequestObservation{
+		ID: rec.ID, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: running.Attempts + 1,
+		DetachedExecution: d.detachedExecution(rec, opts.Root, note),
+	}
 	opts.Output = d.opts.Output
 	if d.paths.State != "" {
 		opts.StateDir, opts.lockDirectory = d.paths.State, d.paths.State

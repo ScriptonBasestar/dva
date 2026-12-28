@@ -4,9 +4,11 @@ package cirun
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -293,6 +295,9 @@ func TestDrainRunsTheRequestWithAHeldLease(t *testing.T) {
 	if !filepath.IsAbs(opts.Root) || opts.Root == d.rec.Root {
 		t.Fatalf("run root %s is not a drain work tree", opts.Root)
 	}
+	if opts.Request.DetachedExecution {
+		t.Fatal("the primary checkout contains the Git common directory")
+	}
 	if got, ok := lookupCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY"); !ok || got != d.opts.PolicyPath {
 		t.Fatalf("step DVA_RESOURCE_POLICY = %q (set %v), want the drain's policy %s", got, ok, d.opts.PolicyPath)
 	}
@@ -312,6 +317,55 @@ func TestDrainRunsTheRequestWithAHeldLease(t *testing.T) {
 	defer releaseLock(flight)
 	if record, err := readFlight(flight); err != nil || record.State != "done" || record.Receipt != rec.Receipt {
 		t.Fatalf("flight record = %+v %v", record, err)
+	}
+}
+
+func TestDrainDetachedExecutionReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		files       map[string]string
+		localPolicy bool
+		want        bool
+	}{
+		{name: "linked checkout", want: true},
+		{name: "requester environment", files: map[string]string{"dva.yml": joinEnvConfig + intakeConfig, ".env": "A=1\n"}},
+		{name: "policy inside requester", localPolicy: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDrainFixtureWith(t, tc.files)
+			linked := filepath.Join(t.TempDir(), "linked")
+			if err := runGit(d.root, "worktree", "add", "--detach", linked, "HEAD"); err != nil {
+				t.Fatal(err)
+			}
+			// Submit from the linked checkout to an empty store so the primary
+			// checkout's request cannot absorb the new submission.
+			d.store = RequestStore{Dir: filepath.Join(t.TempDir(), "requests")}
+			d.paths.Store = d.store
+			d.rec = d.recorded(t, IntakeRequest{Dir: linked})
+			if tc.localPolicy {
+				d.opts.PolicyPath = filepath.Join(linked, "policy.json")
+				writeIntakeFile(t, d.opts.PolicyPath, drainTestPolicyJSON)
+			}
+			d.stubRun(t, "succeeded", false)
+			if doc := d.drain(t, context.Background()); doc.Processed.Ran != 1 {
+				t.Fatalf("drain did not run: %+v", doc)
+			}
+			opts := d.runs[0]
+			data, err := json.Marshal(Report{Root: opts.Root, Status: "running", Request: opts.Request})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(data), `"detached_execution"`) != tc.want {
+				t.Fatalf("unexpected execution marker: %s", data)
+			}
+			var receipt Report
+			if err := json.Unmarshal(data, &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if req := receipt.Request; req == nil || req.DetachedExecution != tc.want || req.Root != d.rec.Root || req.Head != d.rec.Head || req.Attempt != 1 {
+				t.Fatalf("unexpected request binding: %+v", req)
+			}
+		})
 	}
 }
 
