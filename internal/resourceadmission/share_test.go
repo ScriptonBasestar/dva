@@ -120,6 +120,85 @@ func TestQueueWorkerLimit(t *testing.T) {
 	}
 }
 
+func TestLightWarningCoexistence(t *testing.T) {
+	withCPUs(t, 8)
+	for _, tc := range []struct {
+		name, class, priority               string
+		cores, maxRunning                   int
+		second, quarantine, launching, want bool
+	}{
+		{name: "one background worker", class: "light", priority: "background", cores: 1, want: true},
+		{name: "global limit", class: "light", priority: "background", cores: 1, maxRunning: 1},
+		{name: "two workers", class: "light", priority: "background", cores: 1, second: true},
+		{name: "two cores", class: "light", priority: "background", cores: 2},
+		{name: "heavy", class: "heavy", priority: "background", cores: 1},
+		{name: "interactive queue", class: "light", priority: "interactive", cores: 1},
+		{name: "unsettled launch", class: "light", priority: "background", cores: 1, launching: true},
+		{name: "quarantine", class: "light", priority: "background", cores: 1, quarantine: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, p := shareDir(t), sharePolicy()
+			if tc.maxRunning != 0 {
+				p.MaxRunning = tc.maxRunning
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			acquire := func() *Lease {
+				t.Helper()
+				lease, err := AcquireShare(ctx, dir, p, "same", tc.class, tc.priority, Share{Pool: QueuePool, Cores: tc.cores})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return lease
+			}
+			worker := acquire()
+			if tc.quarantine {
+				if err := worker.Quarantine(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				defer func() {
+					if err := worker.Complete(ctx); err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			if tc.second {
+				second := acquire()
+				defer func() {
+					if err := second.Complete(ctx); err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			if tc.launching {
+				if err := worker.BeginLaunch(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wait, stop := context.WithTimeout(ctx, 150*time.Millisecond)
+			defer stop()
+			lease, err := AcquireShare(wait, dir, p, "same", "light", "interactive", Share{RequireIdle: true, AllowBackgroundLight: true})
+			if lease != nil {
+				if closeErr := lease.Complete(ctx); closeErr != nil {
+					t.Fatal(closeErr)
+				}
+			}
+			var blocked *QuarantineBlockedError
+			// BSD ports without a stable boot identity must refuse even a
+			// held, otherwise eligible queue worker.
+			want := tc.want && stableBoot(bootID())
+			switch {
+			case want && err == nil && lease != nil:
+			case tc.quarantine && errors.As(err, &blocked):
+			case !want && !tc.quarantine && errors.Is(err, context.DeadlineExceeded):
+			default:
+				t.Fatalf("unexpected coexistence: lease=%v err=%v", lease, err)
+			}
+		})
+	}
+}
+
 func TestAcquireShareRefusesBeforeWriting(t *testing.T) {
 	withCPUs(t, 4) // core share 2
 	dir := shareDir(t)

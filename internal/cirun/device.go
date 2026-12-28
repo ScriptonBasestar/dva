@@ -218,6 +218,22 @@ var pressureProbe = func(ctx context.Context) (string, bool) {
 
 var devicePressurePoll = 2 * time.Second
 
+func (opts Options) canShareLightWarning() bool {
+	if !opts.deviceManaged || opts.QueueShare || opts.Profile.Admission == nil ||
+		opts.Profile.Admission.Class != "light" || opts.Profile.Admission.Priority != "interactive" ||
+		(opts.Entrypoint != "" && opts.Entrypoint != opts.ProfileName) {
+		return false
+	}
+	switch opts.ProfileName {
+	case "dev":
+		return opts.Profile.Purpose == "" || opts.Profile.Purpose == "feedback"
+	case "commit":
+		return opts.Profile.Purpose == "" || opts.Profile.Purpose == "verification"
+	default:
+		return false
+	}
+}
+
 // Only a light request acquiring its own shared lease can narrow admission.
 // Scheduled jobs retain their existing window and pressure restrictions.
 func waitDevice(ctx context.Context, opts Options) (bool, error) {
@@ -238,7 +254,7 @@ func waitDevice(ctx context.Context, opts Options) (bool, error) {
 			clear = false
 		}
 		if !critical && reason == memoryWarning && opts.deviceManaged && opts.Profile.Admission.Class == "light" {
-			_, _ = fmt.Fprintln(queueWarnings(opts), "ci device memory warning: light admission limited to one run and one worker")
+			_, _ = fmt.Fprintln(queueWarnings(opts), "ci device memory warning: light admission limited to one worker")
 			return true, nil
 		}
 		if reason != "" && reason != last {

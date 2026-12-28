@@ -184,6 +184,14 @@ func MachineEvidence(id, digest, policy, explanation string) ([]byte, error) {
 	return json.Marshal(RecoveryEvidence{ClaimID: id, ClaimSHA256: digest, PolicyFingerprint: policy, WorkloadEnded: true, Explanation: explanation})
 }
 
+// A live supervisor and a held lease are both required. A legacy claim,
+// an unconfirmed launch or a missing lock cannot qualify for coexistence.
+func (e entry) liveBackgroundLight() bool {
+	return e.leaseHeld && e.Pool == QueuePool && e.Class == "light" && e.Priority == "background" &&
+		e.Cores == 1 && e.WorkerLimits != nil && e.Launching == 0 && e.SupervisorPID > 0 &&
+		stableBoot(e.Boot) && e.Boot == bootID() && processAlive(e.SupervisorPID)
+}
+
 // sweepUnheldClaims runs under the state lock. It releases running claims
 // whose lease is free and whose workload is proven ended, and returns the
 // IDs of the remaining quarantined claims.
@@ -204,6 +212,7 @@ func sweepUnheldClaims(dir string, entries []entry) (kept []entry, quarantined [
 			if !busy(lockErr) {
 				return nil, nil, errors.Join(lockErr, closeErr)
 			}
+			e.leaseHeld = true
 			kept = append(kept, e)
 			continue
 		}

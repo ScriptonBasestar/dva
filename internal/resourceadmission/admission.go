@@ -21,6 +21,8 @@ import (
 var ErrPolicyMismatch = errors.New("resource policy differs from existing state")
 
 type entry struct {
+	// Observed under state.lock during this admission attempt only.
+	leaseHeld bool
 	// Absent on older claims. An empty object records an uncapped policy.
 	WorkerLimits                       *map[string]int `json:",omitempty"`
 	ID, Policy, Class, Priority, State string
@@ -217,6 +219,9 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 	if err := share.check(p, class); err != nil {
 		return nil, err
 	}
+	if share.AllowBackgroundLight && (!share.RequireIdle || share.Pool != "" || class != "light" || priority != "interactive") {
+		return nil, errors.New("background coexistence requires an idle-limited interactive light request outside the queue")
+	}
 	coreShare, pointShare := QueueCoreShare(), QueuePointShare(p)
 	// Compatibility checks reconstruct other workers' fingerprints from p.
 	// Keep local device restrictions out of that shared policy.
@@ -339,6 +344,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 			pick := func(excluded map[string]bool) (string, error) {
 				var waiting []entry
 				used, running, heavy := 0, 0, 0
+				var backgroundLight bool
 				// The queue pool's running cores and points (Share).
 				queueCores, queuePoints := 0, 0
 				for _, e := range entries {
@@ -356,6 +362,9 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 						}
 						used += w
 						running++
+						if share.AllowBackgroundLight && running == 1 {
+							backgroundLight = e.liveBackgroundLight()
+						}
 						if e.Class == "heavy" {
 							heavy++
 						}
@@ -413,7 +422,11 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 					if candidate.Class == "heavy" && now.Sub(candidate.QueuedAt) >= age && heavy < p.MaxHeavy && used+w > p.Capacity {
 						break
 					}
-					if used+w <= p.Capacity && running < fit.MaxRunning && (candidate.Class != "heavy" || heavy < p.MaxHeavy) {
+					maxRunning := fit.MaxRunning
+					if candidate.ID == id && running == 1 && backgroundLight {
+						maxRunning = min(2, p.MaxRunning)
+					}
+					if used+w <= p.Capacity && running < maxRunning && (candidate.Class != "heavy" || heavy < p.MaxHeavy) {
 						selected = candidate.ID
 						break
 					}

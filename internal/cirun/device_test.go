@@ -61,6 +61,52 @@ func TestMemoryWarningAdmitsOnlyOneLightWorker(t *testing.T) {
 	t.Run("different worker limits", func(t *testing.T) { checkMemoryWarning(t, true) })
 }
 
+func TestInteractiveLightWarningWithBackgroundQueue(t *testing.T) {
+	for _, tc := range []struct {
+		name, profile, priority, purpose string
+		want                             bool
+	}{
+		{name: "dev", profile: "dev", priority: "interactive", want: true},
+		{name: "commit", profile: "commit", priority: "interactive", want: true},
+		{name: "other profile", profile: "full", priority: "interactive"},
+		{name: "release purpose", profile: "dev", priority: "interactive", purpose: "release"},
+		{name: "normal priority", profile: "commit", priority: "normal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newQueueFixture(t)
+			t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+			p, digest, err := resourceadmission.ReadPolicy(f.policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			lease, err := resourceadmission.AcquireShare(ctx, f.resource, p, digest, "light", "background", resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := lease.Complete(ctx); err != nil {
+					t.Error(err)
+				}
+			}()
+			pressureProbe = func(context.Context) (string, bool) { return memoryWarning, false }
+			opts := f.options(`test "$DVA_RESOURCE_WORKER_LIMIT" = 1`)
+			opts.ProfileName, opts.Profile.Purpose = tc.profile, tc.purpose
+			opts.Profile.Admission.Class, opts.Profile.Admission.Priority = "light", tc.priority
+			opts.Profile.Admission.WaitTimeout = "200ms"
+			r, err := RunDirect(ctx, opts, f.request(f.root, time.Second).Key)
+			if tc.want {
+				if err != nil || r.Status != "succeeded" || f.executions(t) != 1 {
+					t.Fatalf("direct light run: %+v %v", r, err)
+				}
+			} else if !errors.Is(err, context.DeadlineExceeded) || f.executions(t) != 0 {
+				t.Fatalf("unexpected direct admission: %+v %v", r, err)
+			}
+		})
+	}
+}
+
 func checkMemoryWarning(t *testing.T, changeWorkers bool) {
 	t.Helper()
 	f := newQueueFixture(t)
