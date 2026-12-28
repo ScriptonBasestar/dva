@@ -75,12 +75,17 @@ func TestWeightedQueueKeepsStrictAndAgedSlots(t *testing.T) {
 	aged.ID, aged.RequestedAt = "A", now.Add(-45*time.Minute)
 	history := high
 	history.State, history.Attempts, history.FirstClaimedAt = RequestRunning, 0, now
-	records := []QueueRequestRecord{high, strict, low, aged, history, history, history, history}
-	var got string
-	for _, r := range orderPendingAt(records, now.Add(-time.Hour), now) {
-		got += r.ID
-	}
-	if got != "ALSH" {
-		t.Fatalf("order = %s, want ALSH", got)
+	joined := history
+	joined.State, joined.Reason = RequestPass, ReasonJoined
+	for attempts, want := range []string{"AHSL", "ALSH"} {
+		joined.Attempts = attempts
+		records := []QueueRequestRecord{high, strict, low, aged, history, history, history, joined}
+		var got string
+		for _, r := range orderPendingAt(records, now.Add(-time.Hour), now) {
+			got += r.ID
+		}
+		if got != want {
+			t.Fatalf("joined after %d attempts: order = %s, want %s", attempts, got, want)
+		}
 	}
 }

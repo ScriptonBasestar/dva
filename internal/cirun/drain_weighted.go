@@ -26,7 +26,8 @@ func (t weightedTurns) record(rank int, at time.Time) {
 }
 
 func (t weightedTurns) observe(r QueueRequestRecord, cutoff time.Time) {
-	if !r.WeightedTurns || r.Reason == ReasonJoined || (r.Attempts == 0 && r.State != RequestRunning) {
+	// Joining on retry does not erase the original counted attempt.
+	if !r.WeightedTurns || (r.Attempts == 0 && r.State != RequestRunning) {
 		return
 	}
 	at := r.FirstClaimedAt
