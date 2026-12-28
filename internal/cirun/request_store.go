@@ -394,6 +394,7 @@ const (
 )
 
 type submitResult struct {
+	NotCreated *IntakeResult
 	Record     QueueRequestRecord
 	Outcome    submitOutcome
 	RerunLimit bool
@@ -404,6 +405,10 @@ type submitResult struct {
 // are decided here, immediately before the rename, so a request another
 // process created since the caller's checks is returned instead of duplicated.
 func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source QueueSubmission) (submitResult, error) {
+	return s.submitWithDecision(rec, rerun, source, nil)
+}
+
+func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult) (submitResult, error) {
 	lock, err := s.lock(true)
 	if err != nil {
 		return submitResult{}, err
@@ -413,12 +418,12 @@ func (s RequestStore) submitObserved(rec QueueRequestRecord, rerun bool, source 
 	if err != nil {
 		return submitResult{}, err
 	}
-	return s.submitLocked(records, rec, rerun, source, func(string) error { return nil })
+	return s.submitLocked(records, rec, rerun, source, decision, func(string) error { return nil })
 }
 
 // submitLocked selects the exact request under the store lock. A durable caller
 // can bind its replay key before the selected record becomes observable.
-func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueRequestRecord, rerun bool, source QueueSubmission, bind func(string) error) (submitResult, error) {
+func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult, bind func(string) error) (submitResult, error) {
 	var same []QueueRequestRecord
 	ids := make(map[string]bool, len(records))
 	for _, r := range records {
@@ -480,6 +485,9 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 		if prior := supersededReplay(records, rec); prior != nil {
 			return submitResult{Record: *prior, Outcome: submitFinished}, nil
 		}
+	}
+	if decision != nil {
+		return submitResult{NotCreated: decision}, nil
 	}
 	for {
 		id, err := newRequestID(now)

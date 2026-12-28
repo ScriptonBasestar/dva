@@ -142,12 +142,16 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	default:
 		source.PurposeSource = "unspecified"
 	}
-	submitted, err := store.submitObserved(rec, in.Rerun, source)
+	decision := optionalLoadDecision(in, rec, time.Now(), SampleHost)
+	submitted, err := store.submitWithDecision(rec, in.Rerun, source, decision)
 	if err != nil {
 		if _, ok := errors.AsType[*RequestStoreError](err); ok {
 			return storeFailure(err), nil
 		}
 		return IntakeResult{}, err
+	}
+	if submitted.NotCreated != nil {
+		return *submitted.NotCreated, nil
 	}
 	out := intakeResult(submitted)
 	if source.Kind == "ai_agent" && in.QueuePurpose == "" && in.IntakePath != IntakePathWaitHandoff {

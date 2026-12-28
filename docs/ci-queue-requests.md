@@ -19,6 +19,17 @@ Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 
 실행 횟수는 차감하지 않으며 다음 drain에서 다시 확인한다. 직접 실행·동기 대기·dry-run에는 적용하지 않는다.
 단계별 환경 설정, 이미지나 컨테이너 기동까지 검증하지는 않는다.
 
+## 선택 검사 접수 시 CPU 부하 확인
+
+호출 환경에서 `DVA_CI_OPTIONAL_LOAD_POLICY=skip`을 설정하면 명시적으로
+`--queue-purpose optional`을 지정한 새 로컬 heavy 요청에만 `DVA_CI_SCHEDULE`의
+비동기 CPU 부하 기준을 적용한다. 기본값은 `queue`다. 기존 요청 합류와 완료 결과가
+우선한다. CPU 부하로 생략하면 ID 없이 `state: skipped`, `reason: optional_cpu_load`,
+종료 코드 1을 반환한다. 검사 성공이나 추후 실행 예약을 뜻하지 않는다.
+
+필수·사용자 요청, 목적 생략, light, 재실행, 원격 공유 및 동기 대기 인계에는 적용하지 않는다.
+설정 오류는 거부한다. CPU 측정 불가, 다른 자원 제약과 시간대 제한은 기존 drain이 판단한다.
+
 ## root와 commit
 
 - root는 현재 디렉터리(symlink를 푼 경로)에서 위로 찾은 `dva.yml`의 디렉터리다. `DVA_FILE`은

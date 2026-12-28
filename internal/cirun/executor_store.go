@@ -165,7 +165,7 @@ func (a executorAttempt) submit(ctx context.Context, s RequestStore, rec QueueRe
 		}
 	}
 	var refusal string
-	result, err := s.submitLocked(records, rec, a.retry != "", source, func(id string) error {
+	result, err := s.submitLocked(records, rec, a.retry != "", source, nil, func(id string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
