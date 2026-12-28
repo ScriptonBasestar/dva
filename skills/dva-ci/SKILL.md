@@ -34,6 +34,11 @@ gates until the project's acceptance contract adopts a split.
 Check `dva ci <entrypoint-or-profile> --plan --json` for `dispatch` and host policy before
 running. Managed direct calls can wait for device capacity and join an identical
 live request. See the shipped [contention and admission rules](references/execution.md#contention).
+To classify a pinned asynchronous request without submitting it, pass the
+literal CI arguments after `dva ci queue classify --`, for example
+`dva ci queue classify -- full --queue --head <full-sha> --queue-purpose optional`.
+Check `schema: dva-ci-classification/1` and `kind: queue-intake` in the JSON.
+The command checks syntax only. Actual submission validates the commit and profile.
 For asynchronous submissions, pass `--queue-purpose required` for mandatory
 checks, `user` for checks explicitly requested by the user, or `optional` for
 discretionary feedback. When known, identify the trigger separately with
@@ -66,7 +71,7 @@ and interactive commands on a terminal are not supervised). A failure (exit 124)
 out: report "not verified", never a pass. See the shipped
 [budget and ownership rules](references/execution.md#budget-and-ownership).
 
-Use `dva ci <profile> --lookup` to inspect current per-step coverage without
+Use `dva ci <profile> --lookup --json` to inspect current per-step coverage without
 executing checks or writing CI state. A successful query is not a passing gate:
 inspect `covered` and every step's state. Read the
 [portable lookup and evidence guidance](references/standard-contract.md#read-only-discovery-and-evidence)
@@ -76,7 +81,7 @@ before adopting explicit repository-scope reuse; checkout isolation remains the 
    `ci_profiles` based on its declared purpose, stages and callers.
    Use `dva ci <profile> --plan --json` to inspect declarations without loading
    the project environment. Use `--dry-run` for the resolved execution preview
-   and `--lookup` for result reuse eligibility.
+   and `--lookup --json` for machine-readable reuse eligibility.
 2. Use `dva ci status` before starting expensive work. When a conflict provides
    a run ID, inspect it with `dva ci logs <run-id>`. Independent roots and different
    declared resource locks may run concurrently. Do not launch a second
