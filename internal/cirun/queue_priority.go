@@ -13,6 +13,7 @@ import (
 )
 
 const queuePolicyEnv = "DVA_CI_QUEUE_POLICY"
+const priorityPolicyEnv = "DVA_CI_QUEUE_PRIORITY_POLICY"
 
 // Resolve on intake only. A join or retry retains the original scheduling
 // decision, independent of later host configuration or drain environment.
@@ -21,11 +22,21 @@ func (r *QueueRequestRecord) setPriority(request, profile string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", queuePolicyEnv, err)
 	}
+	mode := os.Getenv(priorityPolicyEnv)
+	if mode != "" && mode != "standard" && mode != "purpose" {
+		return errors.New(priorityPolicyEnv + " must be standard or purpose")
+	}
+	// Explicit requests win. Required work outranks background defaults,
+	// while an explicitly prioritized profile can opt out of the bulk tier.
 	switch {
 	case request != "":
 		r.QueuePriority, r.PrioritySource = request, "request"
+	case mode == "purpose" && r.QueuePurpose == "required" && profile != "urgent":
+		r.QueuePriority, r.PrioritySource = "high", "purpose"
 	case profile != "":
 		r.QueuePriority, r.PrioritySource = profile, "profile"
+	case mode == "purpose" && r.QueuePurpose == "optional" && (r.Profile == "full" || r.Profile == "audit"):
+		r.QueuePriority, r.PrioritySource = "low", "purpose"
 	case host != "":
 		r.QueuePriority, r.PrioritySource = host, "repository"
 	default:

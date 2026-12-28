@@ -74,3 +74,22 @@ func TestOptionalDecisionOnlyAffectsCreation(t *testing.T) {
 		t.Fatalf("failure hidden: %+v", done)
 	}
 }
+
+func TestPurposeLoadProtection(t *testing.T) {
+	t.Setenv(ScheduleEnv, writeSchedule(t, adrSchedule))
+	t.Setenv(optionalLoadPolicy, "skip")
+	t.Setenv(priorityPolicyEnv, "purpose")
+	in := IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+	rec := QueueRequestRecord{QueueIntent: in.QueueIntent, Estimate: RequestEstimate{Class: "heavy", Timeout: "1m", WaitTimeout: "10s"}}
+	for _, priority := range []string{"low", "normal", "high", "urgent"} {
+		rec.QueuePriority = priority
+		got := optionalLoadDecision(in, rec, kst(t, "17:00"), func() HostSample { return HostSample{CPUs: 4, Load5: 2} })
+		if priority == "high" || priority == "urgent" {
+			if got != nil {
+				t.Fatalf("%s was dropped: %+v", priority, got)
+			}
+		} else if got == nil || got.State != RequestSkipped || got.ExitCode != 1 {
+			t.Fatalf("%s was not skipped: %+v", priority, got)
+		}
+	}
+}

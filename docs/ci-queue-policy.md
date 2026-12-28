@@ -76,6 +76,20 @@ env_file:
 필수·사용자 요청, 목적 생략, light, 재실행, 원격 공유 및 동기 대기 인계에는 적용하지 않는다.
 설정 오류는 거부한다. CPU 측정 불가, 다른 자원 제약과 시간대 제한은 기존 drain이 판단한다.
 
+## 검사 목적별 우선순위
+
+`DVA_CI_QUEUE_PRIORITY_POLICY=purpose`를 지정한 셸에서 새 요청에 다음 순서를 적용한다.
+미설정 또는 `standard`는 기존 [저장소 기본값](#장비별-저장소-기본값)을 따른다.
+
+1. 명시한 `--priority`가 최우선이다.
+2. `required` 요청은 최소 `high`다. 프로필의 `urgent`는 유지한다.
+3. 프로필이 선언한 `queue_priority`를 적용한다.
+4. `optional`인 `full`과 `audit`은 `low`다. 그 외에는 저장소 기본값을 사용한다.
+
+2·4번의 출처는 `purpose`다. 이 모드에서 CPU 과부하 생략을 켜도 `high`와 `urgent`는
+큐에 보존한다. 실행 창과 자원 제한은 그대로 적용한다. 원격 요청은 기존 실행기 지정과
+공유 정책을 따른다. 이미 접수한 요청에 합류해도 최초 등급을 변경하지 않는다.
+
 ## 장비별 저장소 기본값
 
 비동기 요청을 접수할 때 `--priority`, 프로필의 `queue_priority`, 장비의 저장소 설정,
@@ -96,7 +110,7 @@ env_file:
 파일 전체를 검증한다. 읽기 오류, 잘못된 버전이나 값, 중복 키, 미지원 필드는 접수를 거절한다.
 
 `queue list`, `show`, `explain`의 JSON에서 `priority.base`는 시작 등급,
-`source`는 request, profile, repository, default 중 하나다. 출처가 없는 기존 기록은
+`source`는 request, purpose, profile, repository, default 중 하나다. 출처가 없는 기존 기록은
 unknown으로 표시한다. `effective`는 대기 중인 경우에만 조회 시점의 등급을 표시한다.
 `queue summary --json`은 대기 건수를 시작 등급(`pending_priorities`), 현재 등급
 (`pending_effective_priorities`), 로컬 복제본 ID(`pending_repositories`,

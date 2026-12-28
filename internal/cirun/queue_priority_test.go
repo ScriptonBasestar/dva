@@ -62,3 +62,41 @@ func TestInvalidHostQueuePriority(t *testing.T) {
 	f := newIntakeFixture(t, nil)
 	wantRefusal(t, f.submit(t, IntakeRequest{}), ReasonInvalidRequest)
 }
+
+func TestPurposePriority(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	path := filepath.Join(t.TempDir(), "priorities.json")
+	t.Setenv(queuePolicyEnv, path)
+	t.Setenv(priorityPolicyEnv, "purpose")
+	t.Setenv(optionalLoadPolicy, "queue")
+	writeIntakeFile(t, path, fmt.Sprintf(`{"version":1,"repositories":{%q:"low"}}`, f.root))
+	r := f.recorded(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "required"}})
+	if r.QueuePriority != "high" || r.PrioritySource != "purpose" {
+		t.Fatalf("required intake = %+v", r.PriorityAt(r.RequestedAt))
+	}
+	writeIntakeFile(t, path, fmt.Sprintf(`{"version":1,"repositories":{%q:"high"}}`, f.root))
+	for _, tt := range []struct{ purpose, name, request, profile, base, source string }{
+		{"required", "full", "low", "", "low", "request"},
+		{"required", "full", "", "urgent", "urgent", "profile"},
+		{"required", "audit", "", "low", "high", "purpose"},
+		{"optional", "audit", "", "", "low", "purpose"},
+		{"optional", "full", "", "", "low", "purpose"},
+		{"optional", "full", "", "high", "high", "profile"},
+		{"optional", "dev", "", "", "high", "repository"},
+		{"user", "full", "", "", "high", "repository"},
+		{"", "full", "", "", "high", "repository"},
+	} {
+		rec := QueueRequestRecord{Profile: tt.name, CommonDir: r.CommonDir, QueueIntent: QueueIntent{QueuePurpose: tt.purpose}}
+		if err := rec.setPriority(tt.request, tt.profile); err != nil || rec.QueuePriority != tt.base || rec.PrioritySource != tt.source {
+			t.Fatalf("%+v: %+v, %v", tt, rec.PriorityAt(time.Now()), err)
+		}
+	}
+	t.Setenv(priorityPolicyEnv, "standard")
+	if err := r.setPriority("", "low"); err != nil || r.QueuePriority != "low" {
+		t.Fatalf("standard precedence: %+v, %v", r, err)
+	}
+	t.Setenv(priorityPolicyEnv, "invalid")
+	if err := r.setPriority("urgent", ""); err == nil {
+		t.Fatal("invalid policy accepted")
+	}
+}

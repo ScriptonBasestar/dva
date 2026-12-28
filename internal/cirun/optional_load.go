@@ -20,6 +20,10 @@ func optionalLoadDecision(in IntakeRequest, rec QueueRequestRecord, now time.Tim
 	case "", "queue":
 		return nil
 	case "skip":
+		// A protected priority still goes through the normal drain gate.
+		if os.Getenv(priorityPolicyEnv) == "purpose" && (rec.QueuePriority == "high" || rec.QueuePriority == "urgent") {
+			return nil
+		}
 	default:
 		r := rejected(ReasonInvalidRequest, errors.New(optionalLoadPolicy+" must be queue or skip"))
 		return &r
