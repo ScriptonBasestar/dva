@@ -102,7 +102,7 @@ func TestStaticCommandsCoverEveryQueueCommand(t *testing.T) {
 			t.Errorf("queue %s: type %q with effects %v", c.Name(), entry.Type, entry.Effects)
 		}
 	}
-	for _, name := range []string{"list", "show", "result"} {
+	for _, name := range []string{"list", "show", "result", "classify"} {
 		if static[name].Type != "query" {
 			t.Errorf("queue %s: type %q, want query", name, static[name].Type)
 		}
