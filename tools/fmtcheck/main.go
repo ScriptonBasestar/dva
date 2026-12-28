@@ -67,10 +67,6 @@ func run() error {
 		cache = filepath.Join(strings.TrimSuffix(string(root), "\n"), "dva-fmtcheck-v2.json")
 	}
 	return check(".", cache, tool, time.Now(), func(paths []string) error {
-		// Keep the original single traversal for cold or broad changes.
-		if len(paths) > 128 {
-			paths = []string{"."}
-		}
 		cmd := exec.Command(tool, append([]string{"-s", "-l"}, paths...)...)
 		cmd.Stderr = os.Stderr
 		bad, err := cmd.Output()
@@ -113,6 +109,16 @@ func snapshot(root, tool string) (receipt, error) {
 	return next, nil
 }
 
+// The paths passed to gofmt and the reported work must agree even when
+// the command switches to a whole-directory traversal.
+func formatPlan(root string, changed []string, total int) (paths []string, checked int) {
+	if len(changed) > 128 {
+		return []string{root}, total
+	}
+	slices.Sort(changed)
+	return changed, len(changed)
+}
+
 func check(root, cache, tool string, now time.Time, format func([]string) error) error {
 	next, err := snapshot(root, tool)
 	if err != nil {
@@ -138,9 +144,9 @@ func check(root, cache, tool string, now time.Time, format func([]string) error)
 		}
 		changed = append(changed, path)
 	}
-	if len(changed) > 0 {
-		slices.Sort(changed)
-		if err := format(changed); err != nil {
+	paths, checked := formatPlan(root, changed, len(next.Files))
+	if checked > 0 {
+		if err := format(paths); err != nil {
 			return err
 		}
 	}
@@ -151,7 +157,7 @@ func check(root, cache, tool string, now time.Time, format func([]string) error)
 	if after.Tool != next.Tool || !maps.Equal(after.Files, next.Files) {
 		return fmt.Errorf("inputs changed during format check")
 	}
-	fmt.Printf("gofmt -s: checked=%d reused=%d\n", len(changed), len(next.Files)-len(changed))
+	fmt.Printf("gofmt -s: checked=%d reused=%d\n", checked, len(next.Files)-checked)
 	if cache == "" || len(changed) == 0 {
 		return nil
 	}

@@ -9,6 +9,19 @@ import (
 	"time"
 )
 
+func TestFormatPlanCountsActualTraversal(t *testing.T) {
+	changed := make([]string, 129)
+	for i := range changed {
+		changed[i] = "source.go"
+	}
+	if paths, checked := formatPlan(".", changed[:128], 200); len(paths) != 128 || checked != 128 {
+		t.Fatalf("partial traversal: %d paths, %d checked", len(paths), checked)
+	}
+	if paths, checked := formatPlan(".", changed, 200); !slices.Equal(paths, []string{"."}) || checked != 200 {
+		t.Fatalf("full traversal: %q, %d checked", paths, checked)
+	}
+}
+
 func TestFormatReuse(t *testing.T) {
 	root := t.TempDir()
 	cache := filepath.Join(t.TempDir(), "receipt")
