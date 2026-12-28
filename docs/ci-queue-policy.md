@@ -65,6 +65,17 @@ env_file:
 일반 실행과 SOPS 선언은 유지한다. OS 환경이나 단계가 직접 여는 파일에는 적용되지 않는다.
 구버전은 이 필드를 무시할 수 있으므로 설정을 채택하기 전에 제출기와 실행기를 함께 갱신한다.
 
+## 선택 검사 접수 시 CPU 부하 확인
+
+호출 환경에서 `DVA_CI_OPTIONAL_LOAD_POLICY=skip`을 설정하면 명시적으로
+`--queue-purpose optional`을 지정한 새 로컬 heavy 요청에만 `DVA_CI_SCHEDULE`의
+비동기 CPU 부하 기준을 적용한다. 기본값은 `queue`다. 기존 요청 합류와 완료 결과가
+우선한다. CPU 부하로 생략하면 ID 없이 `state: skipped`, `reason: optional_cpu_load`,
+종료 코드 1을 반환한다. 검사 성공이나 추후 실행 예약을 뜻하지 않는다.
+
+필수·사용자 요청, 목적 생략, light, 재실행, 원격 공유 및 동기 대기 인계에는 적용하지 않는다.
+설정 오류는 거부한다. CPU 측정 불가, 다른 자원 제약과 시간대 제한은 기존 drain이 판단한다.
+
 ## 장비별 저장소 기본값
 
 비동기 요청을 접수할 때 `--priority`, 프로필의 `queue_priority`, 장비의 저장소 설정,
