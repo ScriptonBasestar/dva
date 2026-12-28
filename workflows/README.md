@@ -28,6 +28,6 @@ This repository owns the DVA workflow and its stage prompts. The agent needs
 access to this repository and the project being evaluated. The Markdown prompts
 run without an external workflow gateway or a host-specific conversion step.
 
-Other repositories should link to the
+Other repositories **must** link to the
 [public workflow directory](https://github.com/ScriptonBasestar/dva/tree/master/workflows/dva-dogfood)
-so their readers can reach the maintained instructions without a local checkout path.
+using this public URL. Do not use a local checkout path.
