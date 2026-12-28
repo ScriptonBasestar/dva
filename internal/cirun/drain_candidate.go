@@ -554,7 +554,9 @@ func (d *drainer) detachedExecution(rec QueueRequestRecord, root string, note dr
 			return false
 		}
 		resolved, err := canonicalPath(path)
-		if err != nil {
+		// Even if the final target is outside, a symlink in the requester
+		// could disappear before a nested command reopens the original path.
+		if err != nil || resolved != path {
 			return false
 		}
 		if inside, err := pathInside(rec.Top, resolved); err != nil || inside {

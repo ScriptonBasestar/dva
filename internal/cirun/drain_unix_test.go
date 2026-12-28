@@ -325,26 +325,41 @@ func TestDrainDetachedExecutionReceipt(t *testing.T) {
 		name        string
 		files       map[string]string
 		localPolicy bool
+		policyAlias bool
 		want        bool
 	}{
 		{name: "linked checkout", want: true},
 		{name: "requester environment", files: map[string]string{"dva.yml": joinEnvConfig + intakeConfig, ".env": "A=1\n"}},
 		{name: "policy inside requester", localPolicy: true},
+		{name: "policy through requester symlink", policyAlias: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newDrainFixtureWith(t, tc.files)
-			linked := filepath.Join(t.TempDir(), "linked")
+			linked := filepath.Join(canonicalScopedRoot(t, t.TempDir()), "linked")
 			if err := runGit(d.root, "worktree", "add", "--detach", linked, "HEAD"); err != nil {
 				t.Fatal(err)
 			}
 			// Submit from the linked checkout to an empty store so the primary
 			// checkout's request cannot absorb the new submission.
-			d.store = RequestStore{Dir: filepath.Join(t.TempDir(), "requests")}
+			d.store = RequestStore{Dir: filepath.Join(canonicalScopedRoot(t, t.TempDir()), "requests")}
 			d.paths.Store = d.store
 			d.rec = d.recorded(t, IntakeRequest{Dir: linked})
+			host := canonicalScopedRoot(t, filepath.Dir(d.opts.PolicyPath))
+			d.paths.Drain = filepath.Join(host, "drain")
+			d.paths.Claims = filepath.Join(host, "claims")
+			d.paths.State = filepath.Join(host, "state")
+			d.opts.PolicyPath = filepath.Join(host, "policy.json")
+			d.opts.SchedulePath = canonicalScopedRoot(t, d.opts.SchedulePath)
 			if tc.localPolicy {
 				d.opts.PolicyPath = filepath.Join(linked, "policy.json")
 				writeIntakeFile(t, d.opts.PolicyPath, drainTestPolicyJSON)
+			}
+			if tc.policyAlias {
+				alias := filepath.Join(linked, "host")
+				if err := os.Symlink(host, alias); err != nil {
+					t.Fatal(err)
+				}
+				d.opts.PolicyPath = filepath.Join(alias, "policy.json")
 			}
 			d.stubRun(t, "succeeded", false)
 			if doc := d.drain(t, context.Background()); doc.Processed.Ran != 1 {
