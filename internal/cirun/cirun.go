@@ -268,12 +268,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				return report, fmt.Errorf("record acquired admission: %w", err)
 			}
 			opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_SUPERVISED", "1")
-			total := p.WorkerLimits[admission.Class]
+			total := p.WorkerLimit(admission.Class, admission.Priority, share.Cores)
 			if limitedLight {
 				total = 1
-			}
-			if share.Pool == resourceadmission.QueuePool {
-				total = resourceadmission.QueueWorkerLimit(p, admission.Class, share.Cores)
 			}
 			applyWorkerTotal(&opts, total)
 		}

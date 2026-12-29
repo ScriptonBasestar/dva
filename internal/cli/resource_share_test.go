@@ -159,3 +159,14 @@ func TestResourceRunNestedStaysRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestResourceRunBackgroundHeavyChild(t *testing.T) {
+	_, policy := resourceShareFixture(t, strings.Replace(resourceSharePolicy, `"heavy":8`, `"heavy":8,"background_heavy":2`, 1))
+	t.Setenv("CARGO_BUILD_JOBS", "12")
+	for _, tc := range []struct{ priority, want string }{{"background", "2"}, {"interactive", "8"}} {
+		_, stderr, err := runResourceCommand(t, "run", "--policy", policy, "--class", "heavy", "--priority", tc.priority, "--execution-timeout", "5s", "--", "/bin/sh", "-c", `test "$CARGO_BUILD_JOBS" = "$1"`, "sh", tc.want)
+		if err != nil {
+			t.Fatalf("%s: %v %s", tc.priority, err, stderr)
+		}
+	}
+}

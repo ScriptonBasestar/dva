@@ -80,3 +80,30 @@ func TestWorkerPolicyRequiresEvidence(t *testing.T) {
 		t.Fatal("unbound limits accepted")
 	}
 }
+
+func TestBackgroundHeavyLimit(t *testing.T) {
+	p := Policy{WorkerLimits: map[string]int{"heavy": 14, "light": 1, "background_heavy": 2}}
+	for _, tc := range []struct {
+		class, priority string
+		cores, want     int
+	}{
+		{"heavy", "background", 0, 2}, {"heavy", "background", 9, 2}, {"heavy", "background", 1, 1},
+		{"heavy", "interactive", 0, 14}, {"heavy", "normal", 9, 9}, {"light", "background", 0, 1},
+	} {
+		if got := p.WorkerLimit(tc.class, tc.priority, tc.cores); got != tc.want {
+			t.Errorf("%+v: got %d", tc, got)
+		}
+	}
+	delete(p.WorkerLimits, "heavy")
+	if got := p.WorkerLimit("heavy", "background", 0); got != 2 {
+		t.Errorf("standalone cap: %d", got)
+	}
+	p.WorkerLimits["heavy"] = 1
+	if got := p.WorkerLimit("heavy", "background", 0); got != 1 {
+		t.Errorf("smaller class cap: %d", got)
+	}
+	delete(p.WorkerLimits, "background_heavy")
+	if got := p.WorkerLimit("heavy", "background", 0); got != 1 {
+		t.Errorf("legacy policy: %d", got)
+	}
+}

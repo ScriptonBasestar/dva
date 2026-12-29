@@ -16,13 +16,12 @@ POSIX 호스트는 자동 검증을 시작하는 환경에 `DVA_CI_SUPERVISOR`�
 용량, 동시 실행 수, heavy 한도, queue 점유율, 순서 또는 예약 용량, 상태 잠금을
 구분한다. 이 값은 마지막 관측이며 종료 시점의 확정된 상태가 아니다.
 
-정책은 `capacity`, `max_running`, `max_heavy`, `weights`(`heavy`·`light`),
-`aging_interval`을 가진 JSON이다. 예를 들어 4·3·1·2/1·5m은 초기 실험값이며
-측정된 최적값이 아니다. `worker_limits`의 `heavy`·`light`는 선택적 양의 정수다.
-heavy 가중치는 light 이상이어야 한다. 정책은 현재 사용자 소유 일반 파일이어야 하며
-0644 읽기 권한을 허용한다. 상태·보고 파일은 별도 0600 비공개 파일이다.
-CPU·RSS 강제 한도는 아니다. 설정된 `PYTEST_XDIST_AUTO_NUM_WORKERS` 등 숫자만 협력적으로
-제한한다. GOFLAGS와 알 수 없는 형식은 유지한다.
+정책은 사용자 소유 일반 JSON 파일(0644 허용)이다. 필수 항목은 `capacity`, `max_running`,
+`max_heavy`, `weights`(heavy ≥ light), `aging_interval`이다. 상태·보고 파일은 0600이다.
+`worker_limits`의 선택적 양의 정수 `heavy`·`light`에 더해 `background_heavy`는 background
+heavy 직접 실행과 비동기 큐만 제한한다. 더 작은 한도를 유지한다. 구버전은 새 키를 거부한다.
+CPU·RSS 강제 제한은 아니다. 숫자형 `PYTEST_XDIST_AUTO_NUM_WORKERS` 등은 제한하고
+GOFLAGS와 알 수 없는 형식은 유지한다.
 
 우선순위는 interactive·normal·background다. 오래 기다리면 우선순위가 올라가며,
 같은 순위의 대기 순서를 따른다. 현재 용량에 들어가지 않는 요청은 빈 용량을 사용할
@@ -104,7 +103,7 @@ priority는 대기 순서다. host 정책을 지정한 경우에만 참가하므
 `--queue-share`와만 쓰는 양의 정수이고, 생략하면 light 1, heavy는 코어 몫 전체다. 한 작업이
 몫보다 크면 대기·보고 파일·자식 없이 `exceeds_queue_share`로 종료 코드 2를 낸다(코어를 먼저
 본다). 표준 오류는 `ERROR: exceeds_queue_share: ...`, `--json` 오류 envelope의 `exit_code`는 2다.
-자식의 worker 한도는 min(`worker_limits`[class], 코어)다. 지금 몫에 들지 않는 `queue` 요청은
+자식의 worker 한도는 클래스 한도와 코어, 해당하는 백그라운드 한도 중 최솟값이다. 지금 몫에 들지 않는 `queue` 요청은
 다른 요청을 막지 않고 오래 기다린 heavy의 용량 확보도 하지 않는다. `dva resource status`는
 `queue` claim에 `pool`·`cores`를 보인다. 한 호스트의 dva는 같은 버전이어야 한다. 예전 dva의
 선택은 몫에 막힌 `queue` 요청을 건너뛰지 않아 그 요청을 자기 요청보다 먼저 골라 뒤를 막고, 오래

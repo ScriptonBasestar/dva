@@ -3,8 +3,6 @@ package cirun
 import (
 	"errors"
 	"fmt"
-
-	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 // applyHeldLease does to opts what the profile admission path does after it
@@ -19,7 +17,7 @@ func applyHeldLease(opts *Options, held *HeldLease) (*AdmissionObservation, erro
 		return nil, errors.New("held resource lease cores must be a positive integer")
 	}
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_SUPERVISED", "1")
-	total := resourceadmission.QueueWorkerLimit(held.Policy, held.Class, held.Cores)
+	total := held.Policy.WorkerLimit(held.Class, "background", held.Cores)
 	if held.WorkerCap > 0 && (total < 1 || held.WorkerCap < total) {
 		total = held.WorkerCap
 	}

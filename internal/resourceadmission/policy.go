@@ -73,7 +73,7 @@ func ReadPolicy(path string) (p Policy, digest string, retErr error) {
 		return p, "", errors.New("invalid resource capacity, limits or weights")
 	}
 	for class, limit := range p.WorkerLimits {
-		if (class != "light" && class != "heavy") || limit < 1 {
+		if (class != "light" && class != "heavy" && class != "background_heavy") || limit < 1 {
 			return p, "", errors.New("invalid worker_limits")
 		}
 	}
@@ -82,6 +82,21 @@ func ReadPolicy(path string) (p Policy, digest string, retErr error) {
 	}
 	digest, err = p.fingerprint()
 	return p, digest, err
+}
+
+// WorkerLimit combines the class and optional background cap with the
+// queue allocation. A zero allocation means a direct, unpooled run.
+func (p Policy) WorkerLimit(class, priority string, cores int) int {
+	limit := p.WorkerLimits[class]
+	if cores > 0 {
+		limit = QueueWorkerLimit(p, class, cores)
+	}
+	if class == "heavy" && priority == "background" {
+		if cap := p.WorkerLimits["background_heavy"]; cap > 0 && (limit == 0 || cap < limit) {
+			return cap
+		}
+	}
+	return limit
 }
 
 func (p Policy) fingerprint() (string, error) {

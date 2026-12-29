@@ -175,10 +175,7 @@ func newResourceCommand() *cobra.Command {
 				child.Env = append(child.Env, value)
 			}
 		}
-		workerLimit := p.WorkerLimits[class]
-		if share.Pool == resourceadmission.QueuePool {
-			workerLimit = resourceadmission.QueueWorkerLimit(p, class, share.Cores)
-		}
+		workerLimit := p.WorkerLimit(class, priority, share.Cores)
 		child.Env = resourceadmission.CapWorkerEnvironment(append(child.Env, "DVA_RESOURCE_SUPERVISED=1"), workerLimit)
 		resourceConfigureProcess(child)
 		child.Stdin = cmd.InOrStdin()
