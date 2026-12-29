@@ -319,6 +319,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 }
 
 type queueExplainDocument struct {
+	DrainHistory               []drainObservation        `json:"drain_history,omitempty"`
 	Priority                   cirun.PriorityObservation `json:"priority"`
 	IdleQueue                  *queueIdleObservation     `json:"idle_queue,omitempty"`
 	SupersededBy               string                    `json:"superseded_by,omitempty"`
@@ -385,6 +386,42 @@ func explainCurrentWindow(r cirun.QueueRequestRecord) *queueExplainWindow {
 	return observation
 }
 
+// Summarize contiguous groups, including changing measurement strings.
+// A span is between observations, never a claim about continuous blocking.
+type drainObservation struct {
+	Group  string    `json:"group"`
+	Count  int       `json:"count"`
+	First  time.Time `json:"first_at,omitzero"`
+	Last   time.Time `json:"last_at,omitzero"`
+	SpanMS *int64    `json:"observed_span_ms,omitempty"`
+}
+
+func drainHistory(attempts []cirun.DrainAttempt) []drainObservation {
+	var rows []drainObservation
+	for _, a := range attempts {
+		group := cirun.QueueReasonGroup(a.Reason)
+		first := a.At
+		if a.Count > 1 {
+			first = a.FirstAt
+		}
+		if len(rows) == 0 || rows[len(rows)-1].Group != group {
+			rows = append(rows, drainObservation{Group: group, First: first})
+		}
+		row := &rows[len(rows)-1]
+		if first.IsZero() || first.Before(row.Last) || a.At.Before(first) {
+			row.First = time.Time{}
+		}
+		row.Count += max(a.Count, 1)
+		row.Last = a.At
+		row.SpanMS = nil
+		if row.Count > 1 && !row.First.IsZero() {
+			ms := row.Last.Sub(row.First).Milliseconds()
+			row.SpanMS = &ms
+		}
+	}
+	return rows
+}
+
 func runQueueExplain(cmd *cobra.Command, id string) error {
 	store, err := requestStore()
 	var r cirun.QueueRequestRecord
@@ -419,6 +456,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		}
 	}
 	doc.Priority = r.PriorityAt(time.Now())
+	doc.DrainHistory = drainHistory(r.DrainAttempts)
 	doc.CurrentWindow = explainCurrentWindow(r)
 	doc.ReplacementRetentionReason = r.ReplacementRetentionReason()
 	doc.SupersededBy = r.ReplacementID()
@@ -431,6 +469,14 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	}
 	text := fmt.Sprintf("request %s: %s profile %s attempts %d estimated class %s", r.ID, r.State, r.Profile, r.Attempts, doc.Estimated.Class)
 	text += priorityText(doc.Priority)
+	var history strings.Builder
+	for _, row := range doc.DrainHistory {
+		fmt.Fprintf(&history, "\nretained drain group %s observations %d", row.Group, row.Count)
+		if row.SpanMS != nil {
+			fmt.Fprintf(&history, " observed span %dms", *row.SpanMS)
+		}
+	}
+	text += history.String()
 	if doc.IdleQueue != nil {
 		text += fmt.Sprintf("\nidle base order eligible %t, %d eligible before; snapshot only", doc.IdleQueue.Eligible, doc.IdleQueue.EligibleBefore)
 	}

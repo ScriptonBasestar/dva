@@ -173,6 +173,8 @@ type RequestEstimate struct {
 
 // DrainAttempt is one drain decision about the request.
 type DrainAttempt struct {
+	// FirstAt is known only for repeated decisions observed from their start.
+	FirstAt        time.Time         `json:"first_at,omitzero"`
 	SiblingCommits map[string]string `json:"sibling_commits,omitempty"`
 	// Only scheduler decisions before a lease may set this. The watchdog
 	// can also report window_boundary after execution has already started.

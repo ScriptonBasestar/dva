@@ -21,6 +21,27 @@ func submitTestRecord(t *testing.T, s RequestStore, key string) QueueRequestReco
 	return res.Record
 }
 
+func TestDrainFirstObservation(t *testing.T) {
+	var r QueueRequestRecord
+	at := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)
+	for i := range 3 {
+		r.recordDecision(at.Add(time.Duration(i)*time.Minute), "load", "", nil, "")
+	}
+	if len(r.DrainAttempts) != 1 || !r.DrainAttempts[0].FirstAt.Equal(at) {
+		t.Fatalf("lost first observation: %+v", r.DrainAttempts)
+	}
+	r.recordDecision(at, "load", "", nil, "")
+	r.recordDecision(at.Add(time.Hour), "load", "", nil, "")
+	if !r.DrainAttempts[0].FirstAt.IsZero() {
+		t.Fatal("invented a start after clock reversal")
+	}
+	r.DrainAttempts = []DrainAttempt{{At: at, Count: 4, Reason: "load"}}
+	r.recordDecision(at.Add(time.Minute), "load", "", nil, "")
+	if !r.DrainAttempts[0].FirstAt.IsZero() {
+		t.Fatal("invented a start for a legacy record")
+	}
+}
+
 func TestNoteDrainAttemptDedupesAndCaps(t *testing.T) {
 	var r QueueRequestRecord
 	at := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)

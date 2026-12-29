@@ -64,6 +64,14 @@ func (r *QueueRequestRecord) recordDecision(at time.Time, reason, detail string,
 	detail = boundDetail(detail)
 	if n := len(r.DrainAttempts); n > 0 && r.DrainAttempts[n-1].Reason == reason && r.DrainAttempts[n-1].PreclaimHold == hold {
 		last := &r.DrainAttempts[n-1]
+		// Older coalesced records have already lost their first observation.
+		// Do not estimate it from the latest decision or from submission time.
+		if last.Count <= 1 {
+			last.FirstAt = last.At
+		}
+		if at.Before(last.At) {
+			last.FirstAt = time.Time{}
+		}
 		last.At = at
 		last.Count = max(last.Count, 1) + 1
 		last.Detail = detail

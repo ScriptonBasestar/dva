@@ -18,6 +18,22 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/output"
 )
 
+func TestDrainHistoryGroupsConsecutiveSamplesOnly(t *testing.T) {
+	at := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)
+	rows := drainHistory([]cirun.DrainAttempt{
+		{FirstAt: at, At: at.Add(time.Minute), Count: 3, Reason: "swap used 18"},
+		{At: at.Add(2 * time.Minute), Reason: "swap used 19"},
+		{At: at.Add(3 * time.Minute), Reason: "5-minute load per CPU 2.5"},
+		{At: at.Add(4 * time.Minute), Count: 5, Reason: "swap used 20"},
+		{At: at.Add(5 * time.Minute), Reason: "swap used 21"},
+	})
+	if len(rows) != 3 || rows[0].Group != "swap_limit" || rows[0].Count != 4 ||
+		rows[0].SpanMS == nil || *rows[0].SpanMS != 120000 || rows[1].Group != "load" ||
+		rows[1].SpanMS != nil || rows[2].Count != 6 || rows[2].SpanMS != nil {
+		t.Fatalf("unexpected drain history: %+v", rows)
+	}
+}
+
 func TestQueueSummaryRetainedCountsAndAge(t *testing.T) {
 	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	records := []cirun.QueueRequestRecord{
@@ -92,6 +108,9 @@ func TestQueueSummaryAndExplainReadOnly(t *testing.T) {
 	output.ResetStdoutDocument()
 	data = captureStdout(t, func() { err = runQueueExplain(cmd, testRequestID) })
 	doc := decodeDocument(t, data)
+	if doc["drain_history"].([]any)[0].(map[string]any)["group"] != "other" {
+		t.Fatalf("missing drain history: %s", data)
+	}
 	if err != nil || doc["current_eligibility"] != "not evaluated" || doc["replacement_retention_reason"] != "join_history_unknown" || doc["last_drain"].(map[string]any)["reason"] != "held" || strings.Contains(data, "/private") {
 		t.Fatalf("explain %s: %v", data, err)
 	}
