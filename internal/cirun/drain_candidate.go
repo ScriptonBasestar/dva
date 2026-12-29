@@ -926,7 +926,7 @@ func QueueReasonGroup(reason string) string {
 		return "unobserved"
 	case focusHoldReason:
 		return "focus"
-	case reasonDockerUnavailable, reasonTimeoutBackoff:
+	case "debounce", reasonDockerUnavailable, reasonTimeoutBackoff:
 		return reason
 	case reasonYieldFit, ReasonFlightBusy, ReasonWorktreeRetained, ReasonWindowBoundary, ReasonContended, ReasonSignaled, ReasonDrainLost, ReasonWorktreeAddFailed, ReasonLaunchFailed, ReasonCleanupUnconfirmed, ReasonQuarantineBlocked:
 		return reason

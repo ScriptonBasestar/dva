@@ -26,10 +26,14 @@ func TestDrainHistoryGroupsConsecutiveSamplesOnly(t *testing.T) {
 		{At: at.Add(3 * time.Minute), Reason: "5-minute load per CPU 2.5"},
 		{At: at.Add(4 * time.Minute), Count: 5, Reason: "swap used 20"},
 		{At: at.Add(5 * time.Minute), Reason: "swap used 21"},
+		{FirstAt: at.Add(6 * time.Minute), At: at.Add(7 * time.Minute), Count: 2, Reason: "debounce"},
+		{At: at.Add(8 * time.Minute), Reason: "debounce /private/host"},
 	})
-	if len(rows) != 3 || rows[0].Group != "swap_limit" || rows[0].Count != 4 ||
+	if len(rows) != 5 || rows[0].Group != "swap_limit" || rows[0].Count != 4 ||
 		rows[0].SpanMS == nil || *rows[0].SpanMS != 120000 || rows[1].Group != "load" ||
-		rows[1].SpanMS != nil || rows[2].Count != 6 || rows[2].SpanMS != nil {
+		rows[1].SpanMS != nil || rows[2].Count != 6 || rows[2].SpanMS != nil ||
+		rows[3].Group != "debounce" || rows[3].Count != 2 || rows[3].SpanMS == nil ||
+		*rows[3].SpanMS != 60000 || rows[4].Group != "other" {
 		t.Fatalf("unexpected drain history: %+v", rows)
 	}
 }

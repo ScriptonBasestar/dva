@@ -17,6 +17,7 @@
 시간대는 `dva ci queue window`, 전체 기록은 `dva ci queue show`로 본다.
 
 JSON의 `drain_history`는 최근 20행을 연속된 사유 분류별로 묶는다.
+`debounce`는 변경을 묶기 위해 실행을 보류한 기록이다. 현재 장비 부하나 남은 대기 시간을 뜻하지 않는다.
 `count`는 관측 횟수, `observed_span_ms`는 공백을 포함한 첫·끝 관측 간격으로 차단 시간이 아니다.
 단일 관측·시작 미상·시계 역행은 간격을, 기록이 없으면 배열을 생략한다.
 
