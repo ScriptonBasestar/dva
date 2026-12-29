@@ -34,12 +34,13 @@ gates until the project's acceptance contract adopts a split.
 1. Identify the checks due now from the project's acceptance contract. Run
    required gates at their declared checkpoints and honor explicit requests
    for individual commits. Group discretionary checks across related changes.
-2. Finish the batch, any required review and resulting fixes before starting
-   expensive optional checks. If the workflow pushes the candidate, wait for
-   a successful push. Otherwise use the final local commit. A failed push
-   leaves optional checks unscheduled.
+2. Run checks needed for review before or alongside it. For other expensive
+   optional feedback, wait for a stable batch candidate, usually after review,
+   fixes and the final push. Use a local commit when feedback is needed before
+   publication or the workflow stays local. A failed push alone is no reason
+   to submit another check.
 3. Check existing requests and evidence first. Reuse a matching request ID or
-   verified result. Submit each missing optional check once for the final
+   verified result. Submit each missing optional check once for the stable
    candidate, preserving distinct inputs and comparison bases. Follow the
    [request and retry rules](references/execution.md#requests-and-retries).
 
@@ -53,7 +54,11 @@ Check `schema: dva-ci-classification/1` and `kind: queue-intake` in the JSON.
 The command checks syntax only. Actual submission validates the commit and profile.
 For asynchronous submissions, pass `--queue-purpose required` for mandatory
 checks, `user` for checks explicitly requested by the user, or `optional` for
-discretionary feedback. When known, identify the trigger separately with
+discretionary feedback. A required gate stays required on a low-priority
+project. An agent-selected full run stays optional on a high-priority project.
+Use the [queue controls](references/execution.md#queue-controls) to choose
+priority, cancel your own unused requests or replace obsolete candidates.
+When known, identify the trigger separately with
 `DVA_CI_TRIGGER` (for example `agent` for agent-initiated feedback).
 An `agent_queue_purpose_omitted` warning applies to future submissions. Keep
 the returned ID and do not resubmit to change its purpose.

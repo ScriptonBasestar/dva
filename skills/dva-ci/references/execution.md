@@ -30,9 +30,10 @@ contract, inputs, tools and environment. If submission was interrupted,
 reconcile the request before sending another.
 
 - For matching pending or running work, keep the request ID and continue
-  independent work. Managed direct calls can join identical live work when
-  DVA verifies the request key and inputs. Preserve every distinct obligation
-  when requests join.
+  independent work. Managed direct calls share device admission and can join
+  identical live work without appearing as asynchronous queue entries. Check
+  `queue.role` for `leader` or `joined`. DVA verifies the key and inputs before
+  sharing results. Preserve each distinct obligation when requests join.
 - For completed work, use `dva ci queue result <id>` or the original receipt.
   Reuse a result only when the consuming gate accepts its scope and evidence.
   Check `dva ci <profile> --lookup --json` for native step reuse eligibility.
@@ -42,12 +43,39 @@ reconcile the request before sending another.
   to interrupt. Keep required and user requests. A replacement supplies no
   evidence for the older candidate.
 
-Before retrying, check the recorded attempts across direct calls, push hooks
-and recovery. Apply the host's retry limit to their combined history. Where
+Check the existing request's state before retrying. The queue worker can
+retry under its schedule and `max_attempts` using the same request ID.
+Keep that ID while pending. Before another agent attempt, check the recorded
+history across direct calls, push hooks and recovery. Apply the host's retry
+limit to their combined history. Where
 one automatic retry is allowed, require a recorded timeout or transient
 environment failure and enough remaining budget. Stop on a quality failure,
 unknown cause, missing history or exhausted limit. A new session, worktree
 or equivalent commit does not reset the count.
+
+## Queue controls
+
+- Inspect `dva ci queue show <id>` before cancelling. Use
+  `dva ci queue cancel <id> --own-session` for an obsolete local optional
+  request submitted solely by this session, still pending before its first
+  claim. DVA rejects shared, fresh, retry and legacy requests. Repository
+  membership alone grants no cancellation authority.
+- For a newer pending optional request, use `dva ci queue supersede --keep <id>`
+  to replace eligible older ancestors of the same scope. Where authorized,
+  `--include-running` requests cooperative interruption of eligible runs.
+  Wait for cleanup confirmation before reporting cancellation.
+- Check `replacement` at intake. With a replacement policy, `ci.queue_target`
+  groups eligible integrated ancestors across worktrees. For one batch across
+  worktrees before integration, use an allowed optional `--queue-series`.
+  Pair `queue_debounce` with `queue_max_wait` to make work eligible at the
+  earlier of the quiet period after the last change or the cap from first
+  submission.
+- Use the configured priority by default. An explicit `--priority` overrides
+  the profile and device defaults for new requests. Existing requests retain
+  their priority. Use `dva ci queue explain <id>` to inspect the last scheduling
+  decision. `urgent` skips debounce and ranks first among eligible requests.
+  Running work keeps its resources. Execution windows, CPU and memory checks,
+  and concurrency limits still apply.
 
 ## Contention
 
