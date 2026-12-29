@@ -443,7 +443,7 @@ func init() {
 	listCmd.Flags().BoolVar(&ciQueueReview, "review", false, "Show estimated classes and compare unattempted pending heads with the latest in scope using local Git; never cancel")
 	cancelCmd := &cobra.Command{
 		Use: "cancel <request-id>", Short: "Cancel one pending request owned by this user", Args: cobra.ExactArgs(1),
-		Long: "Cancel an exact pending request ID under the store lock. Running and completed requests are refused. Cancelling an already cancelled request succeeds without changing it. Exit 0 on cancellation, 2 on refusal, or 5 on store error.",
+		Long: "Cancel an exact pending request ID under the store lock. Running and completed requests are refused. By default an already cancelled request succeeds unchanged. With --own-session only a pending local optional request exclusively submitted by this agent session before first claim can be cancelled. Shared, legacy, fresh and retry requests are refused. Exit 0 on cancellation, 2 on refusal, or 5 on store error.",
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueCancel(cmd, args[0]) },
 	}
 	cancelCmd.Flags().BoolVar(&ciQueueCancelOwn, "own-session", false, "Only cancel exclusive optional work submitted by this agent session before first claim")
