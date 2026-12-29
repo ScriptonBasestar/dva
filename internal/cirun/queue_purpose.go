@@ -80,7 +80,7 @@ const (
 )
 
 // Only replacement can discount these pre-claim resource holds, or the exact
-// historical swap-ceiling sentence. Pruning and expiration still inspect the
+// historical swap and memory warnings. Pruning and expiration still inspect the
 // complete history. Never infer a hold from other load prose.
 func (r QueueRequestRecord) replaceableHistory() bool {
 	latest := r.QueuePolicy == "latest-pending" || r.QueuePolicy == "latest-only"
@@ -91,8 +91,8 @@ func (r QueueRequestRecord) replaceableHistory() bool {
 		attempts := make([]DrainAttempt, 0, len(r.DrainAttempts))
 		for _, a := range r.DrainAttempts {
 			yield := latest && a.Reason == reasonYieldFit && a.PreclaimHold == ""
-			legacySwap := a.PreclaimHold == "" && legacySwapCeiling(a.Reason)
-			if a.Worker == nil && a.Mode == "" && (yield || resourcePreclaimHold(a.PreclaimHold) || legacySwap) {
+			legacy := a.PreclaimHold == "" && (a.Reason == "heavy device pressure: memory pressure warning" || legacySwapCeiling(a.Reason))
+			if a.Worker == nil && a.Mode == "" && (yield || resourcePreclaimHold(a.PreclaimHold) || legacy) {
 				continue
 			}
 			attempts = append(attempts, a)

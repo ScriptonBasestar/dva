@@ -420,6 +420,9 @@ func TestTargetReplacesResourceHoldsAcrossWorktrees(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := f.store.noteUnclaimed(first.ID, "heavy device pressure: memory pressure warning", drainNote{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	b := f.commit(t, f.dev, "b")
 	f.integrate(t, b)
 	second := f.recorded(t, IntakeRequest{Dir: f.worktree(t, "other", a), Head: b})

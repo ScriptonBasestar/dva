@@ -6,6 +6,7 @@ import (
 )
 
 func TestYieldBudgetReplacementRequiresUnclaimedOptionalLatest(t *testing.T) {
+	const oldWarning = "heavy device pressure: memory pressure warning"
 	zero := uint64(0)
 	base := QueueRequestRecord{State: RequestPending, QueueIntent: QueueIntent{QueuePurpose: "optional"}, QueuePolicy: "latest-pending", LiveJoins: &zero, RequestedAt: time.Unix(1, 0), DrainAttempts: []DrainAttempt{{Reason: reasonYieldFit}}}
 	tests := []struct {
@@ -17,6 +18,18 @@ func TestYieldBudgetReplacementRequiresUnclaimedOptionalLatest(t *testing.T) {
 		{"typed load", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}} }, true},
 		{"typed swap", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdSwap}} }, true},
 		{"typed pressure", func(r *QueueRequestRecord) { r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdPressure}} }, true},
+		{"legacy memory warning", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: oldWarning}}
+		}, true},
+		{"extended memory warning", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: oldWarning + " (unknown)"}}
+		}, false},
+		{"memory warning with unknown marker", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: oldWarning, PreclaimHold: "unknown"}}
+		}, false},
+		{"memory warning after claim", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{Reason: oldWarning, Worker: &QueueWorker{}}}
+		}, false},
 		{"legacy swap ceiling", func(r *QueueRequestRecord) {
 			r.DrainAttempts = []DrainAttempt{{Reason: "swap used 12884901888 bytes is not below 12884901888"}}
 		}, true},
