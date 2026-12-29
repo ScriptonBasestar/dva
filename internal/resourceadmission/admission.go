@@ -27,6 +27,9 @@ type entry struct {
 	WorkerLimits                       *map[string]int `json:",omitempty"`
 	ID, Policy, Class, Priority, State string
 	QueuedAt                           time.Time
+	// Shared so all contenders choose the same winner when the host empties.
+	// Older claims have no preference. This never grants extra capacity.
+	PreferIdle bool `json:",omitempty"`
 	// Process evidence recorded at admission and child start; absent on
 	// claims written by older dva versions.
 	SupervisorPID int    `json:",omitempty"`
@@ -280,6 +283,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		limits = map[string]int{}
 	}
 	request := entry{ID: id, Policy: digest, WorkerLimits: &limits, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
+	request.PreferIdle = share.AllowBackgroundLight
 	lastWaitReason := "resource state lock"
 	for {
 		admitted := false
@@ -382,28 +386,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 					}
 				}
 				now := time.Now()
-				score := func(e entry) int {
-					v, ok := rank[e.Priority]
-					if !ok {
-						return -1
-					}
-					boost := now.Sub(e.QueuedAt) / age
-					boost = max(0, boost)
-					if boost >= 2 {
-						return 2
-					}
-					return min(2, v+int(boost))
-				}
-				sort.SliceStable(waiting, func(i, j int) bool {
-					a, b := score(waiting[i]), score(waiting[j])
-					if a != b {
-						return a > b
-					}
-					if waiting[i].QueuedAt.Equal(waiting[j].QueuedAt) {
-						return waiting[i].ID < waiting[j].ID
-					}
-					return waiting[i].QueuedAt.Before(waiting[j].QueuedAt)
-				})
+				orderWaiters(waiting, rank, now, age, running == 0)
 				selected := ""
 				for _, candidate := range waiting {
 					w := p.Weights[candidate.Class]
@@ -448,6 +431,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 			}
 			if selected == id {
 				request.State = "running"
+				request.PreferIdle = false
 				request.SupervisorPID = os.Getpid()
 				request.Boot = bootID()
 				if err = writeEntry(dir, request); err != nil {
@@ -478,6 +462,35 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+func orderWaiters(waiting []entry, rank map[string]int, now time.Time, age time.Duration, idle bool) {
+	score := func(e entry) int {
+		v, ok := rank[e.Priority]
+		if !ok {
+			return -1
+		}
+		boost := now.Sub(e.QueuedAt) / age
+		boost = max(0, boost)
+		score := min(2, v+int(min(boost, 2)))
+		// Preserve FIFO among top-ranked requests that have waited at
+		// least one aging interval. A short check may pass only fresh peers.
+		if idle && score == 2 && (boost > 0 || (e.PreferIdle && e.Class == "light" &&
+			e.Priority == "interactive" && e.Pool == "")) {
+			return 3
+		}
+		return score
+	}
+	sort.SliceStable(waiting, func(i, j int) bool {
+		a, b := score(waiting[i]), score(waiting[j])
+		if a != b {
+			return a > b
+		}
+		if waiting[i].QueuedAt.Equal(waiting[j].QueuedAt) {
+			return waiting[i].ID < waiting[j].ID
+		}
+		return waiting[i].QueuedAt.Before(waiting[j].QueuedAt)
+	})
 }
 
 // admissionWaitReason describes the request's last observed obstacle. It does

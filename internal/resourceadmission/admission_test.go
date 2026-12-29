@@ -185,3 +185,37 @@ func TestAgedHeavyReservesCapacityAgainstRollingLights(t *testing.T) {
 		t.Fatal("heavy starved")
 	}
 }
+
+func TestIdleTurnPrefersWarningLimitedChecksWithoutStarvingPeers(t *testing.T) {
+	now := time.Now()
+	rank := map[string]int{"background": 0, "normal": 1, "interactive": 2}
+	heavy := entry{ID: "heavy", Class: "heavy", Priority: "interactive", QueuedAt: now.Add(-time.Second)}
+	check := entry{ID: "check", Class: "light", Priority: "interactive", QueuedAt: now, PreferIdle: true}
+	for _, tc := range []struct {
+		name   string
+		idle   bool
+		change func(*entry, *entry)
+		want   string
+	}{
+		{"idle", true, nil, "check"},
+		{"busy", false, nil, "heavy"},
+		{"legacy", true, func(_, c *entry) { c.PreferIdle = false }, "heavy"},
+		{"queue", true, func(_, c *entry) { c.Pool = QueuePool }, "heavy"},
+		{"ordinary", true, func(_, c *entry) { c.Priority = "normal" }, "heavy"},
+		{"heavy", true, func(_, c *entry) { c.Class = "heavy" }, "heavy"},
+		{"aged", true, func(h, _ *entry) { h.QueuedAt = now.Add(-time.Minute) }, "heavy"},
+		{"promoted", true, func(h, _ *entry) { h.Priority = "background"; h.QueuedAt = now.Add(-2 * time.Minute) }, "heavy"},
+		{"fifo", true, func(h, _ *entry) { h.Class = "light"; h.PreferIdle = true }, "heavy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			waiting := []entry{check, heavy}
+			if tc.change != nil {
+				tc.change(&waiting[1], &waiting[0])
+			}
+			orderWaiters(waiting, rank, now, time.Minute, tc.idle)
+			if waiting[0].ID != tc.want {
+				t.Fatalf("first = %s, want %s", waiting[0].ID, tc.want)
+			}
+		})
+	}
+}
