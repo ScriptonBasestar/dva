@@ -24,6 +24,7 @@ type Client struct {
 	Policy      string
 	Target      string
 
+	store    *S3Store
 	endpoint string
 	token    string
 	private  ed25519.PrivateKey
@@ -101,6 +102,9 @@ func terminal(state string) bool { return state == "pass" || state == "fail" }
 
 func (c *Client) call(ctx context.Context, input coordinateRequest) (coordinateResponse, error) {
 	var response coordinateResponse
+	if c.IsStore() {
+		return response, errors.New("S3 receipt storage does not support coordinator operations")
+	}
 	if !validHex(input.Actor, 32) || !validHex(input.Key, 64) {
 		return response, errors.New("invalid federation verification key or actor")
 	}

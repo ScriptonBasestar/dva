@@ -336,7 +336,7 @@ var ciCmd = &cobra.Command{
 		opts.Output = writer
 		var report cirun.Report
 		var runErr error
-		if os.Getenv(cirun.FederationEnv) != "" {
+		if os.Getenv(cirun.FederationEnv) != "" || cirun.UseReceiptStore(opts) {
 			source, err := ciKeySource(c, owned.report)
 			if err != nil {
 				return err

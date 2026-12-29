@@ -27,9 +27,18 @@ type federationRun struct {
 	input    Attestation
 }
 
-func federationScope(c *federation.Client) string {
-	b, _ := json.Marshal([]string{c.Repository, c.Environment, c.Policy, c.Target, runtime.GOOS, runtime.GOARCH, config.StandardCIContractRevision})
-	return fmt.Sprintf("%x", sha256.Sum256(b))
+func federationScope(c *federation.Client) (string, error) {
+	fields := []string{c.Repository, c.Environment, c.Policy, c.Target, runtime.GOOS, runtime.GOARCH, config.StandardCIContractRevision}
+	if c.IsStore() {
+		// A build may stamp HEAD even with local edits. Bind the loaded executable.
+		identity, err := reuseEngineHash()
+		if err != nil {
+			return "", err
+		}
+		fields = append(fields, "receipt-store-v1", identity)
+	}
+	b, _ := json.Marshal(fields)
+	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
 
 func sharedKey(k RequestKey, scope, inputs, profile string, o Options, prepare bool) (string, error) {
@@ -53,6 +62,10 @@ func sharedKey(k RequestKey, scope, inputs, profile string, o Options, prepare b
 
 func prepareFederation(ctx context.Context, o Options, source *KeySource, rec *QueueRequestRecord, files []EnvFileState) (*federationRun, error) {
 	path := os.Getenv(FederationEnv)
+	store := UseReceiptStore(o)
+	if store {
+		path = sharingPath()
+	}
 	if rec != nil && rec.FederationScope == "" {
 		return nil, nil
 	}
@@ -62,11 +75,18 @@ func prepareFederation(ctx context.Context, o Options, source *KeySource, rec *Q
 	if o.Fresh || len(o.Profile.ExternalGitInputs) > 0 || o.Scope == "partial" {
 		return nil, errors.New("federation requires a complete, non-fresh profile without external Git inputs")
 	}
-	c, err := federation.Load(path, o.Root)
+	load := federation.Load
+	if store {
+		load = federation.LoadStore
+	}
+	c, err := load(path, o.Root)
 	if err != nil {
 		return nil, err
 	}
-	scope := federationScope(c)
+	scope, err := federationScope(c)
+	if err != nil {
+		return nil, err
+	}
 	a, err := fingerprint(ctx, o.Root)
 	if err != nil {
 		return nil, err
@@ -210,6 +230,9 @@ func (f *federationRun) run(ctx context.Context, o Options, local func() (Report
 	if err := f.snapshot.check(); err != nil {
 		return Report{}, err
 	}
+	if f.client.IsStore() {
+		return f.runStore(ctx, o, local)
+	}
 	l, err := f.client.Claim(ctx, f.key)
 	if err != nil {
 		return Report{}, err
@@ -261,11 +284,17 @@ func (d *drainer) observeFederation(ctx context.Context, h string, rec QueueRequ
 	}
 	if err == nil {
 		var l *federation.Lease
+		if f.client.IsStore() && (rec.Executor != "" || rec.ExpectedKey != "" || rec.ExpectedGeneration != 0) {
+			return d.skipTree(ctx, h, rec, ReasonInvalidRequest, note, errors.New("receipt storage cannot dispatch workers")), true
+		}
 		if rec.ExpectedKey != "" && rec.ExpectedKey != f.key {
 			d.removeTree(ctx, h)
 			return stopWith(DrainJoinCheckError, errors.New("worker checkout does not match requested verification")), true
 		}
-		l, err = f.observe(ctx)
+		opts := dc.opts
+		opts.StateDir = d.receipts
+		opts.Request = &RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: rec.Attempts + 1}
+		l, err = f.lookup(ctx, opts)
 		if err == nil {
 			if rec.ExpectedGeneration > 0 && rec.ExpectedGeneration != l.Generation {
 				return d.skipTree(ctx, h, rec, ReasonInvalidRequest, note, errors.New("remote verification generation retired")), true
@@ -288,9 +317,6 @@ func (d *drainer) observeFederation(ctx context.Context, h string, rec QueueRequ
 				note.Detail = "federation: " + l.State
 				return d.hold(rec, ReasonFlightBusy, note), true
 			case "pass", "fail":
-				opts := dc.opts
-				opts.StateDir = d.receipts
-				opts.Request = &RequestObservation{ID: rec.ID, Root: rec.Root, Head: rec.Head, Base: rec.Base, Attempt: rec.Attempts + 1}
 				var r Report
 				r, err = f.receive(ctx, opts, l)
 				if r.ID != "" {
@@ -310,7 +336,7 @@ func queueFederationScope(path, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return federationScope(c), nil
+	return federationScope(c)
 }
 
 // RunFederated joins before taking any local execution resources. CI runners
@@ -341,7 +367,7 @@ func RunFederated(ctx context.Context, o Options, source KeySource, q *QueueRequ
 	// Local queue gates run before claim, so a wait timeout never strands an
 	// execution that could not start. Observe a terminal result without admission.
 	{
-		l, err := f.observe(ctx)
+		l, err := f.lookup(ctx, o)
 		if err != nil {
 			return Report{}, err
 		}

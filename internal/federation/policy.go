@@ -32,27 +32,33 @@ type Policy struct {
 	TrustedPublicKeys []string `json:"trusted_public_keys"`
 }
 
-// Load reads an operator-managed policy and binds it to the checkout's origin.
-// Environment, Policy and Target are canonical operator-provided identities
-// that callers must include in the verification key.
-func Load(path, root string) (*Client, error) {
+func readPolicy(path, root string, dst any) (string, string, error) {
 	if !filepath.IsAbs(path) || !filepath.IsAbs(root) {
-		return nil, errors.New("federation requires absolute policy and repository paths")
+		return "", "", errors.New("federation requires absolute policy and repository paths")
 	}
 	top, origin, err := checkoutIdentity(root)
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
 	data, err := readOperatorFile(path, top)
 	if err != nil {
-		return nil, fmt.Errorf("read federation policy: %w", err)
+		return "", "", fmt.Errorf("read federation policy: %w", err)
 	}
+	if err := decodeStrict(data, dst); err != nil {
+		return "", "", errors.New("invalid federation policy JSON")
+	}
+	return top, origin, nil
+}
+
+// Load binds an operator-managed coordinator policy to the checkout's origin.
+func Load(path, root string) (*Client, error) {
 	var p Policy
-	if err := decodeStrict(data, &p); err != nil {
-		return nil, errors.New("invalid federation policy JSON")
+	top, origin, err := readPolicy(path, root, &p)
+	if err != nil {
+		return nil, err
 	}
-	if p.Repository != origin || !validIdentity(p.Repository) || !validIdentity(p.Environment) || !validIdentity(p.Policy) || !validIdentity(p.Target) {
-		return nil, errors.New("federation policy does not identify this repository, environment, policy and target")
+	if err := p.validateIdentity(origin); err != nil {
+		return nil, err
 	}
 	endpoint, err := url.Parse(p.Endpoint)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.ForceQuery || endpoint.EscapedPath() != "/api/v1/verification/coordinate" {
@@ -66,24 +72,53 @@ func Load(path, root string) (*Client, error) {
 	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r < 33 || r > 126 }) {
 		return nil, errors.New("invalid federation bearer token")
 	}
-	keyData, err := readOperatorFile(p.SigningKeyFile, top)
+	client, err := p.loadKeys(top, false)
 	if err != nil {
-		return nil, fmt.Errorf("read federation signing key: %w", err)
+		return nil, err
 	}
-	key, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(string(keyData)))
-	if err != nil || len(key) != ed25519.PrivateKeySize || !bytes.Equal(key, ed25519.NewKeyFromSeed(key[:ed25519.SeedSize])) {
-		return nil, errors.New("invalid federation Ed25519 private key")
+	client.endpoint = endpoint.String()
+	client.token = token
+	client.http = &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	private := ed25519.PrivateKey(key)
+	return client, nil
+}
+
+func (p Policy) validateIdentity(origin string) error {
+	if p.Repository != origin || !validIdentity(p.Repository) || !validIdentity(p.Environment) || !validIdentity(p.Policy) || !validIdentity(p.Target) {
+		return errors.New("federation policy does not identify this repository, environment, policy and target")
+	}
+	return nil
+}
+
+func (p Policy) loadKeys(top string, allowReader bool) (*Client, error) {
+	var private ed25519.PrivateKey
+	if !allowReader || p.SigningKeyFile != "" {
+		keyData, err := readOperatorFile(p.SigningKeyFile, top)
+		if err != nil {
+			return nil, fmt.Errorf("read federation signing key: %w", err)
+		}
+		key, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(string(keyData)))
+		if err != nil || len(key) != ed25519.PrivateKeySize || !bytes.Equal(key, ed25519.NewKeyFromSeed(key[:ed25519.SeedSize])) {
+			return nil, errors.New("invalid federation Ed25519 private key")
+		}
+		private = ed25519.PrivateKey(key)
+	}
+	if len(p.TrustedPublicKeys) == 0 {
+		return nil, errors.New("federation requires trusted public keys")
+	}
 	trusted := make([]ed25519.PublicKey, 0, len(p.TrustedPublicKeys))
-	selfTrusted := false
+	selfTrusted := private == nil
 	for _, encoded := range p.TrustedPublicKeys {
 		key, err := base64.StdEncoding.Strict().DecodeString(encoded)
 		if err != nil || len(key) != ed25519.PublicKeySize {
 			return nil, errors.New("invalid federation Ed25519 public key")
 		}
 		trusted = append(trusted, ed25519.PublicKey(key))
-		selfTrusted = selfTrusted || bytes.Equal(private.Public().(ed25519.PublicKey), key)
+		if private != nil && bytes.Equal(private.Public().(ed25519.PublicKey), key) {
+			selfTrusted = true
+		}
 	}
 	if !selfTrusted {
 		return nil, errors.New("federation signing key is absent from trusted public keys")
@@ -93,14 +128,8 @@ func Load(path, root string) (*Client, error) {
 		Environment: p.Environment,
 		Policy:      p.Policy,
 		Target:      p.Target,
-		endpoint:    endpoint.String(),
-		token:       token,
 		private:     private,
 		trusted:     trusted,
-		http: &http.Client{
-			Timeout:       15 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
 	}, nil
 }
 
@@ -143,17 +172,25 @@ func checkoutIdentity(root string) (string, string, error) {
 	return top, origin, nil
 }
 
-func readOperatorFile(path, root string) ([]byte, error) {
+func outsideCheckout(path, root string) (string, error) {
 	if !filepath.IsAbs(path) {
-		return nil, errors.New("federation input path must be absolute")
+		return "", errors.New("federation input path must be absolute")
 	}
 	canonical, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	rel, err := filepath.Rel(root, canonical)
 	if err != nil || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
-		return nil, errors.New("federation inputs must be outside the checkout")
+		return "", errors.New("federation inputs must be outside the checkout")
+	}
+	return canonical, nil
+}
+
+func readOperatorFile(path, root string) ([]byte, error) {
+	canonical, err := outsideCheckout(path, root)
+	if err != nil {
+		return nil, err
 	}
 	file, err := openOperatorFile(canonical)
 	if err != nil {

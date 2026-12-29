@@ -547,7 +547,7 @@ func (d *drainer) detachedExecution(rec QueueRequestRecord, root string, note dr
 	}
 	paths = append(paths, schedule)
 	if rec.FederationScope != "" {
-		paths = append(paths, os.Getenv(FederationEnv))
+		paths = append(paths, sharingPath())
 	}
 	for _, path := range paths {
 		if !filepath.IsAbs(path) {

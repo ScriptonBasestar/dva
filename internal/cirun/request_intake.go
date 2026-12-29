@@ -540,7 +540,13 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	if in.Executor != "" && !workerName.MatchString(in.Executor) {
 		return fail(rejected(ReasonConfigError, errors.New("invalid worker name")))
 	}
-	if path := os.Getenv(FederationEnv); path != "" {
+	if c.CI != nil && storeProfile(c.CI.Contract, profileName, key.Fresh, len(profile.ExternalGitInputs)) {
+		scope, err := queueStoreScope(loc.root)
+		if err != nil {
+			return fail(rejected(ReasonConfigError, err))
+		}
+		key.direct = scope
+	} else if path := os.Getenv(FederationEnv); path != "" {
 		if key.Fresh || len(profile.ExternalGitInputs) > 0 {
 			return fail(rejected(ReasonConfigError, errors.New("federation requires non-fresh verification without external Git inputs")))
 		}
