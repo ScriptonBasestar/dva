@@ -676,6 +676,8 @@ func TestRepositoryReuseRefusesWhenContainmentStatFails(t *testing.T) {
 }
 
 func TestLookupUsesDirectAdmissionWorkerBudget(t *testing.T) {
+	t.Setenv("DVA_RESOURCE_SUPERVISED", "")
+	t.Setenv(parentRunEnv, "")
 	root, step := reuseFixture(t)
 	policy := filepath.Join(t.TempDir(), "policy.json")
 	writeTestFile(t, policy, `{"capacity":4,"max_running":3,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"5m","worker_limits":{"heavy":4,"light":1}}`)
@@ -684,7 +686,7 @@ func TestLookupUsesDirectAdmissionWorkerBudget(t *testing.T) {
 	p.ToolJobs = &jobs
 	p.Admission = &config.CIAdmission{Mode: "when-policy-configured", Class: "light", Priority: "interactive", WaitTimeout: "1s"}
 	step.Reuse.Environment = []string{"DVA_CI_JOBS", "DVA_RESOURCE_SUPERVISED"}
-	opts := Options{Root: root, ProfileName: "dev", Profile: p, Env: []string{"PATH=/usr/bin:/bin", "DVA_RESOURCE_POLICY=" + policy}, StateDir: t.TempDir(), lockDirectory: t.TempDir(), resourceDirectory: t.TempDir()}
+	opts := Options{Root: root, ProfileName: "dev", Profile: p, Env: []string{"PATH=/usr/bin:/bin", "DVA_RESOURCE_POLICY=" + policy}, StateDir: t.TempDir(), lockDirectory: t.TempDir(), resourceDirectory: filepath.Join(t.TempDir(), "resource")}
 	run, err := Run(context.Background(), opts)
 	if err != nil {
 		t.Fatal(err)
