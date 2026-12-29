@@ -349,6 +349,7 @@ type queueIdleObservation struct {
 // This is only a point-in-time schedule observation based on a recorded
 // estimate. It is not the queue candidate's eventual admission decision.
 type queueExplainWindow struct {
+	ReasonGroup    string     `json:"reason_group,omitempty"`
 	ObservedAt     time.Time  `json:"observed_at"`
 	Status         string     `json:"status"`
 	Mode           string     `json:"mode,omitempty"`
@@ -381,6 +382,9 @@ func explainCurrentWindow(r cirun.QueueRequestRecord) *queueExplainWindow {
 	observation.Mode, observation.Reason = doc.Mode, doc.Reason
 	if doc.Host != nil && doc.Host.Error != "" {
 		observation.Reason = "host_load_unreadable"
+	}
+	if observation.Status == "held" {
+		observation.ReasonGroup = cirun.QueueReasonGroup(observation.Reason)
 	}
 	observation.EffectiveLimit, observation.NextFocusStart = doc.EffectiveLimit, doc.NextFocusStart
 	return observation

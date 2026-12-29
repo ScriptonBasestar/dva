@@ -12,6 +12,8 @@
 `dva ci queue explain <요청 ID>`는 마지막 drain 판단과 대기 요청의 현재 시간대 관측
 (`current_window`, 저장된 추정치 기준)을 구분한다. 정책·추정치 미상은 `unavailable`,
 `open`도 입장을 보장하지 않는다. `current_eligibility`는 평가하지 않는다.
+보류(`held`)일 때만 `current_window.reason_group`에 현재 사유를 이력과 같은 분류로 표시한다.
+`mode`는 시간대 정책이다. 예를 들어 `load` 시간대에도 스왑 한도로 보류될 수 있다.
 시간대는 `dva ci queue window`, 전체 기록은 `dva ci queue show`로 본다.
 
 JSON의 `drain_history`는 최근 20행을 연속된 사유 분류별로 묶는다.

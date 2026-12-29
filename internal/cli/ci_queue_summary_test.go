@@ -156,7 +156,7 @@ func TestQueueExplainObservesWindowWithoutChangingRequest(t *testing.T) {
 	if runErr != nil || !ok || window["status"] != "held" || window["mode"] != "load" || !strings.Contains(window["reason"].(string), "load") || doc["current_eligibility"] != "not evaluated" || doc["last_drain"].(map[string]any)["reason"] != "focus" {
 		t.Fatalf("explain %s: %v", data, runErr)
 	}
-	if window["observed_at"] != at.Format(time.RFC3339) || window["effective_limit"] == "" {
+	if window["reason_group"] != "load" || window["observed_at"] != at.Format(time.RFC3339) || window["effective_limit"] == "" {
 		t.Fatalf("missing observation time or limit: %s", data)
 	}
 	idle, ok := doc["idle_queue"].(map[string]any)
@@ -173,7 +173,7 @@ func TestQueueExplainWindowUnavailableAndPrivate(t *testing.T) {
 	at := windowKST(t, "17:00")
 	withWindowSeams(t, at, cirun.HostSample{CPUs: 8, Err: errors.New("private host error")})
 	r := cirun.QueueRequestRecord{State: cirun.RequestPending}
-	if got := explainCurrentWindow(r); got.Status != "unavailable" || got.Reason != "estimate_unavailable" {
+	if got := explainCurrentWindow(r); got.Status != "unavailable" || got.Reason != "estimate_unavailable" || got.ReasonGroup != "" {
 		t.Fatalf("unknown estimate: %+v", got)
 	}
 	r.Estimate = cirun.RequestEstimate{Class: "heavy", WaitTimeout: "5m", Timeout: "10m"}
@@ -182,11 +182,15 @@ func TestQueueExplainWindowUnavailableAndPrivate(t *testing.T) {
 	}
 	t.Setenv(cirun.ScheduleEnv, writeWindowFile(t, "schedule.json", windowSchedule))
 	t.Setenv("DVA_RESOURCE_POLICY", writeWindowFile(t, "policy.json", windowPolicy))
-	if got := explainCurrentWindow(r); got.Status != "held" || got.Reason != "host_load_unreadable" {
+	if got := explainCurrentWindow(r); got.Status != "held" || got.Reason != "host_load_unreadable" || got.ReasonGroup != "other" {
 		t.Fatalf("private host error: %+v", got)
 	}
+	queueWindowSample = func() cirun.HostSample { return cirun.HostSample{CPUs: 8, SwapUsed: 1 << 40} }
+	if got := explainCurrentWindow(r); got.Status != "held" || got.Mode != "load" || got.ReasonGroup != "swap_limit" {
+		t.Fatalf("window mode is not a hold reason: %+v", got)
+	}
 	queueWindowSample = func() cirun.HostSample { return windowIdleHost }
-	if got := explainCurrentWindow(r); got.Status != "open" || got.Mode != "load" || got.Reason != "" {
+	if got := explainCurrentWindow(r); got.Status != "open" || got.Mode != "load" || got.Reason != "" || got.ReasonGroup != "" {
 		t.Fatalf("open window: %+v", got)
 	}
 	r.State = cirun.RequestPass
