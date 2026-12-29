@@ -57,8 +57,8 @@ func validateCIReuse(step CIStep) error {
 	if r.Scope != "" && r.Scope != "checkout" && r.Scope != "repository" {
 		return fmt.Errorf("reuse.scope must be checkout or repository")
 	}
-	if r.Scope == "repository" && (filepath.IsAbs(step.Workdir) || len(r.Probes) != 0) {
-		return fmt.Errorf("repository reuse requires a relative workdir and no probes")
+	if r.Scope == "repository" && filepath.IsAbs(step.Workdir) {
+		return fmt.Errorf("repository reuse requires a relative workdir")
 	}
 	if len(r.Inputs) == 0 || len(r.Tools) == 0 {
 		return fmt.Errorf("reuse requires nonempty inputs and tools")

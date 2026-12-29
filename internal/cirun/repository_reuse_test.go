@@ -118,7 +118,7 @@ func TestRepositoryReuseRejectsPathDependentInputs(t *testing.T) {
 		{"root-path", func(_ *config.CIStep, env *[]string) { *env = []string{"PATH=" + root + ":/bin"} }},
 		{"absolute-workdir", func(s *config.CIStep, _ *[]string) { s.Workdir = root }},
 		{"root-command", func(s *config.CIStep, _ *[]string) { s.Run = "echo " + root }},
-		{"probe", func(s *config.CIStep, _ *[]string) { s.Reuse.Probes = []string{"true"} }},
+		{"probe", func(s *config.CIStep, _ *[]string) { s.Reuse.Probes = []string{"echo valid", "echo " + root} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			copyStep := step
@@ -131,6 +131,52 @@ func TestRepositoryReuseRejectsPathDependentInputs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRepositoryProbeReuseAcrossWorktrees(t *testing.T) {
+	t.Parallel()
+	root, other, step, opts := repositoryFixture(t)
+	step.Run = "printf ran >> artifact"
+	step.Reuse.Outputs = nil
+	step.Reuse.Tools = []string{"sh", "cat"}
+	step.Reuse.Probes = []string{"cat runtime"}
+	opts.Profile = profile(step)
+	for _, dir := range []string{root, other} {
+		writeTestFile(t, filepath.Join(dir, "runtime"), "one\n")
+	}
+	ctx := context.Background()
+	first, err := Run(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Root = other
+	checkBody := func(want string) {
+		t.Helper()
+		data, readErr := os.ReadFile(filepath.Join(other, "artifact"))
+		if (readErr != nil && !errors.Is(readErr, os.ErrNotExist)) || string(data) != want {
+			t.Fatalf("body marker %q, want %q: %v", data, want, readErr)
+		}
+	}
+	second, err := Run(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reuse := second.Steps[0].Reuse; reuse == nil || reuse.Disposition != "reused" || reuse.OriginalRunID != first.ID {
+		t.Fatalf("matching probe did not reuse original success: %+v", reuse)
+	}
+	checkBody("")
+	writeTestFile(t, filepath.Join(other, "runtime"), "two\n")
+	if _, err := Run(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	checkBody("ran")
+	if err := os.Remove(filepath.Join(other, "runtime")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(ctx, opts); err == nil {
+		t.Fatal("failed probe accepted")
+	}
+	checkBody("ran")
 }
 
 func TestCheckoutScopeIsStillIsolated(t *testing.T) {
@@ -150,7 +196,15 @@ func TestCheckoutScopeIsStillIsolated(t *testing.T) {
 }
 
 func TestLookupNoCommandsOrStateWrites(t *testing.T) {
+	for _, scope := range []string{"checkout", "repository"} {
+		t.Run(scope, func(t *testing.T) { checkLookupNoWrites(t, scope) })
+	}
+}
+
+func checkLookupNoWrites(t *testing.T, scope string) {
+	t.Helper()
 	root, step := reuseFixture(t)
+	step.Reuse.Scope = scope
 	step.Run = "touch ran"
 	step.Reuse.Probes = []string{"touch probed"}
 	state := filepath.Join(t.TempDir(), "missing")

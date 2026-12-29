@@ -96,7 +96,7 @@ agentdeny 진단 뒤의 warm Go cache와 별도의 전용 golangci cache를 썼�
 `secret_source_sops_test.go`다. `reuse.inputs: ["."]`도 Git ignore 파일을 포함하지 않는다
 (`internal/cirun/ci_reuse.go`). 단순 `tools: [go]`만으로 이 경계를 닫을 수 없다.
 checkout의 probe 단계는 `--lookup`이 실행하지 않아 not-reusable로 보고한다.
-실제 Run에서의 checkout probe 재사용은 가능하며 repository scope는 probe를 금지한다.
+실제 실행의 probe 재사용 조건은 [작업 트리 간 재사용](ci-reuse-lookup.md#repository-scope)을 따른다.
 
 후속 우선순위는 CLI test의 개별 시간·90초 timeout 원인 관찰과 현재 도구 pin의
 golangci/gopls 검사 차이 확인이다. 이후 native full의 lint는 preflight, golangci,

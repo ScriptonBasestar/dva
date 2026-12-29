@@ -15,8 +15,9 @@ func TestCIReuseScopeValidation(t *testing.T) {
 		{"checkout", "", []string{"echo local"}, true},
 		{"repository", "src", nil, true},
 		{"global", "", nil, false},
+		{"repository", "", []string{"  "}, false},
 		{"repository", filepath.Join(t.TempDir(), "work"), nil, false},
-		{"repository", "", []string{"echo dynamic"}, false},
+		{"repository", "", []string{"echo dynamic"}, true},
 	} {
 		s := CIStep{Name: "unit", Run: "true", Workdir: tc.workdir,
 			Reuse: &CIReuse{Scope: tc.scope, Inputs: []string{"src"}, Tools: []string{"sh"}, MaxAge: "1h", Probes: tc.probes}}

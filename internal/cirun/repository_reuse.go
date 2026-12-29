@@ -25,8 +25,12 @@ func validateRepositoryReuse(root string, step config.CIStep, env []string) ([]s
 	if filepath.IsAbs(step.Workdir) || strings.Contains(step.Workdir, root) || strings.Contains(step.Run, root) {
 		return nil, errors.New("repository reuse forbids absolute workdir and checkout-root paths")
 	}
-	if len(step.Reuse.Probes) != 0 {
-		return nil, errors.New("repository reuse does not support probes")
+	// Check the whole list before the first probe can run. The command and its
+	// exact stdout digest are already keyed by reuseFor, without path rewriting.
+	for _, probe := range step.Reuse.Probes {
+		if strings.TrimSpace(probe) == "" || strings.Contains(probe, root) {
+			return nil, errors.New("repository reuse requires nonempty probes without checkout-root paths")
+		}
 	}
 	path := environmentMap(env)["PATH"]
 	if path == "" {

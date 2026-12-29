@@ -64,7 +64,11 @@ ci:
 
 repository scope는 별도 key domain과 cache namespace를 쓴다. 기존 checkout cache의
 root hash를 단순 제거하거나 과거 checkout 증거를 공유 증거로 승격하지 않는다.
-절대 workdir·probe와 checkout 경로에 묶인 명령·도구·PATH·선언 환경은 거부한다.
+절대 workdir와 checkout 경로에 묶인 명령·도구·PATH·선언 환경은 거부한다.
+저장소 범위를 선언하면 소유자는 probe도 경로에 독립적임을 보장한다. 현재 checkout
+루트를 명령에 직접 넣을 수 없다. 실제 실행은 probe 명령과 표준 출력의 해시를 순서대로
+키에 포함한다. 출력의 경로를 제거하지 않으므로 경로가 다르면 재사용하지 않는다.
+읽기 전용 조회는 이 단계도 probe를 실행하지 않고 not-reusable로 표시한다.
 PATH 각 항목은 순서대로 원래 항목 문자열과 상태를 key에 기록한다. 디렉터리·비디렉터리는
 정규 경로를 함께 기록하고, 부재 항목은 부재 표시만 기록한다.
 존재하지 않는 항목(macOS `/etc/paths.d/10-cryptex` 등)은 도구를 담을 수 없으므로 거부하지
