@@ -58,7 +58,8 @@ func (r QueueRequestRecord) reviewScope() reviewScope {
 // This predicate is only for read-only comparison, never cancellation.
 func (r QueueRequestRecord) unattempted() bool {
 	for _, a := range r.DrainAttempts {
-		if r.QueuePurpose != "required" || !(a.beforeFocusClaim() || (a.Worker == nil && a.Mode == "" && resourcePreclaimHold(a.PreclaimHold))) {
+		resourceHold := a.Worker == nil && a.Mode == "" && resourcePreclaimHold(a.PreclaimHold)
+		if r.QueuePurpose != "required" || (!a.beforeFocusClaim() && !resourceHold) {
 			return false
 		}
 	}
