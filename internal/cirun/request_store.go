@@ -61,6 +61,7 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
+	CancelSession      string              `json:"cancel_session,omitempty"`
 	ExpectedGeneration int64               `json:"expected_generation,omitempty"`
 	Executor           string              `json:"executor,omitempty"`
 	ExpectedKey        string              `json:"expected_verification_key,omitempty"`
@@ -304,6 +305,15 @@ func (s RequestStore) Get(id string) (QueueRequestRecord, error) {
 // Cancel atomically closes one pending request. A running request owns a lease
 // and must be allowed to finish; a cancellation never signals a process.
 func (s RequestStore) Cancel(id, detail string) (QueueRequestRecord, error) {
+	return s.cancel(id, detail, false)
+}
+
+// CancelOwnSession narrows local owner cancellation to exclusive optional work.
+func (s RequestStore) CancelOwnSession(id, detail string) (QueueRequestRecord, error) {
+	return s.cancel(id, detail, true)
+}
+
+func (s RequestStore) cancel(id, detail string, own bool) (QueueRequestRecord, error) {
 	if !ValidRequestID(id) {
 		return QueueRequestRecord{}, fmt.Errorf("%w %q: not a request ID", ErrUnknownRequest, id)
 	}
@@ -324,6 +334,9 @@ func (s RequestStore) Cancel(id, detail string) (QueueRequestRecord, error) {
 	}
 	if rec.UID != os.Getuid() {
 		return QueueRequestRecord{}, fmt.Errorf("%w: request owner differs", ErrRequestNotCancellable)
+	}
+	if own && !rec.ownedPending() {
+		return QueueRequestRecord{}, fmt.Errorf("%w: expected exclusive pending optional work from this session", ErrRequestNotCancellable)
 	}
 	if rec.State == RequestCancelled {
 		return rec, nil
@@ -417,6 +430,10 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 	if err != nil {
 		return submitResult{}, err
 	}
+	rec.CancelSession = ""
+	if !rerun && !rec.Fresh && rec.QueuePurpose == "optional" && rec.Executor == "" && rec.FederationScope == "" {
+		rec.CancelSession = localCancelSession(rec.Key)
+	}
 	return s.submitLocked(records, rec, rerun, source, decision, func(string) error { return nil })
 }
 
@@ -451,6 +468,10 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 				*r.LiveJoins++
 			}
 			source.At = time.Now().UTC()
+			// A foreign repeat also shares the request, even with zero live joins.
+			if source.Outcome != "repeated" || rec.CancelSession != r.CancelSession {
+				r.CancelSession = ""
+			}
 			r.observeSubmission(source)
 			if err := bind(r.ID); err != nil {
 				return submitResult{}, err

@@ -32,6 +32,7 @@ var (
 	ciRerun                        bool
 	ciQueueAll                     bool
 	ciQueueReview                  bool
+	ciQueueCancelOwn               bool
 	ciQueueCancelReason            string
 )
 
@@ -376,7 +377,11 @@ func runQueueCancel(cmd *cobra.Command, id string) error {
 	store, err := requestStore()
 	var rec cirun.QueueRequestRecord
 	if err == nil {
-		rec, err = store.Cancel(id, ciQueueCancelReason)
+		cancel := store.Cancel
+		if ciQueueCancelOwn {
+			cancel = store.CancelOwnSession
+		}
+		rec, err = cancel(id, ciQueueCancelReason)
 	}
 	if err == nil {
 		fields := requestFields{RequestID: rec.ID, State: rec.State, Reason: rec.Reason}
@@ -441,6 +446,7 @@ func init() {
 		Long: "Cancel an exact pending request ID under the store lock. Running and completed requests are refused. Cancelling an already cancelled request succeeds without changing it. Exit 0 on cancellation, 2 on refusal, or 5 on store error.",
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueCancel(cmd, args[0]) },
 	}
+	cancelCmd.Flags().BoolVar(&ciQueueCancelOwn, "own-session", false, "Only cancel exclusive optional work submitted by this agent session before first claim")
 	cancelCmd.Flags().StringVar(&ciQueueCancelReason, "reason", "", "Optional single-line cancellation reason, at most 512 bytes")
 	ciQueueCmd.AddCommand(cancelCmd)
 	showCmd := &cobra.Command{
