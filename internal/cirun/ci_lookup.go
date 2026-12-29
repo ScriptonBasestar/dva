@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 type LookupReport struct {
@@ -59,7 +60,22 @@ func lookup(parent context.Context, opts Options, observed func(int)) (LookupRep
 		return result, err
 	}
 	result = LookupReport{Root: root, Profile: opts.ProfileName, Covered: true, Steps: make([]LookupStep, 0, len(profile.Steps))}
-	jobs, _ := toolWorkerBudget(profile, availableCPUs())
+	// Predict a normal direct run without acquiring a lease. A queued run or
+	// a device under pressure can receive a different budget and cache key.
+	opts.Profile = profile
+	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_WORKER_LIMIT", "")
+	if a := profile.Admission; a != nil {
+		path, present := lookupCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY")
+		if present || a.Mode != "when-policy-configured" {
+			policy, _, err := resourceadmission.ReadPolicy(path)
+			if err != nil {
+				return result, fmt.Errorf("lookup admission policy: %w", err)
+			}
+			opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_SUPERVISED", "1")
+			applyWorkerTotal(&opts, policy.WorkerLimit(a.Class, a.Priority, 0))
+		}
+	}
+	jobs, _ := stepWorkerBudget(opts.Profile, opts.Env)
 	inherited := setCIEnvironment(subprojectEnv(opts.Env, opts.Subproject), config.CIFreshEnv, "0")
 	_, composition := compositionGrantValue(opts.Env)
 	for i, step := range profile.Steps {

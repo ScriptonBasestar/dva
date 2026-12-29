@@ -674,3 +674,39 @@ func TestRepositoryReuseRefusesWhenContainmentStatFails(t *testing.T) {
 		})
 	}
 }
+
+func TestLookupUsesDirectAdmissionWorkerBudget(t *testing.T) {
+	root, step := reuseFixture(t)
+	policy := filepath.Join(t.TempDir(), "policy.json")
+	writeTestFile(t, policy, `{"capacity":4,"max_running":3,"max_heavy":1,"weights":{"heavy":2,"light":1},"aging_interval":"5m","worker_limits":{"heavy":4,"light":1}}`)
+	jobs := 4
+	p := profile(step)
+	p.ToolJobs = &jobs
+	p.Admission = &config.CIAdmission{Mode: "when-policy-configured", Class: "light", Priority: "interactive", WaitTimeout: "1s"}
+	step.Reuse.Environment = []string{"DVA_CI_JOBS", "DVA_RESOURCE_SUPERVISED"}
+	opts := Options{Root: root, ProfileName: "dev", Profile: p, Env: []string{"PATH=/usr/bin:/bin", "DVA_RESOURCE_POLICY=" + policy}, StateDir: t.TempDir(), lockDirectory: t.TempDir(), resourceDirectory: t.TempDir()}
+	run, err := Run(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.resourceDirectory = filepath.Join(t.TempDir(), "no-lease")
+	r, err := Lookup(context.Background(), opts)
+	if err != nil || !r.Covered || r.Steps[0].OriginalRunID != run.ID {
+		t.Fatalf("direct lookup: %+v %v", r, err)
+	}
+	if _, err := os.Stat(opts.resourceDirectory); !os.IsNotExist(err) {
+		t.Fatalf("lookup touched admission state: %v", err)
+	}
+	opts.Profile.Admission.Class = "heavy"
+	if r, err := Lookup(context.Background(), opts); err != nil || r.Covered {
+		t.Fatalf("changed budget: %+v %v", r, err)
+	}
+	opts.Env = opts.Env[:1]
+	if r, err := Lookup(context.Background(), opts); err != nil || r.Covered {
+		t.Fatalf("absent optional policy: %+v %v", r, err)
+	}
+	opts.Env = append(opts.Env, "DVA_RESOURCE_POLICY=")
+	if _, err := Lookup(context.Background(), opts); err == nil {
+		t.Fatal("accepted empty explicit policy")
+	}
+}

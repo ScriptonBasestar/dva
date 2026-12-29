@@ -138,6 +138,13 @@ See USAGE.md's "config validate" section for the full list of semantic checks.`,
 			_, _ = fmt.Fprintf(notice, "[warn] ci entrypoint: %s\n", warning)
 		}
 		report.add("ci_entrypoint", ciWarnings...)
+		if enabled, _ := cmd.Flags().GetBool("ci-profiles"); enabled {
+			warnings := detectCIProfileWarnings(c)
+			for _, warning := range warnings {
+				_, _ = fmt.Fprintf(notice, "[warn] ci profile: %s\n", warning)
+			}
+			report.add("ci_profile", warnings...)
+		}
 
 		// A pattern that hides nothing is reported whether or not --show-ignored was asked
 		// for: it is a defect in dva.yml, not a detail about this run (docs/56 §6-5).

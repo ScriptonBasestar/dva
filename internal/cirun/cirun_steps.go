@@ -82,10 +82,7 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 	if max > n {
 		max = n
 	}
-	workers, source := toolWorkerBudget(p, availableCPUs())
-	if limit, err := strconv.Atoi(environmentValue(inherited, "DVA_RESOURCE_WORKER_LIMIT")); err == nil && limit > 0 && workers > limit {
-		workers, source = limit, "admission"
-	}
+	workers, source := stepWorkerBudget(p, inherited)
 	if scope, ok := ctx.Value(compositionRuntimeKey{}).(compositionRuntime); ok && scope.workers != nil {
 		workers, source = scope.workers.jobs, scope.workers.source
 	}
@@ -470,4 +467,12 @@ func runID() (string, error) {
 		return "", e
 	}
 	return hex.EncodeToString(b), nil
+}
+
+func stepWorkerBudget(p config.CIProfile, inherited []string) (int, string) {
+	workers, source := toolWorkerBudget(p, availableCPUs())
+	if limit, err := strconv.Atoi(environmentValue(inherited, "DVA_RESOURCE_WORKER_LIMIT")); err == nil && limit > 0 && workers > limit {
+		workers, source = limit, "admission"
+	}
+	return workers, source
 }
