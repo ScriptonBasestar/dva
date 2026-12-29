@@ -133,6 +133,24 @@ func targetContains(ctx context.Context, rec QueueRequestRecord, tracking string
 	}
 }
 
+// pendingTargetScope only compares local optional requests. The caller must
+// prove both target membership and ancestry before cancelling a branch request.
+func (r QueueRequestRecord) pendingTargetScope(next QueueRequestRecord) bool {
+	if r.PendingTarget == "" || r.PendingTarget != next.SupersedeBranch ||
+		!strings.HasPrefix(r.SupersedeBranch, queueBranchPrefix) || !next.targetGroup() ||
+		(r.QueuePolicy != "latest-pending" && r.QueuePolicy != "latest-only") ||
+		(next.QueuePolicy != "latest-pending" && next.QueuePolicy != "latest-only") ||
+		r.QueuePurpose != "optional" || next.QueuePurpose != "optional" ||
+		r.Executor != "" || next.Executor != "" || r.FederationScope != "" || next.FederationScope != "" ||
+		r.QueueSeries != "" || next.QueueSeries != "" ||
+		r.ReplacementRetentionReason() != "requires_pair_verification" ||
+		next.ReplacementRetentionReason() != "requires_pair_verification" {
+		return false
+	}
+	r.SupersedeBranch = r.PendingTarget
+	return r.sameReplacementScope(next)
+}
+
 // joinsTarget reports whether a repeated submission may move the live record
 // to its target group: the same commit before and after integration. Only an
 // unshared optional request still waiting in a branch group qualifies, so the

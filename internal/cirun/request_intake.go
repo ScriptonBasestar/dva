@@ -619,6 +619,10 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		rec.ReplacementOff = replacementOffPolicy
 		if wantsSupersede {
 			rec.SupersedeBranch, rec.ReplacementOff = replacementGroup(ctx, rec, c.CI.QueueTarget, branch)
+			if latest && c.CI.QueueTarget != "" && branch != "" && rec.SupersedeBranch == branch &&
+				rec.Executor == "" && rec.FederationScope == "" {
+				rec.PendingTarget = queueTargetRemote + c.CI.QueueTarget
+			}
 		}
 		// Expiry still follows the submitting checkout alone.
 		if wantsExpiry && implicit && branch != "" {

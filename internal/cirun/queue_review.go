@@ -94,6 +94,14 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 			group := reviewGroup{r.reviewScope(), r.SupersedeBranch}
 			group.top = ""
 			groups = []reviewGroup{group, groups[0]}
+		} else if r.PendingTarget != "" {
+			// Only look up the target. A branch tip must never become the
+			// target group's newest candidate before integration.
+			group := reviewGroup{r.reviewScope(), r.PendingTarget}
+			group.top = ""
+			if target := latest[group]; target != nil && r.pendingTargetScope(*target) {
+				groups = append(groups, group)
+			}
 		}
 		for _, k := range groups {
 			newer := latest[k]
@@ -164,7 +172,7 @@ func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRec
 	}
 	var candidates []QueueRequestRecord
 	for _, r := range records {
-		if r.sameReplacementScope(next) && r.replaceableHistory() &&
+		if (r.sameReplacementScope(next) || r.pendingTargetScope(next)) && r.replaceableHistory() &&
 			r.RequestedAt.Before(next.RequestedAt) && r.Head != next.Head &&
 			equalEnvStates(r.EnvFiles, next.EnvFiles) {
 			candidates = append(candidates, r)
@@ -176,7 +184,17 @@ func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRec
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	proven := candidates[:0]
+	checkedTarget, onTarget := false, false
 	for i := range candidates {
+		if candidates[i].SupersedeBranch != next.SupersedeBranch {
+			if !checkedTarget {
+				onTarget = targetContains(ctx, next, next.SupersedeBranch) == ""
+				checkedTarget = true
+			}
+			if !onTarget {
+				continue
+			}
+		}
 		if queueAncestry(ctx, &candidates[i], next.Head) == "ancestor" {
 			proven = append(proven, candidates[i])
 		}
@@ -218,6 +236,11 @@ func (s RequestStore) cancelAncestors(next QueueRequestRecord, proven []QueueReq
 			if err := s.writeRecord(current); err != nil {
 				return err
 			}
+		}
+		// Preserve target replay without ever publishing an intermediate
+		// pending record in a different group.
+		if r.SupersedeBranch != next.SupersedeBranch {
+			r.SupersedeBranch, r.PendingTarget = next.SupersedeBranch, ""
 		}
 		r.State, r.Reason = RequestCancelled, "superseded"
 		r.SupersededBy = next.ID

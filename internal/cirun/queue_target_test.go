@@ -281,6 +281,64 @@ func TestSameCommitMovesToTargetGroup(t *testing.T) {
 	}
 }
 
+func TestTargetCoalescesIntegratedBranchAfterWorktreeRemoval(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	f.integrate(t, headOf(t, f.dev))
+	task := f.worktree(t, "topic", "develop")
+	a := f.commit(t, task, "a")
+	first := f.recorded(t, IntakeRequest{Dir: task, Head: a})
+	if first.PendingTarget != developTracking || first.SupersedeBranch != "refs/heads/topic" {
+		t.Fatalf("branch request = %+v", first)
+	}
+	f.git(t, f.dev, "merge", "--ff-only", a)
+	f.git(t, f.root, "worktree", "remove", task)
+	f.git(t, f.dev, "branch", "-d", "topic")
+	b := f.commit(t, f.dev, "b")
+	f.integrate(t, b)
+	second := f.recorded(t, IntakeRequest{Head: b})
+	f.wantReplaced(t, first.ID, second.ID)
+	if got := f.record(t, second.ID); !got.FirstQueuedAt.Equal(first.RequestedAt) {
+		t.Fatalf("lost original wait: %+v", got)
+	}
+	replay := f.submit(t, IntakeRequest{Head: a})
+	if replay.Intake != IntakeFinished || replay.Record.ID != first.ID || replay.ExitCode != 1 {
+		t.Fatalf("replay = %+v", replay)
+	}
+}
+
+func TestPendingTargetScopeKeepsUnrelatedObligations(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	f.integrate(t, headOf(t, f.dev))
+	task := f.worktree(t, "topic", "develop")
+	a := f.commit(t, task, "a")
+	first := f.recorded(t, IntakeRequest{Dir: task, Head: a})
+	b := f.commit(t, f.dev, "unrelated")
+	f.integrate(t, b)
+	second := f.recorded(t, IntakeRequest{Head: b})
+	if !first.pendingTargetScope(second) || f.record(t, first.ID).State != RequestPending {
+		t.Fatal("matching target alone must not replace unrelated history")
+	}
+	joined := uint64(1)
+	for name, change := range map[string]func(*QueueRequestRecord){
+		"legacy":       func(r *QueueRequestRecord) { r.PendingTarget = "" },
+		"other target": func(r *QueueRequestRecord) { r.PendingTarget = "refs/remotes/origin/main" },
+		"other base":   func(r *QueueRequestRecord) { r.Base = a },
+		"claimed":      func(r *QueueRequestRecord) { r.FirstClaimedAt = time.Now() },
+		"joined":       func(r *QueueRequestRecord) { r.LiveJoins = &joined },
+		"federated":    func(r *QueueRequestRecord) { r.FederationScope = "remote" },
+		"required":     func(r *QueueRequestRecord) { r.QueuePurpose = "required" },
+		"user":         func(r *QueueRequestRecord) { r.QueuePurpose = "user" },
+	} {
+		r := first
+		change(&r)
+		if r.pendingTargetScope(second) {
+			t.Errorf("%s: unexpectedly eligible", name)
+		}
+	}
+}
+
 func TestTargetGroupReplay(t *testing.T) {
 	t.Parallel()
 	f := newTargetFixture(t)
