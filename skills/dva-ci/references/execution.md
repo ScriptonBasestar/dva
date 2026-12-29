@@ -21,6 +21,34 @@
   prepare dependencies explicitly before verification and record prerequisites.
 - A timeout stops work and fails. Never report a reduced check set as full success.
 
+## Requests and retries
+
+Before running or submitting a check, inspect `dva ci status` and
+`dva ci queue list --json`. Use `dva ci queue show <id>` for a candidate
+request. Compare the repository, profile, scope, head, comparison base,
+contract, inputs, tools and environment. If submission was interrupted,
+reconcile the request before sending another.
+
+- For matching pending or running work, keep the request ID and continue
+  independent work. Managed direct calls can join identical live work when
+  DVA verifies the request key and inputs. Preserve every distinct obligation
+  when requests join.
+- For completed work, use `dva ci queue result <id>` or the original receipt.
+  Reuse a result only when the consuming gate accepts its scope and evidence.
+  Check `dva ci <profile> --lookup --json` for native step reuse eligibility.
+- For a newer candidate, submit only checks still due. `latest-pending`
+  replaces eligible pending optional requests. `latest-only` can also request
+  interruption of eligible running optional work. Use it only for checks safe
+  to interrupt. Keep required and user requests. A replacement supplies no
+  evidence for the older candidate.
+
+Before retrying, check the recorded attempts across direct calls, push hooks
+and recovery. Apply the host's retry limit to their combined history. Where
+one automatic retry is allowed, require a recorded timeout or transient
+environment failure and enough remaining budget. Stop on a quality failure,
+unknown cause, missing history or exhausted limit. A new session, worktree
+or equivalent commit does not reset the count.
+
 ## Contention
 
 Supervised CI currently requires a supported Unix host (macOS, Linux, or BSD).

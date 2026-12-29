@@ -31,6 +31,18 @@ gates until the project's acceptance contract adopts a split.
 
 ## Discover and execute
 
+1. Identify the checks due now from the project's acceptance contract. Run
+   required gates at their declared checkpoints and honor explicit requests
+   for individual commits. Group discretionary checks across related changes.
+2. Finish the batch, any required review and resulting fixes before starting
+   expensive optional checks. If the workflow pushes the candidate, wait for
+   a successful push. Otherwise use the final local commit. A failed push
+   leaves optional checks unscheduled.
+3. Check existing requests and evidence first. Reuse a matching request ID or
+   verified result. Submit each missing optional check once for the final
+   candidate, preserving distinct inputs and comparison bases. Follow the
+   [request and retry rules](references/execution.md#requests-and-retries).
+
 Check `dva ci <entrypoint-or-profile> --plan --json` for `dispatch` and host policy before
 running. Managed direct calls can wait for device capacity and join an identical
 live request. See the shipped [contention and admission rules](references/execution.md#contention).
@@ -43,8 +55,6 @@ For asynchronous submissions, pass `--queue-purpose required` for mandatory
 checks, `user` for checks explicitly requested by the user, or `optional` for
 discretionary feedback. When known, identify the trigger separately with
 `DVA_CI_TRIGGER` (for example `agent` for agent-initiated feedback).
-Submit optional checks once at the final commit of a related batch. Preserve
-distinct inputs, bases, required checks and explicit per-commit requests.
 An `agent_queue_purpose_omitted` warning applies to future submissions. Keep
 the returned ID and do not resubmit to change its purpose.
 Do not enqueue a second copy while waiting. Read `state`, `intake`, `warnings`,
