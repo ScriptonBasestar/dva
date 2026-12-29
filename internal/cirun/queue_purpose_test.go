@@ -32,6 +32,32 @@ func TestReplacementRetentionReason(t *testing.T) {
 		{"series CPU hold", "requires_pair_verification", func(r *QueueRequestRecord) {
 			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}, {PreclaimHold: holdCPULoad}}
 		}},
+		{"series swap hold", "requires_pair_verification", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdSwap}, {Reason: "swap used 3 bytes is not below 2"}}
+		}},
+		{"latest resource holds", "requires_pair_verification", func(r *QueueRequestRecord) {
+			r.QueueSeries = ""
+			r.QueuePolicy = "latest-pending"
+			r.SupersedeBranch = "refs/heads/develop"
+			r.DrainAttempts = []DrainAttempt{
+				{Reason: "swap used 12884901888 bytes is not below 12884901888"},
+				{PreclaimHold: holdCPULoad},
+				{PreclaimHold: holdSwap},
+				{PreclaimHold: holdPressure},
+			}
+		}},
+		{"latest vague swap", "execution_or_hold_history", func(r *QueueRequestRecord) {
+			r.QueueSeries = ""
+			r.QueuePolicy = "latest-pending"
+			r.SupersedeBranch = "refs/heads/develop"
+			r.DrainAttempts = []DrainAttempt{{Reason: "swap used lots"}}
+		}},
+		{"latest swap with worker", "execution_or_hold_history", func(r *QueueRequestRecord) {
+			r.QueueSeries = ""
+			r.QueuePolicy = "latest-pending"
+			r.SupersedeBranch = "refs/heads/develop"
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdSwap, Worker: &QueueWorker{}}}
+		}},
 		{"series mixed holds", "execution_or_hold_history", func(r *QueueRequestRecord) {
 			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}, {Reason: reasonYieldFit}}
 		}},
@@ -367,4 +393,35 @@ func TestQueueReplacementID(t *testing.T) {
 	if r.ReplacementID() != "" {
 		t.Fatal("owner cancellation must not link to another request")
 	}
+}
+
+func TestLegacySwapCeilingRejectsImpossibleReadings(t *testing.T) {
+	for _, reason := range []string{
+		"swap used 1 bytes is not below 2",
+		"swap used 1 bytes is not below 0",
+		"swap used 01 bytes is not below 1",
+		"swap used 9223372036854775808 bytes is not below 1",
+		"swap used 2 bytes is not below 1 (unknown)",
+	} {
+		if legacySwapCeiling(reason) {
+			t.Errorf("unexpected replacement for %q", reason)
+		}
+	}
+}
+
+func TestTargetReplacesResourceHoldsAcrossWorktrees(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	a := f.commit(t, f.dev, "a")
+	f.integrate(t, a)
+	first := f.recorded(t, IntakeRequest{Head: a})
+	for _, hold := range []string{"debounce", holdCPULoad, holdSwap, holdPressure} {
+		if err := f.store.noteUnclaimed(first.ID, hold, drainNote{preclaimHold: hold}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := f.commit(t, f.dev, "b")
+	f.integrate(t, b)
+	second := f.recorded(t, IntakeRequest{Dir: f.worktree(t, "other", a), Head: b})
+	f.wantReplaced(t, first.ID, second.ID)
 }

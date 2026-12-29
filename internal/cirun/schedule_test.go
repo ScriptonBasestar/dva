@@ -83,7 +83,7 @@ func TestLightPressureRecovery(t *testing.T) {
 	}
 	for _, reason := range []string{memoryWarning, "critical memory pressure", "rapidly increasing swap use", "device pressure unavailable"} {
 		host.pressureReason = func() string { return reason }
-		if d := gate("03:00", false); d.Start || !strings.Contains(d.Reason, reason) {
+		if d := gate("03:00", false); d.Start || d.preclaimHold != holdPressure || !strings.Contains(d.Reason, reason) {
 			t.Fatalf("expected hold for %s, got %+v", reason, d)
 		}
 	}
@@ -136,6 +136,25 @@ func TestScheduleWindowBoundaries(t *testing.T) {
 		if mode := s.ModeAt(kst(t, tc.at)); mode != tc.mode {
 			t.Errorf("%s: mode %s, want %s", tc.at, mode, tc.mode)
 		}
+	}
+}
+
+func TestSwapCeilingPreclaimHold(t *testing.T) {
+	s := mustSchedule(t, adrSchedule)
+	swapped := HostSample{CPUs: 8, SwapUsed: s.Load.MaxSwapUsedBytes, pressureReason: func() string { return memoryWarning }}
+	for _, heavy := range []bool{false, true} {
+		d := s.Gate(kst(t, "03:00"), heavy, time.Minute, swapped)
+		if d.Start || d.preclaimHold != holdSwap || !strings.Contains(d.Reason, "swap used") {
+			t.Fatalf("heavy=%v swap ceiling: %+v", heavy, d)
+		}
+	}
+	if !pressureSupported() {
+		return
+	}
+	below := HostSample{CPUs: 8, SwapUsed: 0, pressureReason: func() string { return memoryWarning }}
+	d := s.Gate(kst(t, "03:00"), true, time.Minute, below)
+	if d.Start || d.preclaimHold != holdPressure || !strings.Contains(d.Reason, "heavy device pressure") {
+		t.Fatalf("device pressure: %+v", d)
 	}
 }
 
