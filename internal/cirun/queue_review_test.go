@@ -101,6 +101,20 @@ func TestQueueReviewLocalHistory(t *testing.T) {
 	if got := lookup(newer); got.Relation != "ancestor" || got.NewerID != "new" || got.Class != "light" {
 		t.Fatalf("unexpected review: %+v", got)
 	}
+	t.Run("required hold before claim", func(t *testing.T) {
+		old, next := older, newer
+		old.QueuePurpose, next.QueuePurpose = "required", "required"
+		old.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}}
+		next.DrainAttempts = []DrainAttempt{{PreclaimHold: "debounce"}}
+		review := func() QueueReview { return ReviewQueue(t.Context(), []QueueRequestRecord{old, next})[old.ID] }
+		if got := review(); got.NewerID != next.ID || got.Relation != "ancestor" || got.ReplacementRetentionReason != "protected_purpose" {
+			t.Fatalf("missing protected comparison: %+v", got)
+		}
+		old.DrainAttempts = append(old.DrainAttempts, DrainAttempt{Reason: "unknown"})
+		if got := review(); got.NewerID != "" {
+			t.Fatalf("ambiguous history: %+v", got)
+		}
+	})
 	missing := newer
 	missing.Head = strings.Repeat("a", 40)
 	if got := lookup(missing); got.Relation != "unknown" {

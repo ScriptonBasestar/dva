@@ -53,9 +53,17 @@ func (r QueueRequestRecord) reviewScope() reviewScope {
 	return reviewScope{r.CommonDir, r.Top, r.RelPath, r.ConfigPath, r.KeyConfigPath, r.Profile, r.Subproject, r.Base, r.ObjectFormat, r.UID}
 }
 
+// Scheduler holds before a claim are not executions. Retain visibility
+// of older required candidates even when the host has been busy.
+// This predicate is only for read-only comparison, never cancellation.
 func (r QueueRequestRecord) unattempted() bool {
+	for _, a := range r.DrainAttempts {
+		if r.QueuePurpose != "required" || !(a.beforeFocusClaim() || (a.Worker == nil && a.Mode == "" && resourcePreclaimHold(a.PreclaimHold))) {
+			return false
+		}
+	}
 	return r.State == RequestPending && !r.Fresh && r.Attempts == 0 && r.RetryQueuedAt.IsZero() &&
-		r.FirstClaimedAt.IsZero() && len(r.DrainAttempts) == 0 && !r.RequestedAt.IsZero() && r.LeaseClaim == ""
+		r.FirstClaimedAt.IsZero() && !r.RequestedAt.IsZero() && r.LeaseClaim == ""
 }
 
 // ReviewQueue takes a request-ordered snapshot after List has released its lock.

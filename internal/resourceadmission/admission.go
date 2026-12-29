@@ -497,6 +497,7 @@ func orderWaiters(waiting []entry, rank map[string]int, now time.Time, age time.
 // not select a winner or change admission, and reports no claim identities.
 func admissionWaitReason(entries []entry, p Policy, request entry, coreShare, pointShare int) string {
 	used, running, heavy, queueCores, queuePoints := 0, 0, 0, 0, 0
+	var backgroundHeavy bool
 	for _, e := range entries {
 		if e.State != "running" {
 			continue
@@ -506,6 +507,9 @@ func admissionWaitReason(entries []entry, p Policy, request entry, coreShare, po
 		running++
 		if e.Class == "heavy" {
 			heavy++
+			if e.Pool == QueuePool && e.Priority == "background" {
+				backgroundHeavy = true
+			}
 		}
 		if e.Pool == QueuePool {
 			queueCores += e.Cores
@@ -516,6 +520,8 @@ func admissionWaitReason(entries []entry, p Policy, request entry, coreShare, po
 	switch {
 	case request.Pool == QueuePool && (queueCores+request.Cores > coreShare || queuePoints+weight > pointShare):
 		return "queue resource share"
+	case request.Pool == "" && request.Priority == "interactive" && request.Class == "heavy" && heavy >= p.MaxHeavy && backgroundHeavy:
+		return "heavy task limit (background queue occupies a heavy slot)"
 	case used+weight > p.Capacity:
 		return "resource capacity"
 	case running >= p.MaxRunning:

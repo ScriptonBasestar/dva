@@ -61,6 +61,8 @@ func TestAdmissionWaitReason(t *testing.T) {
 		{"capacity", []entry{{State: "running", Class: "heavy"}, {State: "running", Class: "heavy"}}, entry{Class: "light"}, 4, 4, "resource capacity"},
 		{"running", []entry{{State: "running", Class: "light"}, {State: "running", Class: "light"}, {State: "running", Class: "light"}}, entry{Class: "light"}, 4, 4, "running task limit"},
 		{"heavy", []entry{{State: "running", Class: "heavy"}}, entry{Class: "heavy"}, 4, 4, "heavy task limit"},
+		{"background queue blocking interactive", []entry{{State: "running", Class: "heavy", Priority: "background", Pool: QueuePool, Cores: 1}, {State: "running", Class: "light"}}, entry{Class: "heavy", Priority: "interactive"}, 4, 4, "heavy task limit (background queue occupies a heavy slot)"},
+		{"waiting background does not occupy a slot", []entry{{State: "waiting", Class: "heavy", Priority: "background", Pool: QueuePool, Cores: 1}, {State: "running", Class: "heavy"}}, entry{Class: "heavy", Priority: "interactive"}, 4, 4, "heavy task limit"},
 		{"share", []entry{{State: "running", Class: "light", Pool: QueuePool, Cores: 1}}, entry{Class: "light", Pool: QueuePool, Cores: 1}, 1, 4, "queue resource share"},
 		{"fairness", nil, entry{Class: "light"}, 4, 4, "another waiting task or reserved capacity"},
 	} {
