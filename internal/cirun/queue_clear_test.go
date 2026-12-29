@@ -169,3 +169,54 @@ func TestClearQueueRefusesActiveDrainAndRetainedClaim(t *testing.T) {
 		t.Fatalf("missing retained claim: %+v", plan)
 	}
 }
+
+func TestPendingClearDuringDrain(t *testing.T) {
+	s, recs := clearFixture(t)
+	now := time.Now()
+	paths := drainPaths{Drain: filepath.Join(filepath.Dir(s.Dir), "drain")}
+	if err := makeDrainDirs(paths); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := openOrCreatePrivate(filepath.Join(paths.Drain, "drain.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err := tryLock(lock); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unlock(lock) }()
+	for _, scope := range []string{"all", "finished"} {
+		if _, err := s.ClearQueue(now, scope, "all", ""); err == nil {
+			t.Fatalf("allowed deletion during drain: %s", scope)
+		}
+	}
+	preview, err := s.ClearQueue(now, "pending", "all", "")
+	if err != nil || !reflect.DeepEqual(preview.Candidates, []string{recs[0].ID, recs[7].ID}) {
+		t.Fatalf("preview: %+v %v", preview, err)
+	}
+	// A claim published between confirmation and application invalidates the plan.
+	pair := pairFile{RequestID: recs[0].ID, ClaimID: strings.Repeat("a", 32), CommonDir: recs[0].CommonDir}
+	if err := paths.dirs().writePair(drainTreeHash(pair.CommonDir), pair); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := s.ClearQueue(now, "pending", "all", preview.Digest); !errors.Is(err, ErrClearPlanChanged) || len(result.Changed) != 0 {
+		t.Fatalf("stale preview: %+v %v", result, err)
+	}
+	plan, err := s.ClearQueue(now, "pending", "all", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ClearQueue(now, "pending", "all", plan.Digest)
+	if err != nil || !reflect.DeepEqual(result.Changed, []string{recs[7].ID}) {
+		t.Fatalf("apply: %+v %v", result, err)
+	}
+	if _, err := s.markRunning(recs[7].ID, strings.Repeat("b", 32), drainNote{}, now); !errors.Is(err, ErrRequestCancelled) {
+		t.Fatalf("late claim: %v", err)
+	}
+	for i, want := range map[int]string{0: RequestPending, 3: RequestRunning, 4: RequestPending, 7: RequestCancelled} {
+		if rec, err := s.readRecord(recs[i].ID); err != nil || rec.State != want {
+			t.Fatalf("record %d: %s, %v", i, rec.State, err)
+		}
+	}
+}

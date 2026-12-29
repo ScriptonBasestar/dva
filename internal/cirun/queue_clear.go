@@ -40,8 +40,6 @@ func (s RequestStore) ClearQueue(now time.Time, scope, repositoryID, applyDigest
 	if applyDigest != "" && !clearRepositoryID.MatchString(applyDigest) {
 		return out, errors.New("queue clear requires a lowercase SHA-256 plan digest")
 	}
-	// Drain writes its worktree claim before updating the request. Take the
-	// same outer lock first so the store lock cannot race that transition.
 	if s.Dir == "" {
 		return out, storeError(errors.New("no request store directory"))
 	}
@@ -49,15 +47,22 @@ func (s RequestStore) ClearQueue(now time.Time, scope, repositoryID, applyDigest
 	if err := makeDrainDirs(drain); err != nil {
 		return out, storeError(fmt.Errorf("queue clear drain directory: %w", err))
 	}
-	drainLock, err := openOrCreatePrivate(filepath.Join(drain.Drain, "drain.lock"))
-	if err != nil {
-		return out, storeError(fmt.Errorf("queue clear drain lock: %w", err))
+	// Deletion must exclude a drain that still holds a snapshot of a record.
+	// Pending cancellation retains the record. Like Cancel, it serializes
+	// with markRunning on the store lock. If the drain publishes its pair
+	// after our read, markRunning sees ErrRequestCancelled and the drain
+	// releases its lease and worktree without executing the request.
+	if scope != "pending" {
+		drainLock, err := openOrCreatePrivate(filepath.Join(drain.Drain, "drain.lock"))
+		if err != nil {
+			return out, storeError(fmt.Errorf("queue clear drain lock: %w", err))
+		}
+		defer func() { _ = drainLock.Close() }()
+		if err := tryLock(drainLock); err != nil {
+			return out, storeError(fmt.Errorf("queue clear cannot lock active drain: %w", err))
+		}
+		defer func() { _ = unlock(drainLock) }()
 	}
-	defer func() { _ = drainLock.Close() }()
-	if err := tryLock(drainLock); err != nil {
-		return out, storeError(fmt.Errorf("queue clear cannot lock active drain: %w", err))
-	}
-	defer func() { _ = unlock(drainLock) }()
 	lock, err := s.lock(applyDigest != "")
 	if err != nil {
 		return out, err
