@@ -61,6 +61,11 @@ func TestQueueIntegrationRefLegacyBacklog(t *testing.T) {
 	}
 	a := legacy("first")
 	b := legacy("second")
+	// Old DVA inferred master at intake before reading integrationBranch.
+	b.QueuePolicy, b.SupersedeBranch, b.PendingTarget, b.ReplacementOff = "latest-pending", "refs/heads/develop", "refs/remotes/origin/master", ""
+	if err := f.store.writeRecord(b); err != nil {
+		t.Fatal(err)
+	}
 	f.integrate(t, a.Head)
 	plan, err := f.store.PreviewConsolidation(t.Context())
 	if err != nil || plan.Saved != 0 {
@@ -76,4 +81,28 @@ func TestQueueIntegrationRefLegacyBacklog(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wantReplaced(t, a.ID, b.ID)
+}
+
+func TestQueueIntegrationRefAtIntake(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	f.git(t, f.root, "remote", "add", "origin", f.root)
+	f.git(t, f.root, "config", "branch.master.remote", "origin")
+	f.git(t, f.root, "config", "branch.master.merge", "refs/heads/master")
+	writeTreeFile(t, f.dev+"/.gz-git.yaml", "branch: {integrationBranch: next}\n")
+	in := IntakeRequest{Dir: f.dev, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+	in.Head = f.commit(t, f.dev, "explicit target")
+	if got := f.recorded(t, in).PendingTarget; got != developTracking {
+		t.Fatalf("ci.queue_target lost precedence: %q", got)
+	}
+	writeTreeFile(t, f.dev+"/dva.yml", intakeConfig)
+	in.Head = f.commit(t, f.dev, "repository target")
+	if got := f.recorded(t, in).PendingTarget; got != "refs/remotes/origin/next" {
+		t.Fatalf("selected %q instead of integration branch", got)
+	}
+	in.Head = f.commit(t, f.dev, "integrated")
+	f.git(t, f.root, "update-ref", "refs/remotes/origin/next", in.Head)
+	if got := f.recorded(t, in).SupersedeBranch; got != "refs/remotes/origin/next" {
+		t.Fatalf("selected %q after integration", got)
+	}
 }

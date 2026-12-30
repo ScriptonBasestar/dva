@@ -109,7 +109,7 @@ func backlogCandidate(ctx context.Context, r QueueRequestRecord, primary map[str
 	if r.State != RequestPending || r.QueuePurpose != "optional" || r.Fresh || r.UID != os.Getuid() || r.QueueSeries != "" || r.Executor != "" || r.FederationScope != "" || r.QueuePolicy == "all" || r.Attempts != 0 || r.LiveJoins == nil || *r.LiveJoins != 0 {
 		return r, false
 	}
-	if r.targetGroup() || r.PendingTarget != "" {
+	if r.targetGroup() {
 		return targetCandidate(ctx, r)
 	}
 	switch r.ReplacementOff {
@@ -143,7 +143,7 @@ func backlogCandidate(ctx context.Context, r QueueRequestRecord, primary map[str
 	if r.QueuePolicy == "" {
 		r.QueuePolicy = "latest-pending"
 	}
-	r.SupersedeBranch = queueTargetRemote + target
+	r.SupersedeBranch, r.PendingTarget = queueTargetRemote+target, ""
 	r.ReplacementOff = ""
 	return targetCandidate(ctx, r)
 }
