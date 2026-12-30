@@ -47,7 +47,7 @@ func ciEffectKind(args []string) string {
 			return "queue-mutation"
 		case "drain":
 			return "execution"
-		case "list", "summary", "show", "explain", "result":
+		case "list", "summary", "show", "explain", "result", "window":
 			if queueReadArgs(cmd, tail) {
 				return "read-only"
 			}
@@ -90,16 +90,75 @@ func supersedeEffect(cmd *cobra.Command, args []string) string {
 	return "queue-mutation"
 }
 
-func queueReadArgs(cmd *cobra.Command, args []string) bool {
-	json := len(args) > 0 && args[len(args)-1] == "--json"
-	if json {
-		args = args[:len(args)-1]
-	} else if n := len(args); n >= 3 && ((args[n-3] == "--llm" && args[n-2] == "--limit" && positiveLimit.MatchString(args[n-1])) || (args[n-3] == "--limit" && positiveLimit.MatchString(args[n-2]) && args[n-1] == "--llm")) {
-		args = args[:n-3]
-	} else if n > 0 && args[n-1] == "--llm" {
-		args = args[:n-1]
+// Read display options are checked without parsing live flags or rewriting
+// the argv echoed to the caller. Each axis can be selected only once.
+type readDisplay map[string]string
+
+var displayAxis = map[string]string{
+	"--json": "json", "--llm": "preset", "--llm=false": "preset",
+	"--summary": "detail", "--full": "detail", "--compact": "layout", "--pretty": "layout",
+	"--quiet": "logging", "-q": "logging", "--verbose": "logging",
+	"--output": "format", "-o": "format", "--output=json": "format", "-o=json": "format", "-ojson": "format",
+}
+
+func (d readDisplay) take(args []string) (int, bool) {
+	flag := args[0]
+	axis := displayAxis[flag]
+	if axis == "" || d[axis] != "" {
+		return 0, false
 	}
+	d[axis] = flag
+	if flag == "--output" || flag == "-o" {
+		return 2, len(args) >= 2 && args[1] == "json"
+	}
+	return 1, true
+}
+
+// Queue and receipt IDs/filters must precede the display suffix. Never
+// remove options from between a filter and its operand.
+func readSuffix(args []string, queue bool) ([]string, readDisplay, bool) {
+	d := readDisplay{}
+	for i, flag := range args {
+		if displayAxis[flag] == "" && !(queue && flag == "--limit") {
+			continue
+		}
+		for rest := args[i:]; len(rest) > 0; {
+			if queue && rest[0] == "--limit" && len(rest) >= 2 && positiveLimit.MatchString(rest[1]) && d["limit"] == "" {
+				d["limit"] = rest[1]
+				rest = rest[2:]
+				continue
+			}
+			n, ok := d.take(rest)
+			if !ok {
+				return nil, nil, false
+			}
+			rest = rest[n:]
+		}
+		summary := d["detail"] == "--summary" || (d["preset"] == "--llm" && d["detail"] == "" && d["format"] == "" && d["json"] == "")
+		return args[:i], d, d["limit"] == "" || summary
+	}
+	return args, d, true
+}
+
+var windowDuration = regexp.MustCompile(`^[1-9][0-9]*[smh]$`)
+
+func queueReadArgs(cmd *cobra.Command, args []string) bool {
+	args, display, ok := readSuffix(args, true)
+	if !ok {
+		return false
+	}
+	json := (display["json"] != "" || display["format"] != "") && display["detail"] != "--summary"
 	switch cmd.Name() {
+	case "window":
+		if display["layout"] == "--pretty" || display["limit"] != "" || len(args) < 4 ||
+			args[0] != "--class" || (args[1] != "heavy" && args[1] != "light") {
+			return false
+		}
+		args = args[2:]
+		if len(args) == 4 && args[0] == "--wait-timeout" && windowDuration.MatchString(args[1]) {
+			args = args[2:]
+		}
+		return len(args) == 2 && args[0] == "--execution-timeout" && windowDuration.MatchString(args[1])
 	case "summary":
 		return len(args) == 0
 	case "list":
@@ -153,8 +212,10 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 		return true
 	}
 	if cmd.Name() != "history" && cmd.Name() != "stats" {
-		if len(args) > 0 && args[len(args)-1] == "--json" {
-			args = args[:len(args)-1]
+		var ok bool
+		args, _, ok = readSuffix(args, false)
+		if !ok {
+			return false
 		}
 		if len(args) != 1 && cmd.Name() != "compare" || cmd.Name() == "compare" && len(args) != 2 {
 			return false
@@ -167,14 +228,23 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 		return true
 	}
 	seen := map[string]bool{}
+	display := readDisplay{}
 	for len(args) > 0 {
 		key := args[0]
+		if displayAxis[key] != "" && !(key == "--summary" && cmd.Name() == "history") {
+			n, ok := display.take(args)
+			if !ok {
+				return false
+			}
+			args = args[n:]
+			continue
+		}
 		args = args[1:]
 		if seen[key] {
 			return false
 		}
 		seen[key] = true
-		if key == "--json" || key == "--summary" && cmd.Name() == "history" {
+		if key == "--summary" && cmd.Name() == "history" {
 			continue
 		}
 		pattern := receiptValues[key]
@@ -191,14 +261,23 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 func statusReadArgs(cmd *cobra.Command, args []string) bool {
 	var roots []string
 	seen := map[string]bool{}
+	display := readDisplay{}
 	for len(args) > 0 {
+		if displayAxis[args[0]] != "" {
+			n, ok := display.take(args)
+			if !ok {
+				return false
+			}
+			args = args[n:]
+			continue
+		}
 		flag, value, attached := strings.Cut(args[0], "=")
 		args = args[1:]
-		if !strings.HasPrefix(flag, "--") || (flag != "--json" && cmd.Flags().Lookup(strings.TrimPrefix(flag, "--")) == nil) {
+		if !strings.HasPrefix(flag, "--") || cmd.Flags().Lookup(strings.TrimPrefix(flag, "--")) == nil {
 			return false
 		}
 		switch flag {
-		case "--json", "--active-only", "--delta":
+		case "--active-only", "--delta":
 			if attached || seen[flag] {
 				return false
 			}
