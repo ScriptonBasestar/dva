@@ -105,6 +105,15 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 		return parsed
 	}
 	integrate, affected := resolve("integrate"), resolve("affected")
+	fullProfile := resolve("full")
+	if fullProfile.QueueBaseIndependent == nil || !*fullProfile.QueueBaseIndependent {
+		t.Fatal("full must cover the complete suite independently of the comparison base")
+	}
+	for _, candidate := range []config.CIProfile{integrate, affected} {
+		if candidate.QueueBaseIndependent != nil && *candidate.QueueBaseIndependent {
+			t.Fatal("change-selected tests must preserve comparison bases")
+		}
+	}
 	if !affected.QueueOnly || !affected.QueueBaseRequired || affected.Admission == nil {
 		t.Fatal("affected must use asynchronous admission with a comparison commit")
 	}

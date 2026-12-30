@@ -52,6 +52,11 @@ func independentBases(a, b QueueRequestRecord) bool {
 // a matching pair is never permission to alter the queue.
 func OptionalRetention(rows []QueueRequestRecord) map[string]int {
 	counts := map[string]int{}
+	visitOptionalRetention(context.Background(), rows, func(_ string, reason string) { counts[reason]++ })
+	return counts
+}
+
+func visitOptionalRetention(parent context.Context, rows []QueueRequestRecord, visit func(string, string)) {
 	groups := map[reviewScope][]*QueueRequestRecord{}
 	for i := range rows {
 		r := &rows[i]
@@ -62,14 +67,13 @@ func OptionalRetention(rows []QueueRequestRecord) map[string]int {
 		k.top, k.base = "", ""
 		groups[k] = append(groups[k], r)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	for _, group := range groups {
 		for _, r := range group {
-			counts[retainedOptional(ctx, r, group)]++
+			visit(r.ID, retainedOptional(ctx, r, group))
 		}
 	}
-	return counts
 }
 
 func retainedOptional(ctx context.Context, r *QueueRequestRecord, group []*QueueRequestRecord) string {

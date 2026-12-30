@@ -365,6 +365,8 @@ ci:
           timeout: 5m
           depends_on: [integration-floor]
   full:
+    # Runs the full suite without selecting changes relative to DVA_BASE.
+    queue_base_independent: true
     # Only group optional revisions of one verification scope across worktrees.
     queue_allow_series: true
     admission: {mode: when-policy-configured, class: heavy, priority: background, wait_timeout: 5m}

@@ -14,6 +14,11 @@ func TestIntegrationDeclaration(t *testing.T) {
 		declared   bool
 	}{
 		{"kind: workspace", "", false},
+		{"branch: {integrationBranch: [develop]}", "develop", true},
+		{"branch:\n  integrationBranch:\n    - develop\n    - main", "develop,main", true},
+		{"branch: {integrationBranch: []}", "", true},
+		{"branch: {integrationBranch: [develop, refs/heads/main]}", "", true},
+		{"branch: {integrationBranch: [false]}", "", true},
 		{"branch: {integrationBranch: release/next}", "release/next", true},
 		{"branch: {integrationBranch: refs/heads/main}", "", true},
 		{"branch: {integrationBranch: null}", "", true},
@@ -22,7 +27,8 @@ func TestIntegrationDeclaration(t *testing.T) {
 		{"branch: [", "", true},
 		{"kind: workspace\n---\nbranch: {integrationBranch: next}", "", true},
 	} {
-		if got, declared := integrationDeclaration([]byte(tc.data)); got != tc.want || declared != tc.declared {
+		names, declared := integrationDeclaration([]byte(tc.data))
+		if got := strings.Join(names, ","); got != tc.want || declared != tc.declared {
 			t.Errorf("%q: got (%q, %t), want (%q, %t)", tc.data, got, declared, tc.want, tc.declared)
 		}
 	}
@@ -49,7 +55,7 @@ func TestQueueIntegrationRefLegacyBacklog(t *testing.T) {
 	t.Parallel()
 	f := newTargetFixture(t)
 	writeTreeFile(t, f.dev+"/dva.yml", intakeConfig)
-	writeTreeFile(t, f.dev+"/.gz-git.yaml", "branch: {integrationBranch: develop}\n")
+	writeTreeFile(t, f.dev+"/.gz-git.yaml", "branch: {integrationBranch: [absent, develop, master]}\n")
 	commitIntakeFixture(t, f.dev, "integration separate from primary")
 	legacy := func(label string) QueueRequestRecord {
 		t.Helper()
@@ -68,6 +74,9 @@ func TestQueueIntegrationRefLegacyBacklog(t *testing.T) {
 	plan, err := f.store.PreviewConsolidation(t.Context())
 	if err != nil || plan.Saved != 0 {
 		t.Fatalf("unintegrated: %+v %v", plan, err)
+	}
+	if plan.Stored[a.ID].Reason != replacementOffPolicy || plan.Retained[a.ID] != "target_or_policy_recheck" || plan.Retained[b.ID] != "no_newer_scope" {
+		t.Fatalf("stored and effective status: %+v", plan)
 	}
 	f.integrate(t, b.Head)
 	writeTreeFile(t, f.dev+"/.gz-git.yaml", "branch: {integrationBranch: master}\n")

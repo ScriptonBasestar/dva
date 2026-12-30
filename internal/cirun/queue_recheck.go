@@ -45,26 +45,32 @@ func (s RequestStore) recheckTargets(ctx context.Context) error {
 }
 
 type ConsolidationPreview struct {
-	Before       int               `json:"pending_before"`
-	After        int               `json:"pending_after"`
-	Saved        int               `json:"estimated_runs_saved"`
-	Replacements map[string]string `json:"replacements"`
-	Retained     map[string]string `json:"retained"`
-	Incomplete   bool              `json:"incomplete"`
+	Before       int                         `json:"pending_before"`
+	After        int                         `json:"pending_after"`
+	Saved        int                         `json:"estimated_runs_saved"`
+	Replacements map[string]string           `json:"replacements"`
+	Stored       map[string]QueueReplacement `json:"stored_replacement"`
+	Retained     map[string]string           `json:"retained"`
+	Incomplete   bool                        `json:"incomplete"`
 }
 
 func (s RequestStore) PreviewConsolidation(ctx context.Context) (ConsolidationPreview, error) {
 	rows, err := s.List(false)
-	doc := ConsolidationPreview{Replacements: map[string]string{}, Retained: map[string]string{}}
+	doc := ConsolidationPreview{Stored: map[string]QueueReplacement{}, Replacements: map[string]string{}, Retained: map[string]string{}}
 	if err != nil {
 		return doc, err
 	}
+	visitOptionalRetention(ctx, rows, func(id, reason string) { doc.Retained[id] = reason })
 	for _, r := range rows {
 		if r.State != RequestPending {
 			doc.Retained[r.ID] = "running"
 			continue
 		}
 		doc.Before++
+		doc.Stored[r.ID] = r.Replacement()
+		if r.QueuePurpose == "optional" {
+			continue
+		}
 		reason := r.ReplacementRetentionReason()
 		if reason == "requires_pair_verification" {
 			reason = "no_proven_target_successor"

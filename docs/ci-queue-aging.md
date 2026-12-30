@@ -20,7 +20,17 @@
 전체 검사라는 이름만으로 추론하지 않는다. fresh 검사와 목적이 feedback 이외로 지정된 검사,
 단계에 명시된 직접 사용이나 재사용 입력은 허용하지 않는다. 나머지 [대체 조건](ci-queue-backlog.md)은 유지한다.
 
+DVA 저장소의 `full`은 변경 파일을 선별하지 않고 같은 전체 검사 단계를 실행해 이 선언을 사용한다.
+`integrate`와 `affected`는 비교 기준에 따라 검사할 패키지가 달라지므로 적용하지 않는다.
+기존 요청과 다른 저장소의 동명 프로필에는 선언을 소급하지 않는다.
+
 ## 남은 요청 진단
+
+`dva ci queue list --consolidation --json`에서 `stored_replacement`는 저장된 요청별 정책 상태다.
+예전 요청의 `enabled: false`는 현재 대체가 불가능하다는 뜻이 아니다.
+`replacements`는 현재 증명된 이전 ID와 후속 ID 쌍이다. `retained`는 보존된 ID별 사유이며
+선택 요청은 아래 집계와 같은 순서로 진단한다. `incomplete`이면 미리보기가 일부만 끝난 상태다.
+
 
 `dva ci queue summary --json`의 `optional_retention`은 대기 중인 선택 요청마다
 한 사유를 집계한다. 보호 이력을 먼저 확인한 뒤 같은 저장소·설정·경로·프로필의 더 늦은

@@ -448,7 +448,13 @@ func init() {
 				if err != nil {
 					return err
 				}
-				text := fmt.Sprintf("pending %d -> %d, estimated runs saved %d, incomplete %t\nreplacements %v\nretained %v", doc.Before, doc.After, doc.Saved, doc.Incomplete, doc.Replacements, doc.Retained)
+				disabled := 0
+				for _, policy := range doc.Stored {
+					if !policy.Enabled {
+						disabled++
+					}
+				}
+				text := fmt.Sprintf("pending %d -> %d, estimated runs saved %d, incomplete %t\nstored replacement disabled %d (before recheck)\nreplacements %v\nretained after recheck %v", doc.Before, doc.After, doc.Saved, doc.Incomplete, disabled, doc.Replacements, doc.Retained)
 				return printRequestDocument(cmd.OutOrStdout(), doc, text, 0)
 			}
 			if !sources {

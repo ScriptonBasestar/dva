@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"gopkg.in/yaml.v3"
@@ -31,8 +32,8 @@ func inferredQueueTarget(ctx context.Context, r QueueRequestRecord, primary map[
 		if err != nil {
 			return ""
 		}
-		if name, declared := integrationDeclaration(data); declared {
-			return name
+		if names, declared := integrationDeclaration(data); declared {
+			return selectIntegrationBranch(ctx, r.CommonDir, names)
 		}
 	}
 	if name, known := primary[r.CommonDir]; known {
@@ -47,7 +48,7 @@ func inferredQueueTarget(ctx context.Context, r QueueRequestRecord, primary map[
 
 // Malformed or ambiguous declarations disable cross-worktree inference.
 // An absent declaration permits the ordinary tracked-checkout fallback.
-func integrationDeclaration(data []byte) (string, bool) {
+func integrationDeclaration(data []byte) ([]string, bool) {
 	var doc struct {
 		Branch struct {
 			Integration yaml.Node `yaml:"integrationBranch"`
@@ -55,16 +56,49 @@ func integrationDeclaration(data []byte) (string, bool) {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
-		return "", false
+		return nil, false
 	} else if err != nil || !errors.Is(dec.Decode(new(yaml.Node)), io.EOF) {
-		return "", true
+		return nil, true
 	}
 	n := doc.Branch.Integration
 	if n.Kind == 0 {
-		return "", false
+		return nil, false
 	}
-	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" || !config.PlainBranchName(n.Value) {
-		return "", true
+	nodes := []*yaml.Node{&n}
+	if n.Kind == yaml.SequenceNode {
+		nodes = n.Content
 	}
-	return n.Value, true
+	var names []string
+	for _, item := range nodes {
+		if item.Kind != yaml.ScalarNode || item.ShortTag() != "!!str" || !config.PlainBranchName(item.Value) {
+			return nil, true
+		}
+		names = append(names, item.Value)
+	}
+	return names, true
+}
+
+// Match declaration order, never the order of Git's output or which branch
+// happens to contain this particular candidate.
+func selectIntegrationBranch(ctx context.Context, common string, names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	if len(names) == 1 {
+		return names[0]
+	}
+	refs, err := requestGitOutput(ctx, common, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+	if err != nil {
+		return ""
+	}
+	present := map[string]bool{}
+	for ref := range strings.SplitSeq(refs, "\n") {
+		present[ref] = true
+	}
+	for _, name := range names {
+		if present[queueBranchPrefix+name] || present[queueTargetRemote+name] {
+			return name
+		}
+	}
+	return ""
 }
