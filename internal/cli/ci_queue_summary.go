@@ -337,6 +337,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 }
 
 type queueExplainDocument struct {
+	EnvDifferences             map[string][]string       `json:"retained_env_differences,omitempty"`
 	Resolution                 *cirun.QueueResolution    `json:"resolution,omitempty"`
 	DrainHistory               []drainObservation        `json:"drain_history,omitempty"`
 	Priority                   cirun.PriorityObservation `json:"priority"`
@@ -464,6 +465,10 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	}
 	doc := queueExplainDocument{RequestID: r.ID, State: r.State, Reason: r.Reason, Profile: r.Profile, RequestedAt: r.RequestedAt, Attempts: r.Attempts, Estimated: r.EffectiveEstimate(), CurrentEligibility: "not evaluated"}
 	if r.State == cirun.RequestPending {
+		doc.EnvDifferences, err = store.DifferingEnvFiles(r)
+		if err != nil {
+			return err
+		}
 		path := queueWindowSchedule
 		if path == "" {
 			path = os.Getenv(cirun.ScheduleEnv)
@@ -500,6 +505,9 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		}
 	}
 	text += history.String()
+	if len(doc.EnvDifferences) > 0 {
+		text += fmt.Sprintf("\nretained requests with different env files: %v", doc.EnvDifferences)
+	}
 	if doc.IdleQueue != nil {
 		text += fmt.Sprintf("\nidle base order eligible %t, %d eligible before; snapshot only", doc.IdleQueue.Eligible, doc.IdleQueue.EligibleBefore)
 	}

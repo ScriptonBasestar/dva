@@ -64,8 +64,9 @@ func (e *requestExit) Unwrap() error { return e.cause }
 // requestFields is what an intake reports about one request: the request ID
 // and receipt only when a record exists, the input paths of ignored_input.
 type requestFields struct {
-	Resolution *cirun.QueueResolution `json:"resolution,omitempty"`
-	Warnings   []string               `json:"warnings,omitempty"`
+	EnvDifferences map[string][]string    `json:"retained_env_differences,omitempty"`
+	Resolution     *cirun.QueueResolution `json:"resolution,omitempty"`
+	Warnings       []string               `json:"warnings,omitempty"`
 	cirun.QueueIntent
 	RequestID   string                  `json:"request_id,omitempty"`
 	Intake      string                  `json:"intake,omitempty"`
@@ -90,7 +91,7 @@ type handoffDocument struct {
 }
 
 func requestFieldsFor(r cirun.IntakeResult) requestFields {
-	f := requestFields{Resolution: r.Resolution, Warnings: r.Warnings, Intake: r.Intake, State: r.State, Reason: r.Reason, Paths: r.Paths, Detail: r.Detail}
+	f := requestFields{EnvDifferences: r.EnvDifferences, Resolution: r.Resolution, Warnings: r.Warnings, Intake: r.Intake, State: r.State, Reason: r.Reason, Paths: r.Paths, Detail: r.Detail}
 	if r.Record != nil {
 		f.QueueIntent = r.Record.QueueIntent
 		f.RequestID, f.Receipt = r.Record.ID, r.Record.Receipt
@@ -130,6 +131,9 @@ func requestLine(f requestFields) string {
 	}
 	if f.Replacement != nil {
 		fmt.Fprintf(&b, " (%s)", replacementText(*f.Replacement))
+	}
+	if len(f.EnvDifferences) > 0 {
+		fmt.Fprintf(&b, "\nretained requests with different env files: %v", f.EnvDifferences)
 	}
 	if f.Resolution != nil {
 		fmt.Fprintf(&b, "\n%s", resolutionText(f.Resolution))

@@ -436,6 +436,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 	if !apply {
 		return d.dryRun(ctx, lost, now)
 	}
+	if err := d.paths.Store.recheckTargets(ctx); err != nil {
+		return d.stop(DrainStoreError, err)
+	}
 	rechecked := false
 	idleRefreshed := false
 	for {

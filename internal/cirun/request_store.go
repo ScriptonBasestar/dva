@@ -155,6 +155,7 @@ type QueueRequestRecord struct {
 // symlinks not resolved) and the EnvFileState the key holds. Contents are never
 // recorded, only their sha256.
 type RequestEnvFile struct {
+	Pinned   bool   `json:"pinned,omitempty"`
 	Path     string `json:"path"`
 	Location string `json:"location"`
 	Present  bool   `json:"present"`

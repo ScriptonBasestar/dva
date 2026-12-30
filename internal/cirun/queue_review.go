@@ -220,6 +220,10 @@ func (s RequestStore) cancelAncestors(next QueueRequestRecord, proven []QueueReq
 		return err
 	}
 	defer releaseStoreLock(lock)
+	return s.cancelAncestorsLocked(next, proven)
+}
+
+func (s RequestStore) cancelAncestorsLocked(next QueueRequestRecord, proven []QueueRequestRecord) error {
 	current, err := s.readRecord(next.ID)
 	if err != nil {
 		return err

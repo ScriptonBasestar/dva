@@ -137,12 +137,34 @@ func resolveDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, 
 		return dc, estimate, skipWith(ReasonSubmodules, fmt.Errorf("%s has .gitmodules; submodule content is not in a drain work tree", rec.Head))
 	}
 	reqDir := requesterConfigDir(rec)
+	pinned := slices.ContainsFunc(rec.EnvFiles, func(f RequestEnvFile) bool { return f.Pinned })
+	if pinned {
+		if _, statErr := os.Lstat(rec.Top); errors.Is(statErr, fs.ErrNotExist) {
+			if err := verifyReclaimedEnv(ctx, c, rec, top); err != nil {
+				return dc, estimate, skipWith(ReasonEnvFileDrift, err)
+			}
+			reqDir = c.FileDir()
+		}
+		if err := bindPinnedEnv(ctx, c, rec, top); err != nil {
+			return dc, estimate, skipWith(ReasonEnvFileDrift, err)
+		}
+	}
 	files, _, err := inspectEnvFilesAt(c, reqDir, rec.Top)
+	if pinned && len(files) == len(rec.EnvFiles) {
+		for i, f := range rec.EnvFiles {
+			if f.Pinned || reqDir == c.FileDir() {
+				if files[i].Path != filepath.Join(top, filepath.FromSlash(f.Location)) {
+					return dc, estimate, skipWith(ReasonEnvFileDrift, errors.New("pinned env_file path changed"))
+				}
+				files[i].Path, files[i].Location, files[i].Pinned = f.Path, f.Location, f.Pinned
+			}
+		}
+	}
 	if err != nil {
 		return dc, estimate, skipWith(ReasonConfigError, err)
 	}
 	if drift := sameEnvFiles(rec.EnvFiles, files); drift != nil {
-		if _, statErr := os.Lstat(rec.Top); !errors.Is(statErr, fs.ErrNotExist) {
+		if _, statErr := os.Lstat(rec.Top); pinned || !errors.Is(statErr, fs.ErrNotExist) {
 			return dc, estimate, skipWith(ReasonEnvFileDrift, drift)
 		}
 		if err := verifyReclaimedEnv(ctx, c, rec, top); err != nil {
@@ -165,7 +187,7 @@ func resolveDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, 
 	if err := applied.Err(); err != nil {
 		return dc, estimate, skipWith(ReasonConfigError, err)
 	}
-	if rec.FederationScope != "" {
+	if pinned || rec.FederationScope != "" {
 		if len(applied.Entries) != len(files) {
 			return dc, estimate, skipWith(ReasonEnvFileDrift, errors.New("shared env_file count changed"))
 		}

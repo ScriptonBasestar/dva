@@ -88,15 +88,16 @@ const (
 )
 
 type IntakeResult struct {
-	Resolution *QueueResolution
-	Warnings   []string
-	Intake     string
-	Record     *QueueRequestRecord
-	State      string
-	Reason     string
-	Paths      []string
-	Detail     string
-	ExitCode   int
+	EnvDifferences map[string][]string
+	Resolution     *QueueResolution
+	Warnings       []string
+	Intake         string
+	Record         *QueueRequestRecord
+	State          string
+	Reason         string
+	Paths          []string
+	Detail         string
+	ExitCode       int
 }
 
 func rejected(reason string, err error) IntakeResult {
@@ -177,6 +178,14 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 				out.Detail = stored + "; interruption incomplete: " + err.Error()
 				out.Warnings = append(out.Warnings, IntakeWarningInterruptionIncomplete)
 			}
+		}
+	}
+	if out.Record != nil && out.Record.State == RequestPending {
+		diffs, err := store.DifferingEnvFiles(*out.Record)
+		if err != nil {
+			out.Warnings = append(out.Warnings, IntakeWarningPendingReviewIncomplete)
+		} else {
+			out.EnvDifferences = diffs
 		}
 	}
 	return out, nil
@@ -478,7 +487,13 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	if profile.QueueBaseRequired && in.Base == "" {
 		return fail(rejected(ReasonInvalidRequest, fmt.Errorf("ci profile %q requires --base with a full comparison commit", profileName)))
 	}
-	envFiles, missingRequired, err := inspectRequestEnvFiles(c, loc.top)
+	var envFiles []RequestEnvFile
+	var missingRequired []string
+	if in.Head != "" && os.Getenv(FederationEnv) == "" {
+		envFiles, missingRequired, err = pinnedEnvFiles(ctx, c, loc)
+	} else {
+		envFiles, missingRequired, err = inspectRequestEnvFiles(c, loc.top)
+	}
 	if err != nil {
 		return fail(rejected(ReasonConfigError, err))
 	}
