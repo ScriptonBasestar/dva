@@ -9,7 +9,7 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
-// QueueResolution is optional feedback, never a receipt for the original SHA.
+// QueueResolution is successor feedback, never a receipt for the original SHA.
 // Direct evidence stays under the actual execution's ID and binding.
 type QueueResolution struct {
 	Version           int          `json:"version"`
@@ -24,7 +24,7 @@ type QueueResolution struct {
 }
 
 func successorScope(a, b QueueRequestRecord) bool {
-	if a.QueuePurpose != "optional" || b.QueuePurpose != "optional" || a.Fresh || b.Fresh ||
+	if !a.replaceablePurpose() || !b.replaceablePurpose() || a.Fresh || b.Fresh ||
 		a.FederationScope != "" || b.FederationScope != "" || a.Executor != "" || b.Executor != "" ||
 		a.SupersededBy != b.ID || a.ReplacementID() != b.ID || !a.RequestedAt.Before(b.RequestedAt) ||
 		a.Head == b.Head || !equalEnvStates(a.EnvFiles, b.EnvFiles) {
@@ -37,8 +37,8 @@ func successorScope(a, b QueueRequestRecord) bool {
 // promoted to the declared target. Accept only that exact target on replay.
 func coveredScope(a, b QueueRequestRecord) bool {
 	if a.PendingTarget != "" && a.PendingTarget == b.SupersedeBranch && b.targetGroup() &&
-		(a.QueuePolicy == "latest-pending" || a.QueuePolicy == "latest-only") && a.QueueSeries == "" && a.QueuePurpose == "optional" && b.QueuePurpose == "optional" && (b.QueuePolicy == "latest-pending" || b.QueuePolicy == "latest-only") && a.Executor == "" && a.FederationScope == "" {
-		a.SupersedeBranch = a.PendingTarget
+		(a.QueuePolicy == "latest-pending" || a.QueuePolicy == "latest-only") && a.QueueSeries == "" && a.replaceablePurpose() && b.replaceablePurpose() && (b.QueuePolicy == "latest-pending" || b.QueuePolicy == "latest-only") && a.Executor == "" && a.FederationScope == "" {
+		a.SupersedeBranch, a.PendingTarget = a.PendingTarget, ""
 	}
 	return a.sameReplacementScope(b)
 }
@@ -61,7 +61,7 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 			return out
 		}
 		next, key, err := s.GetBound(nextID)
-		if err != nil || !successorScope(r, next) || queueAncestry(ctx, &r, next.Head) != "ancestor" {
+		if err != nil || !successorScope(r, next) || !replacementCovers(ctx, r, next) {
 			return out
 		}
 		bindings[nextID] = key
@@ -88,17 +88,40 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 		if err != nil || !matchesResult(r, report) {
 			return out
 		}
-		if r.State == RequestPass {
-			standard := standardEvidence(r, report)
-			if standard == nil || !standard.Satisfied || standard.Scope != "full" || standard.ContractRevision != config.StandardCIContractRevision {
-				return out
-			}
+		if r.State == RequestPass && !successorPass(r, report) {
+			return out
 		}
 		evidence = &QueueResult{Version: 1, RequestID: r.ID, Binding: bindings[r.ID], Outcome: report.Status, Attempt: r.Attempts, AttemptID: report.ID}
 	}
 	out.ResolvedRequestID, out.ResolvedHead = r.ID, r.Head
 	out.EffectiveResult, out.Satisfied, out.Evidence = r.State, r.State == RequestPass, evidence
 	return out
+}
+
+func successorPass(r QueueRequestRecord, report Report) bool {
+	if r.transferableRequired() {
+		if report.Provenance == nil || report.Provenance.ProfileSHA256 != r.RequiredProfile || report.Contract != r.RequiredContract || len(report.Steps) == 0 {
+			return false
+		}
+		if report.Contract == "" {
+			if report.Satisfied != nil || report.Scope != "" || report.Entrypoint != "" || report.ContractRevision != "" {
+				return false
+			}
+			for _, step := range report.Steps {
+				if step.Status != "succeeded" {
+					return false
+				}
+			}
+			return true
+		}
+		if !matchesCIContractEvidence(report, Options{Contract: config.StandardCIContract, Entrypoint: r.Profile, Scope: "full"}) || !*report.Satisfied {
+			return false
+		}
+		completeCIContractEvidence(&report)
+		return *report.Satisfied
+	}
+	standard := standardEvidence(r, report)
+	return standard != nil && standard.Satisfied && standard.Scope == "full" && standard.ContractRevision == config.StandardCIContractRevision
 }
 
 // Keep the complete chain until the final record ages out. A broken chain
@@ -120,7 +143,7 @@ func retainSuccessors(records []QueueRequestRecord, cutoff time.Time) map[string
 	return keep
 }
 
-// A verified terminal successor can satisfy only a repeat of this optional
+// A verified terminal successor can satisfy only a repeat of this transferable
 // request. A newer direct request always takes precedence.
 func (s RequestStore) completedSuccessor(ctx context.Context, rec QueueRequestRecord) *IntakeResult {
 	r, err := s.LastByKey(rec.Key)

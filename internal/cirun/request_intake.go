@@ -145,7 +145,7 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	default:
 		source.PurposeSource = "unspecified"
 	}
-	if !in.Rerun && rec.QueuePurpose == "optional" && !rec.Fresh && rec.replacementEnabled() {
+	if !in.Rerun && rec.replaceablePurpose() && !rec.Fresh && rec.replacementEnabled() {
 		if previous := store.completedSuccessor(ctx, rec); previous != nil {
 			return *previous, nil
 		}
@@ -613,6 +613,11 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	}
 	if transfer {
 		policy = "latest-pending"
+		if in.Base != "" {
+			if err := bindComparisonBase(profile); err != nil {
+				return fail(rejected(ReasonConfigError, err))
+			}
+		}
 		rec.RequiredProfile, err = resolvedProfileDigest(Options{Profile: profile})
 		if err != nil {
 			return QueueRequestRecord{}, nil, err

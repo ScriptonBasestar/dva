@@ -3,6 +3,9 @@
 package cirun
 
 import (
+	"encoding/json"
+	"github.com/ScriptonBasestar/dva/internal/config"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -97,4 +100,80 @@ func TestRequiredPolicyAndExactJoin(t *testing.T) {
 	in.QueuePurpose = "user"
 	in.Policy = "latest-pending"
 	wantRefusal(t, f.submit(t, in), ReasonInvalidRequest)
+}
+
+func TestRequiredOriginalID(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	var first, last QueueRequestRecord
+	for i, label := range []string{"first", "second", "third"} {
+		h := f.commit(t, f.dev, label)
+		f.integrate(t, h)
+		last = f.recorded(t, requiredCandidate(f.dev, h))
+		if i == 0 {
+			first = last
+		}
+	}
+	check := func(state string) {
+		t.Helper()
+		got := f.store.ResolveSuccessor(t.Context(), first.ID)
+		if got == nil || len(got.Chain) != 3 || got.EffectiveResult != state || got.Satisfied != (state == RequestPass) || (state != "unresolved" && got.ResolvedHead != last.Head) {
+			t.Fatalf("want %s: %+v", state, got)
+		}
+	}
+	check(RequestPending)
+	last.State = RequestPass
+	last.Attempts = 1
+	dir := filepath.Join(filepath.Dir(f.store.Dir), "ci")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	attempt := strings.Repeat("e", 32)
+	last.Receipt = filepath.Join(dir, attempt+".json")
+	write := func(report Report) {
+		t.Helper()
+		if err := f.store.writeRecord(last); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(last.Receipt, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := Report{ID: attempt, Status: "succeeded", Profile: last.Profile, Provenance: &ReceiptProvenance{Version: 1, ProfileSHA256: last.RequiredProfile}, Steps: []StepReport{{Status: "succeeded"}}, Request: &RequestObservation{ID: last.ID, Root: last.Root, Head: last.Head, Base: last.Base, Attempt: 1}}
+	write(report)
+	check(RequestPass)
+	if _, err := f.store.Result(first.ID); err == nil {
+		t.Fatal("direct receipt for old commit")
+	}
+	report.Provenance.ProfileSHA256 = "wrong"
+	write(report)
+	check("unresolved")
+	report.Provenance.ProfileSHA256 = last.RequiredProfile
+	report.Request.Head = first.Head
+	write(report)
+	check("unresolved")
+	report.Request.Head = last.Head
+	last.State = RequestFail
+	report.Status = "failed"
+	report.Steps[0].Status = "failed"
+	write(report)
+	check(RequestFail)
+}
+
+func TestRequiredNamedStandard(t *testing.T) {
+	t.Parallel()
+	r := QueueRequestRecord{Profile: "coverage", QueueIntent: QueueIntent{QueuePurpose: "required"}, QueuePolicy: "latest-pending", RequiredProfile: strings.Repeat("a", 64), RequiredContract: config.StandardCIContract}
+	passed := true
+	report := Report{Status: "succeeded", Contract: r.RequiredContract, ContractRevision: config.StandardCIContractRevision, Entrypoint: r.Profile, Scope: "full", Satisfied: &passed, Steps: []StepReport{{Status: "succeeded"}}, Provenance: &ReceiptProvenance{ProfileSHA256: r.RequiredProfile}}
+	if !successorPass(r, report) {
+		t.Fatal("named standard success")
+	}
+	report.Scope = "partial"
+	if successorPass(r, report) {
+		t.Fatal("partial success")
+	}
 }

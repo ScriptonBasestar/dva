@@ -106,15 +106,8 @@ func resolveDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, 
 		if err := validateQueueBase(ctx, wt, rec.ObjectFormat, rec.Base); err != nil {
 			return dc, nil, skipWith(ReasonInvalidRequest, err)
 		}
-		for i, step := range profile.Steps {
-			if _, defined := step.Environment["DVA_BASE"]; defined {
-				return dc, nil, skipWith(ReasonConfigError, fmt.Errorf("CI step %q overrides the queued comparison base", step.Name))
-			}
-			if step.Reuse != nil && !slices.Contains(step.Reuse.Environment, "DVA_BASE") {
-				reuse := *step.Reuse
-				reuse.Environment = append(slices.Clone(reuse.Environment), "DVA_BASE")
-				profile.Steps[i].Reuse = &reuse
-			}
+		if err := bindComparisonBase(profile); err != nil {
+			return dc, nil, skipWith(ReasonConfigError, err)
 		}
 	}
 	if profile.Admission == nil {
@@ -301,4 +294,19 @@ func drainRekey(rec QueueRequestRecord, envFiles []EnvFileState) func(Attestatio
 			EnvFiles: envFiles, Fresh: rec.Fresh,
 		}, nil
 	}
+}
+
+// Bind comparison input identically when fingerprinting and running a profile.
+func bindComparisonBase(profile config.CIProfile) error {
+	for i, step := range profile.Steps {
+		if _, defined := step.Environment["DVA_BASE"]; defined {
+			return fmt.Errorf("CI step %q overrides the queued comparison base", step.Name)
+		}
+		if step.Reuse != nil && !slices.Contains(step.Reuse.Environment, "DVA_BASE") {
+			reuse := *step.Reuse
+			reuse.Environment = append(slices.Clone(reuse.Environment), "DVA_BASE")
+			profile.Steps[i].Reuse = &reuse
+		}
+	}
+	return nil
 }
