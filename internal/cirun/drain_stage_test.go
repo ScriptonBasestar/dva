@@ -4,6 +4,7 @@ package cirun
 
 import (
 	"context"
+	"fmt"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 	"strings"
 	"testing"
@@ -13,8 +14,9 @@ import (
 func TestExclusiveStageDrain(t *testing.T) {
 	spec := strings.Replace(intakeConfig, "timeout: 1m", "timeout: 30m", 1)
 	spec = strings.Replace(spec, "    plain:", "        - name: second\n          run: \"true\"\n          depends_on: [unit]\n    plain:", 1)
+	// Even with sufficient points, an explicit full reservation can only yield between stages.
+	spec = strings.Replace(spec, "class: heavy", fmt.Sprintf("class: heavy\n        cores: %d", resourceadmission.QueueCoreShare()), 1)
 	d := newDrainFixtureWith(t, map[string]string{"dva.yml": spec})
-	writeIntakeFile(t, d.opts.PolicyPath, strings.Replace(drainTestPolicyJSON, `"max_running":3`, `"max_running":1`, 1))
 	light := newIntakeFixture(t, map[string]string{"dva.yml": strings.Replace(intakeConfig, "class: heavy", "class: light", 1)})
 	light.store = d.store
 	child := light.recorded(t, IntakeRequest{})

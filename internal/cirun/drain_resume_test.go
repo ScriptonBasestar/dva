@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -99,10 +100,17 @@ func TestDrainTurnBudgetPreservesResult(t *testing.T) {
 	d.stubRun(t, "succeeded", false)
 	run := drainRun
 	other := newIntakeFixture(t, nil)
+	start := queueNow()
+	var elapsed atomic.Bool
+	queueNow = func() time.Time {
+		if elapsed.Load() {
+			return start.Add(drainTurnBudget)
+		}
+		return start
+	}
 	drainRun = func(ctx context.Context, opts Options) (Report, error) {
 		d.recorded(t, IntakeRequest{Dir: other.root})
-		end := queueNow().Add(drainTurnBudget)
-		queueNow = func() time.Time { return end }
+		elapsed.Store(true)
 		return run(ctx, opts)
 	}
 	doc := d.drain(t, t.Context())

@@ -31,6 +31,19 @@ func (d *drainer) reserveLight(r QueueRequestRecord, dc *drainConfig) {
 
 func lightReserve(cores int) int { return min(2, cores/2) }
 
+// Before admission zero denotes an implicit heavy reservation. After
+// admission callers pass its actual positive core count.
+func companionCores(p resourceadmission.Policy, heavy int) int {
+	if !parallelPoints(p) || heavy < 0 {
+		return 0
+	}
+	share := resourceadmission.QueueCoreShare()
+	if heavy == 0 {
+		return lightReserve(share)
+	}
+	return max(0, min(2, share-heavy))
+}
+
 func (d *drainer) companionStopped() bool {
 	return d.selectCtx != nil && d.selectCtx.Err() != nil
 }
@@ -118,8 +131,8 @@ func (d *drainer) collectLight(child *drainer) {
 // runs at most one light at a time. Stop selecting when the heavy ends,
 // but let a claimed light settle under the host watchdog.
 func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, dc drainConfig, parentID string, run func() (Report, error)) (Report, error) {
-	spare := min(2, resourceadmission.QueueCoreShare()-dc.cores)
-	if !d.localHeavy(r, dc) || spare < 1 || !parallelPoints(d.policy) {
+	spare := companionCores(d.policy, dc.cores)
+	if !d.localHeavy(r, dc) || spare < 1 {
 		return run()
 	}
 	child := d.lightWorker()
@@ -186,19 +199,16 @@ func (d *drainer) exclusiveLongHead(head QueueRequestRecord, now time.Time) bool
 func ForecastCompanion(p resourceadmission.Policy, head QueueRequestRecord, tail []QueueRequestRecord, now time.Time) int {
 	e := head.EffectiveEstimate()
 	limit, err := time.ParseDuration(e.Timeout)
-	if err != nil || limit <= 0 || head.State != RequestPending || e.Class != "heavy" || e.Cores < 0 || head.Executor != "" || head.FederationScope != "" || !parallelPoints(p) {
+	if err != nil || limit <= 0 || head.State != RequestPending || e.Class != "heavy" || e.Cores < 0 || head.Executor != "" || head.FederationScope != "" {
 		return -1
 	}
-	spare := resourceadmission.QueueCoreShare() - e.Cores
-	if e.Cores == 0 {
-		spare = lightReserve(spare)
-	}
+	spare := companionCores(p, e.Cores)
 	if spare < 1 {
 		return -1
 	}
 	d := drainer{}
 	for i := range tail {
-		if d.lightChoice([]QueueRequestRecord{tail[i]}, head, now, min(2, spare)) != nil {
+		if d.lightChoice([]QueueRequestRecord{tail[i]}, head, now, spare) != nil {
 			return i
 		}
 	}

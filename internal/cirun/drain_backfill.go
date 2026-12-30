@@ -68,7 +68,7 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 	var index int
 	var turn backfillTurn
 	switch {
-	case len(entries) == 0 && !parallelPoints(d.policy) && d.exclusiveLongHead(pending[0], now):
+	case len(entries) == 0 && companionCores(d.policy, pending[0].EffectiveEstimate().Cores) == 0 && d.exclusiveLongHead(pending[0], now):
 		index, turn = d.shortTurn(pending, now, host)
 		decision.Reason = "exclusive_heavy"
 		if index > 0 {
