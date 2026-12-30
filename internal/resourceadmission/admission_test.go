@@ -9,6 +9,18 @@ import (
 	"time"
 )
 
+func TestSlotDeadlineAlreadyExpiredBeforeWait(t *testing.T) {
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	err := waitForSlot(ctx, "resource capacity")
+	if !errors.Is(err, context.DeadlineExceeded) || err.Error() != "resource admission timed out waiting for resource capacity: context deadline exceeded" {
+		t.Fatalf("unexpected deadline result: %v", err)
+	}
+	if SlotWaitExpired(err) {
+		t.Fatal("deadline before the wait was reported as a slot timeout")
+	}
+}
+
 func TestCapacityAndCanceledWait(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {
@@ -31,7 +43,7 @@ func TestCapacityAndCanceledWait(t *testing.T) {
 	}
 	wait, cancelWait := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancelWait()
-	if _, err := Acquire(wait, dir, p, "fingerprint", "light", "normal"); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "resource capacity") {
+	if _, err := Acquire(wait, dir, p, "fingerprint", "light", "normal"); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "resource capacity") || !SlotWaitExpired(err) {
 		t.Fatalf("expected timeout, got %v", err)
 	}
 	if err = one.Complete(ctx); err != nil {

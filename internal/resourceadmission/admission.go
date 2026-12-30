@@ -453,15 +453,31 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 			success = true
 			return &Lease{dir: dir, id: id, lock: lf}, nil
 		}
-		select {
-		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return nil, &slotDeadline{fmt.Errorf("resource admission timed out waiting for %s: %w", lastWaitReason, ctx.Err())}
-			}
-			return nil, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
+		if err := waitForSlot(ctx, lastWaitReason); err != nil {
+			return nil, err
 		}
 	}
+}
+
+func waitForSlot(ctx context.Context, reason string) error {
+	// State access may have exhausted the deadline before capacity waiting began.
+	before := ctx.Err()
+	if before == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+			return nil
+		}
+	}
+	err := ctx.Err()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	timeout := fmt.Errorf("resource admission timed out waiting for %s: %w", reason, err)
+	if before != nil {
+		return timeout
+	}
+	return &slotDeadline{timeout}
 }
 
 // A slot deadline comes only from the wait for capacity. Deadlines during
