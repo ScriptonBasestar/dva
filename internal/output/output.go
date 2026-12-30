@@ -1,6 +1,7 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -63,8 +64,19 @@ func printDocument(w io.Writer, s string) error {
 // what this function writes — and a writer resolved once at init would keep writing past
 // them to the real one.
 func PrintJSON(data any) error {
-	if agentLimit > 0 {
+	if compactJSON {
 		return PrintJSONLine(data)
+	}
+	if agentLimit > 0 {
+		raw, err := marshalAgent(data, agentCommand, agentLimit)
+		if err != nil {
+			return err
+		}
+		var pretty bytes.Buffer
+		if err := json.Indent(&pretty, raw, "", "  "); err != nil {
+			return err
+		}
+		return printDocument(os.Stdout, pretty.String()+"\n")
 	}
 	bytes, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {

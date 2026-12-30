@@ -42,7 +42,8 @@ paths, read **`references/operation-safety.md`** and use its authority and dispo
 
 ## Project Context
 
-Detected agents receive compact JSON by default. Omit `--json` for routine queries.
+Detected agents receive a one-line JSON summary by default. Omit `--json` for routine queries.
+Use `--json --compact` for all fields on one line or `--json` for indented full output.
 If `omitted` is positive, check the full list with `dva ls --json` before ruling out a command.
 
 Run `dva show` and `dva ls` first. If either reports no `dva.yml`, DVA is not configured
@@ -206,6 +207,9 @@ with a plan and use the lifecycle verbs above.
 | `--debug` | Enable debug logging |
 | `--dry-run` | Preview flag; verify non-mutation for the installed version before lifecycle use. |
 | `--json` | Full JSON only when all fields or rows are needed |
+| `--compact` / `--pretty` | Change JSON whitespace without losing fields |
+| `--summary` / `--full` | Select detail on supported JSON commands |
+| `--llm` | One-line JSON summary |
 
 ## LLM Integration
 

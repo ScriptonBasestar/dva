@@ -13,11 +13,16 @@ import (
 // Files, receipts and child process protocols use their own encoders.
 func SetAgentOutput(command string, limit int) {
 	agentCommand, agentLimit = command, limit
+	compactJSON = limit > 0
 }
+
+// SetCompactJSON controls whitespace independently of field selection.
+func SetCompactJSON(compact bool) { compactJSON = compact }
 
 var (
 	agentCommand string
 	agentLimit   int
+	compactJSON  bool
 )
 
 func marshalAgent(data any, command string, limit int) ([]byte, error) {

@@ -13,6 +13,18 @@ import (
 // named test and returns the single stdout document, stderr and the exit error.
 func agentContractProcess(t *testing.T, test, dir string, env []string, args ...string) (map[string]json.RawMessage, string, error) {
 	t.Helper()
+	stdout, stderr, err := agentContractStreams(t, test, dir, env, args...)
+	var doc map[string]json.RawMessage
+	if len(stdout) > 0 {
+		if decodeErr := json.Unmarshal(stdout, &doc); decodeErr != nil {
+			t.Fatalf("stdout is not one JSON document: %v: %q", decodeErr, stdout)
+		}
+	}
+	return doc, stderr, err
+}
+
+func agentContractStreams(t *testing.T, test, dir string, env []string, args ...string) ([]byte, string, error) {
+	t.Helper()
 	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^" + test + "$", "--"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append([]string{
@@ -26,13 +38,7 @@ func agentContractProcess(t *testing.T, test, dir string, env []string, args ...
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
-	var doc map[string]json.RawMessage
-	if stdout.Len() > 0 {
-		if decodeErr := json.Unmarshal(stdout.Bytes(), &doc); decodeErr != nil {
-			t.Fatalf("stdout is not one JSON document: %v: %q", decodeErr, stdout.String())
-		}
-	}
-	return doc, stderr.String(), err
+	return stdout.Bytes(), stderr.String(), err
 }
 
 // Execute is also the entire cmd/dva entry point. The helper runs it in a fresh

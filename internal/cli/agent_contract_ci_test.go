@@ -73,6 +73,16 @@ ci:
 	if strings.Contains(string(compact["profile"]), "TOKEN") || !strings.Contains(string(compact["profile"]), "touch executed") {
 		t.Fatal("compact plan must preserve the command and omit environment entries")
 	}
+	for _, args := range [][]string{
+		{"ci", "dev", "--summary", "--full"},
+		{"ci", "dev", "--pretty", "--compact"},
+		{"ci", "dev", "--output", "yaml"},
+	} {
+		_, _, err := agentContractStreams(t, "TestAgentContractCIProcess", dir, nil, args...)
+		if err == nil {
+			t.Fatalf("invalid output options succeeded: %v", args)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(dir, "executed")); !os.IsNotExist(err) {
 		t.Fatalf("plan executed a step: %v", err)
 	}

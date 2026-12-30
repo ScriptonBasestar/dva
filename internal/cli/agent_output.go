@@ -139,6 +139,10 @@ func configureAgentOutput(cmd *cobra.Command) error {
 	if llmOutput && cmd.Flags().Changed("format") && !cmd.Flags().Changed("llm") {
 		llmOutput = false
 	}
+	compact, err := resolveOutputOptions(cmd)
+	if err != nil {
+		return err
+	}
 	if llmOutput {
 		jsonOutput = true
 		output.SetAgentOutput(cmd.CommandPath(), defaultAgentRows)
@@ -154,6 +158,7 @@ func configureAgentOutput(cmd *cobra.Command) error {
 	if llmOutput {
 		output.SetAgentOutput(cmd.CommandPath(), limit)
 	}
+	output.SetCompactJSON(compact)
 	return nil
 }
 

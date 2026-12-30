@@ -122,8 +122,30 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 | `--debug` | 디버그 로깅 활성화 |
 | `--dry-run` | 실행 계획만 표시 (실제 실행하지 않음) |
 | `--json` | 전체 JSON 출력. 에이전트 기본값과 `--llm`보다 우선한다. |
-| `--llm` | 에이전트용 한 줄 JSON. 에이전트 환경에서는 자동으로 적용된다. |
+| `--llm` | 에이전트용 요약 JSON을 한 줄로 표시한다. 에이전트 환경에서는 자동으로 적용된다. |
+| `-o`, `--output` | 형식을 선택한다. `-o json`은 `--json`과 같다. |
+| `--summary`, `--full` | 요약 또는 전체 정보를 선택한다. `ci history --summary`는 기존 시간 통계 조회다. |
+| `--compact`, `--pretty` | JSON 값은 유지하고 한 줄 또는 들여쓰기를 선택한다. |
+| `-q`, `--quiet`, `--verbose` | 구조화 로그를 경고 이상으로 제한하거나 디버그 진단을 stderr에 추가한다. |
 | `--limit N` | 요약에 표시할 양의 행 수(기본 5). CI history와 stats에서는 기존 조회 한도다. |
+
+#### JSON 정보량과 배치
+
+| 정보량 | 들여쓰기 | 한 줄 |
+|---|---|---|
+| 전체 | `dva ls --json` | `dva ls --json --compact` |
+| 요약 | `dva ls --json --summary` | `dva ls --llm` 또는 `dva ls --json --summary --compact` |
+
+정보량이나 배치만 명시하면 전체 JSON과 들여쓰기를 기준으로 해당 선택을 적용한다.
+예를 들어 에이전트의 `dva ls --compact`는 전체 목록을 한 줄로 출력한다.
+명시적 `--llm`에 `--pretty`를 붙이면 요약을 들여쓰고, `--full`을 붙이면 전체를 한 줄로 출력한다.
+`--llm --json`은 순서에 관계없이 전체 JSON과 들여쓰기가 기본이다.
+서로 반대되는 정보량·배치 옵션과 지원하지 않는 형식은 실행 전에 거부한다.
+
+단일 JSON 응답을 제공하는 명령 목록·설정 조회, CI 계획·결과·큐, 자원 현황과 스킬 관리에 적용한다.
+`ci queue window`는 한 줄 출력을 유지한다. 외부 명령에 인자를 전달하는 경로에는 적용하지 않는다.
+`-o yaml`은 `ls`, `manifest`, `config show`에서, `-o table`은 `ls`에서,
+`-o text`는 `show`, `version`에서 지원한다. 기존 명령별 `-f`도 유지한다.
 
 출력 옵션을 생략하면 `DVA_OUTPUT`을 먼저 확인한다. `llm`이면 요약하고 빈 값이면 자동 감지를 끈다.
 환경 변수가 없을 때는 비어 있지 않은 `CODEX_THREAD_ID`, `CLAUDECODE=1` 또는

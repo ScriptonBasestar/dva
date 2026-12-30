@@ -60,7 +60,10 @@ making it easy to onboard and manage projects.`,
 			return err
 		}
 		runningCommand = cmd.Name()
-		logger.Init(debug, jsonOutput)
+		logger.InitWithVerbosity(debug || verboseOutput, quietOutput, jsonOutput)
+		if verboseOutput {
+			slog.Debug("output selected", "command", cmd.CommandPath(), "json", jsonOutput, "summary", llmOutput)
+		}
 		if debug {
 			_ = os.Setenv(config.EnvDebugKey, "1")
 			dvaexec.Debug = true
@@ -85,6 +88,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Full JSON output")
 	rootCmd.PersistentFlags().BoolVar(&llmOutput, "llm", false, "Compact JSON (automatic for agents, override with --llm=false or --json)")
 	rootCmd.PersistentFlags().IntVar(&agentRows, "limit", defaultAgentRows, "Maximum rows in agent summaries")
+	registerOutputOptions(rootCmd)
 
 	coreGroup := &cobra.Group{ID: "core", Title: "Core Commands"}
 	projectGroup := &cobra.Group{ID: "project", Title: "Project Management"}

@@ -27,7 +27,9 @@ Event names are not automatic hooks. A bare `dva ci` shows help. Name the
 entrypoint or profile explicitly in scripts and hooks.
 Use `dva ci history --summary` for recorded timings and `dva ci stats` for descriptive distributions.
 Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. Detected agents receive compact JSON by default.
-Add `--json` only for complete output, such as the full standard definition or an unabridged receipt.
+For the full standard definition or an unabridged receipt, use `--json`.
+Where host policy supports it, `--json --compact` preserves all fields on one line.
+On `ci history`, `--summary` still requests timing statistics.
 Keep current required
 gates until the project's acceptance contract adopts a split.
 

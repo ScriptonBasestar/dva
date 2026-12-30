@@ -4,13 +4,17 @@ Complete reference for all DVA CLI commands, flags, and options.
 
 ## Global Flags
 
-Available on all commands:
+Use output options on DVA-owned JSON documents. External commands own their arguments.
 
 | Flag | Alias | Description |
 |------|-------|-------------|
 | `--debug` | | Enable debug logging |
 | `--dry-run` | `--explain`, `-e` | Preview flag; prove non-mutation in a disposable fixture before lifecycle use |
 | `--json` | | Full JSON only when all fields or rows are needed |
+| `--output json` | `-o json` | Full JSON, indented by default |
+| `--compact` / `--pretty` | | Single line / indented JSON with identical data |
+| `--summary` / `--full` | | Summary / complete JSON. History retains its timing summary. |
+| `--llm` | | One-line JSON summary |
 
 ## Core Commands
 
