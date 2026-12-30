@@ -37,12 +37,23 @@ type UsageTotal struct {
 }
 
 type HourUsage struct {
-	Queue       UsageTotal `json:"queue"`
-	Interactive UsageTotal `json:"interactive"`
-	Other       UsageTotal `json:"other"`
+	Steps          []StepExcess        `json:"step_excess,omitempty"`
+	Omitted        int                 `json:"ungrouped_excess,omitempty"`
+	Points         map[int64]CorePoint `json:"sampled_cores_by_unix_second,omitempty"`
+	OverlapSamples int                 `json:"overlap_samples"`
+	PeakCombined   float64             `json:"peak_combined_cores"`
+	Queue          UsageTotal          `json:"queue"`
+	Interactive    UsageTotal          `json:"interactive"`
+	Other          UsageTotal          `json:"other"`
 }
 
 func (u *HourUsage) add(r HistoryEntry) {
+	u.Omitted += r.omittedSteps
+	for _, step := range r.steps {
+		if !addStep(&u.Steps, step, 512) {
+			u.Omitted += step.Burst + step.Sustained + step.Unknown + step.CompilerMismatch
+		}
+	}
 	t := &u.Other
 	if r.Pool == QueuePool {
 		t = &u.Queue
@@ -69,12 +80,15 @@ type DrainEvent struct {
 }
 
 type IdleSample struct {
-	At      time.Time `json:"at"`
-	Idle    int       `json:"idle_percent"`
-	Load    float64   `json:"load5"`
-	Limit   float64   `json:"light_load_limit"`
-	Current string    `json:"current_gate"`
-	Shadow  string    `json:"shadow_gate"`
+	Eligible *int      `json:"eligible_light_estimate,omitempty"`
+	After30  *FollowUp `json:"after_30s,omitempty"`
+	After60  *FollowUp `json:"after_60s,omitempty"`
+	At       time.Time `json:"at"`
+	Idle     int       `json:"idle_percent"`
+	Load     float64   `json:"load5"`
+	Limit    float64   `json:"light_load_limit"`
+	Current  string    `json:"current_gate"`
+	Shadow   string    `json:"shadow_gate"`
 }
 
 type DrainStats struct {
@@ -112,7 +126,34 @@ func recordUsage(dir string, r HistoryEntry) error {
 		h.Usage = &HourUsage{}
 	}
 	h.Usage.add(r)
-	return writeData(dir, slot(r.EndedAt, "usage"), h)
+	byHour := map[time.Time]*Hour{h.Start: &h}
+	if r.Pool == QueuePool || r.Priority == "interactive" {
+		for at, cpu := range r.points {
+			start := time.Unix(at, 0).UTC().Truncate(time.Hour)
+			if start.After(h.Start) || h.Start.Sub(start) >= observationHours*time.Hour {
+				continue
+			}
+			dest := byHour[start]
+			if dest == nil {
+				older, err := readHour(dir, "usage", start)
+				if err != nil {
+					return err
+				}
+				if older.Usage == nil {
+					older.Usage = &HourUsage{}
+				}
+				dest = &older
+				byHour[start] = dest
+			}
+			dest.Usage.addPoint(at, r.Pool == QueuePool, cpu)
+		}
+	}
+	for start, row := range byHour {
+		if err := writeData(dir, slot(start, "usage"), row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RecordDrain is called only by the single observer of the locked drain.
@@ -172,5 +213,6 @@ func Observations(ctx context.Context, dir string, now time.Time) ([]Hour, error
 			out = append(out, h)
 		}
 	}
+	followUps(out)
 	return out, nil
 }

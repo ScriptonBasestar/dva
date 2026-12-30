@@ -238,6 +238,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				share.InteractiveWarning = limitedLight && opts.canShareLightWarning()
 			}
 			share.Origin = ResourceOrigin(opts.Root, opts.ProfileName, "ci")
+			if admissionAttempt.Observability != nil {
+				share.Origin.RepositoryID = admissionAttempt.Observability.RepositoryLocalID
+			}
 			opts.directWait.phase("admission")
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
 			if err != nil {

@@ -742,7 +742,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 			return note.inputs.materialize(ctx, rec.CommonDir, d.dirs.treePath(h))
 		}
 	}
-	opts.HeldLease = &HeldLease{origin: ResourceOrigin(rec.Top, rec.Profile, "queue"), Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
+	opts.HeldLease = &HeldLease{origin: queueResourceOrigin(rec), Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
 	if d.stageLease != nil || d.companionOf != "" {
 		opts.HeldLease.WorkerCap = 1
 	}
@@ -1067,7 +1067,7 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 		}
 		return d.stageLease, "", nil
 	}
-	share := resourceadmission.Share{Origin: ResourceOrigin(rec.Top, rec.Profile, "queue"), QueueSince: rec.WaitStart(), CompanionOf: d.companionOf, Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight || d.activeIdle != nil}
+	share := resourceadmission.Share{Origin: queueResourceOrigin(rec), QueueSince: rec.WaitStart(), CompanionOf: d.companionOf, Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight || d.activeIdle != nil}
 	if heavy && (d.activeIdle != nil || d.sched.ModeAt(queueNow()) == modeFocus) {
 		share.WorkerCap = d.sched.FocusHeavyWorkers
 	}
@@ -1172,4 +1172,12 @@ func QueueReasonGroup(reason string) string {
 	default:
 		return "other"
 	}
+}
+
+func queueResourceOrigin(rec QueueRequestRecord) resourceadmission.Origin {
+	o := ResourceOrigin(rec.Top, rec.Profile, "queue")
+	if rec.CommonDir != "" {
+		o.RepositoryID = localCloneID(rec.CommonDir)
+	}
+	return o
 }

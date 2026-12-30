@@ -17,10 +17,11 @@ import (
 const historyLimit = 128
 
 type Origin struct {
-	Repository string `json:"repository,omitempty"`
-	Profile    string `json:"profile,omitempty"`
-	Actor      string `json:"actor,omitempty"`
-	Route      string `json:"route,omitempty"`
+	RepositoryID string `json:"repository_local_id,omitempty"`
+	Repository   string `json:"repository,omitempty"`
+	Profile      string `json:"profile,omitempty"`
+	Actor        string `json:"actor,omitempty"`
+	Route        string `json:"route,omitempty"`
 }
 
 func (o Origin) safe() Origin {
@@ -32,7 +33,7 @@ func (o Origin) safe() Origin {
 		}
 		return s
 	}
-	return Origin{Repository: label(o.Repository), Profile: label(o.Profile), Actor: label(o.Actor), Route: label(o.Route)}
+	return Origin{RepositoryID: label(o.RepositoryID), Repository: label(o.Repository), Profile: label(o.Profile), Actor: label(o.Actor), Route: label(o.Route)}
 }
 
 // CommandUsage groups commands by their actual execution origin and
@@ -45,17 +46,22 @@ type CommandUsage struct {
 	Excess      bool    `json:"observed_excess,omitempty"`
 }
 type HistoryEntry struct {
-	IntervalSamples int            `json:"interval_samples"`
-	UnknownExcess   int            `json:"unclassified_excess,omitempty"`
-	ExcessDetails   []ExcessDetail `json:"excess_details,omitempty"`
-	ShortExcess     int            `json:"burst_excess,omitempty"`
-	LongExcess      int            `json:"sustained_excess,omitempty"`
-	Usage           []CommandUsage `json:"command_usage,omitempty"`
-	Omitted         int            `json:"ungrouped_commands,omitempty"`
-	ID              string         `json:"id"`
-	Class           string         `json:"class"`
-	Priority        string         `json:"priority"`
-	Pool            string         `json:"pool,omitempty"`
+	Compilers        []CompilerObservation `json:"go_compilers,omitempty"`
+	OmittedCompilers int                   `json:"omitted_compiler_steps,omitempty"`
+	points           map[int64]float64
+	steps            []StepExcess
+	omittedSteps     int
+	IntervalSamples  int            `json:"interval_samples"`
+	UnknownExcess    int            `json:"unclassified_excess,omitempty"`
+	ExcessDetails    []ExcessDetail `json:"excess_details,omitempty"`
+	ShortExcess      int            `json:"burst_excess,omitempty"`
+	LongExcess       int            `json:"sustained_excess,omitempty"`
+	Usage            []CommandUsage `json:"command_usage,omitempty"`
+	Omitted          int            `json:"ungrouped_commands,omitempty"`
+	ID               string         `json:"id"`
+	Class            string         `json:"class"`
+	Priority         string         `json:"priority"`
+	Pool             string         `json:"pool,omitempty"`
 	Origin
 	ReservedCores  int       `json:"reserved_cores,omitempty"`
 	WorkerLimit    int       `json:"worker_limit,omitempty"`
@@ -69,17 +75,21 @@ type HistoryEntry struct {
 }
 
 type leaseObservation struct {
-	unknown, samples int
-	details          []ExcessDetail
-	short, long      int
-	mu               sync.Mutex
-	claim            entry
-	start            time.Time
-	cpu              time.Duration
-	waited           int
-	over             bool
-	usage            []CommandUsage
-	omitted          int
+	compilers                      []CompilerObservation
+	points                         map[int64]float64
+	steps                          []StepExcess
+	omittedSteps, omittedCompilers int
+	unknown, samples               int
+	details                        []ExcessDetail
+	short, long                    int
+	mu                             sync.Mutex
+	claim                          entry
+	start                          time.Time
+	cpu                            time.Duration
+	waited                         int
+	over                           bool
+	usage                          []CommandUsage
+	omitted                        int
 }
 
 func (l *Lease) recordCommand(cpu, elapsed time.Duration, origin Origin, limit int, step string, stats intervalStats) {
@@ -99,8 +109,13 @@ func (l *Lease) recordCommand(cpu, elapsed time.Duration, origin Origin, limit i
 	o.samples += stats.samples
 	excess := stats.longest > 0 || limit > 0 && elapsed > 0 && cpu.Seconds()/elapsed.Seconds() > float64(limit)
 	o.over = o.over || excess
+	name := (Origin{Profile: step}).safe().Profile
+	if name == "" {
+		name = "unknown"
+	}
+	kind := ""
 	if excess {
-		kind := "unknown"
+		kind = "unknown"
 		switch {
 		case stats.longest >= 2*time.Second:
 			kind = "sustained"
@@ -112,13 +127,11 @@ func (l *Lease) recordCommand(cpu, elapsed time.Duration, origin Origin, limit i
 			o.unknown++
 		}
 		if len(o.details) < 16 {
-			name := (Origin{Profile: step}).safe().Profile
-			if name == "" {
-				name = "unknown"
-			}
+
 			o.details = append(o.details, ExcessDetail{Samples: stats.samples, Peak: stats.peak, Longest: stats.longest.Seconds(), Origin: origin, Step: name, Limit: limit, CPU: cpu.Seconds(), Elapsed: elapsed.Seconds(), Kind: kind})
 		}
 	}
+	o.recordStep(origin, name, kind, limit, stats)
 	for i := range o.usage {
 		u := &o.usage[i]
 		if u.Origin == origin && u.WorkerLimit == limit {
@@ -140,7 +153,7 @@ func (l *Lease) result() HistoryEntry {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	e := o.claim
-	r := HistoryEntry{IntervalSamples: o.samples, UnknownExcess: o.unknown, ExcessDetails: append([]ExcessDetail(nil), o.details...), ShortExcess: o.short, LongExcess: o.long, Usage: append([]CommandUsage(nil), o.usage...), Omitted: o.omitted, ID: e.ID, Class: e.Class, Priority: e.Priority, Pool: e.Pool, Origin: e.Origin, ReservedCores: e.Cores, WorkerLimit: e.WorkerLimit, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: time.Now().UTC(), WaitedCommands: o.waited, WorkerSignal: "unknown"}
+	r := HistoryEntry{Compilers: o.compilers, OmittedCompilers: o.omittedCompilers, points: o.points, steps: o.steps, omittedSteps: o.omittedSteps, IntervalSamples: o.samples, UnknownExcess: o.unknown, ExcessDetails: append([]ExcessDetail(nil), o.details...), ShortExcess: o.short, LongExcess: o.long, Usage: append([]CommandUsage(nil), o.usage...), Omitted: o.omitted, ID: e.ID, Class: e.Class, Priority: e.Priority, Pool: e.Pool, Origin: e.Origin, ReservedCores: e.Cores, WorkerLimit: e.WorkerLimit, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: time.Now().UTC(), WaitedCommands: o.waited, WorkerSignal: "unknown"}
 	if elapsed := time.Since(o.start); o.waited > 0 && elapsed > 0 {
 		seconds := o.cpu.Seconds()
 		avg := seconds / elapsed.Seconds()
@@ -165,7 +178,7 @@ func readPrivateData(path string, dst any) error {
 	if err != nil {
 		return err
 	}
-	const maxSize = 4 << 20
+	const maxSize = 8 << 20
 	b, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err

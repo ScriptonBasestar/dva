@@ -4,4 +4,4 @@ package resourceadmission
 
 const intervalSupported = false
 
-func groupCPU(int) map[processKey]float64 { return nil }
+func groupCPU(int) (map[processKey]float64, int) { return nil, 0 }

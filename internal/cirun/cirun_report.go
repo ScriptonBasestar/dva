@@ -191,6 +191,9 @@ type CompositionParent struct {
 // WorkerBudget records the numeric worker limits actually supplied to a CI step.
 // Sources are fixed runtime labels; it intentionally excludes all other environment values.
 type WorkerBudget struct {
+	AdmissionLimit         int             `json:"admission_limit,omitempty"`
+	RequestedGoJobs        int             `json:"requested_go_jobs,omitempty"`
+	GoCheck                string          `json:"go_worker_check,omitempty"`
 	GoMaxProcs             *ObservedWorker `json:"go_max_procs,omitempty"`
 	GoPackageJobs          *ObservedWorker `json:"go_package_jobs,omitempty"`
 	PytestWorkers          *ObservedWorker `json:"pytest_workers,omitempty"`

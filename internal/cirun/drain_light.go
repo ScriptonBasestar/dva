@@ -221,6 +221,9 @@ func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, 
 	}
 	child := d.lightWorker()
 	child.companionOf = parentID
+	if d.observer != nil {
+		d.observer.parent.Store(&shadowParent{id: parentID, key: r.Key, common: r.CommonDir, spare: spare})
+	}
 	selection, stop := context.WithCancel(ctx)
 	child.selectCtx = selection
 	done := make(chan struct{})
@@ -265,6 +268,9 @@ func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, 
 		}
 	}()
 	report, err := run()
+	if d.observer != nil {
+		d.observer.parent.Store(nil)
+	}
 	stop()
 	<-done
 	d.collectLight(child)

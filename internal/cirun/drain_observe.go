@@ -13,6 +13,10 @@ import (
 // Only the live drain creates this observer. It cannot supply an idleProof,
 // mutate the admission swap tracker, or feed a result back into scheduling.
 type drainObserver struct {
+	store   RequestStore
+	digest  string
+	policy  resourceadmission.Policy
+	parent  atomic.Pointer[shadowParent]
 	events  chan resourceadmission.DrainEvent
 	dropped atomic.Uint64
 }
@@ -36,7 +40,7 @@ func (d *drainer) observeLight(reason, parent, candidate string) {
 }
 
 func (d *drainer) startObserver(ctx context.Context) func() {
-	o := &drainObserver{events: make(chan resourceadmission.DrainEvent, 128)}
+	o := &drainObserver{store: d.paths.Store, digest: d.digest, policy: d.policy, events: make(chan resourceadmission.DrainEvent, 128)}
 	d.observer = o
 	probe, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -117,6 +121,9 @@ func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
 			}
 			host.pressureReason = func() string { return reason }
 			sample := window.compare(s, p, host)
+			if sample.Shadow == "would_start" {
+				sample.Eligible = o.shadowCount(ctx, p.at, host, s, dir)
+			}
 			save(resourceadmission.DrainEvent{At: sample.At, Reason: "sample_" + sample.Shadow}, &sample)
 		}
 	}

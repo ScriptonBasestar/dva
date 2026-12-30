@@ -3,9 +3,9 @@ package cirun
 import (
 	"runtime"
 	"strconv"
-	"strings"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 // StepWorkers exposes the same bounded worker evidence as a step receipt.
@@ -59,24 +59,41 @@ func workerBudget(env []string, step map[string]string, inherited []string, jobs
 		return &ObservedWorker{Value: n, Source: source}
 	}
 	rawFlags := environmentValue(env, "GOFLAGS")
-	goFlags := strings.Fields(rawFlags)
-	if strings.ContainsAny(rawFlags, "'\"\\") {
-		goFlags = nil // Go's quoted flag syntax needs its own parser; do not guess.
+	original := environmentValue(inherited, "GOFLAGS")
+	goSource := "inherited.environment"
+	if value, ok := step["GOFLAGS"]; ok {
+		original = value
+		goSource = "step.environment"
 	}
-	var goJobs *ObservedWorker
-	goSource := origin("GOFLAGS", "default")
-	if _, explicit := step["GOFLAGS"]; !explicit && !strings.Contains(" "+environmentValue(inherited, "GOFLAGS")+" ", " -p=") {
+	_, requested := resourceadmission.GoFlags(original, 0)
+	_, applied := resourceadmission.GoFlags(rawFlags, 0)
+	if requested == 0 && goSource != "step.environment" {
 		goSource = "default"
 	}
-	for i := 0; i < len(goFlags); i++ {
-		if value, ok := strings.CutPrefix(goFlags[i], "-p="); ok {
-			goJobs = observed(value, goSource)
-		} else if goFlags[i] == "-p" && i+1 < len(goFlags) {
-			i++
-			goJobs = observed(goFlags[i], goSource)
+	limit, _ := strconv.Atoi(environmentValue(inherited, "DVA_RESOURCE_WORKER_LIMIT"))
+	check := ""
+	if limit > 0 {
+		procs, _ := strconv.Atoi(environmentValue(env, "GOMAXPROCS"))
+		switch {
+		case applied > limit || procs > limit:
+			check = "exceeds_limit"
+		case applied < 1 || procs < 1:
+			check = "unknown"
+		case requested > limit && applied == limit:
+			check = "capped"
+			goSource = "admission"
+		case requested > 0 && requested != applied:
+			check = "mismatch"
+		default:
+			check = "within_limit"
 		}
+	} else {
+		limit = 0
+		requested = 0
 	}
+	goJobs := observed(strconv.Itoa(applied), goSource)
 	return &WorkerBudget{
+		AdmissionLimit: limit, RequestedGoJobs: requested, GoCheck: check,
 		GoMaxProcs:             observed(environmentValue(env, "GOMAXPROCS"), origin("GOMAXPROCS", "default")),
 		GoPackageJobs:          goJobs,
 		PytestWorkers:          observed(environmentValue(env, "PYTEST_WORKERS"), origin("PYTEST_WORKERS", "unknown")),

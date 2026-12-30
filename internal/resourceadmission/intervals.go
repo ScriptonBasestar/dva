@@ -2,6 +2,7 @@ package resourceadmission
 
 import (
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -11,11 +12,13 @@ type processKey struct {
 }
 
 type intervalStats struct {
-	previous        map[processKey]float64
-	at              time.Time
-	streak, longest time.Duration
-	peak            float64
-	samples         int
+	points                               map[int64]float64
+	compilers, compilerSamples, supplied int
+	previous                             map[processKey]float64
+	at                                   time.Time
+	streak, longest                      time.Duration
+	peak                                 float64
+	samples                              int
 }
 
 // Count only CPU deltas of the same live processes in adjacent samples.
@@ -38,6 +41,13 @@ func (s *intervalStats) add(now time.Time, current map[processKey]float64, limit
 	}
 	cores := cpu / gap.Seconds()
 	s.samples++
+	boundary := now.Truncate(5 * time.Second)
+	if boundary.After(now.Add(-gap)) {
+		if s.points == nil {
+			s.points = map[int64]float64{}
+		}
+		s.points[boundary.Unix()] = cores
+	}
 	s.peak = max(s.peak, cores)
 	if cores <= float64(limit) {
 		s.streak = 0
@@ -59,6 +69,11 @@ func (l *Lease) WaitCommand(cmd *exec.Cmd, started time.Time, origin Origin, lim
 	var stats intervalStats
 	var stop, done chan struct{}
 	if intervalSupported && limit > 0 && cmd.Process != nil {
+		for _, v := range cmd.Env {
+			if flags, ok := strings.CutPrefix(v, "GOFLAGS="); ok {
+				_, stats.supplied = GoFlags(flags, 0)
+			}
+		}
 		pgid := cmd.Process.Pid
 		stop, done = make(chan struct{}), make(chan struct{})
 		go func() {
@@ -71,7 +86,11 @@ func (l *Lease) WaitCommand(cmd *exec.Cmd, started time.Time, origin Origin, lim
 					return
 				default:
 				}
-				values := groupCPU(pgid)
+				values, compilers := groupCPU(pgid)
+				if compilers > 0 {
+					stats.compilers = max(stats.compilers, compilers)
+					stats.compilerSamples++
+				}
 				stats.add(time.Now(), values, limit)
 				select {
 				case <-stop:

@@ -29,7 +29,7 @@ func TestWorkerBudgetLanguageEvidenceIsSafe(t *testing.T) {
 		flags, workers string
 		want           int
 	}{
-		{"-p=2 -p=4", "0", 4}, {"-p=2 -p=bad", "auto", 0}, {"'-p=3'", "invalid", 0},
+		{"-p=2 -p=4", "0", 4}, {"-p=2 -p=bad", "auto", 0}, {"'-p=3'", "invalid", 1},
 	} {
 		env := []string{"GOFLAGS=" + tc.flags, "GOMAXPROCS=2", "PYTEST_WORKERS=" + tc.workers, "SECRET_TOKEN=do-not-record"}
 		b := workerBudget(ciEnv(env, nil, 2), nil, env, 2, "test")
@@ -175,5 +175,16 @@ func TestWorkerBudgetRecordsCappedXdistOverride(t *testing.T) {
 	budget := workerBudget(ciEnv(inherited, nil, 1), nil, inherited, 1, "admission")
 	if got := budget.PytestXdistAutoWorkers; got == nil || got.Value != 1 || got.Source != "admission" {
 		t.Fatalf("expected xdist override capped by admission to 1, got %+v", got)
+	}
+}
+
+func TestGoAdmissionAppliedAfterStepOverride(t *testing.T) {
+	inherited := []string{"DVA_RESOURCE_WORKER_LIMIT=1", "GOFLAGS=-p=4"}
+	for _, step := range []map[string]string{nil, {"GOFLAGS": "'-ldflags=-s -w' --p=8", "GOMAXPROCS": "6"}} {
+		env := ciEnv(inherited, step, 1)
+		b := workerBudget(env, step, inherited, 1, "admission")
+		if b.GoPackageJobs == nil || b.GoPackageJobs.Value != 1 || b.GoPackageJobs.Source != "admission" || b.GoCheck != "capped" || b.RequestedGoJobs <= 1 || b.GoMaxProcs.Value != 1 {
+			t.Fatalf("%+v", b)
+		}
 	}
 }
