@@ -15,6 +15,10 @@ func replacementCovers(ctx context.Context, prior, next QueueRequestRecord) bool
 	if relation != "not_proven" || !prior.transferableRequired() || !next.transferableRequired() {
 		return false
 	}
+	return exactReplay(ctx, prior, next)
+}
+
+func exactReplay(ctx context.Context, prior, next QueueRequestRecord) bool {
 	// A single-commit replay onto a descendant of its old parent is
 	// lossless only when every changed path, mode and both blob IDs agree.
 	// Never rely on a subject, a task label or whitespace-normalized patch IDs.

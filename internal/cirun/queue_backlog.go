@@ -67,9 +67,9 @@ func primaryQueueTarget(ctx context.Context, common string) string {
 
 // Read the complete policy at the queued SHA, including overrides and
 // modules, even when the original worktree has already been reclaimed.
-func backlogPolicy(ctx context.Context, r QueueRequestRecord) (string, bool) {
+func queuedConfig(ctx context.Context, r QueueRequestRecord) *config.Config {
 	if !filepath.IsLocal(r.ConfigPath) || !filepath.IsAbs(r.CommonDir) || !filepath.IsAbs(r.Top) {
-		return "", false
+		return nil
 	}
 	read := func(path string) ([]byte, error) {
 		rel, err := filepath.Rel(r.Top, path)
@@ -91,6 +91,14 @@ func backlogPolicy(ctx context.Context, r QueueRequestRecord) (string, bool) {
 	}
 	c, err := config.Load(r.Root, config.FromFile(filepath.Join(r.Top, r.ConfigPath)), config.ForCIFrom(read))
 	if err != nil || c.CI == nil {
+		return nil
+	}
+	return c
+}
+
+func backlogPolicy(ctx context.Context, r QueueRequestRecord) (string, bool) {
+	c := queuedConfig(ctx, r)
+	if c == nil {
 		return "", false
 	}
 	p, err := c.ResolveCIProfile(r.Profile)
