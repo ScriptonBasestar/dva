@@ -70,3 +70,17 @@ func TestQueueForecastRunningOverrun(t *testing.T) {
 		t.Fatal(f)
 	}
 }
+
+func TestForecastExcludesRevertedClaim(t *testing.T) {
+	now := time.Now()
+	r := cirun.QueueRequestRecord{CommonDir: "repo", Profile: "full", Estimate: cirun.RequestEstimate{Class: "heavy"}, State: "pass", FirstClaimedAt: now.Add(-61 * time.Minute), FinishedAt: now, DrainAttempts: []cirun.DrainAttempt{
+		{At: now.Add(-61 * time.Minute), Reason: "running"}, {At: now.Add(-60 * time.Minute), Reason: "load_high"}, {At: now.Add(-time.Minute), Reason: "running"},
+	}}
+	rows := []cirun.QueueRequestRecord{r, r, r}
+	r.State = "running"
+	r.DrainAttempts = append(r.DrainAttempts, cirun.DrainAttempt{At: now.Add(-10 * time.Second), Reason: "running"})
+	f := queueForecastFor(append(rows, r), now)
+	if f.ClearSeconds == nil || *f.ClearSeconds != 50 || *f.Requests[0].Median != 60 {
+		t.Fatal(f)
+	}
+}

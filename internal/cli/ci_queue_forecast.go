@@ -62,9 +62,10 @@ func forecastWithPolicy(rows []cirun.QueueRequestRecord, now time.Time, policy r
 			if r.FinishedAt.After(cutoff) && !r.FinishedAt.After(now) {
 				c.Results++
 			}
-			if r.Reason != cirun.ReasonJoined && !r.FirstClaimedAt.IsZero() && r.FinishedAt.After(r.FirstClaimedAt) && !r.FinishedAt.After(now) && r.Attempts <= 1 && r.RetryQueuedAt.IsZero() {
+			claim := lastClaim(r)
+			if r.Reason != cirun.ReasonJoined && !claim.IsZero() && r.FinishedAt.After(claim) && !r.FinishedAt.After(now) && r.Attempts <= 1 && r.RetryQueuedAt.IsZero() {
 				k := durationGroup(*r)
-				history[k] = append(history[k], int64((r.FinishedAt.Sub(r.FirstClaimedAt)-1)/time.Second)+1)
+				history[k] = append(history[k], int64((r.FinishedAt.Sub(claim)-1)/time.Second)+1)
 			}
 		}
 	}
@@ -110,8 +111,9 @@ func forecastWithPolicy(rows []cirun.QueueRequestRecord, now time.Time, policy r
 			}
 			left := median
 			if r.State == cirun.RequestRunning {
-				elapsed := int64(now.Sub(r.FirstClaimedAt) / time.Second)
-				if r.FirstClaimedAt.IsZero() || r.FirstClaimedAt.After(now) || r.Attempts > 0 || elapsed >= high {
+				claim := lastClaim(&r)
+				elapsed := int64(now.Sub(claim) / time.Second)
+				if claim.IsZero() || claim.After(now) || r.Attempts > 0 || elapsed >= high {
 					left = 0
 					item.Confidence = "unknown_remaining"
 				} else if elapsed >= median {
@@ -192,4 +194,18 @@ func laterFinish(a, b *int64) *int64 {
 		return a
 	}
 	return b
+}
+
+// A post-claim refusal can requeue work without incrementing Attempts.
+// Only the last running decision starts the final occupancy interval.
+func lastClaim(r *cirun.QueueRequestRecord) time.Time {
+	for _, a := range slices.Backward(r.DrainAttempts) {
+		if a.Reason == cirun.RequestRunning {
+			return a.At
+		}
+	}
+	if len(r.DrainAttempts) == 0 {
+		return r.FirstClaimedAt
+	}
+	return time.Time{}
 }

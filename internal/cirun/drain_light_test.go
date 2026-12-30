@@ -42,3 +42,16 @@ func TestIndependentLightChoice(t *testing.T) {
 		t.Fatalf("wrong light candidate: %+v", r)
 	}
 }
+
+func TestInheritedHeavyWaitPreventsOvertaking(t *testing.T) {
+	now := time.Now()
+	d := drainer{policy: resourceadmission.Policy{Weights: map[string]int{"light": 1}}}
+	r := QueueRequestRecord{RequestedAt: now, Estimate: RequestEstimate{Class: "heavy", Timeout: "30m"}}
+	if !d.exclusiveLongHead(r, now) {
+		t.Fatal("fresh heavy should allow a short turn")
+	}
+	r.FirstQueuedAt = now.Add(-20 * time.Minute)
+	if d.exclusiveLongHead(r, now) {
+		t.Fatal("lost inherited wait")
+	}
+}

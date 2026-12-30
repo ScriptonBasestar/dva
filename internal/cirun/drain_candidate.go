@@ -732,7 +732,10 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		slot.snapshot(d.dirs.treePath(h))
 	}
 	capture := prepareJUnit(opts.Root, opts.Profile.QueueJUnit)
-	runCtx, watch := drainWatchdog(ctx, d.sched, heavy)
+	// Share host shutdown and window boundaries, never the independent
+	// request's supersession signal.
+	hostCtx, watch := drainWatchdog(ctx, d.sched, heavy)
+	runCtx := hostCtx
 	stopInterrupt := func() {}
 	if running.QueuePurpose == "optional" && running.replacementEnabled() && running.LiveJoins != nil && *running.LiveJoins == 0 {
 		runCtx, stopInterrupt = watchQueueInterrupt(runCtx, d.paths.Store, rec.ID, running.LeaseClaim)
@@ -741,8 +744,8 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		if note.inputs != nil {
 			return drainRun(runCtx, opts)
 		}
-		staged := d.stageContext(runCtx, rec, dc, lease)
-		return d.alongside(runCtx, rec, dc, func() (Report, error) { return drainRun(staged, opts) })
+		staged := d.stageContext(runCtx, hostCtx, rec, dc, lease)
+		return d.alongside(runCtx, hostCtx, rec, dc, func() (Report, error) { return drainRun(staged, opts) })
 	})
 	interruptCause := context.Cause(runCtx)
 	stopInterrupt()

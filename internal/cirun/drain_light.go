@@ -113,7 +113,7 @@ func (d *drainer) collectLight(child *drainer) {
 
 // Only the coordinator may recover, expire or clean the queue. A sibling
 // owns a single independent candidate, including its normal admission.
-func (d *drainer) alongside(ctx context.Context, r QueueRequestRecord, dc drainConfig, run func() (Report, error)) (Report, error) {
+func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, dc drainConfig, run func() (Report, error)) (Report, error) {
 	spare := min(2, resourceadmission.QueueCoreShare()-dc.cores)
 	if !d.longLocal(r, dc) || spare < 1 || !parallelPoints(d.policy) {
 		return run()
@@ -131,7 +131,7 @@ func (d *drainer) alongside(ctx context.Context, r QueueRequestRecord, dc drainC
 			case <-ctx.Done():
 				return
 			case <-timer.C:
-				if child.tryLight(ctx, r, spare) {
+				if ctx.Err() != nil || child.tryLight(hostCtx, r, spare) {
 					return
 				}
 				timer.Reset(15 * time.Second)
@@ -149,7 +149,7 @@ func (d *drainer) alongside(ctx context.Context, r QueueRequestRecord, dc drainC
 func (d *drainer) exclusiveLongHead(head QueueRequestRecord, now time.Time) bool {
 	e := head.EffectiveEstimate()
 	limit, err := time.ParseDuration(e.Timeout)
-	return err == nil && limit >= turnQuantum && !head.RequestedAt.IsZero() && queuePriorityAt(head, now) < 3 && now.Sub(head.RequestedAt) < turnQuantum && !queueDebounceUntil(head).After(now) && d.policy.Weights["light"] > 0
+	return err == nil && limit >= turnQuantum && !head.WaitStart().IsZero() && queuePriorityAt(head, now) < 3 && now.Sub(head.WaitStart()) < turnQuantum && !queueDebounceUntil(head).After(now) && d.policy.Weights["light"] > 0
 }
 
 // ForecastCompanion models the single eligible parallel turn for a future

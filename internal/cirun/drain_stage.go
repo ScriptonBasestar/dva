@@ -13,7 +13,7 @@ type stageTurn func(context.Context) error
 
 // On a point-constrained host use one synchronous turn between waves of
 // declared steps. Never suspend a process or extend a profile deadline.
-func (d *drainer) stageContext(ctx context.Context, r QueueRequestRecord, dc drainConfig, lease *resourceadmission.Lease) context.Context {
+func (d *drainer) stageContext(ctx, hostCtx context.Context, r QueueRequestRecord, dc drainConfig, lease *resourceadmission.Lease) context.Context {
 	if parallelPoints(d.policy) || !d.longLocal(r, dc) || len(dc.opts.Profile.Steps) < 2 || len(dc.opts.Profile.Locks) > 0 || dc.limits.Timeout < 30*time.Minute {
 		return ctx
 	}
@@ -41,7 +41,7 @@ func (d *drainer) stageContext(ctx context.Context, r QueueRequestRecord, dc dra
 		child.stageUntil = queueNow().Add(budget)
 		// The child must not inherit the parent's step tracking, composition
 		// runtime or checkpoint callback. Keep the outer watchdog and deadline.
-		bounded, cancel := context.WithTimeout(ctx, budget)
+		bounded, cancel := context.WithTimeout(hostCtx, min(budget, time.Until(deadline)))
 		defer cancel()
 		used = child.tryLight(bounded, r, min(2, dc.cores))
 		if !used {
