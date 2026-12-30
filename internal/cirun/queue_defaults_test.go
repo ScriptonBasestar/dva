@@ -41,6 +41,13 @@ func TestQueueDefaultPolicy(t *testing.T) {
 					in.Head = headOf(t, f.root)
 				}
 				result := f.submit(t, in)
+				if first != "" && tc.purpose == "optional" && !tc.latest {
+					wantRefusal(t, result, "repository_pending_limit")
+					if prior, err := f.store.Get(first); err != nil || prior.State != RequestPending {
+						t.Fatal(prior, err)
+					}
+					continue
+				}
 				r := result.Record
 				if r == nil || r.QueuePurpose != tc.purpose || r.replacementEnabled() != tc.latest || (r.QueuePolicy == "latest-pending") != tc.latest || r.QueueExpireAfter != "" {
 					t.Fatalf("intake: %+v, record: %+v", result, r)
@@ -71,7 +78,11 @@ func TestQueueDefaultTarget(t *testing.T) {
 
 			submit := func(dir, label string) QueueRequestRecord {
 				h := f.commit(t, dir, label)
-				return f.recorded(t, IntakeRequest{Dir: dir, Head: h, QueueIntent: QueueIntent{QueuePurpose: purpose}})
+				in := IntakeRequest{Dir: dir, Head: h, QueueIntent: QueueIntent{QueuePurpose: purpose}}
+				if purpose == "optional" && label == "third" {
+					return f.seedPending(t, in)
+				}
+				return f.recorded(t, in)
 			}
 			a := submit(f.dev, "first")
 			b := submit(f.dev, "second")

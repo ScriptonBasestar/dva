@@ -87,7 +87,7 @@ func TestInheritedCoveragePreservesBase(t *testing.T) {
 	f.wantReplaced(t, old.ID, next.ID)
 	in.Head, in.Base = f.commit(t, f.dev, "third"), a
 	f.integrate(t, in.Head)
-	f.recorded(t, in)
+	wantRefusal(t, f.submit(t, in), "repository_pending_limit")
 	if !next.BaseIndependent || f.record(t, next.ID).State != RequestPending {
 		t.Fatal("inherited comparison base lost")
 	}
@@ -312,7 +312,7 @@ func TestIntegratedBatchPreviewDoesNotSubmit(t *testing.T) {
 	first := f.recorded(t, in)
 	in.Head, in.Profile = f.commit(t, f.root, "second"), "narrow"
 	f.integrate(t, in.Head)
-	second := f.recorded(t, in)
+	second := f.seedPending(t, in)
 	tip := f.commit(t, f.root, "tip")
 	f.integrate(t, tip)
 	preview, err := f.store.PreviewConsolidation(t.Context())

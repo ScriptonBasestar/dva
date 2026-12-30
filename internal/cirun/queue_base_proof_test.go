@@ -22,7 +22,7 @@ func TestPinnedOptionalBaseProof(t *testing.T) {
 		in := IntakeRequest{Dir: f.dev, Head: a, Base: base, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
 		first := f.recorded(t, in)
 		in.Head, in.Base = f.commit(t, f.dev, "b"), a
-		next := f.recorded(t, in)
+		next := f.seedPending(t, in)
 		f.integrate(t, in.Head)
 		for _, row := range []QueueRequestRecord{first, next} {
 			row.BaseIndependent = false
@@ -96,7 +96,7 @@ func TestHistoricalDeclarationOnly(t *testing.T) {
 			writeTreeFile(t, f.dev+"/dva.yml", strings.Replace(spec, "    full:\n", "    full:\n      queue_base_independent: true\n", 1))
 			commitIntakeFixture(t, f.dev, "declare")
 			in.Head, in.Base = headOf(t, f.dev), head
-			next := f.recorded(t, in)
+			next := f.seedPending(t, in)
 			if mode != "unintegrated" {
 				f.integrate(t, in.Head)
 			}

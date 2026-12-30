@@ -13,7 +13,7 @@ func TestRefreshQueueTarget(t *testing.T) {
 	in := IntakeRequest{Dir: f.dev, Head: a, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
 	first := f.recorded(t, in)
 	in.Head = f.commit(t, f.dev, "after")
-	second := f.recorded(t, in)
+	second := f.seedPending(t, in)
 	ctx := t.Context()
 	before, err := f.store.PreviewConsolidation(ctx)
 	if err != nil || before.Saved != 0 || before.Retained[second.ID] != "no_newer_scope" {

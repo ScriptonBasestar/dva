@@ -28,7 +28,7 @@ func TestBacklogReconcilesOnlyVerifiedOptional(t *testing.T) {
 	}
 	b := f.commit(t, f.dev, "b")
 	in.Head = b
-	second := f.recorded(t, in)
+	second := f.seedPending(t, in)
 	plan, err := f.store.PreviewConsolidation(t.Context())
 	if err != nil || plan.Saved != 0 {
 		t.Fatalf("unintegrated: %+v %v", plan, err)
@@ -125,7 +125,7 @@ func TestBacklogPreservesOriginalBranchChain(t *testing.T) {
 	f.git(t, f.root, "config", "branch.master.remote", "origin")
 	f.git(t, f.root, "config", "branch.master.merge", "refs/heads/master")
 	integrated := f.worktree(t, "other", b.Head)
-	c := f.recorded(t, IntakeRequest{Dir: integrated, Head: f.commit(t, integrated, "c")})
+	c := f.seedPending(t, IntakeRequest{Dir: integrated, Head: f.commit(t, integrated, "c")})
 	f.git(t, f.root, "update-ref", "refs/remotes/origin/master", c.Head)
 	if err := f.store.recheckTargets(t.Context()); err != nil {
 		t.Fatal(err)

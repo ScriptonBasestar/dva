@@ -19,7 +19,7 @@ func TestRecheckIntegratedWorktrees(t *testing.T) {
 		first := f.recorded(t, IntakeRequest{Dir: f.dev, Head: a})
 		other := f.worktree(t, "task", a)
 		b := f.commit(t, other, "two")
-		second := f.recorded(t, IntakeRequest{Dir: other, Head: b})
+		second := f.seedPending(t, IntakeRequest{Dir: other, Head: b})
 		f.git(t, f.root, "worktree", "remove", other)
 		if err := f.store.recheckTargets(t.Context()); err != nil {
 			t.Fatal(err)

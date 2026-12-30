@@ -7,7 +7,12 @@ import (
 	"time"
 )
 
-const heavyBacklogThreshold = 10
+const (
+	HostOptionalHeavyLimit = 10
+	heavyBacklogThreshold  = HostOptionalHeavyLimit
+	sessionFullLimit       = 10
+	sessionRepoFullLimit   = 3
+)
 
 // Count retained admissions across tasks, repositories and input changes.
 // Session metadata is advisory and only limits new optional feedback.
@@ -15,7 +20,7 @@ func sessionFeedbackLimit(rows []QueueRequestRecord, rec QueueRequestRecord, sou
 	if !localOptionalFull(rec) || source.Kind != "ai_agent" || source.SessionID == "" {
 		return nil
 	}
-	count := 0
+	count, repo := 0, 0
 	for i := range rows {
 		r := &rows[i]
 		if !localOptionalFull(*r) || r.UID != rec.UID || len(r.Submissions) == 0 {
@@ -25,14 +30,21 @@ func sessionFeedbackLimit(rows []QueueRequestRecord, rec QueueRequestRecord, sou
 		age := now.Sub(first.At)
 		if first.Outcome == "recorded" && first.Kind == "ai_agent" && first.SessionID == source.SessionID && age >= 0 && age < 24*time.Hour {
 			count++
+			if rec.CommonDir != "" && r.CommonDir == rec.CommonDir {
+				repo++
+			}
 		}
 	}
-	if count < heavyBacklogThreshold {
+	if count < sessionFullLimit && repo >= sessionRepoFullLimit {
+		return &IntakeResult{State: RequestRejected, Reason: "session_repository_optional_full_limit", ExitCode: 2,
+			Detail: fmt.Sprintf("AI session recorded %d optional full requests in this repository in the last 24 hours (limit %d). Check dva ci queue summary --json and consolidate at integration. Do not retry automatically.", repo, sessionRepoFullLimit)}
+	}
+	if count < sessionFullLimit {
 		return nil
 	}
 	return &IntakeResult{
 		State: RequestRejected, Reason: "session_optional_full_limit", ExitCode: 2,
-		Detail: fmt.Sprintf("AI session recorded %d optional full requests in the last 24 hours (limit %d). Do not retry automatically.", count, heavyBacklogThreshold),
+		Detail: fmt.Sprintf("AI session recorded %d optional full requests in the last 24 hours (limit %d). Do not retry automatically.", count, sessionFullLimit),
 	}
 }
 
@@ -107,8 +119,9 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 	if !limitedHeavy(rec) {
 		return nil, nil
 	}
-	c := QueueCapacity{Repository: rec.LocalCloneID(), HostLimit: heavyBacklogThreshold, Limit: 2, Action: "integrate_then_submit"}
+	c := QueueCapacity{Repository: rec.LocalCloneID(), HostLimit: HostOptionalHeavyLimit, Limit: 2, Action: "integrate_then_submit"}
 	var retire []QueueRequestRecord
+	optionalConflict := false
 	for _, r := range rows {
 		if r.State != RequestPending || r.EffectiveEstimate().Class != "heavy" {
 			continue
@@ -124,6 +137,7 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 			retire = append(retire, r)
 			continue
 		}
+		optionalConflict = optionalConflict || r.QueuePurpose == "optional"
 		item := PendingConflict{ID: r.ID, Profile: r.Profile, Head: r.Head}
 		if len(r.Submissions) > 0 {
 			origin := r.Submissions[0]
@@ -132,7 +146,7 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 		}
 		c.Conflicts = append(c.Conflicts, item)
 	}
-	if c.HostPending >= heavyBacklogThreshold {
+	if c.HostPending >= heavyBacklogThreshold || rec.QueuePurpose == "optional" && optionalConflict {
 		c.Limit = 1
 	}
 	if rec.QueuePurpose == "optional" && len(retire) == 0 && c.HostOptional >= c.HostLimit && len(c.Conflicts) < c.Limit {

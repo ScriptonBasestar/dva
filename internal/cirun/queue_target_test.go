@@ -86,6 +86,19 @@ func (f targetFixture) recorded(t *testing.T, in IntakeRequest) QueueRequestReco
 	return *res.Record
 }
 
+// seedPending recreates a backlog admitted before the one-optional-heavy
+// limit. Resolve the real pinned inputs in an empty store, then load the row.
+func (f targetFixture) seedPending(t *testing.T, in IntakeRequest) QueueRequestRecord {
+	t.Helper()
+	dest := f.store
+	f.store = newTestStore(t)
+	row := f.recorded(t, in)
+	if err := dest.writeRecord(row); err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
 func (f targetFixture) wantReplaced(t *testing.T, id, by string) {
 	t.Helper()
 	got := f.record(t, id)
@@ -151,7 +164,12 @@ func TestTargetGroupKeepsUnrelatedRequests(t *testing.T) {
 			}
 			b := f.commit(t, f.dev, "b")
 			f.integrate(t, b)
-			f.recorded(t, IntakeRequest{Dir: f.dev, Head: b})
+			second := IntakeRequest{Dir: f.dev, Head: b}
+			if mode == "required" || mode == "user" {
+				f.recorded(t, second)
+			} else {
+				wantRefusal(t, f.submit(t, second), "repository_pending_limit")
+			}
 			if got := f.record(t, first.ID); got.State != RequestPending {
 				t.Fatalf("request was not kept: %+v", got)
 			}
@@ -170,7 +188,7 @@ func TestUnintegratedTaskBranchesStayApart(t *testing.T) {
 	two := f.worktree(t, "task-two", a)
 	f.commit(t, two, "b")
 	first := f.recorded(t, IntakeRequest{Dir: one, CheckDirty: true})
-	second := f.recorded(t, IntakeRequest{Dir: two, CheckDirty: true})
+	second := f.seedPending(t, IntakeRequest{Dir: two, CheckDirty: true})
 	if first.SupersedeBranch != "refs/heads/task-one" || second.SupersedeBranch != "refs/heads/task-two" {
 		t.Fatalf("groups = %q and %q", first.SupersedeBranch, second.SupersedeBranch)
 	}
@@ -235,7 +253,7 @@ func TestSameCommitMovesToTargetGroup(t *testing.T) {
 			ancestor := f.recorded(t, IntakeRequest{Head: a})
 			task := f.worktree(t, "task", "develop")
 			x := f.commit(t, task, "x")
-			first := f.recorded(t, IntakeRequest{Dir: task, CheckDirty: true})
+			first := f.seedPending(t, IntakeRequest{Dir: task, CheckDirty: true})
 			if first.SupersedeBranch != "refs/heads/task" {
 				t.Fatalf("task request = %+v", first)
 			}
@@ -320,7 +338,7 @@ func TestPendingTargetScopeKeepsUnrelatedObligations(t *testing.T) {
 	first := f.recorded(t, IntakeRequest{Dir: task, Head: a})
 	b := f.commit(t, f.dev, "unrelated")
 	f.integrate(t, b)
-	second := f.recorded(t, IntakeRequest{Head: b})
+	second := f.seedPending(t, IntakeRequest{Head: b})
 	if !first.pendingTargetScope(second) || f.record(t, first.ID).State != RequestPending {
 		t.Fatal("matching target alone must not replace unrelated history")
 	}

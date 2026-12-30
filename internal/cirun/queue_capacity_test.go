@@ -15,6 +15,7 @@ func TestSessionFeedbackLimit(t *testing.T) {
 	source := QueueSubmission{Kind: "ai_agent", SessionID: "session"}
 	request := func(i int) QueueRequestRecord {
 		r := testRecord(fmt.Sprint(i))
+		r.CommonDir = fmt.Sprintf("/repo-%d/.git", i)
 		r.Head = fmt.Sprintf("%040x", i+1)
 		r.QueuePurpose = "optional"
 		r.Estimate.Class = "heavy"
@@ -98,6 +99,7 @@ func TestSessionFeedbackWindow(t *testing.T) {
 	rows := make([]QueueRequestRecord, 10)
 	for i := range rows {
 		rows[i] = r
+		rows[i].CommonDir = fmt.Sprintf("/session-%d/.git", i)
 	}
 	if sessionFeedbackLimit(rows, r, source, now) == nil {
 		t.Fatal("cancelled admissions must count")
@@ -133,14 +135,14 @@ func TestHeavyRepositoryCapacity(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			if res.NotCreated != nil && (res.NotCreated.Capacity == nil || res.NotCreated.Capacity.AutomaticRetry || len(res.NotCreated.Capacity.Conflicts) != 2) {
+			if res.NotCreated != nil && (res.NotCreated.Capacity == nil || res.NotCreated.Capacity.AutomaticRetry || len(res.NotCreated.Capacity.Conflicts) != 1 || res.NotCreated.Capacity.Limit != 1) {
 				t.Errorf("unexpected refusal: %+v", res.NotCreated)
 			}
 		})
 	}
 	wg.Wait()
 	rows, err := store.List(false)
-	if err != nil || len(rows) != 2 {
+	if err != nil || len(rows) != 1 {
 		t.Fatalf("waiting %d %v", len(rows), err)
 	}
 	if res, err := store.submit(rows[0], false); err != nil || res.Outcome != submitLive {
@@ -171,7 +173,7 @@ func TestConsolidationPreviewAndIntake(t *testing.T) {
 	first := f.recorded(t, IntakeRequest{Dir: f.dev, Head: a})
 	other := f.worktree(t, "topic", a)
 	b := f.commit(t, other, "second")
-	second := f.recorded(t, IntakeRequest{Dir: other, Head: b})
+	second := f.seedPending(t, IntakeRequest{Dir: other, Head: b})
 	f.integrate(t, b)
 	plan, err := f.store.PreviewConsolidation(t.Context())
 	if err != nil || plan.Before != 2 || plan.After != 1 || plan.Replacements[first.ID] != second.ID || plan.Incomplete {
@@ -247,5 +249,21 @@ func TestPressureAllowsNonGrowingReplacement(t *testing.T) {
 	*rows[0].LiveJoins = 1
 	if refusal, retire := capacityDecision(rows, next, QueueSubmission{}, map[string]QueueRequestRecord{prior.ID: prior}); refusal == nil || len(retire) > 0 {
 		t.Fatal("joined request reclaimed")
+	}
+}
+
+func TestSessionRepoOptionalFull(t *testing.T) {
+	now := time.Now()
+	source := QueueSubmission{Kind: "ai_agent", SessionID: "agent", At: now, Outcome: "recorded"}
+	r := testRecord("key")
+	r.QueuePurpose = "optional"
+	r.Submissions = []QueueSubmission{source}
+	rows := []QueueRequestRecord{r, r, r}
+	if got := sessionFeedbackLimit(rows, r, source, now); got == nil || got.Reason != "session_repository_optional_full_limit" {
+		t.Fatal(got)
+	}
+	rows[0].CommonDir = "/other/.git"
+	if got := sessionFeedbackLimit(rows, r, source, now); got != nil {
+		t.Fatal(got)
 	}
 }
