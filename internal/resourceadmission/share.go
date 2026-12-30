@@ -147,9 +147,14 @@ func pairedAllowance(p Policy) bool {
 type queueUsage struct {
 	cores, points, count int
 	heavyID              string
+	supervisor           int
+	uncertain            bool
 }
 
 func (q *queueUsage) add(e entry, weight int) {
+	if !e.leaseHeld {
+		q.uncertain = true
+	}
 	if e.Pool != QueuePool {
 		return
 	}
@@ -158,10 +163,11 @@ func (q *queueUsage) add(e entry, weight int) {
 	q.points += weight
 	if e.Class == "heavy" && e.Priority == "background" && e.leaseHeld && e.SupervisorPID > 0 && e.Launching == 0 {
 		q.heavyID = e.ID
+		q.supervisor = e.SupervisorPID
 	}
 }
 
-func (q queueUsage) fits(p Policy, r entry, cores, points int, companionOf string) bool {
+func (q queueUsage) fits(p Policy, r entry, cores, points int) bool {
 	if r.Pool != QueuePool {
 		return true
 	}
@@ -173,5 +179,5 @@ func (q queueUsage) fits(p Policy, r entry, cores, points int, companionOf strin
 	}
 	return pairedAllowance(p) && points == 2 && q.count == 1 && q.points == 2 &&
 		r.Class == "light" && r.Priority == "background" && r.Cores <= 2 && !r.IdleOnly &&
-		companionOf != "" && companionOf == q.heavyID
+		!q.uncertain && r.CompanionOf != "" && r.CompanionOf == q.heavyID && r.SupervisorPID == q.supervisor
 }

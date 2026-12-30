@@ -21,6 +21,9 @@ import (
 var ErrPolicyMismatch = errors.New("resource policy differs from existing state")
 
 type entry struct {
+	// Set only by a queue drain for its independent light claim. The
+	// sponsor must still be held when the waiter wins under state.lock.
+	CompanionOf string `json:",omitempty"`
 	// Observed under state.lock during this admission attempt only.
 	leaseHeld bool
 	// Absent on older claims. An empty object records an uncapped policy.
@@ -217,7 +220,7 @@ func Acquire(ctx context.Context, dir string, p Policy, digest, class, priority 
 
 // AcquireShare is Acquire for a lease placed in a pool. A queue-pool lease is
 // admitted only while the running queue-pool claims plus itself stay within
-// QueueCoreShare cores and QueuePointShare points, on top of the policy's
+// QueueCoreShare cores and the queue point rules, on top of the policy's
 // capacity, max_running and max_heavy. A queue job that can never fit is
 // refused with *QueueShareError before anything is written.
 func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, priority string, share Share) (lease *Lease, retErr error) {
@@ -283,6 +286,13 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		limits = map[string]int{}
 	}
 	request := entry{ID: id, Policy: digest, WorkerLimits: &limits, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
+	if share.CompanionOf != "" {
+		if priority != "background" {
+			return nil, errors.New("queue companion requires background priority")
+		}
+		request.CompanionOf = share.CompanionOf
+		request.SupervisorPID = os.Getpid()
+	}
 	request.PreferIdle = share.InteractiveWarning
 	request.InteractiveWarning = share.InteractiveWarning
 	request.IdleOnly = share.RequireIdle && !share.InteractiveWarning
@@ -354,7 +364,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				used, running, heavy := 0, 0, 0
 				var lightPeer bool
 				// The queue pool's running cores and points (Share).
-				queueCores, queuePoints := 0, 0
+				var queue queueUsage
 				for _, e := range entries {
 					if excluded[e.ID] {
 						continue
@@ -376,10 +386,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 						if e.Class == "heavy" {
 							heavy++
 						}
-						if e.Pool == QueuePool {
-							queueCores += e.Cores
-							queuePoints += w
-						}
+						queue.add(e, w)
 					case "waiting":
 						if _, ok := rank[e.Priority]; !ok || e.QueuedAt.IsZero() {
 							return "", errors.New("invalid waiting resource priority or timestamp")
@@ -403,7 +410,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 					// A queue claim the share cannot take now waits without
 					// blocking others, and reserves nothing: the aged-heavy
 					// reservation below is for global capacity only.
-					if candidate.Pool == QueuePool && (queueCores+candidate.Cores > coreShare || queuePoints+w > pointShare) {
+					if !queue.fits(p, candidate, coreShare, pointShare) {
 						continue
 					}
 					// Reserve free capacity for an aged heavy request when only
@@ -567,7 +574,8 @@ func orderWaiters(waiting []entry, rank map[string]int, now time.Time, age time.
 // admissionWaitReason describes the request's last observed obstacle. It does
 // not select a winner or change admission, and reports no claim identities.
 func admissionWaitReason(entries []entry, p Policy, limit int, request entry, coreShare, pointShare int) string {
-	used, running, heavy, queueCores, queuePoints := 0, 0, 0, 0, 0
+	used, running, heavy := 0, 0, 0
+	var queue queueUsage
 	var backgroundHeavy bool
 	for _, e := range entries {
 		if e.State != "running" {
@@ -582,14 +590,11 @@ func admissionWaitReason(entries []entry, p Policy, limit int, request entry, co
 				backgroundHeavy = true
 			}
 		}
-		if e.Pool == QueuePool {
-			queueCores += e.Cores
-			queuePoints += weight
-		}
+		queue.add(e, weight)
 	}
 	weight := p.Weights[request.Class]
 	switch {
-	case request.Pool == QueuePool && (queueCores+request.Cores > coreShare || queuePoints+weight > pointShare):
+	case !queue.fits(p, request, coreShare, pointShare):
 		return "queue resource share"
 	case request.Pool == "" && request.Priority == "interactive" && request.Class == "heavy" && heavy >= p.MaxHeavy && backgroundHeavy:
 		return "heavy task limit (background queue occupies a heavy slot)"

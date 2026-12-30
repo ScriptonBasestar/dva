@@ -26,8 +26,10 @@ func (d *drainer) reserveLight(r QueueRequestRecord, dc *drainConfig) {
 	if !d.localHeavy(r, *dc) || !parallelPoints(d.policy) || dc.opts.Profile.Admission.DeclaredCores() != 0 || dc.cores < 2 {
 		return
 	}
-	dc.cores -= min(2, dc.cores/2)
+	dc.cores -= lightReserve(dc.cores)
 }
+
+func lightReserve(cores int) int { return min(2, cores/2) }
 
 func (d *drainer) companionStopped() bool {
 	return d.selectCtx != nil && d.selectCtx.Err() != nil
@@ -189,7 +191,7 @@ func ForecastCompanion(p resourceadmission.Policy, head QueueRequestRecord, tail
 	}
 	spare := resourceadmission.QueueCoreShare() - e.Cores
 	if e.Cores == 0 {
-		spare--
+		spare = lightReserve(spare)
 	}
 	if spare < 1 {
 		return -1

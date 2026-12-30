@@ -393,25 +393,40 @@ func TestBoundQueueCompanion(t *testing.T) {
 func TestQueuePairLimits(t *testing.T) {
 	p := sharePolicy()
 	h := entry{ID: "h", Class: "heavy", Pool: QueuePool, Priority: "background", Cores: 8, leaseHeld: true, SupervisorPID: 1}
-	r := entry{Class: "light", Priority: "background", Pool: QueuePool, Cores: 2}
+	r := entry{Class: "light", Priority: "background", Pool: QueuePool, Cores: 2, CompanionOf: "h", SupervisorPID: 1}
 	var q queueUsage
 	q.add(h, 2)
-	if !q.fits(p, r, 10, 2, "h") || q.fits(p, r, 9, 2, "h") {
+	if !q.fits(p, r, 10, 2) || q.fits(p, r, 9, 2) {
 		t.Fatal("core limit")
 	}
 	for _, change := range []func(*entry){
-		func(e *entry) { e.leaseHeld = false }, func(e *entry) { e.Launching = 1 }, func(e *entry) { e.Priority = "normal" }, func(e *entry) { e.Class = "light" },
+		func(e *entry) { e.SupervisorPID = 2 }, func(e *entry) { e.leaseHeld = false }, func(e *entry) { e.Launching = 1 }, func(e *entry) { e.Priority = "normal" }, func(e *entry) { e.Class = "light" },
 	} {
 		bad := h
 		change(&bad)
 		var used queueUsage
 		used.add(bad, 2)
-		if used.fits(p, r, 10, 2, "h") {
+		if used.fits(p, r, 10, 2) {
 			t.Fatal("invalid sponsor", bad)
 		}
 	}
 	r.IdleOnly = true
-	if q.fits(p, r, 10, 2, "h") {
+	if q.fits(p, r, 10, 2) {
 		t.Fatal("idle-only light cannot share")
+	}
+}
+
+func TestPairWaitReasonPreservesGlobalCapacity(t *testing.T) {
+	p := sharePolicy()
+	h := entry{ID: "h", State: "running", Class: "heavy", Pool: QueuePool, Priority: "background", Cores: 8, leaseHeld: true, SupervisorPID: 1}
+	l := entry{Class: "light", Priority: "background", Pool: QueuePool, Cores: 1, CompanionOf: "h", SupervisorPID: 1}
+	person := entry{State: "running", Class: "light", leaseHeld: true}
+	active := []entry{h, person, person}
+	if reason := admissionWaitReason(active, p, p.MaxRunning, l, 10, 2); reason != "resource capacity" {
+		t.Fatal(reason)
+	}
+	l.CompanionOf = ""
+	if reason := admissionWaitReason(active, p, p.MaxRunning, l, 10, 2); reason != "queue resource share" {
+		t.Fatal(reason)
 	}
 }
