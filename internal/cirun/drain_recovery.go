@@ -143,7 +143,9 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	defer stopIdle()
 	proof, observed, stopStream := beginIdleStream(d, idleCtx, mode, now, records)
 	defer func() { stopStream() }()
-	retryIdle := false
+	// Pressure can prevent the very first baseline too. Retry setup on a
+	// fresh host sample under the same deadline and startIdle gates.
+	retryIdle := observed == nil && d.idleTarget(records, now)
 	var window idleWindow
 	if observed != nil {
 		d.doc.IdleObservation = "insufficient_idle"

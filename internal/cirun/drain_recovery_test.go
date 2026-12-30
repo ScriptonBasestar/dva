@@ -5,7 +5,6 @@ package cirun
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"runtime"
 	"strings"
@@ -128,8 +127,18 @@ func TestDrainRecoveryCancelled(t *testing.T) {
 }
 
 func TestIdleObservationRestartsAfterPressure(t *testing.T) {
-	for _, persistent := range []bool{false, true} {
-		t.Run(fmt.Sprintf("persistent=%t", persistent), func(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		onset      time.Duration
+		persistent bool
+		wantStarts int
+	}{
+		{"midstream clears", 10 * time.Second, false, 2},
+		{"midstream persists", 10 * time.Second, true, 1},
+		{"initial clears", 0, false, 1},
+		{"initial persists", 0, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start, wall := time.Now(), kst(t, "16:30")
 				oldNow, oldSample, oldStart, oldCounters := queueNow, sampleHost, beginIdle, idleReadCounters
@@ -137,7 +146,7 @@ func TestIdleObservationRestartsAfterPressure(t *testing.T) {
 				queueNow = func() time.Time { return wall.Add(time.Since(start)) }
 				host := func() HostSample {
 					reason := ""
-					if time.Since(start) >= 10*time.Second && (persistent || time.Since(start) < 20*time.Second) {
+					if time.Since(start) >= tc.onset && (tc.persistent || time.Since(start) < 20*time.Second) {
 						reason = memoryWarning
 					}
 					return HostSample{CPUs: 8, Load5: 20, SwapUsed: 20, pressureReason: func() string { return reason }}
@@ -175,11 +184,11 @@ func TestIdleObservationRestartsAfterPressure(t *testing.T) {
 				d := drainer{sched: mustSchedule(t, adrSchedule), host: host()}
 				records := []QueueRequestRecord{{State: RequestPending, RequestedAt: wall.Add(-2 * time.Hour), QueueIntent: QueueIntent{QueuePurpose: "user"}, Estimate: RequestEstimate{Class: "heavy", Timeout: "1m", WaitTimeout: "1m"}}}
 				got := d.recoverPressure(t.Context(), modeLoad, records, true)
-				if persistent {
-					if got || starts != 1 {
+				if tc.persistent {
+					if got || starts != tc.wantStarts {
 						t.Fatalf("persistent pressure: got=%t starts=%d", got, starts)
 					}
-				} else if !got || starts != 2 || time.Since(start) < 80*time.Second || d.doc.IdleObservation != "qualified" {
+				} else if !got || starts != tc.wantStarts || time.Since(start) < 80*time.Second || d.doc.IdleObservation != "qualified" {
 					t.Fatalf("missing fresh retry: got=%t starts=%d elapsed=%v observation=%s", got, starts, time.Since(start), d.doc.IdleObservation)
 				}
 			})
