@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 depends-on: ["687-reconnect-cancelled-successor.md"]
 created: 2026-12-30
 ---
@@ -16,7 +16,7 @@ Test live and terminal result propagation and refusal paths across the cancellat
 
 ## Completion Criteria
 
-- [ ] Cover cancellation, mismatched bases, missing steps and wrong receipt bindings. | verify: human — inspect regression fixtures and CI
+- [x] Cover cancellation, mismatched bases, missing steps and wrong receipt bindings. | verify: human — inspect regression fixtures and CI
 
 ## Verification
 
