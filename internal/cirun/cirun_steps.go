@@ -151,7 +151,7 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 		reports[i].Status = "running"
 		reports[i].StartedAt = time.Now()
 		if p.Steps[i].OCI == nil {
-			reports[i].WorkerBudget = workerBudget(ciEnv(stepEnv, p.Steps[i].Environment, stepWorkers), p.Steps[i].Environment, stepEnv, stepWorkers, stepSource)
+			_, _, reports[i].WorkerBudget = nativeBudget(p.Steps[i], stepEnv, stepWorkers, stepSource)
 		}
 		if err := checkpoint(reports); err != nil {
 			reports[i].Status = "pending"
@@ -374,10 +374,16 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 		return r, ret
 	}
 	r.Workdir = workdir
-	cmd := exec.Command("/bin/sh", "-eu", "-c", step.Run)
+	run, env, budget := nativeBudget(step, inherited, workers, source)
+	cmd := exec.Command("/bin/sh", "-eu", "-c", run)
 	cmd.Dir = workdir
-	cmd.Env = setCIEnvironment(ciEnv(inherited, step.Environment, workers), "DVA_CI_STEP_NAME", step.Name)
-	r.WorkerBudget = workerBudget(cmd.Env, step.Environment, inherited, workers, source)
+	cmd.Env = setCIEnvironment(env, "DVA_CI_STEP_NAME", step.Name)
+	r.WorkerBudget = budget
+	probe := nodeProbe(budget)
+	if probe.Directory != "" {
+		defer func() { ret = errors.Join(ret, os.RemoveAll(probe.Directory)) }()
+	}
+	cmd.Env = setCIEnvironment(cmd.Env, "DVA_NODE_WORKER_DIR", probe.Directory)
 	var childScope *compositionScope
 	var lockState string
 	if step.ChildCI != "" {
@@ -457,7 +463,7 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 		}
 	}
 	waited := make(chan error, 1)
-	go func() { waited <- waitResourceProcess(stepCtx, cmd, resourceStart, step.Name) }()
+	go func() { waited <- waitResourceProcess(stepCtx, cmd, resourceStart, step.Name, probe) }()
 	select {
 	case err := <-waited:
 		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() > 0 && exit.ExitCode() < 124 && stepCtx.Err() == nil && childScope == nil {

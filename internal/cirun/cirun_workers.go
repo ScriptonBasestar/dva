@@ -111,7 +111,7 @@ func workerBudget(env []string, step map[string]string, inherited []string, jobs
 
 // WorkerPlan uses the same owning environment and worker resolver as execution.
 func WorkerPlan(p config.CIProfile, inherited []string) []StepWorkers {
-	jobs, source := toolWorkerBudget(p, availableCPUs())
+	jobs, source := stepWorkerBudget(p, inherited)
 	return workerPlan(p, inherited, jobs, source)
 }
 
@@ -122,8 +122,8 @@ func workerPlan(p config.CIProfile, inherited []string, jobs int, source string)
 			result = append(result, StepWorkers{Step: step.Name})
 			continue
 		}
-		env := ciEnv(inherited, step.Environment, jobs)
-		result = append(result, StepWorkers{Step: step.Name, WorkerBudget: workerBudget(env, step.Environment, inherited, jobs, source)})
+		_, _, budget := nativeBudget(step, inherited, jobs, source)
+		result = append(result, StepWorkers{Step: step.Name, WorkerBudget: budget})
 	}
 	return result
 }

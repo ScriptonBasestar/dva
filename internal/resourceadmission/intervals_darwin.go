@@ -8,7 +8,7 @@ package resourceadmission
 #include <mach/mach_time.h>
 #include <unistd.h>
 #include <string.h>
-typedef struct {int compiler; int pid; uint64_t birth; double seconds;} cpu_point;
+typedef struct {int node; int compiler; int pid; uint64_t birth; double seconds;} cpu_point;
 static int group_cpu(int group, cpu_point *out) {
  int ids[257];
  mach_timebase_info_data_t tb;
@@ -24,6 +24,7 @@ static int group_cpu(int group, cpu_point *out) {
   char path[PROC_PIDPATHINFO_MAXSIZE]={0};
   if(proc_pidpath(pid,path,sizeof(path))>0) {
    const char *base=strrchr(path,'/');
+   out[count].node=base && strcmp(base,"/node")==0;
    out[count].compiler=base && strcmp(base,"/compile")==0 && strstr(path,"/pkg/tool/darwin_")!=NULL;
   }
   out[count].pid=pid;
@@ -38,7 +39,7 @@ import "C"
 
 const intervalSupported = true
 
-func groupCPU(pgid int) (map[processKey]float64, int) {
+func groupCPU(pgid int, nodes *[]processKey) (map[processKey]float64, int) {
 	var data [257]C.cpu_point
 	n := int(C.group_cpu(C.int(pgid), &data[0]))
 	if n == 0 {
@@ -48,7 +49,11 @@ func groupCPU(pgid int) (map[processKey]float64, int) {
 	compilers := 0
 	for _, p := range data[:n] {
 		compilers += int(p.compiler)
-		values[processKey{int(p.pid), uint64(p.birth)}] = float64(p.seconds)
+		id := processKey{int(p.pid), uint64(p.birth)}
+		if p.node != 0 {
+			*nodes = append(*nodes, id)
+		}
+		values[id] = float64(p.seconds)
 	}
 	return values, compilers
 }

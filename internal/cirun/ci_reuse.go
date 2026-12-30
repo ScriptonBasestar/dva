@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -201,7 +202,15 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 		toolDetails = append(toolDetails, reuseToolDetail{name: safeReuseToolName(name), digest: sha256.Sum256([]byte(name + "\x00" + resolved))})
 	}
 	values := environmentMap(env)
-	// DVA_CI_JOBS is deliberately absent: a step sees only DVA's own computed
+	if jobs, err := strconv.Atoi(values["DVA_CI_JOBS"]); err == nil {
+		if step.Environment["DVA_NODE_RUNNER"] != "" {
+			write("definition", "node_jobs", strconv.Itoa(jobs))
+		}
+		if run, b := nodeCommand(step.Run, jobs); b.Applied > 0 {
+			write("definition", "node_run", run)
+		}
+	}
+	// For opaque scripts DVA_CI_JOBS is deliberately absent: a step sees only DVA's own computed
 	// worker budget (ciEnv overwrites the ambient value), the tool knobs that
 	// budget feeds — CARGO_BUILD_JOBS default, GOMAXPROCS, GOFLAGS,
 	// RUST_TEST_THREADS — are keyed separately, and no consumer sizes behavior
