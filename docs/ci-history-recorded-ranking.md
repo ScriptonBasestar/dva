@@ -41,7 +41,8 @@
 `admission_counts`는 입장 결과별 시도 수이며 `omitted`에는 생략한 상세 그룹 수가 있다.
 구성별 시간 분포와 자원 상세가 필요할 때만 `--json --compact`로 전체 통계를 읽는다.
 
-`dva ci stats --profile commit --target-duration 30s --fields selected,status_counts,duration_goal`
-은 지정한 키만 JSON으로 반환한다. `--help`에 있는 최상위 이름만 중복 없이 지정한다.
+`dva ci stats --profile commit --target-duration 30s --fields duration_goal`은
+목표와 표본 수, 초과 건수만 JSON으로 반환한다. 여러 이름은 쉼표로 구분한다.
+쉼표가 제한된 환경에서 상태별 건수도 필요하면 기본 요약을 사용한다. `--help`에 있는 최상위 이름만 중복 없이 지정한다.
 목표가 없을 때 요청한 `duration_goal`은 null이다. 필드 선택은 누락된 상태나 성공을
 증명하지 않는다. 순위를 선택하면 현재 요약 한도를 따르며 전체 순위는 `--full`로 요청한다.

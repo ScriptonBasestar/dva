@@ -17,9 +17,10 @@ dva ci stats --profile commit --since 7d --limit 100 --target-duration 60s
 dva ci history --profile commit --since 7d --timing-summary --summary --max-rows 3
 ```
 
-Agents get a bounded summary by default. Use `--summary --max-rows 3`
-for a short ranking, or `--fields selected,status_counts,duration_goal` on
-stats for a focused JSON view. No external filter is required. Check
+Agents get a bounded summary by default. Use `--llm --max-rows 3`
+for a short ranking. Add `--fields duration_goal` to the stats queries above
+for just the target, sample count and exceeded count. Prefer the default
+summary when checking status counts too. Managed shells may reject commas. No external filter is required. Check
 `dva ci stats --help` for supported fields. Use `--json --compact` only when
 the full detail (for example step 3 below) is necessary.
 

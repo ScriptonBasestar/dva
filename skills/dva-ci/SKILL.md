@@ -31,7 +31,7 @@ Use `dva ci history --timing-summary` for recorded timings and `dva ci stats` fo
 Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. Detected agents receive compact JSON by default.
 For the full standard definition or an unabridged receipt, use `--json`.
 Where host policy supports it, `--json --compact` preserves all fields on one line.
-Use `--summary` for reduced detail and `--max-rows` for displayed rows. For stats, `--fields selected,status_counts,duration_goal` selects only those keys. History and stats use `--limit` for query size.
+Use `--summary` for reduced detail and `--max-rows` for displayed rows. For a single stats metric, use `--target-duration 30s --fields duration_goal` with the project's actual goal. History and stats use `--limit` for query size.
 For example, `dva ci queue list --review --summary --compact --max-rows 5` bounds the displayed review groups.
 Use `dva ci history --profile dev --timing-summary --json --compact` for a complete timing document on one line.
 Keep current required
