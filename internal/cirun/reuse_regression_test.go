@@ -3,6 +3,7 @@ package cirun
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -132,6 +133,66 @@ func TestChangedReuseCategoriesDoesNotRevealValues(t *testing.T) {
 	}
 }
 
+func TestReuseOptionalDiagnostics(t *testing.T) {
+	t.Parallel()
+	root, step := reuseFixture(t)
+	writeTestFile(t, filepath.Join(root, "artifact"), "ok")
+	plan, err := reuseFor(t.Context(), root, step, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := saveReuse(plan, root, "original", now, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(plan.cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	writeRecord := func() {
+		t.Helper()
+		data, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(plan.cache, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	engine := fields["engine_sha256"]
+	for _, value := range []string{"42", "{}", "null"} {
+		fields["engine_sha256"] = json.RawMessage(value)
+		fields["original_duration"] = json.RawMessage(`"bad"`)
+		writeRecord()
+		hit, reason := loadReuse(plan, time.Hour, now, root)
+		if hit == nil || hit.EngineSHA256 != "" || hit.OriginalDuration != 0 {
+			t.Fatalf("optional diagnostics %s: %+v (%s)", value, hit, reason)
+		}
+		previous, err := readLookupRecord(plan.cache)
+		if err != nil || previous.EngineSHA256 != "" || previous.RunID != "original" {
+			t.Fatalf("prior lookup: %+v %v", previous, err)
+		}
+	}
+	fields["engine_sha256"] = engine
+	fields["original_duration"] = json.RawMessage("-1")
+	writeRecord()
+	if hit, reason := loadReuse(plan, time.Hour, now, root); hit == nil || hit.EngineSHA256 != plan.engineSHA256 || hit.OriginalDuration != 0 {
+		t.Fatalf("negative duration: %+v (%s)", hit, reason)
+	}
+	fields["run_id"] = json.RawMessage("42")
+	writeRecord()
+	if hit, reason := loadReuse(plan, time.Hour, now, root); hit != nil || reason != "malformed cache" {
+		t.Fatalf("invalid mandatory field: %+v (%s)", hit, reason)
+	}
+	if _, err := readLookupRecord(plan.cache); err == nil {
+		t.Fatal("lookup accepted malformed run ID")
+	}
+}
+
 func TestReuseOutputAndRecordIntegrity(t *testing.T) {
 	root, step := reuseFixture(t)
 	if err := os.WriteFile(filepath.Join(root, "artifact"), []byte("ok"), 0o600); err != nil {
@@ -142,7 +203,7 @@ func TestReuseOutputAndRecordIntegrity(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err := saveReuse(plan, root, "original", now); err != nil {
+	if err := saveReuse(plan, root, "original", now, 0); err != nil {
 		t.Fatal(err)
 	}
 	if hit, _ := loadReuse(plan, time.Hour, now, root); hit == nil {

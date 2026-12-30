@@ -40,12 +40,16 @@ func TestStepReuseUsesDeclaredInputAndFreshBypasses(t *testing.T) {
 	if err != nil || engine == "" || r.Steps[0].Reuse.EngineSHA256 != engine {
 		t.Fatalf("missing engine identity on miss: %v", err)
 	}
+	original := r.Steps[0].Duration
 	r, err = Run(context.Background(), Options{Root: root, ProfileName: "full", StateDir: state, lockDirectory: state, Env: os.Environ(), Profile: profile(step)})
 	if err != nil || r.Steps[0].Reuse == nil || r.Steps[0].Reuse.Disposition != "reused" {
 		t.Fatalf("second run report=%+v err=%v", r.Steps, err)
 	}
 	if r.Steps[0].Reuse.EngineSHA256 != engine {
 		t.Fatal("missing engine identity on hit")
+	}
+	if original <= 0 || r.Steps[0].Reuse.OriginalDuration != original {
+		t.Fatalf("original duration: got %s, want %s", r.Steps[0].Reuse.OriginalDuration, original)
 	}
 	count, err := os.ReadFile(filepath.Join(root, "count"))
 	if err != nil || string(count) != "x" {

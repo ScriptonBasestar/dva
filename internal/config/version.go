@@ -24,7 +24,8 @@ var (
 	// Commit is the git commit hash, injected at build time via ldflags. Read it
 	// through ResolvedCommit, which falls back to build info when ldflags left it.
 	Commit = unstampedCommit
-	// BuildDate is the build timestamp, injected at build time via ldflags.
+	// BuildDate is stamped via ldflags. Local builds use the commit time in
+	// UTC for reproducibility. GoReleaser uses the release build timestamp.
 	BuildDate = "unknown"
 )
 

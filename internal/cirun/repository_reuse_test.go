@@ -3,6 +3,7 @@ package cirun
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -125,7 +126,7 @@ func TestLookupEngineComparison(t *testing.T) {
 		plan.engineSHA256 = tc.engine
 		plan.key = strings.Repeat(string("abcd"[i]), 64)
 		plan.cache = filepath.Join(filepath.Dir(plan.cache), plan.key+".json")
-		if err := saveReuse(plan, root, plan.key, now.Add(time.Duration(i)*time.Second)); err != nil {
+		if err := saveReuse(plan, root, plan.key, now.Add(time.Duration(i)*time.Second), 0); err != nil {
 			t.Fatal(err)
 		}
 		r, err := Lookup(ctx, opts)
@@ -135,6 +136,18 @@ func TestLookupEngineComparison(t *testing.T) {
 		got := r.Steps[0].EngineChanged
 		if (got == nil) != (tc.want == "unknown") || (got != nil && *got != (tc.want == "changed")) {
 			t.Fatalf("engine comparison %d: want %s, got %v", i, tc.want, got)
+		}
+		data, err := json.Marshal(r.Steps[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"same": "false", "changed": "true", "unknown": ""}[tc.want]
+		if got := string(fields["engine_changed"]); got != want {
+			t.Fatalf("engine_changed JSON: got %q, want %q", got, want)
 		}
 	}
 }
@@ -271,7 +284,7 @@ func TestLookupParentRunIsReadOnlyAndCompositionIsRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveReuse(plan, root, "original", time.Now()); err != nil {
+	if err := saveReuse(plan, root, "original", time.Now(), 0); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(plan.cache)
@@ -308,7 +321,7 @@ func TestLookupExpiredCacheIsStale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveReuse(plan, root, "old", time.Now().Add(-2*time.Hour)); err != nil {
+	if err := saveReuse(plan, root, "old", time.Now().Add(-2*time.Hour), 0); err != nil {
 		t.Fatal(err)
 	}
 	jobs := 1
@@ -437,7 +450,7 @@ func TestLookupFreshDoesNotReadMalformedCache(t *testing.T) {
 		}
 	}
 	writeTestFile(t, filepath.Join(root, "artifact"), "ok")
-	if err := saveReuse(plan, root, "future", time.Now().Add(time.Hour)); err != nil {
+	if err := saveReuse(plan, root, "future", time.Now().Add(time.Hour), 0); err != nil {
 		t.Fatal(err)
 	}
 	opts.Fresh, opts.Profile.Fresh = false, false

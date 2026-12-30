@@ -36,13 +36,38 @@ type reuseRuntime struct {
 }
 
 type reuseRecord struct {
-	Schema       int               `json:"schema"`
-	StepName     string            `json:"step_name,omitempty"`
-	Key          string            `json:"key"`
-	RunID        string            `json:"run_id"`
-	FinishedAt   time.Time         `json:"finished_at"`
-	OutputState  map[string]string `json:"output_state,omitempty"`
-	EngineSHA256 string            `json:"engine_sha256,omitempty"`
+	Schema           int               `json:"schema"`
+	StepName         string            `json:"step_name,omitempty"`
+	Key              string            `json:"key"`
+	RunID            string            `json:"run_id"`
+	FinishedAt       time.Time         `json:"finished_at"`
+	OutputState      map[string]string `json:"output_state,omitempty"`
+	EngineSHA256     string            `json:"engine_sha256,omitempty"`
+	OriginalDuration time.Duration     `json:"original_duration,omitempty"`
+}
+
+// Diagnostic fields are optional. Decode them separately so an unexpected
+// type cannot invalidate an otherwise usable success or mask a core error.
+func (r *reuseRecord) UnmarshalJSON(data []byte) error {
+	type record reuseRecord
+	var decoded struct {
+		record
+		EngineSHA256     json.RawMessage `json:"engine_sha256"`
+		OriginalDuration json.RawMessage `json:"original_duration"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = reuseRecord(decoded.record)
+	var engine string
+	if len(decoded.EngineSHA256) > 0 && json.Unmarshal(decoded.EngineSHA256, &engine) == nil {
+		r.EngineSHA256 = engine
+	}
+	var duration time.Duration
+	if len(decoded.OriginalDuration) > 0 && json.Unmarshal(decoded.OriginalDuration, &duration) == nil && duration > 0 {
+		r.OriginalDuration = duration
+	}
+	return nil
 }
 
 // reusePlan is deliberately computed before and after a command.  The second
@@ -683,7 +708,7 @@ func sameReuseState(a, b map[string]string) bool {
 	return true
 }
 
-func saveReuse(plan reusePlan, root, runID string, now time.Time) (retErr error) {
+func saveReuse(plan reusePlan, root, runID string, now time.Time, duration time.Duration) (retErr error) {
 	outputs, err := reuseOutputState(root, plan.outputs)
 	if err != nil {
 		return err
@@ -691,6 +716,7 @@ func saveReuse(plan reusePlan, root, runID string, now time.Time) (retErr error)
 	record := reuseRecord{Schema: reuseSchema, StepName: plan.stepName, Key: plan.key, RunID: runID, FinishedAt: now, OutputState: outputs}
 	if plan.oci == nil {
 		record.EngineSHA256 = plan.engineSHA256
+		record.OriginalDuration = duration
 	}
 	b, err := json.Marshal(record)
 	if err != nil {

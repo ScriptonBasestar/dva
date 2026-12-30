@@ -106,8 +106,14 @@ fresh는 overlay에서 true로 설정한 뒤 false로 약화하지 않는다. CL
 네이티브 성공 캐시에는 실행 보고서의 DVA 실행 파일 SHA-256도 기록해 조회 시 비교한다.
 로컬 `make build`는 빌드 날짜에 소스 커밋의 UTC 시각을 사용한다(Git 정보가 없으면
 `unknown`). 같은 소스와 빌드 환경에서 시각만으로 실행 파일이 달라지는 일을 막는다.
+GoReleaser는 릴리스 빌드 시각을 기록한다. 두 경로 모두 `dva version --json`의
+`build_date`에 이 값을 표시한다.
 재사용은 성공 status와 별도 reuse 메타데이터로 표시해 의존성 판단을 유지한다.
 키, 원래 실행 ID와 시각을 통해 이번 실행과 재사용을 구분한다.
+네이티브 단계를 재사용하면 `reuse.original_duration`에 원래 단계의 경과 시간을
+나노초로 표시한다. 현재 조회 비용은 단계의 `duration`에 별도로 기록한다.
+원래 경과 시간에는 당시 재사용 준비가 포함되므로 실제 절감 시간은 따로 측정해야 한다.
+이전 기록이나 유효한 시간이 없는 경우 `original_duration`을 생략한다.
 실행한 단계의 `reuse.reason`에는 마지막 조회 사유(`miss`, `expired cache`,
 `output mismatch`, `malformed cache`, `unreadable cache`, `future cache timestamp`)를
 남긴다. `miss`는 해당 키의 기록이 없다는 뜻이다. 다른 키의 과거 성공 여부는

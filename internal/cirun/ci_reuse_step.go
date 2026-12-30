@@ -96,7 +96,12 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		}
 		_, _ = fmt.Fprintf(out, "ci step %s reuse=REUSED original_run=%s\n", step.Name, record.RunID)
 		finishedAt := time.Now()
-		return StepReport{Name: step.Name, Status: "succeeded", StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt), Reuse: &ReuseReport{Key: plan.key, EngineSHA256: plan.engineSHA256, Disposition: "reused", OriginalRunID: record.RunID, FinishedAt: record.FinishedAt}}, nil
+		r.Status, r.FinishedAt, r.Duration = "succeeded", finishedAt, finishedAt.Sub(startedAt)
+		r.Reuse = &ReuseReport{
+			Key: plan.key, EngineSHA256: plan.engineSHA256, Disposition: "reused",
+			OriginalRunID: record.RunID, FinishedAt: record.FinishedAt, OriginalDuration: record.OriginalDuration,
+		}
+		return r, nil
 	}
 	_, _ = fmt.Fprintf(out, "ci step %s reuse=EXECUTED reason=%s\n", step.Name, reason)
 	r, ret = execute(ctx, root, step, inherited, workers, source, out, startedAt)
@@ -125,7 +130,7 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		}
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q changed declared reuse inputs during execution", step.Name)})
 	}
-	if err := saveReuse(plan, root, runtime.runID, time.Now()); err != nil {
+	if err := saveReuse(plan, root, runtime.runID, time.Now(), r.Duration); err != nil {
 		return reuseStepFailure(r, &reuseIntegrityError{fmt.Errorf("ci step %q cache successful result: %w", step.Name, err)})
 	}
 	return r, nil

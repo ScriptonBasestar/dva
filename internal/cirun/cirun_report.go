@@ -148,12 +148,14 @@ type ConditionReport struct {
 // reused step remains succeeded so dependency handling stays unchanged.
 type ReuseReport struct {
 	// EngineSHA256 identifies the DVA executable already measured for this key.
-	EngineSHA256  string    `json:"engine_sha256,omitempty"`
-	Key           string    `json:"key,omitempty"`
-	Disposition   string    `json:"disposition"`
-	OriginalRunID string    `json:"original_run_id,omitempty"`
-	FinishedAt    time.Time `json:"finished_at,omitzero"`
-	Reason        string    `json:"reason,omitempty"`
+	EngineSHA256  string `json:"engine_sha256,omitempty"`
+	Key           string `json:"key,omitempty"`
+	Disposition   string `json:"disposition"`
+	OriginalRunID string `json:"original_run_id,omitempty"`
+	// OriginalDuration is the prior native step's elapsed time, in nanoseconds.
+	OriginalDuration time.Duration `json:"original_duration,omitempty"`
+	FinishedAt       time.Time     `json:"finished_at,omitzero"`
+	Reason           string        `json:"reason,omitempty"`
 }
 
 type CompositionBudget struct {
