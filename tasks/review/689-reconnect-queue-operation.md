@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 depends-on: ["688-reconnect-receipts.md"]
 created: 2026-12-30
 ---
@@ -16,7 +16,7 @@ Document the lookup rules and verify the original ndea-rs keys against the two e
 
 ## Completion Criteria
 
-- [ ] Report the full and coverage chains separately from unrelated or unproven requests. | verify: human — inspect lookup examples and live results
+- [x] Report the full and coverage chains separately from unrelated or unproven requests. | verify: human — inspect lookup examples and live results
 
 ## Verification
 
