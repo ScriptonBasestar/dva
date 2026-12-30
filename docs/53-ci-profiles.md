@@ -18,7 +18,7 @@ dva manifest -f json          # ci_profiles 확인
 dva ci                       # 도움말 표시
 dva ci dev                   # 명시한 프로필 실행
 dva ci history               # 로컬 full 이력
-dva ci history --summary     # 실행 시간 통계
+dva ci history --timing-summary  # 실행 시간 통계
 dva ci run history           # 프로젝트의 history 프로필
 dva ci full                  # long run: agents do not run; idle/CI/user only
 dva ci --project api commit   # child 설정·환경·디렉터리 사용

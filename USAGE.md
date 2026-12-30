@@ -124,10 +124,10 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 | `--json` | 전체 JSON 출력. 에이전트 기본값과 `--llm`보다 우선한다. |
 | `--llm` | 에이전트용 요약 JSON을 한 줄로 표시한다. 에이전트 환경에서는 자동으로 적용된다. |
 | `-o`, `--output` | 형식을 선택한다. `-o json`은 `--json`과 같다. |
-| `--summary`, `--full` | 요약 또는 전체 정보를 선택한다. `ci history --summary`는 기존 시간 통계 조회다. |
+| `--summary`, `--full` | 요약 또는 전체 정보를 선택한다. 시간 통계는 `ci history --timing-summary`로 조회한다. |
 | `--compact`, `--pretty` | JSON 값은 유지하고 한 줄 또는 들여쓰기를 선택한다. |
 | `-q`, `--quiet`, `--verbose` | 구조화 로그를 경고 이상으로 제한하거나 디버그 진단을 stderr에 추가한다. |
-| `--limit N` | 요약에 표시할 양의 행 수(기본 5). CI history와 stats에서는 기존 조회 한도다. |
+| `--max-rows N` | 행을 생략하는 요약에 표시할 양의 행 수(기본 5). `ci history`와 `ci stats`의 `--limit N`은 조회 건수다. |
 
 #### JSON 정보량과 배치
 
@@ -142,10 +142,16 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 `--llm --json`은 순서에 관계없이 전체 JSON과 들여쓰기가 기본이다.
 서로 반대되는 정보량·배치 옵션과 지원하지 않는 형식은 실행 전에 거부한다.
 
-단일 JSON 응답을 제공하는 명령 목록·설정 조회, CI 계획·결과·큐, 자원 현황과 스킬 관리에 적용한다.
+각 명령의 `--help`에서 Output 항목으로 지원 범위를 확인한다. 단일 JSON 응답을 제공하는
+명령은 공통 옵션을 쓴다. `run`은 `--explain` 또는 `--dry-run`일 때, `provision`은
+`--list`일 때 JSON을 선택할 수 있다. `target`은 ID 앞에서 목록을 조회할 때만 출력 옵션을 받는다.
+대상에서 실행할 때는 `dva target feature status -o json`처럼 실행할 명령 뒤에 붙인다.
+예를 들어 `dva kubectl get pods -o yaml`의 `-o yaml`은 kubectl이 처리한다.
+외부 프로그램과 이름이 겹치는 인자는 `dva run app -- --summary`처럼 구분자 뒤에 둔다.
 `ci queue window`는 한 줄 출력을 유지한다. 외부 명령에 인자를 전달하는 경로에는 적용하지 않는다.
 `-o yaml`은 `ls`, `manifest`, `config show`에서, `-o table`은 `ls`에서,
-`-o text`는 `show`, `version`에서 지원한다. 기존 명령별 `-f`도 유지한다.
+`-o text`는 `show`, `version`에서 지원한다. 명령별 `-f`와 `--format`도 형식 선택에 참여한다.
+`--json -f yaml`이나 `-o table -f json`처럼 형식이 다르면 순서와 무관하게 거부한다.
 
 출력 옵션을 생략하면 `DVA_OUTPUT`을 먼저 확인한다. `llm`이면 요약하고 빈 값이면 자동 감지를 끈다.
 환경 변수가 없을 때는 비어 있지 않은 `CODEX_THREAD_ID`, `CLAUDECODE=1` 또는
@@ -169,7 +175,7 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 파일로 저장하는 영수증에는 적용하지 않는다. 전용 요약이 없는 문서는 공백을 줄여 출력한다.
 스크립트에서 전체 필드가 필요하면 명시적으로 `--json`을 사용한다.
 
-`dva ci queue list --review --llm --limit 10`은 저장소·경로·프로필·하위 프로젝트별
+`dva ci queue list --review --llm --max-rows 10`은 저장소·경로·프로필·하위 프로젝트별
 요청 수와 서로 다른 커밋 수를 보여 준다. 같은 그룹에 있어도 대체 가능하다는 뜻은 아니다.
 `omitted_groups`가 있으면 생략한 그룹 수다. 정리 계획은 digest와 후보 수를 보존한다.
 적용 판단 전에는 `dva ci queue prune --plan --json`으로 전체 ID를 확인한다.

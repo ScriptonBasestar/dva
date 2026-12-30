@@ -207,7 +207,7 @@ func runPipechainReuseWithPlan(cmd *cobra.Command, o reuseOptions, planBytes []b
 		}
 		delete(plan.Plan.Required, check.ID)
 	}
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(struct {
+	return writeResult(cmd, struct {
 		Status  string          `json:"status"`
 		BuildID string          `json:"build_id"`
 		Receipt json.RawMessage `json:"receipt"`
@@ -244,7 +244,7 @@ work to either queue.`,
 	return cmd
 }
 
-func init() { ciCmd.AddCommand(newCIPipechainReuseCommand()) }
+func init() { registerCommands(ciCmd, outputJSONDoc, newCIPipechainReuseCommand()) }
 
 func pipechainLookupArgs(o reuseOptions, plan reusePlan) []string {
 	input := plan.Plan.Inputs

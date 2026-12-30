@@ -25,11 +25,11 @@ entrypoints and machine-readable evidence. Discover available entrypoints with
 scope before execution. Preserve product-specific prerequisites and gates.
 Event names are not automatic hooks. A bare `dva ci` shows help. Name the
 entrypoint or profile explicitly in scripts and hooks.
-Use `dva ci history --summary` for recorded timings and `dva ci stats` for descriptive distributions.
+Use `dva ci history --timing-summary` for recorded timings and `dva ci stats` for descriptive distributions.
 Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. Detected agents receive compact JSON by default.
 For the full standard definition or an unabridged receipt, use `--json`.
 Where host policy supports it, `--json --compact` preserves all fields on one line.
-On `ci history`, `--summary` still requests timing statistics.
+Use `--summary` for output detail and `--max-rows` for displayed rows. History and stats use `--limit` for query size.
 Keep current required
 gates until the project's acceptance contract adopts a split.
 

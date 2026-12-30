@@ -46,7 +46,7 @@ skips that prompt and is required when there is no controlling terminal.`,
 
 func init() {
 	configEnvSealCmd.Flags().Bool("yes", false, "Confirm the listed key names without a controlling terminal prompt")
-	configEnvCmd.AddCommand(configEnvSealCmd)
+	registerCommands(configEnvCmd, outputInteractive, configEnvSealCmd)
 }
 
 // sealResolvedEntry is what sealPreflight produces once every row up to and

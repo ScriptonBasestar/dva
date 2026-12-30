@@ -49,5 +49,5 @@ func init() {
 	if err := c.MarkFlagRequired("keep"); err != nil {
 		panic(err)
 	}
-	ciQueueCmd.AddCommand(c)
+	registerCommands(ciQueueCmd, outputJSONDoc, c)
 }

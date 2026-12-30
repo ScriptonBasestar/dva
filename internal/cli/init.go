@@ -120,7 +120,7 @@ func init() {
 	initCmd.Flags().BoolVar(&initAll, "all", false, "Include all optional features (devcontainer, etc.)")
 
 	// Register under config group
-	configCmd.AddCommand(initCmd)
+	registerCommands(configCmd, outputTextOnly, initCmd)
 
 	// Keep a top-level alias for backward compatibility: dva init → dva config init
 	initAliasCmd = &cobra.Command{
@@ -135,7 +135,7 @@ func init() {
 	initAliasCmd.Flags().BoolVar(&initRecursive, "recursive", false, "Also scaffold dva.yml in detected sub-projects")
 	initAliasCmd.Flags().BoolVar(&initDevcontainer, "devcontainer", false, "Include devcontainer configuration (.devcontainer/devcontainer.json)")
 	initAliasCmd.Flags().BoolVar(&initAll, "all", false, "Include all optional features (devcontainer, etc.)")
-	rootCmd.AddCommand(initAliasCmd)
+	registerCommands(rootCmd, outputTextOnly, initAliasCmd)
 }
 
 // scaffoldSubprojects detects sub-projects and scaffolds dva.yml in each,

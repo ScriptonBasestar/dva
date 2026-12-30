@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/deadline"
-	"github.com/ScriptonBasestar/dva/internal/output"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 	"github.com/spf13/cobra"
 )
@@ -324,13 +323,11 @@ func newResourceCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if llmOutput {
-			return output.PrintJSON(entries)
-		}
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(entries)
+		return writeResult(cmd, entries)
 	}}
 	status.Flags().StringVar(&statusPolicy, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")
-	resource.AddCommand(run, status, newResourceRecoverCommand())
+	registerCommands(resource, outputStream, run)
+	registerCommands(resource, outputJSONDoc, status, newResourceRecoverCommand())
 	resource.GroupID = "core"
 	return resource
 }
@@ -372,4 +369,4 @@ func resourceRunShare(cmd *cobra.Command, p resourceadmission.Policy, class stri
 // (dva TASK-638 «몫보다 큰 작업»).
 const resourceShareExitCode = 2
 
-func init() { rootCmd.AddCommand(newResourceCommand()) }
+func init() { registerCommands(rootCmd, outputGroup, newResourceCommand()) }

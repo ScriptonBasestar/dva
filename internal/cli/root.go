@@ -87,7 +87,8 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&dryRun, "dry-run", false, "Show execution plan without running")
 	rootCmd.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Full JSON output")
 	rootCmd.PersistentFlags().BoolVar(&llmOutput, "llm", false, "Compact JSON (automatic for agents, override with --llm=false or --json)")
-	rootCmd.PersistentFlags().IntVar(&agentRows, "limit", defaultAgentRows, "Maximum rows in agent summaries")
+	rootCmd.PersistentFlags().IntVar(&agentRows, "max-rows", defaultAgentRows, "Maximum rows in output summaries")
+	declareOutput(rootCmd, outputJSONDoc)
 	registerOutputOptions(rootCmd)
 
 	coreGroup := &cobra.Group{ID: "core", Title: "Core Commands"}
@@ -123,25 +124,25 @@ func init() {
 	skillCmd.GroupID = "advanced"
 	agentDenyCmd.GroupID = "advanced"
 
-	rootCmd.AddCommand(showCmd)
-	rootCmd.AddCommand(versionCmd)
-	rootCmd.AddCommand(lsCmd)
-	rootCmd.AddCommand(runCmd)
-	rootCmd.AddCommand(composeCmd)
-	rootCmd.AddCommand(upCmd)
-	rootCmd.AddCommand(downCmd)
-	rootCmd.AddCommand(stopCmd)
-	rootCmd.AddCommand(restartCmd)
-	rootCmd.AddCommand(logsCmd)
-	rootCmd.AddCommand(buildCmd)
-	rootCmd.AddCommand(provisionCmd)
-	rootCmd.AddCommand(manifestCmd)
-	rootCmd.AddCommand(kubectlCmd)
-	rootCmd.AddCommand(ktlCmd)
-	rootCmd.AddCommand(sshCmd)
-	rootCmd.AddCommand(consoleCmd)
-	rootCmd.AddCommand(skillCmd)
-	rootCmd.AddCommand(agentDenyCmd)
+	registerCommands(rootCmd, outputTextDoc, showCmd)
+	registerCommands(rootCmd, outputTextDoc, versionCmd)
+	registerCommands(rootCmd, outputListDoc, lsCmd)
+	registerCommands(rootCmd, outputRunDoc, runCmd)
+	registerCommands(rootCmd, outputForward, composeCmd)
+	registerCommands(rootCmd, outputForward, upCmd)
+	registerCommands(rootCmd, outputForward, downCmd)
+	registerCommands(rootCmd, outputForward, stopCmd)
+	registerCommands(rootCmd, outputForward, restartCmd)
+	registerCommands(rootCmd, outputForward, logsCmd)
+	registerCommands(rootCmd, outputForward, buildCmd)
+	registerCommands(rootCmd, outputProvisionDoc, provisionCmd)
+	registerCommands(rootCmd, outputYamlDoc, manifestCmd)
+	registerCommands(rootCmd, outputForward, kubectlCmd)
+	registerCommands(rootCmd, outputForward, ktlCmd)
+	registerCommands(rootCmd, outputGroup, sshCmd)
+	registerCommands(rootCmd, outputGroup, consoleCmd)
+	registerCommands(rootCmd, outputGroup, skillCmd)
+	registerCommands(rootCmd, outputGroup, agentDenyCmd)
 
 	// Wrap hookable lifecycle commands with before/replace/after hook execution.
 	// hookableCommands (config.HookableCommands) is the single source of truth;
@@ -185,6 +186,7 @@ func init() {
 		return s
 	})
 	cobra.AddTemplateFunc("commandNameIs", commandNameIs)
+	cobra.AddTemplateFunc("outputHelp", outputHelp)
 	cobra.AddTemplateFunc("isFeaturedLifecycle", isFeaturedLifecycleCommand)
 	cobra.AddTemplateFunc("featuredLifecycleHint", featuredLifecycleHint)
 	rootCmd.SetUsageTemplate(dvaUsageTemplate)
@@ -709,7 +711,8 @@ Flags:
 {{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
 
 Global Flags:
-{{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasHelpSubCommands}}
+{{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}
+{{outputHelp .}}{{if .HasHelpSubCommands}}
 
 Additional help topics:{{range .Commands}}{{if .IsAdditionalHelpTopicCommand}}
   {{rpad .CommandPath .CommandPathPadding}} {{.Short}}{{end}}{{end}}{{end}}{{if .HasAvailableSubCommands}}

@@ -92,7 +92,7 @@ var consoleInjectCmd = &cobra.Command{
 }
 
 func init() {
-	consoleCmd.AddCommand(consoleStartCmd, consoleInjectCmd)
+	registerCommands(consoleCmd, outputStream, consoleStartCmd, consoleInjectCmd)
 }
 
 func consoleStartScript(binPath string) string {

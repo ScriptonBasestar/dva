@@ -13,7 +13,7 @@ import (
 var retryMeasurementID = regexp.MustCompile("^[0-9a-f]{32}$")
 
 func init() {
-	ciCmd.AddCommand(&cobra.Command{
+	registerCommands(ciCmd, outputStream, &cobra.Command{
 		Use:   "retry-failed <measurement-id>",
 		Short: "Retry recorded Go test failures for a fixed candidate",
 		Long:  "Use the measurement ID printed by ci-metrics. This focused diagnostic requires private failure evidence from the original check. Its result does not satisfy a CI profile.",

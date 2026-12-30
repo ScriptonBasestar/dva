@@ -84,7 +84,7 @@ func TestAgentContractProcess(t *testing.T) {
 	if err := json.Unmarshal(full["dynamic_commands"], &commands); err != nil || len(commands) != 3 {
 		t.Fatalf("full dynamic commands: %s, %v", full["dynamic_commands"], err)
 	}
-	compact, stderr, err := run("", "manifest", "--llm", "--limit", "1")
+	compact, stderr, err := run("", "manifest", "--llm", "--max-rows", "1")
 	if err != nil || stderr != "" {
 		t.Fatalf("compact manifest: %v stderr=%q", err, stderr)
 	}

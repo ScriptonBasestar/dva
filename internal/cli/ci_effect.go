@@ -95,7 +95,8 @@ func supersedeEffect(cmd *cobra.Command, args []string) string {
 type readDisplay map[string]string
 
 var displayAxis = map[string]string{
-	"--json": "json", "--llm": "preset", "--llm=false": "preset",
+	"--max-rows": "rows",
+	"--json":     "json", "--llm": "preset", "--llm=false": "preset",
 	"--summary": "detail", "--full": "detail", "--compact": "layout", "--pretty": "layout",
 	"--quiet": "logging", "-q": "logging", "--verbose": "logging",
 	"--output": "format", "-o": "format", "--output=json": "format", "-o=json": "format", "-ojson": "format",
@@ -108,6 +109,9 @@ func (d readDisplay) take(args []string) (int, bool) {
 		return 0, false
 	}
 	d[axis] = flag
+	if flag == "--max-rows" {
+		return 2, len(args) >= 2 && positiveLimit.MatchString(args[1])
+	}
 	if flag == "--output" || flag == "-o" {
 		return 2, len(args) >= 2 && args[1] == "json"
 	}
@@ -116,26 +120,25 @@ func (d readDisplay) take(args []string) (int, bool) {
 
 // Queue and receipt IDs/filters must precede the display suffix. Never
 // remove options from between a filter and its operand.
-func readSuffix(args []string, queue bool) ([]string, readDisplay, bool) {
+func (d readDisplay) valid() bool {
+	return d["rows"] == "" || d["detail"] == "--summary" ||
+		(d["preset"] == "--llm" && d["detail"] == "" && d["format"] == "" && d["json"] == "")
+}
+
+func readSuffix(args []string) ([]string, readDisplay, bool) {
 	d := readDisplay{}
 	for i, flag := range args {
-		if displayAxis[flag] == "" && (!queue || flag != "--limit") {
+		if displayAxis[flag] == "" {
 			continue
 		}
 		for rest := args[i:]; len(rest) > 0; {
-			if queue && rest[0] == "--limit" && len(rest) >= 2 && positiveLimit.MatchString(rest[1]) && d["limit"] == "" {
-				d["limit"] = rest[1]
-				rest = rest[2:]
-				continue
-			}
 			n, ok := d.take(rest)
 			if !ok {
 				return nil, nil, false
 			}
 			rest = rest[n:]
 		}
-		summary := d["detail"] == "--summary" || (d["preset"] == "--llm" && d["detail"] == "" && d["format"] == "" && d["json"] == "")
-		return args[:i], d, d["limit"] == "" || summary
+		return args[:i], d, d.valid()
 	}
 	return args, d, true
 }
@@ -143,14 +146,14 @@ func readSuffix(args []string, queue bool) ([]string, readDisplay, bool) {
 var windowDuration = regexp.MustCompile(`^[1-9][0-9]*[smh]$`)
 
 func queueReadArgs(cmd *cobra.Command, args []string) bool {
-	args, display, ok := readSuffix(args, true)
+	args, display, ok := readSuffix(args)
 	if !ok {
 		return false
 	}
 	json := (display["json"] != "" || display["format"] != "") && display["detail"] != "--summary"
 	switch cmd.Name() {
 	case "window":
-		if display["layout"] == "--pretty" || display["limit"] != "" || len(args) < 4 ||
+		if display["layout"] == "--pretty" || display["rows"] != "" || len(args) < 4 ||
 			args[0] != "--class" || (args[1] != "heavy" && args[1] != "light") {
 			return false
 		}
@@ -213,7 +216,7 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 	}
 	if cmd.Name() != "history" && cmd.Name() != "stats" {
 		var ok bool
-		args, _, ok = readSuffix(args, false)
+		args, _, ok = readSuffix(args)
 		if !ok {
 			return false
 		}
@@ -231,7 +234,7 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 	display := readDisplay{}
 	for len(args) > 0 {
 		key := args[0]
-		if displayAxis[key] != "" && (key != "--summary" || cmd.Name() != "history") {
+		if displayAxis[key] != "" {
 			n, ok := display.take(args)
 			if !ok {
 				return false
@@ -244,7 +247,7 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 			return false
 		}
 		seen[key] = true
-		if key == "--summary" && cmd.Name() == "history" {
+		if key == "--timing-summary" && cmd.Name() == "history" {
 			continue
 		}
 		pattern := receiptValues[key]
@@ -253,7 +256,7 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 		}
 		args = args[1:]
 	}
-	return !seen["--root"] || !seen["--repository-local-id"]
+	return display.valid() && (!seen["--root"] || !seen["--repository-local-id"])
 }
 
 // Accept reviewed flags only. Never mutate the live Cobra flags or consume
@@ -294,5 +297,5 @@ func statusReadArgs(cmd *cobra.Command, args []string) bool {
 			return false
 		}
 	}
-	return validateCIStatus(roots, seen["--active-only"], seen["--delta"]) == nil
+	return display.valid() && validateCIStatus(roots, seen["--active-only"], seen["--delta"]) == nil
 }

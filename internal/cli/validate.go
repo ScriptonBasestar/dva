@@ -286,7 +286,7 @@ func (v validationFailure) Unwrap() []error { return v }
 
 func init() {
 	addValidateFlags(validateCmd)
-	configCmd.AddCommand(validateCmd)
+	registerCommands(configCmd, outputJSONDoc, validateCmd)
 }
 
 // hasActionableWarning uses producer-assigned severity, independent of rendering.

@@ -14,7 +14,7 @@ import (
 
 func init() {
 	ciQueueCmd.Long += "\nCI command effects: dva-ci-effect/1"
-	ciQueueCmd.AddCommand(queueClassifyCommand())
+	registerCommands(ciQueueCmd, outputProtocol, queueClassifyCommand())
 }
 
 type queueClassification struct {

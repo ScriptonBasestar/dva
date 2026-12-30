@@ -82,7 +82,7 @@ var ciCmd = &cobra.Command{
 			if len(args) != 0 {
 				return errors.New("--list cannot be combined with a profile name")
 			}
-			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "limit"} {
+			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "max-rows"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--list cannot be combined with --%s", name)
 				}
@@ -501,7 +501,7 @@ func init() {
 	status.Flags().StringArrayVar(&roots, "root", nil, "Absolute request or execution root (repeatable)")
 	status.Flags().BoolVar(&activeOnly, "active-only", false, "Return nonterminal or unknown receipts for --root, caching verified terminal file identities")
 	status.Flags().BoolVar(&delta, "delta", false, "Read prior versions from stdin and emit changed receipts and added and removed versions")
-	ciCmd.AddCommand(status, &cobra.Command{
+	registerCommands(ciCmd, outputJSONDoc, status, &cobra.Command{
 		Use: "logs <run-id>", Short: "Read an existing CI log without starting checks", Args: cobra.ExactArgs(1),
 		Long: "Read the local log for an existing CI run ID. This read-only query does not load project configuration or execute checks. Use --json for a structured run_id and log document.",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -541,9 +541,9 @@ func init() {
 	retention.Flags().StringVar(&archiveID, "archive", "", "Compress one eligible run ID after checking its receipt")
 	retention.Flags().BoolVar(&applyPolicy, "apply-policy", false, "Apply the configured success log batch limit")
 	retention.MarkFlagsMutuallyExclusive("archive", "apply-policy")
-	ciCmd.AddCommand(retention)
-	ciCmd.AddCommand(newCIRunCommand(ciCmd))
-	rootCmd.AddCommand(ciCmd)
+	registerCommands(ciCmd, outputJSONDoc, retention)
+	registerCommands(ciCmd, outputJSONDoc, newCIRunCommand(ciCmd))
+	registerCommands(rootCmd, outputJSONDoc, ciCmd)
 }
 
 // Both submission and classification use the same flag types and defaults.

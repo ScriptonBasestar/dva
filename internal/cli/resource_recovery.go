@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ScriptonBasestar/dva/internal/output"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 	"github.com/spf13/cobra"
 )
@@ -106,10 +104,7 @@ func newResourceRecoverCommand() *cobra.Command {
 					RequiredPolicy: e.OriginalPolicy, Next: next,
 				})
 			}
-			if llmOutput {
-				return output.PrintJSON(candidates)
-			}
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(candidates)
+			return writeResult(cmd, candidates)
 		}
 		currentDigest, verdict, err := resourceadmission.InspectRecovery(dir, claim)
 		if err != nil {
@@ -153,7 +148,7 @@ func newResourceRecoverCommand() *cobra.Command {
 			return err
 		}
 		if !apply || dryRun {
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(struct {
+			return writeResult(cmd, struct {
 				resourceadmission.RecoveryResult
 				Liveness resourceadmission.ClaimLiveness `json:"liveness"`
 				Next     string                          `json:"next"`
@@ -174,7 +169,7 @@ func newResourceRecoverCommand() *cobra.Command {
 			}
 			return err
 		}
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+		return writeResult(cmd, result)
 	}}
 	cmd.Flags().StringVar(&policyPath, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")
 	cmd.Flags().StringVar(&claim, "claim-id", "", "Claim ID; omit to list quarantined claims")

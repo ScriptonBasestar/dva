@@ -628,7 +628,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 }
 
 func init() {
-	ciQueueCmd.AddCommand(&cobra.Command{
+	registerCommands(ciQueueCmd, outputJSONDoc, &cobra.Command{
 		Use:   "summary",
 		Short: "Summarize retained CI queue records",
 		Long: `Read the local queue without waiting or starting work. Show pending ages,
@@ -637,7 +637,7 @@ counts for the last 24 hours. Use --json for machine-readable output.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runQueueSummary(cmd) },
 	})
-	ciQueueCmd.AddCommand(&cobra.Command{
+	registerCommands(ciQueueCmd, outputJSONDoc, &cobra.Command{
 		Use:   "explain <request-id>",
 		Short: "Explain a request and observe its current schedule window",
 		Long: `Read one retained request and its last drain decision without waiting.

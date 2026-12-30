@@ -32,5 +32,5 @@ func init() {
 	cmd.Flags().StringVar(&executor, "executor", "", "Authenticated worker name")
 	cmd.Flags().StringVar(&base, "base", "", "Allowed comparison commit")
 	cmd.Flags().StringVar(&subproject, "subproject", "", "Allowed subproject")
-	ciCmd.AddCommand(cmd)
+	registerCommands(ciCmd, outputJSONDoc, cmd)
 }

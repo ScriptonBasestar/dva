@@ -105,7 +105,7 @@ USAGE.md's "ls" and "manifest" sections.`,
 }
 
 func init() {
-	lsCmd.Flags().StringVarP(&lsFormat, "format", "f", "table", "Output format (table, json, yaml)")
+	registerFormat(lsCmd, &lsFormat, "table", "Output format (table, json, yaml)")
 	lsCmd.Flags().BoolVarP(&lsDetailed, "detailed", "d", false, "Show detailed information")
 	// -p is free on lsCmd: runCmd's -p ("publish") is a different command's flag and flags
 	// are not inherited here (lsCmd registers on its own FlagSet, not PersistentFlags), and

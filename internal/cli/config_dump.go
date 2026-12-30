@@ -53,7 +53,7 @@ func configSchemaView(c *config.Config) (any, error) {
 }
 
 func init() {
-	configShowCmd.Flags().StringVarP(&configShowFormat, "format", "f", "json", "Output format (json, yaml)")
-	configCmd.AddCommand(configShowCmd)
-	rootCmd.AddCommand(configCmd)
+	registerFormat(configShowCmd, &configShowFormat, "json", "Output format (json, yaml)")
+	registerCommands(configCmd, outputYamlDoc, configShowCmd)
+	registerCommands(rootCmd, outputGroup, configCmd)
 }

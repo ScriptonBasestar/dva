@@ -495,14 +495,14 @@ func init() {
 	}
 	cancelCmd.Flags().BoolVar(&ciQueueCancelOwn, "own-session", false, "Only cancel exclusive optional work submitted by this agent session before first claim")
 	cancelCmd.Flags().StringVar(&ciQueueCancelReason, "reason", "", "Optional single-line cancellation reason, at most 512 bytes")
-	ciQueueCmd.AddCommand(cancelCmd)
+	registerCommands(ciQueueCmd, outputJSONDoc, cancelCmd)
 	showCmd := &cobra.Command{
 		Use: "show <request-id>", Short: "Show one queued CI request by ID", Args: cobra.ExactArgs(1),
 		Long: "Show a queued CI request's state, reason, receipt, attempts and drain attempts. It reads once and never waits. Exit 0 whatever the request's result, 2 (unknown_request) for an unknown ID, 5 when the request store cannot be read.",
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueShow(cmd, args[0]) },
 	}
 	showCmd.Flags().Bool("with-binding", false, "Include a record binding in JSON for comparison with queue result")
-	ciQueueCmd.AddCommand(listCmd, showCmd, queueResultCommand())
-	ciCmd.AddCommand(ciQueueCmd)
+	registerCommands(ciQueueCmd, outputJSONDoc, listCmd, showCmd, queueResultCommand())
+	registerCommands(ciCmd, outputGroup, ciQueueCmd)
 	setGroupParentBehavior(ciQueueCmd)
 }

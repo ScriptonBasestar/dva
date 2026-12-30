@@ -36,7 +36,7 @@ without a bypass flag.`,
 }
 
 func init() {
-	configEnvCmd.AddCommand(configEnvShowCmd)
+	registerCommands(configEnvCmd, outputInteractive, configEnvShowCmd)
 }
 
 // runEnvShow implements TASK-281 §3-4-1's ordering. show's own checks (gate,

@@ -20,7 +20,7 @@ func wrapAgentFlags(cmd *cobra.Command) {
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		// A root flag before the subcommand can be absent from its local argv.
 		explicit := hasAgentFlag(os.Args[1:])
-		// Detection alone must not claim an external program's --limit.
+		// Detection alone must not claim an external program's --max-rows.
 		ownsLimit := llmOutput && (explicit || os.Getenv("DVA_OUTPUT") == "llm")
 		filtered, limit, err := manualAgentArgs(args, ownsLimit, explicit)
 		if err != nil {
@@ -56,20 +56,20 @@ func manualAgentArgs(args []string, enabled, explicit bool) ([]string, int, erro
 			if _, ok := flagBoolValue(value, inline); !ok {
 				return nil, 0, fmt.Errorf("invalid boolean value %q for --llm", value)
 			}
-		case name == "--limit" && (enabled || explicit):
+		case name == "--max-rows" && (enabled || explicit):
 			if !enabled {
-				return nil, 0, fmt.Errorf("--limit requires agent output and a positive row count")
+				return nil, 0, fmt.Errorf("--max-rows requires agent output and a positive row count")
 			}
 			if !inline {
 				i++
 				if i >= end {
-					return nil, 0, fmt.Errorf("--limit requires a positive row count")
+					return nil, 0, fmt.Errorf("--max-rows requires a positive row count")
 				}
 				value = args[i]
 			}
 			n, err := strconv.Atoi(value)
 			if err != nil || n < 1 {
-				return nil, 0, fmt.Errorf("--limit requires a positive row count")
+				return nil, 0, fmt.Errorf("--max-rows requires a positive row count")
 			}
 			limit = n
 		default:
@@ -164,11 +164,11 @@ func configureAgentOutput(cmd *cobra.Command) error {
 		jsonOutput = true
 		output.SetAgentOutput(cmd.CommandPath(), defaultAgentRows)
 	}
-	// A local history/stats limit remains a query filter.
+	// Query limits are independent of presentation.
 	limit := defaultAgentRows
-	if f := cmd.Flags().Lookup("limit"); f != nil && f.Changed && f == cmd.Root().PersistentFlags().Lookup("limit") {
+	if f := cmd.Flags().Lookup("max-rows"); f != nil && f.Changed && f == cmd.Root().PersistentFlags().Lookup("max-rows") {
 		if !llmOutput || agentRows < 1 {
-			return fmt.Errorf("--limit requires agent output and a positive row count")
+			return fmt.Errorf("--max-rows requires agent output and a positive row count")
 		}
 		limit = agentRows
 	}

@@ -55,7 +55,7 @@ func newReuseProfileDigestCommand() *cobra.Command {
 	}
 }
 
-func init() { ciCmd.AddCommand(newReuseProfileDigestCommand()) }
+func init() { registerCommands(ciCmd, outputJSONDoc, newReuseProfileDigestCommand()) }
 
 func profileSHA256(profile config.CIProfile) (string, error) {
 	b, err := json.Marshal(profile)

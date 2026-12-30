@@ -115,10 +115,10 @@ func init() {
 	configEnvEditCmd.Flags().Bool("force", false, "Not applicable to edit")
 	_ = configEnvEditCmd.Flags().MarkHidden("force")
 
-	configEnvCmd.AddCommand(configEnvUnsealCmd)
-	configEnvCmd.AddCommand(configEnvEditCmd)
-	configEnvCmd.AddCommand(configEnvResealCmd)
-	configCmd.AddCommand(configEnvCmd)
+	registerCommands(configEnvCmd, outputJSONDoc, configEnvUnsealCmd)
+	registerCommands(configEnvCmd, outputInteractive, configEnvEditCmd)
+	registerCommands(configEnvCmd, outputJSONDoc, configEnvResealCmd)
+	registerCommands(configCmd, outputGroup, configEnvCmd)
 }
 
 // resolvedEntry is what the first nine preflight steps produce: a selection that

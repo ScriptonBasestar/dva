@@ -1,6 +1,6 @@
 # CI 이력 분석
 
-이력 조회는 검사를 실행하지 않는다. `stats`와 `history --summary`의 `verification`은
+이력 조회는 검사를 실행하지 않는다. `stats`와 `history --timing-summary`의 `verification`은
 미검증 단계 수, 해당 실행 수, 그 외 실패·시간 초과 단계 수를 센다. 한 실행에 두 종류가
 섞일 수 있다. `show`에서 기록된 `unverified_exit_code`를 확인한다. 실패 판정은 유지한다.
 
@@ -71,8 +71,8 @@ legacy receipt에는 host·설정·캐시와 repository ID가 없을 수 있다.
 
 ## 반복 분석 요약
 
-`dva ci history --repository-local-id current --profile full --summary` 또는
-`--root <정확한-root> --profile <프로필> --summary`는 검사를 실행하지 않고
+`dva ci history --repository-local-id current --profile full --timing-summary` 또는
+`--root <정확한-root> --profile <프로필> --timing-summary`는 검사를 실행하지 않고
 `dva-ci-history-summary/1` JSON을 반환한다. 두 선택자는 함께 쓸 수 없다.
 `selection_count=0`은 빈 선택이지 검사 성공이 아니다.
 
@@ -86,7 +86,7 @@ legacy receipt에는 host·설정·캐시와 repository ID가 없을 수 있다.
 
 [장비 상태와 시간 초과](ci-host-observations.md)에서 `host_before`, `host_after`, `timeouts`의 해석을 확인한다.
 
-기존 `history --summary`에서 사용하는 설정 형태 지문은 전체 명령·설정을 증명하지 못한다. 따라서 캐시나
+기존 `history --timing-summary`에서 사용하는 설정 형태 지문은 전체 명령·설정을 증명하지 못한다. 따라서 캐시나
 장비가 같아 보이더라도 `eligible_sample_count=0`, `cohorts=[]`, `sparse=true`이며
 백분위나 자동 정책 변경은 없다. 수신한 completeness 값도 자체 증명이 아니다.
 `read_exclusions`는 selector를 적용하기 전에 잘못되거나 너무 크거나 일반 파일이

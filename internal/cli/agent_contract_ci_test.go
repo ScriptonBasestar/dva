@@ -121,7 +121,7 @@ ci:
 		t.Fatal(err)
 	}
 
-	expect(run(0, "ci", "queue", "list", "--all", "--llm", "--limit", "1"), map[string]string{
+	expect(run(0, "ci", "queue", "list", "--all", "--llm", "--max-rows", "1"), map[string]string{
 		"requests": "4", "omitted_groups": "1", "full_output": `"--json"`, "states": `{"cancelled":1,"fail":1,"pending":2}`})
 
 	// Reading succeeds whatever the outcome; only a verified receipt has a result.

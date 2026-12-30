@@ -11,7 +11,7 @@ func init() {
 		RunE:    validateCmd.RunE,
 	}
 	addValidateFlags(rootValidateCmd)
-	rootCmd.AddCommand(rootValidateCmd)
+	registerCommands(rootCmd, outputJSONDoc, rootValidateCmd)
 }
 
 func addValidateFlags(cmd *cobra.Command) {

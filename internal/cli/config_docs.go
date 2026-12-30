@@ -35,5 +35,5 @@ func dvaConfigExists() bool {
 }
 
 func init() {
-	configCmd.AddCommand(configDocsCmd)
+	registerCommands(configCmd, outputTextOnly, configDocsCmd)
 }

@@ -118,7 +118,7 @@ type tierCheckResult struct {
 }
 
 func init() {
-	configCmd.AddCommand(newTierCheckCommand())
+	registerCommands(configCmd, outputJSONDoc, newTierCheckCommand())
 }
 
 func newTierCheckCommand() *cobra.Command {

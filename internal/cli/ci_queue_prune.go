@@ -23,7 +23,7 @@ type pruneDocument struct {
 	ExitCode int    `json:"exit_code"`
 }
 
-func init() { ciQueueCmd.AddCommand(queuePruneCommand()) }
+func init() { registerCommands(ciQueueCmd, outputJSONDoc, queuePruneCommand()) }
 
 func queuePruneCommand() *cobra.Command {
 	var plan bool

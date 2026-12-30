@@ -25,7 +25,7 @@ type clearDocument struct {
 	Detail         string `json:"detail,omitempty"`
 }
 
-func init() { ciQueueCmd.AddCommand(queueClearCommand()) }
+func init() { registerCommands(ciQueueCmd, outputJSONDoc, queueClearCommand()) }
 
 var clearAutomationEnv = []string{"CE_TASK_ACTOR", "CODEX_THREAD_ID", "CODEX_CI", "CI", "GITHUB_ACTIONS", ciSupervisorEnv, "DVA_CI_PARENT_RUN", "DVA_RESOURCE_SUPERVISED"}
 

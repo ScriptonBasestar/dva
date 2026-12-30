@@ -21,7 +21,11 @@ func init() {
 		}
 		cmd.Flags().String("project", "", "Use a declared child project's own secret sources")
 		cmd.RunE = runSecretSource
-		secretCmd.AddCommand(cmd)
+		policy := outputInteractive
+		if verb == "reseal" {
+			policy = outputJSONDoc
+		}
+		registerCommands(secretCmd, policy, cmd)
 	}
 }
 

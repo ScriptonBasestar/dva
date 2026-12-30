@@ -13,7 +13,8 @@ Use output options on DVA-owned JSON documents. External commands own their argu
 | `--json` | | Full JSON only when all fields or rows are needed |
 | `--output json` | `-o json` | Full JSON, indented by default |
 | `--compact` / `--pretty` | | Single line / indented JSON with identical data |
-| `--summary` / `--full` | | Summary / complete JSON. History retains its timing summary. |
+| `--summary` / `--full` | | Summary / complete JSON. Use `ci history --timing-summary` for aggregated timings. |
+| `--max-rows N` | | Limit displayed summary rows. History and stats use `--limit N` for the query. |
 | `--llm` | | One-line JSON summary |
 
 ## Core Commands

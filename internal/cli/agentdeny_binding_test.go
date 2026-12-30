@@ -315,15 +315,27 @@ func gatedCommandArgv(t *testing.T, files []*ast.File, gatedFuncs map[string]boo
 			if !ok {
 				return true
 			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "AddCommand" {
+			var parentExpr ast.Expr
+			children := call.Args
+			switch fn := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				if fn.Sel.Name != "AddCommand" {
+					return true
+				}
+				parentExpr = fn.X
+			case *ast.Ident:
+				if fn.Name != "registerCommands" || len(children) < 3 {
+					return true
+				}
+				parentExpr, children = children[0], children[2:]
+			default:
 				return true
 			}
-			owner, ok := sel.X.(*ast.Ident)
+			owner, ok := parentExpr.(*ast.Ident)
 			if !ok {
 				return true
 			}
-			for _, arg := range call.Args {
+			for _, arg := range children {
 				if child, ok := arg.(*ast.Ident); ok {
 					parent[child.Name] = owner.Name
 				}

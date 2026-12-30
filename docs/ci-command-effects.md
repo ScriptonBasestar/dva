@@ -18,7 +18,8 @@
 이력·상태·로그와 큐 조회에는 필터와 ID 뒤에 JSON 형식(`-o json`, `--output json`),
 정보량(`--summary` 또는 `--full`), 배치(`--compact` 또는 `--pretty`), 로그 수준
 (`--quiet` 또는 `--verbose`)을 각각 한 번 지정할 수 있다. `--json`과 `--llm`도 지원한다.
-`history --summary`는 소요 시간 집계이므로 `--full`과 함께 쓸 수 있다.
+`history --timing-summary`는 소요 시간 집계이므로 `--full`과 함께 쓸 수 있다.
+`--summary`는 정보량만 선택한다. 조회 한도 `--limit`과 요약 표시 한도 `--max-rows`를 구분한다.
 `queue show --with-binding`은 명시적인 전체 JSON이 필요하다.
 `queue window --class heavy --execution-timeout 30m --compact`는 한 줄만 지원한다.
 출력 옵션은 제출·실행·변경 명령의 분류를 조회로 바꾸지 않는다.

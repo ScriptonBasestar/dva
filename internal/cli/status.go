@@ -170,5 +170,5 @@ See USAGE.md's "named execution entry" section for status usage alongside up/dow
 
 func init() {
 	statusCmd.Flags().BoolVar(&statusAll, "all", false, "Query the whole declared stack, ignoring default_plan")
-	rootCmd.AddCommand(statusCmd)
+	registerCommands(rootCmd, outputJSONDoc, statusCmd)
 }

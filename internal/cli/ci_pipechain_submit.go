@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func init() { ciCmd.AddCommand(newPipechainSubmitCommand()) }
+func init() { registerCommands(ciCmd, outputJSONDoc, newPipechainSubmitCommand()) }
 
 func pipechainSubmitAllowedForContract(contract string) bool {
 	return contract != config.StandardCIContract
@@ -29,7 +29,7 @@ func newPipechainSubmitCommand() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if dryRun {
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{
+				return writeResult(cmd, map[string]string{
 					"action": "preview", "profile": args[0], "plan": "validate policy and Git state, look up exact build, submit only on miss, reconcile identity",
 				})
 			}
@@ -107,5 +107,5 @@ func submitPipechain(ctx context.Context, cmd *cobra.Command, o reuseOptions, p 
 			return errors.New("remote Pipechain identity changed after submission")
 		}
 	}
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"action": action, "build_id": b.ID, "build_status": b.Status})
+	return writeResult(cmd, map[string]string{"action": action, "build_id": b.ID, "build_status": b.Status})
 }

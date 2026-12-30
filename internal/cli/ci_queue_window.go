@@ -198,5 +198,5 @@ func init() {
 	windowCmd.Flags().StringVar(&queueWindowExecution, "execution-timeout", "", "Maximum child execution time, as given to dva resource run")
 	windowCmd.Flags().StringVar(&queueWindowSchedule, "schedule", "", "Absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
 	windowCmd.Flags().StringVar(&queueWindowPolicy, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")
-	ciQueueCmd.AddCommand(windowCmd)
+	registerCommands(ciQueueCmd, outputJSONLine, windowCmd)
 }

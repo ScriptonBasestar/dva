@@ -79,9 +79,9 @@ var compareDownCmd = &cobra.Command{
 func init() {
 	compareCmd.GroupID = "lifecycle"
 	compareUpCmd.Flags().BoolVar(&compareWait, "wait", false, "Wait for each variant's entries to report ready")
-	compareCmd.AddCommand(compareUpCmd, compareStatusCmd, compareDownCmd)
+	registerCommands(compareCmd, outputJSONDoc, compareUpCmd, compareStatusCmd, compareDownCmd)
 	setGroupParentBehavior(compareCmd)
-	rootCmd.AddCommand(compareCmd)
+	registerCommands(rootCmd, outputGroup, compareCmd)
 }
 
 func compareContext(cmd *cobra.Command) context.Context {

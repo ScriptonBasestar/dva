@@ -100,7 +100,7 @@ func init() {
 	doctorCmd.Flags().BoolVar(&doctorFix, "fix", false, "Automatically fix issues that can be resolved")
 	doctorCmd.Flags().BoolVar(&doctorStrict, "strict", false, "Count every failing check toward the exit code (built-in checks are advisory by default)")
 	doctorCmd.GroupID = "project"
-	rootCmd.AddCommand(doctorCmd)
+	registerCommands(rootCmd, outputJSONDoc, doctorCmd)
 }
 
 // runDoctorChecks runs built-in checks plus user-defined checks from dva.yml.

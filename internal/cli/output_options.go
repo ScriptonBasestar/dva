@@ -10,10 +10,32 @@ import (
 
 var quietOutput, verboseOutput bool
 
+// Retain -f on format-aware commands, but never discard an earlier format
+// selection when the same option appears more than once.
+type formatValue struct {
+	dst *string
+	set bool
+}
+
+func (v *formatValue) Type() string   { return "string" }
+func (v *formatValue) String() string { return *v.dst }
+func (v *formatValue) Set(value string) error {
+	if v.set && *v.dst != value {
+		return fmt.Errorf("conflicting --format values")
+	}
+	*v.dst, v.set = value, true
+	return nil
+}
+
+func registerFormat(cmd *cobra.Command, dst *string, initial, usage string) {
+	*dst = initial
+	cmd.Flags().VarP(&formatValue{dst: dst}, "format", "f", usage)
+}
+
 func registerOutputOptions(root *cobra.Command) {
 	f := root.PersistentFlags()
 	f.StringArrayP("output", "o", nil, "Result format (json, or text/table/yaml where supported)")
-	f.Bool("summary", false, "Select summary JSON (ci history retains its timing summary)")
+	f.Bool("summary", false, "Select summary JSON")
 	f.Bool("full", false, "Select full JSON including all available fields")
 	f.Bool("compact", false, "Write JSON on one line without changing detail")
 	f.Bool("pretty", false, "Indent JSON without changing detail")
@@ -33,7 +55,7 @@ func checkOutputPrefix(args []string) error {
 		}
 		name, _, inline := splitFlagToken(arg)
 		switch name {
-		case "--limit":
+		case "--max-rows":
 			if !inline {
 				i++
 			}
@@ -62,8 +84,18 @@ func resolveOutputOptions(cmd *cobra.Command) (bool, error) {
 	}
 	summary, full := enabled("summary"), enabled("full")
 	compact, pretty := enabled("compact"), enabled("pretty")
-	if !summary && !full && !compact && !pretty && !f.Changed("output") {
+	policy := commandOutput(cmd)
+	explicitLLM := f.Changed("llm") && llmOutput
+	explicitJSON := f.Changed("json") && jsonOutput
+	if !summary && !full && !compact && !pretty && !f.Changed("output") && !f.Changed("format") && !explicitJSON && !explicitLLM {
 		return llmOutput, nil
+	}
+	if !policy.supportsJSON() {
+		// Keep dedicated interactive refusals and their machine-readable codes.
+		if policy == outputInteractive && !summary && !full && !compact && !pretty && !f.Changed("output") {
+			return llmOutput, nil
+		}
+		return false, fmt.Errorf("%s does not support result selection (%s)", cmd.CommandPath(), policy)
 	}
 	if summary && full {
 		return false, fmt.Errorf("choose either --summary or --full")
@@ -71,9 +103,16 @@ func resolveOutputOptions(cmd *cobra.Command) (bool, error) {
 	if compact && pretty {
 		return false, fmt.Errorf("choose either --compact or --pretty")
 	}
-	formats, err := f.GetStringArray("output")
-	if err != nil {
-		return false, err
+	var formats []string
+	if f.Changed("output") {
+		var err error
+		formats, err = f.GetStringArray("output")
+		if err != nil {
+			return false, err
+		}
+	}
+	if f.Changed("format") {
+		formats = append(formats, f.Lookup("format").Value.String())
 	}
 	format := "json"
 	if len(formats) > 0 {
@@ -84,37 +123,23 @@ func resolveOutputOptions(cmd *cobra.Command) (bool, error) {
 			}
 		}
 	}
-	if f.Changed("format") && f.Lookup("format").Value.String() != format {
-		return false, fmt.Errorf("--format conflicts with requested output")
-	}
 	path := cmd.CommandPath()
-	explicitLLM := f.Changed("llm") && llmOutput
 	if format != "json" {
 		if jsonOutput || explicitLLM || summary || full || pretty || compact {
 			return false, fmt.Errorf("JSON options conflict with --output %s", format)
 		}
 		llmOutput = false
 		switch {
-		case format == "yaml" && (path == "dva manifest" || path == "dva ls" || path == "dva config show"),
-			format == "table" && path == "dva ls":
+		case format == "yaml" && (policy == outputYamlDoc || policy == outputListDoc),
+			format == "table" && policy == outputListDoc:
 			return false, f.Set("format", format)
-		case format == "text" && (path == "dva version" || path == "dva show"):
+		case format == "text" && policy == outputTextDoc:
 			return false, nil
 		default:
 			return false, fmt.Errorf("%s does not support --output %q", path, format)
 		}
 	}
-	switch path {
-	case "dva manifest", "dva ls", "dva show", "dva version", "dva status", "dva doctor",
-		"dva config show", "dva config validate", "dva ci", "dva ci run", "dva ci history",
-		"dva ci stats", "dva ci show", "dva ci compare", "dva ci status", "dva ci logs",
-		"dva resource status", "dva resource recover":
-	default:
-		if !strings.HasPrefix(path, "dva skill ") && !strings.HasPrefix(path, "dva ci queue ") {
-			return false, fmt.Errorf("%s does not support JSON output options", path)
-		}
-	}
-	if path == "dva ci queue window" && pretty {
+	if policy == outputJSONLine && pretty {
 		return false, fmt.Errorf("queue window requires single-line JSON")
 	}
 	// A new explicit switch replaces automatic agent detection. Explicit

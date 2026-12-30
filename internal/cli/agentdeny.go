@@ -107,7 +107,7 @@ func init() {
 	agentDenyInstallCmd.Flags().StringVar(&agentDenyInstallScope, "scope", string(skillinstall.ScopeUser), scopeUsage)
 	agentDenyStatusCmd.Flags().StringVar(&agentDenyStatusScope, "scope", string(skillinstall.ScopeUser), scopeUsage)
 	agentDenyUninstallCmd.Flags().StringVar(&agentDenyUninstallScope, "scope", string(skillinstall.ScopeUser), scopeUsage)
-	agentDenyCmd.AddCommand(agentDenyInstallCmd, agentDenyStatusCmd, agentDenyUninstallCmd)
+	registerCommands(agentDenyCmd, outputJSONDoc, agentDenyInstallCmd, agentDenyStatusCmd, agentDenyUninstallCmd)
 }
 
 func agentDenyOptions(scopeValue string, isDryRun bool) (agentdeny.Options, error) {

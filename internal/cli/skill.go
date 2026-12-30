@@ -147,8 +147,9 @@ func init() {
 	skillUninstallCmd.Flags().BoolVar(&skillRemoveRestoreTakeoverBackup, "restore-takeover-backup", false, "Restore a verified backup created by --takeover; never automatic")
 	skillBackupListCmd.Flags().StringVar(&skillBackupListScope, "scope", string(skillinstall.ScopeUser), scopeUsage)
 	skillBackupListCmd.Flags().StringSliceVar(&skillBackupListRuntimes, "runtime", nil, runtimeUsage)
-	skillBackupCmd.AddCommand(skillBackupListCmd)
-	skillCmd.AddCommand(skillInstallCmd, skillStatusCmd, skillUninstallCmd, skillBackupCmd)
+	registerCommands(skillBackupCmd, outputJSONDoc, skillBackupListCmd)
+	registerCommands(skillCmd, outputJSONDoc, skillInstallCmd, skillStatusCmd, skillUninstallCmd)
+	registerCommands(skillCmd, outputGroup, skillBackupCmd)
 }
 
 func skillOptions(scopeValue string, runtimeValues []string, isDryRun bool) (skillinstall.Options, error) {

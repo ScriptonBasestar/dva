@@ -196,5 +196,5 @@ func renameHint(path string) string {
 func init() {
 	configMigrateCmd.Flags().BoolVar(&configMigrateWrite, "write", false,
 		"Apply the migration in place (default: print the result only)")
-	configCmd.AddCommand(configMigrateCmd)
+	registerCommands(configCmd, outputTextOnly, configMigrateCmd)
 }

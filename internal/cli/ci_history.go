@@ -22,13 +22,13 @@ func ciQueryCommand(stats bool, readStatus func(string) ([]cirun.Report, error))
 	var q cirun.HistoryQuery
 	var since string
 	var summary bool
-	cmd := &cobra.Command{Use: "history", Short: "Inspect local CI receipts without running checks", Long: "Read local CI receipts for the current repository (current directory outside Git). Use --summary for timing details. To execute a profile named history, use dva ci run history.", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "history", Short: "Inspect local CI receipts without running checks", Long: "Read local CI receipts for the current repository (current directory outside Git). Use --timing-summary for timing details. To execute a profile named history, use dva ci run history.", Args: cobra.NoArgs}
 	if stats {
 		cmd.Use = "stats"
 		cmd.Short = "Describe observed CI durations by recorded configuration"
 		cmd.Long = "Show admission outcomes including timeouts across selected receipts. Repository selection excludes receipts without a repository ID. Use --root for an exact recorded path. Group successful local runs by host, executor, profile digest and step reuse. P50 requires 3 observations, P95 requires 20. Unknown tool caches preclude conclusions about regressions."
 	} else {
-		cmd.Flags().BoolVar(&summary, "summary", false, "Show a bounded descriptive history summary")
+		cmd.Flags().BoolVar(&summary, "timing-summary", false, "Show a bounded descriptive history summary")
 	}
 	f := cmd.Flags()
 	f.StringVar(&q.Root, "root", "", "Exact recorded root")
@@ -139,5 +139,5 @@ func resolveHistoryQuery(cmd *cobra.Command, q cirun.HistoryQuery, since string,
 
 func init() {
 	ciCmd.Long += "\n\nLocal receipt commands: history, show, compare, stats (read-only v1)"
-	ciCmd.AddCommand(newCIHistoryCommand(nil), ciQueryCommand(true, nil), ciDetailCommand(false), ciDetailCommand(true))
+	registerCommands(ciCmd, outputJSONDoc, newCIHistoryCommand(nil), ciQueryCommand(true, nil), ciDetailCommand(false), ciDetailCommand(true))
 }

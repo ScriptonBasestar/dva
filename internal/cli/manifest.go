@@ -41,7 +41,7 @@ program (or an LLM) to consume rather than for a human to scan a table. See USAG
 }
 
 func init() {
-	manifestCmd.Flags().StringVarP(&manifestFormat, "format", "f", "json", "Output format (json, yaml)")
+	registerFormat(manifestCmd, &manifestFormat, "json", "Output format (json, yaml)")
 }
 
 type Manifest struct {

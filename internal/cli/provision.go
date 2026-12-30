@@ -191,7 +191,7 @@ func resolveProvisionProfile(provision map[string][]config.ProvisionItem, defaul
 
 // listProvisionProfiles prints provision profiles in the requested format.
 func listProvisionProfiles(c *config.Config) error {
-	if len(c.Provision.Profiles) == 0 {
+	if len(c.Provision.Profiles) == 0 && !jsonOutput {
 		fmt.Println("No provision profiles defined.")
 		return nil
 	}

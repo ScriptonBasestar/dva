@@ -143,7 +143,7 @@ func runTarget(cmd *cobra.Command, dir string, args []string) error {
 	if len(args) < 2 || !targetVerbs[args[1]] {
 		return fmt.Errorf("usage: dva target <id> up|down|status|stop [args...]")
 	}
-	for _, name := range []string{"json", "dry-run", "debug"} {
+	for _, name := range []string{"json", "dry-run", "debug", "output", "llm", "max-rows", "summary", "full", "pretty", "compact", "quiet", "verbose"} {
 		if cmd.Flags().Changed(name) {
 			return fmt.Errorf("--%s before the target ID is not passed to the verb; put it after %q", name, args[1])
 		}
@@ -174,5 +174,5 @@ func runTarget(cmd *cobra.Command, dir string, args []string) error {
 func init() {
 	targetCmd.Flags().SetInterspersed(false) // everything after <id> belongs to the verb
 	targetCmd.GroupID = "lifecycle"
-	rootCmd.AddCommand(targetCmd)
+	registerCommands(rootCmd, outputJSONDoc, targetCmd)
 }

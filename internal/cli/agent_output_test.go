@@ -16,20 +16,20 @@ func TestManualAgentArgsBeforeRouting(t *testing.T) {
 		enabled    bool
 		limit      int
 	}{
-		{"plan --llm --limit 2 --dry-run", "plan --dry-run", true, 2},
-		{"ps --limit=2 --llm", "ps", true, 2},
+		{"plan --llm --max-rows 2 --dry-run", "plan --dry-run", true, 2},
+		{"ps --max-rows=2 --llm", "ps", true, 2},
 		{"plan --llm=false --dry-run", "plan --dry-run", false, defaultAgentRows},
-		{"ps --llm -- --limit 2 --llm", "ps -- --limit 2 --llm", true, defaultAgentRows},
-		{"ps --limit 4", "ps --limit 4", false, defaultAgentRows},
-		{"ps --limit 4 -- --llm", "ps --limit 4 -- --llm", false, defaultAgentRows},
-		{"ps --llm --json -- --limit 2", "ps --json -- --limit 2", false, defaultAgentRows},
+		{"ps --llm -- --max-rows 2 --llm", "ps -- --max-rows 2 --llm", true, defaultAgentRows},
+		{"ps --max-rows 4", "ps --max-rows 4", false, defaultAgentRows},
+		{"ps --max-rows 4 -- --llm", "ps --max-rows 4 -- --llm", false, defaultAgentRows},
+		{"ps --llm --json -- --max-rows 2", "ps --json -- --max-rows 2", false, defaultAgentRows},
 	} {
 		got, limit, err := manualAgentArgs(strings.Fields(tc.argv), tc.enabled, false)
 		if err != nil || limit != tc.limit || !slices.Equal(got, strings.Fields(tc.want)) {
 			t.Fatalf("%s: %v %d %v", tc.argv, got, limit, err)
 		}
 	}
-	for _, bad := range []string{"--llm=bad", "--llm --limit --dry-run", "--llm --limit -- 1", "--limit=-1"} {
+	for _, bad := range []string{"--llm=bad", "--llm --max-rows --dry-run", "--llm --max-rows -- 1", "--max-rows=-1"} {
 		if _, _, err := manualAgentArgs(strings.Fields(bad), true, false); err == nil {
 			t.Fatalf("accepted %s", bad)
 		}
@@ -41,10 +41,10 @@ func TestMixedAgentLimitNeverReachesExternalCommand(t *testing.T) {
 	defer func() { os.Args, llmOutput = oldArgs, oldMode }()
 	llmOutput = false
 	for _, line := range []string{
-		"compose ps --llm --limit 2 --json",
-		"up plan --limit=2 --json --llm --dry-run",
-		"compose ps --llm=false --limit 2",
-		"--llm compose ps --limit 2 --json",
+		"compose ps --llm --max-rows 2 --json",
+		"up plan --max-rows=2 --json --llm --dry-run",
+		"compose ps --llm=false --max-rows 2",
+		"--llm compose ps --max-rows 2 --json",
 	} {
 		os.Args = append([]string{"dva"}, strings.Fields(line)...)
 		cmd := &cobra.Command{RunE: func(_ *cobra.Command, args []string) error {
@@ -56,7 +56,7 @@ func TestMixedAgentLimitNeverReachesExternalCommand(t *testing.T) {
 		if os.Args[1] == "--llm" {
 			args = args[1:]
 		}
-		if err := cmd.RunE(cmd, args); err == nil || !strings.Contains(err.Error(), "--limit requires agent output") {
+		if err := cmd.RunE(cmd, args); err == nil || !strings.Contains(err.Error(), "--max-rows requires agent output") {
 			t.Fatalf("%q: %v", line, err)
 		}
 	}
@@ -74,17 +74,18 @@ func TestAgentOutputSelection(t *testing.T) {
 		{"llm", nil, true, true, false},
 		{"llm", []string{"--json"}, true, false, false},
 		{"llm", []string{"--llm=false"}, false, false, false},
-		{"", []string{"--llm", "--limit", "2"}, true, true, false},
+		{"", []string{"--llm", "--max-rows", "2"}, true, true, false},
 		{"", []string{"--llm", "--json"}, true, false, false},
 		{"", []string{"--", "--llm"}, false, false, false},
-		{"", []string{"--llm", "--limit", "0"}, true, true, true},
+		{"", []string{"--llm", "--max-rows", "0"}, true, true, true},
 	} {
 		t.Setenv("DVA_OUTPUT", tc.env)
 		cmd := &cobra.Command{Use: "dva"}
+		declareOutput(cmd, outputJSONDoc)
 		f := cmd.PersistentFlags()
 		f.BoolVar(&jsonOutput, "json", false, "")
 		f.BoolVar(&llmOutput, "llm", false, "")
-		f.IntVar(&agentRows, "limit", defaultAgentRows, "")
+		f.IntVar(&agentRows, "max-rows", defaultAgentRows, "")
 		llmOutput = os.Getenv("DVA_OUTPUT") == "llm"
 		if err := cmd.ParseFlags(tc.args); err != nil {
 			t.Fatal(err)

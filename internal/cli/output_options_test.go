@@ -10,15 +10,69 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
+// Walk the real tree, not the curated manifest. Include hidden and nested
+// commands, and reject local flags that shadow a common output option.
+func TestCommandOutputContracts(t *testing.T) {
+	var walk func(*cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		switch cmd.CommandPath() {
+		case "dva help", "dva completion", "dva completion bash", "dva completion fish",
+			"dva completion zsh", "dva completion powershell", "dva __complete", "dva __completeNoDesc":
+			// Supplied by Cobra, outside DVA's registration API.
+		default:
+			policy := commandOutput(cmd)
+			if policy == "" {
+				t.Errorf("%s: declare an output policy with registerCommands", cmd.CommandPath())
+			}
+			if cmd.DisableFlagParsing != (policy == outputForward || policy == outputProtocol) {
+				t.Errorf("%s: flag ownership disagrees with %q", cmd.CommandPath(), policy)
+			}
+			if cmd != rootCmd {
+				for _, name := range []string{"json", "llm", "output", "summary", "full", "compact", "pretty", "max-rows", "quiet", "verbose", "debug"} {
+					if flag := cmd.LocalFlags().Lookup(name); flag != nil {
+						t.Errorf("%s shadows --%s", cmd.CommandPath(), name)
+					}
+				}
+			}
+		}
+		for _, child := range cmd.Commands() {
+			walk(child)
+		}
+	}
+	walk(rootCmd)
+}
+
+func TestOutputFormatsAndAliases(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte("version: \"0.1.22\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"validate", "config validate", "manifest", "ls", "config show"} {
+		args := strings.Fields(command + " -o json --compact")
+		out, stderr, err := agentContractStreams(t, "TestAgentContractProcess", dir, nil, args...)
+		if err != nil || !json.Valid(out) || bytes.Count(out, []byte("\n")) != 1 {
+			t.Fatalf("%v: %v %s %s", args, err, stderr, out)
+		}
+	}
+	for _, command := range []string{"manifest --json -f yaml", "ls -f yaml --json", "ls -f yaml -f json", "config show --llm -f yaml", "ci history --summary --full", "ci queue window --pretty"} {
+		_, _, err := agentContractStreams(t, "TestAgentContractProcess", dir, nil, strings.Fields(command)...)
+		if err == nil {
+			t.Errorf("accepted conflicting options: %s", command)
+		}
+	}
+}
+
 func TestManualOutputBoundary(t *testing.T) {
-	for _, args := range []string{"--compact compose ps", "--limit 3 --output=json run app", "-ojson compose ps", "-q logs"} {
+	for _, args := range []string{"--compact compose ps", "--max-rows 3 --output=json run app", "-ojson compose ps", "-q logs"} {
 		if checkOutputPrefix(strings.Fields(args)) == nil {
 			t.Fatalf("forwarded root option: %s", args)
 		}
 	}
-	for _, args := range []string{"--json compose ps -q", "run app -- --compact", "--llm --limit 2 compose ps --output json"} {
+	for _, args := range []string{"--json compose ps -q", "run app -- --compact", "--llm --max-rows 2 compose ps --output json"} {
 		if err := checkOutputPrefix(strings.Fields(args)); err != nil {
 			t.Fatalf("%s: %v", args, err)
 		}

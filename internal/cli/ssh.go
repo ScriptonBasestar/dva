@@ -102,7 +102,7 @@ func init() {
 	sshUpCmd.Flags().StringP("volume", "v", "$HOME", "Volume to mount")
 	sshUpCmd.Flags().StringP("user", "u", "", "User for ssh-agent container")
 
-	sshCmd.AddCommand(sshUpCmd, sshDownCmd, sshStatusCmd)
+	registerCommands(sshCmd, outputStream, sshUpCmd, sshDownCmd, sshStatusCmd)
 	setGroupParentBehavior(sshCmd)
 }
 

@@ -119,5 +119,5 @@ func init() {
 	drainCmd.Flags().StringVar(&queueDrainPolicy, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")
 	drainCmd.Flags().Bool("fit-before-yield", false, "Require admission, execution and grace to fit before --yield-at")
 	drainCmd.Flags().String("yield-at", "", "Stop admitting new requests at this RFC3339 time without interrupting a running request")
-	ciQueueCmd.AddCommand(drainCmd)
+	registerCommands(ciQueueCmd, outputJSONDoc, drainCmd)
 }

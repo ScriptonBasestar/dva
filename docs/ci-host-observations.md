@@ -16,7 +16,7 @@
 
 ## 시간 초과 집계
 
-`dva ci history --summary`의 `timeouts`는 선택 범위에서 프로필 배정 시간 초과(`profile_admission`), 단계별 배정
+`dva ci history --timing-summary`의 `timeouts`는 선택 범위에서 프로필 배정 시간 초과(`profile_admission`), 단계별 배정
 시간 초과(`step_admission`), 그 외 단계별 시간 초과(`steps`)를 센다. 같은 단계의 배정
 시간 초과는 한 번만 센다. 병렬 단계가 동시에 종료되거나 실패한 실행에 시간 초과 단계가
 포함될 수 있다. 시간 초과로 끝난 실행에 해당 기록이 없으면 `unattributed_runs`에 센다.

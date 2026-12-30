@@ -30,5 +30,5 @@ var configMonitorCmd = &cobra.Command{
 }
 
 func init() {
-	configCmd.AddCommand(configMonitorCmd)
+	registerCommands(configCmd, outputProtocol, configMonitorCmd)
 }

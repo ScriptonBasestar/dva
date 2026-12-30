@@ -35,11 +35,11 @@ func init() {
 	push := &cobra.Command{Use: "push <target>", Short: "Push selected SOPS keys to the declared GitHub Actions or Kubernetes destination", Args: cobra.ExactArgs(1), RunE: runSecretPush}
 	push.Long = "Decrypt the target's SOPS source, validate all selected keys, and send each value through stdin: to GitHub (dotenv sources) or as one applied Kubernetes Secret manifest (YAML sources, dev clusters only). GitHub targets must match the owning checkout's origin; kubernetes targets name their own kubeconfig, context, and namespace. Output contains key states only. Use --project to select a child declaration or --dry-run to preview without decrypting or writing."
 	push.Flags().String("project", "", "Use a declared child project's own secret targets")
-	secretCmd.AddCommand(push)
+	registerCommands(secretCmd, outputJSONDoc, push)
 	status := &cobra.Command{Use: "status <target>", Short: "Report which declared keys exist in a kubernetes Secret", Args: cobra.ExactArgs(1), RunE: runSecretStatus}
 	status.Long = "Query the cluster named by a kubernetes secret target and report whether the Secret exists, which keys it holds, and which declared keys are missing. Key names only: secret values never enter this process. GitHub Actions targets are not supported because their API exposes names through push --dry-run already."
 	status.Flags().String("project", "", "Use a declared child project's own secret targets")
-	secretCmd.AddCommand(status)
+	registerCommands(secretCmd, outputJSONDoc, status)
 	run := &cobra.Command{Use: "run <name>", Short: "Dispatch a declared batch of GitHub Actions workflows", Args: cobra.ExactArgs(1), RunE: runJob}
 	run.Long = "Resolve a named job and its public --input NAME=VALUE arguments, then dispatch its workflows and record exact run IDs. --wait waits for completion; --verify also compares workflow result artifacts with OCI digests and platforms. Secret targets are sent only with --with-secrets. --dry-run previews without remote requests or receipt writes."
 	run.Flags().String("project", "", "Use a declared child project's own jobs")
@@ -47,7 +47,7 @@ func init() {
 	run.Flags().Bool("wait", false, "Wait for the exact dispatched runs to finish")
 	run.Flags().Bool("verify", false, "Wait and compare run artifact digests with the public OCI registry")
 	run.Flags().Bool("with-secrets", false, "Push this job's declared secret_targets before dispatch")
-	jobCmd.AddCommand(run)
+	registerCommands(jobCmd, outputJSONDoc, run)
 	for _, verb := range []string{"status", "resume", "verify"} {
 		child := &cobra.Command{Use: verb + " <run-id>", Args: cobra.ExactArgs(1)}
 		switch verb {
@@ -81,9 +81,9 @@ func init() {
 			}
 			return printRemoteResult(report, err)
 		}
-		jobCmd.AddCommand(child)
+		registerCommands(jobCmd, outputJSONDoc, child)
 	}
-	rootCmd.AddCommand(secretCmd, jobCmd)
+	registerCommands(rootCmd, outputGroup, secretCmd, jobCmd)
 }
 
 func remoteContext(cmd *cobra.Command) (context.Context, context.CancelFunc) {
