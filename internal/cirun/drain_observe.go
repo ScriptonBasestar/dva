@@ -46,6 +46,7 @@ func (d *drainer) startObserver(ctx context.Context) func() {
 	}()
 	return func() {
 		cancel()
+		close(o.events)
 		<-done
 		if n := o.dropped.Load(); n > 0 {
 			d.warnf("resource observations unavailable: %d", n)
@@ -77,15 +78,18 @@ func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
 				for range points {
 				}
 			}
-			for {
-				select {
-				case e := <-o.events:
-					save(e, nil)
-				default:
-					return
-				}
+			for e := range o.events {
+				save(e, nil)
 			}
-		case e := <-o.events:
+			return
+		case e, open := <-o.events:
+			if !open {
+				if points != nil {
+					for range points {
+					}
+				}
+				return
+			}
 			save(e, nil)
 		case p, ok := <-points:
 			if !ok {

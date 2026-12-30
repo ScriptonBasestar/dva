@@ -3,6 +3,8 @@
 package cirun
 
 import (
+	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -65,5 +67,22 @@ func TestObserveChoiceIsPassive(t *testing.T) {
 	}
 	if e := <-d.observer.events; e.Reason != "reject_same_repo" || e.Path != "companion" || e.Candidate != "light" {
 		t.Fatal(e)
+	}
+}
+
+func TestObserverDrainsAfterCancellation(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	d := drainer{paths: drainPaths{Claims: dir}, sched: mustSchedule(t, adrSchedule)}
+	stop := d.startObserver(ctx)
+	d.observeLight("stop_signaled", "parent", "child")
+	stop()
+	rows, err := resourceadmission.Observations(t.Context(), dir, time.Now())
+	if err != nil || len(rows) != 1 || rows[0].Drain.Reasons["stop_signaled"] != 1 {
+		t.Fatal(rows, err)
 	}
 }

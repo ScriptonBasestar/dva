@@ -45,15 +45,17 @@ type CommandUsage struct {
 	Excess      bool    `json:"observed_excess,omitempty"`
 }
 type HistoryEntry struct {
-	ExcessDetails []ExcessDetail `json:"excess_details,omitempty"`
-	ShortExcess   int            `json:"short_excess,omitempty"`
-	LongExcess    int            `json:"long_excess,omitempty"`
-	Usage         []CommandUsage `json:"command_usage,omitempty"`
-	Omitted       int            `json:"ungrouped_commands,omitempty"`
-	ID            string         `json:"id"`
-	Class         string         `json:"class"`
-	Priority      string         `json:"priority"`
-	Pool          string         `json:"pool,omitempty"`
+	IntervalSamples int            `json:"interval_samples"`
+	UnknownExcess   int            `json:"unclassified_excess,omitempty"`
+	ExcessDetails   []ExcessDetail `json:"excess_details,omitempty"`
+	ShortExcess     int            `json:"burst_excess,omitempty"`
+	LongExcess      int            `json:"sustained_excess,omitempty"`
+	Usage           []CommandUsage `json:"command_usage,omitempty"`
+	Omitted         int            `json:"ungrouped_commands,omitempty"`
+	ID              string         `json:"id"`
+	Class           string         `json:"class"`
+	Priority        string         `json:"priority"`
+	Pool            string         `json:"pool,omitempty"`
 	Origin
 	ReservedCores  int       `json:"reserved_cores,omitempty"`
 	WorkerLimit    int       `json:"worker_limit,omitempty"`
@@ -67,32 +69,20 @@ type HistoryEntry struct {
 }
 
 type leaseObservation struct {
-	details     []ExcessDetail
-	short, long int
-	mu          sync.Mutex
-	claim       entry
-	start       time.Time
-	cpu         time.Duration
-	waited      int
-	over        bool
-	usage       []CommandUsage
-	omitted     int
+	unknown, samples int
+	details          []ExcessDetail
+	short, long      int
+	mu               sync.Mutex
+	claim            entry
+	start            time.Time
+	cpu              time.Duration
+	waited           int
+	over             bool
+	usage            []CommandUsage
+	omitted          int
 }
 
-// ObserveWait includes descendants accounted for by the OS at wait(2).
-// It cannot count detached work or prove a hard limit on concurrent threads.
-func (l *Lease) ObserveWait(state *os.ProcessState, elapsed time.Duration) {
-	l.ObserveCommand(state, elapsed, Origin{}, 0, "resource-run")
-}
-
-func (l *Lease) ObserveCommand(state *os.ProcessState, elapsed time.Duration, origin Origin, limit int, step string) {
-	if state == nil || l == nil {
-		return
-	}
-	l.observeCPU(state.UserTime()+state.SystemTime(), elapsed, origin, limit, step)
-}
-
-func (l *Lease) observeCPU(cpu, elapsed time.Duration, origin Origin, limit int, steps ...string) {
+func (l *Lease) recordCommand(cpu, elapsed time.Duration, origin Origin, limit int, step string, stats intervalStats) {
 	o := &l.observation
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -106,25 +96,27 @@ func (l *Lease) observeCPU(cpu, elapsed time.Duration, origin Origin, limit int,
 	if cap := o.claim.WorkerLimit; limit < 1 || (cap > 0 && cap < limit) {
 		limit = cap
 	}
-	excess := limit > 0 && elapsed > 0 && cpu.Seconds()/elapsed.Seconds() > float64(limit)
+	o.samples += stats.samples
+	excess := stats.longest > 0 || limit > 0 && elapsed > 0 && cpu.Seconds()/elapsed.Seconds() > float64(limit)
 	o.over = o.over || excess
 	if excess {
-		kind := "short"
-		if elapsed >= time.Second {
-			kind = "long"
+		kind := "unknown"
+		switch {
+		case stats.longest >= 2*time.Second:
+			kind = "sustained"
 			o.long++
-		} else {
+		case stats.longest > 0 || elapsed < 2*time.Second:
+			kind = "burst"
 			o.short++
+		default:
+			o.unknown++
 		}
 		if len(o.details) < 16 {
-			name := ""
-			if len(steps) > 0 {
-				name = (Origin{Profile: steps[0]}).safe().Profile
-			}
+			name := (Origin{Profile: step}).safe().Profile
 			if name == "" {
 				name = "unknown"
 			}
-			o.details = append(o.details, ExcessDetail{Origin: origin, Step: name, Limit: limit, CPU: cpu.Seconds(), Elapsed: elapsed.Seconds(), Kind: kind})
+			o.details = append(o.details, ExcessDetail{Samples: stats.samples, Peak: stats.peak, Longest: stats.longest.Seconds(), Origin: origin, Step: name, Limit: limit, CPU: cpu.Seconds(), Elapsed: elapsed.Seconds(), Kind: kind})
 		}
 	}
 	for i := range o.usage {
@@ -148,7 +140,7 @@ func (l *Lease) result() HistoryEntry {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	e := o.claim
-	r := HistoryEntry{ExcessDetails: append([]ExcessDetail(nil), o.details...), ShortExcess: o.short, LongExcess: o.long, Usage: append([]CommandUsage(nil), o.usage...), Omitted: o.omitted, ID: e.ID, Class: e.Class, Priority: e.Priority, Pool: e.Pool, Origin: e.Origin, ReservedCores: e.Cores, WorkerLimit: e.WorkerLimit, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: time.Now().UTC(), WaitedCommands: o.waited, WorkerSignal: "unknown"}
+	r := HistoryEntry{IntervalSamples: o.samples, UnknownExcess: o.unknown, ExcessDetails: append([]ExcessDetail(nil), o.details...), ShortExcess: o.short, LongExcess: o.long, Usage: append([]CommandUsage(nil), o.usage...), Omitted: o.omitted, ID: e.ID, Class: e.Class, Priority: e.Priority, Pool: e.Pool, Origin: e.Origin, ReservedCores: e.Cores, WorkerLimit: e.WorkerLimit, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: time.Now().UTC(), WaitedCommands: o.waited, WorkerSignal: "unknown"}
 	if elapsed := time.Since(o.start); o.waited > 0 && elapsed > 0 {
 		seconds := o.cpu.Seconds()
 		avg := seconds / elapsed.Seconds()

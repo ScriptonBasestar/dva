@@ -11,9 +11,9 @@ func TestObservationBuckets(t *testing.T) {
 	dir := shareDir(t)
 	now := time.Now().UTC().Truncate(time.Hour).Add(time.Minute)
 	l := Lease{observation: leaseObservation{claim: entry{WorkerLimit: 1, Priority: "interactive"}, start: time.Now().Add(-10 * time.Second)}}
-	l.observeCPU(150*time.Millisecond, 100*time.Millisecond, Origin{}, 1, "lint")
-	l.observeCPU(2*time.Second, time.Second, Origin{}, 1, "unsafe/path")
-	l.observeCPU(time.Second, time.Second, Origin{}, 1, "equal")
+	l.recordCommand(150*time.Millisecond, 100*time.Millisecond, Origin{}, 1, "lint", intervalStats{})
+	l.recordCommand(2*time.Second, 3*time.Second, Origin{}, 1, "unsafe/path", intervalStats{longest: 2 * time.Second, samples: 5})
+	l.recordCommand(time.Second, time.Second, Origin{}, 1, "equal", intervalStats{})
 	r := l.result()
 	if r.ShortExcess != 1 || r.LongExcess != 1 || len(r.ExcessDetails) != 2 || r.ExcessDetails[0].Step != "lint" || r.ExcessDetails[1].Step != "unknown" {
 		t.Fatal(r)

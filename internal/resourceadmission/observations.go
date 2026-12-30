@@ -15,6 +15,9 @@ import (
 const observationHours = 48
 
 type ExcessDetail struct {
+	Samples int     `json:"interval_samples"`
+	Peak    float64 `json:"peak_interval_cores,omitempty"`
+	Longest float64 `json:"longest_excess_seconds,omitempty"`
 	Origin
 	Step    string  `json:"step"`
 	Limit   int     `json:"worker_limit"`
@@ -24,11 +27,13 @@ type ExcessDetail struct {
 }
 
 type UsageTotal struct {
+	Samples   int     `json:"interval_samples"`
+	Unknown   int     `json:"unclassified_excess_commands"`
 	Completed int     `json:"completed"`
 	Measured  int     `json:"measured"`
 	CPU       float64 `json:"cpu_seconds"`
-	Short     int     `json:"short_excess_commands"`
-	Sustained int     `json:"long_excess_commands"`
+	Short     int     `json:"burst_excess_commands"`
+	Sustained int     `json:"sustained_excess_commands"`
 }
 
 type HourUsage struct {
@@ -45,6 +50,8 @@ func (u *HourUsage) add(r HistoryEntry) {
 		t = &u.Interactive
 	}
 	t.Completed++
+	t.Samples += r.IntervalSamples
+	t.Unknown += r.UnknownExcess
 	if r.CPUSeconds != nil {
 		t.Measured++
 		t.CPU += *r.CPUSeconds

@@ -204,7 +204,9 @@ func newResourceCommand() *cobra.Command {
 		}
 		if err == nil {
 			waited := make(chan error, 1)
-			go func() { waited <- child.Wait() }()
+			go func() {
+				waited <- lease.WaitCommand(child, started, resourceadmission.Origin{}, workerLimit, "resource-run")
+			}()
 			select {
 			case err = <-waited:
 				childWaited = true
@@ -269,9 +271,6 @@ func newResourceCommand() *cobra.Command {
 		}
 		if child.Process != nil && (err == nil || exitErr != nil || code == 124) {
 			result.ExitCode = &code
-		}
-		if childWaited {
-			lease.ObserveWait(child.ProcessState, time.Since(started))
 		}
 		if child.Process == nil || (childWaited && resourceGroupGone(child.Process.Pid)) {
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Second)
