@@ -78,6 +78,9 @@ func (s RequestStore) PreviewConsolidation(ctx context.Context) (ConsolidationPr
 }
 
 func (s RequestStore) walkTargets(ctx context.Context, records []QueueRequestRecord, preview *ConsolidationPreview) error {
+	if err := s.reconcileOptional(ctx, records, "", preview); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, r := range slices.Backward(records) {
@@ -90,7 +93,7 @@ func (s RequestStore) walkTargets(ctx context.Context, records []QueueRequestRec
 		if preview != nil && preview.Replacements[r.ID] != "" {
 			continue
 		}
-		if r.PendingTarget == "" && !r.targetGroup() {
+		if r.QueuePurpose == "optional" || r.PendingTarget == "" && !r.targetGroup() {
 			continue
 		}
 		next, ok := targetCandidate(ctx, r)

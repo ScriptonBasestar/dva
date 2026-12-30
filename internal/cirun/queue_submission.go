@@ -15,6 +15,7 @@ import (
 // QueueSubmission is advisory. Never use it to grant access, build a key,
 // select a worker, or determine whether a request may be cancelled.
 type QueueSubmission struct {
+	PurposeReference string `json:"purpose_reference_hash,omitempty"`
 	QueueIntent
 	At                time.Time `json:"at"`
 	Outcome           string    `json:"outcome"`
@@ -130,6 +131,22 @@ func submissionOrigin(get func(string) string) QueueSubmission {
 		s.Trigger = trigger
 	}
 	return s
+}
+
+// A reference links an agent declaration to an external gate or user instruction.
+// Its shape and purpose can be checked locally, its authority cannot.
+const PurposeUnverified = "agent_queue_purpose_reference_missing"
+
+func (s *QueueSubmission) checkPurposeReference(raw string) error {
+	if s.Kind != "ai_agent" || !s.protected() || raw == "" {
+		return nil
+	}
+	purpose, id, ok := strings.Cut(raw, ":")
+	if !ok || purpose != s.QueuePurpose || !queueLabel.MatchString(id) {
+		return fmt.Errorf("DVA_CI_PURPOSE_REF must match --queue-purpose and use user:<instruction-id> or required:<gate-id>")
+	}
+	s.PurposeReference = fmt.Sprintf("%x", sha256.Sum256([]byte("dva-purpose:"+raw)))
+	return nil
 }
 
 func queueSubmission(ctx context.Context, rec QueueRequestRecord) QueueSubmission {

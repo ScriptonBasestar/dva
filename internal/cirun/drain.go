@@ -123,6 +123,7 @@ type ShortTurnDecision struct {
 
 // DrainDocument is the drain's one stop document.
 type DrainDocument struct {
+	Pressure              *QueuePressure      `json:"queue_pressure,omitempty"`
 	IdleSamples           int                 `json:"idle_samples,omitempty"`
 	IdleObservation       string              `json:"idle_observation,omitempty"`
 	IdleObservationDetail string              `json:"idle_observation_detail,omitempty"`
@@ -443,6 +444,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 	idleRefreshed := false
 	for {
 		records, err := d.paths.Store.drainSnapshot(queueNow())
+		if err == nil && d.doc.Pressure == nil {
+			d.doc.Pressure = ObserveQueuePressure(records, queueNow())
+		}
 		if err != nil {
 			return d.stop(DrainStoreError, err)
 		}

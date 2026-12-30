@@ -126,6 +126,9 @@ func requestLine(f requestFields) string {
 		fmt.Fprintf(&b, ": %s", f.Detail)
 	}
 	for _, warning := range f.Warnings {
+		if warning == cirun.PurposeUnverified {
+			b.WriteString(" (agent purpose reference missing; supply DVA_CI_PURPOSE_REF=user:<instruction-id> or required:<gate-id> on future submissions)")
+		}
 		if warning == cirun.IntakeWarningPurposeOmitted {
 			b.WriteString(" (agent omitted --queue-purpose; specify required, user or optional on future submissions)")
 		}

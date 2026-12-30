@@ -53,6 +53,9 @@ func pendingPressure(records []cirun.QueueRequestRecord) queuePressure {
 // Origin is advisory. A submitter can act on a user's behalf. Never infer
 // intent from an agent runtime or from an observation of a later join.
 type purposeAudit struct {
+	RequiredViaAgent           int `json:"required_via_agent"`
+	MissingReference           int `json:"agent_protected_missing_reference"`
+	NonExplicit                int `json:"agent_protected_non_explicit"`
 	MissingOrigin              int `json:"missing_origin"`
 	PurposeMismatch            int `json:"purpose_mismatch"`
 	UserViaAgent               int `json:"user_via_agent"`
@@ -69,7 +72,18 @@ func (a *purposeAudit) observe(r *cirun.QueueRequestRecord) {
 		a.PurposeMismatch++
 		return
 	}
-	if r.QueuePurpose == "user" && source.Kind == "ai_agent" {
+	if source.Kind != "ai_agent" || (r.QueuePurpose != "user" && r.QueuePurpose != "required") {
+		return
+	}
+	if source.PurposeReference == "" {
+		a.MissingReference++
+	}
+	if source.PurposeSource != "explicit" {
+		a.NonExplicit++
+	}
+	if r.QueuePurpose == "required" {
+		a.RequiredViaAgent++
+	} else {
 		a.UserViaAgent++
 		if source.Trigger == "" || source.Trigger == "unknown" {
 			a.UserViaAgentUnknownTrigger++

@@ -254,6 +254,7 @@ func (s RequestStore) cancelAncestorsLocked(next QueueRequestRecord, proven []Qu
 		// pending record in a different group.
 		if r.SupersedeBranch != next.SupersedeBranch {
 			r.SupersedeBranch, r.PendingTarget = next.SupersedeBranch, ""
+			r.ReplacementOff = ""
 		}
 		r.State, r.Reason = RequestCancelled, "superseded"
 		r.SupersededBy = next.ID
@@ -288,6 +289,15 @@ func (s RequestStore) Supersede(ctx context.Context, id string, running bool) (i
 	r, err := s.Get(id)
 	if err != nil {
 		return 0, err
+	}
+	if !running && r.QueuePurpose == "optional" && r.QueueSeries == "" {
+		if _, ok := backlogCandidate(ctx, r, map[string]string{}); ok {
+			rows, err := s.List(false)
+			if err != nil {
+				return 0, err
+			}
+			return 0, s.reconcileOptional(ctx, rows, id, nil)
+		}
 	}
 	if r.QueuePurpose != "optional" || r.ReplacementRetentionReason() != "requires_pair_verification" {
 		return 0, ErrRequestNotCancellable

@@ -87,6 +87,7 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 }
 
 type queueSummaryDocument struct {
+	Trend                *cirun.QueuePressure           `json:"queue_pressure"`
 	Effective            map[string]int                 `json:"superseded_effective_results,omitempty"`
 	PendingPriorities    map[string]int                 `json:"pending_priorities"`
 	PendingEffective     map[string]int                 `json:"pending_effective_priorities"`
@@ -180,6 +181,7 @@ func replacementStates(records []cirun.QueueRequestRecord) map[string]int {
 
 func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummaryDocument {
 	doc := queueSummaryDocument{AsOf: now, PendingClasses: map[string]int{}, PendingProfiles: map[string]int{}, PendingLastReasons: map[string]int{}, PendingAgeBuckets: map[string]int{"under_1h": 0, "1h_to_under_24h": 0, "24h_or_more": 0, "unknown": 0}, DelayedProfiles: map[string]queueDelayedProfile{}, Warnings: []string{}}
+	doc.Trend = cirun.ObserveQueuePressure(records, now)
 	doc.Pressure = pendingPressure(records)
 	doc.PendingPriorities = map[string]int{}
 	doc.PendingEffective = map[string]int{}

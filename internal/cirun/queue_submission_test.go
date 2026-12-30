@@ -46,7 +46,7 @@ func TestSubmissionOrigin(t *testing.T) {
 }
 
 func TestAgentPurposeBeforeDefaults(t *testing.T) {
-	for _, name := range []string{"PIPECHAIN_BUILD_ID", "GITLAB_CI", "DVA_CI_TRIGGER"} {
+	for _, name := range []string{"PIPECHAIN_BUILD_ID", "GITLAB_CI", "DVA_CI_TRIGGER", "DVA_CI_PURPOSE_REF"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("DVA_CI_RUNTIME", "codex")
@@ -58,7 +58,7 @@ func TestAgentPurposeBeforeDefaults(t *testing.T) {
 	}
 	t.Setenv("DVA_CI_TRIGGER", "agent")
 	joined := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "user"}, IntakePath: IntakePathCheckout, CheckDirty: true})
-	if joined.Intake != IntakeLive || len(joined.Warnings) != 0 || joined.Record.ID != first.Record.ID {
+	if joined.Intake != IntakeLive || len(joined.Warnings) != 1 || joined.Warnings[0] != PurposeUnverified || joined.Record.ID != first.Record.ID {
 		t.Fatalf("explicit join: %+v", joined)
 	}
 	got, err := f.store.Get(first.Record.ID)

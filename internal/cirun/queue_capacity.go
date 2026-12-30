@@ -17,6 +17,8 @@ type PendingConflict struct {
 	OtherSession bool   `json:"other_session,omitempty"`
 }
 type QueueCapacity struct {
+	HostOptional   int               `json:"host_pending_optional_heavy"`
+	HostLimit      int               `json:"host_optional_heavy_limit"`
 	Repository     string            `json:"repository_local_id"`
 	HostPending    int               `json:"host_pending_heavy"`
 	Limit          int               `json:"limit"`
@@ -66,13 +68,16 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 	if !limitedHeavy(rec) {
 		return nil, nil
 	}
-	c := QueueCapacity{Repository: rec.LocalCloneID(), Limit: 2, Action: "integrate_then_submit"}
+	c := QueueCapacity{Repository: rec.LocalCloneID(), HostLimit: heavyBacklogThreshold, Limit: 2, Action: "integrate_then_submit"}
 	var retire []QueueRequestRecord
 	for _, r := range rows {
 		if r.State != RequestPending || r.EffectiveEstimate().Class != "heavy" {
 			continue
 		}
 		c.HostPending++
+		if r.QueuePurpose == "optional" && limitedHeavy(r) && r.UID == rec.UID {
+			c.HostOptional++
+		}
 		if !limitedHeavy(r) || r.CommonDir != rec.CommonDir || r.UID != rec.UID {
 			continue
 		}
@@ -87,6 +92,9 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 			item.OtherSession = source.SessionID != "" && origin.SessionID != "" && source.SessionID != origin.SessionID
 		}
 		c.Conflicts = append(c.Conflicts, item)
+	}
+	if rec.QueuePurpose == "optional" && len(retire) == 0 && c.HostOptional >= c.HostLimit && len(c.Conflicts) == 0 {
+		return &IntakeResult{Capacity: &c, State: RequestRejected, Reason: "host_pending_limit", ExitCode: 2, Detail: fmt.Sprintf("host optional heavy pending %d at or above limit %d. Do not retry automatically.", c.HostOptional, c.HostLimit)}, nil
 	}
 	if c.HostPending >= heavyBacklogThreshold {
 		c.Limit = 1

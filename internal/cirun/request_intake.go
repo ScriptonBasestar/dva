@@ -135,6 +135,9 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	}
 	source := queueSubmission(ctx, rec)
 	source.IntakePath = validIntakePath(in.IntakePath)
+	if err := source.checkPurposeReference(os.Getenv("DVA_CI_PURPOSE_REF")); err != nil {
+		return rejected(ReasonInvalidRequest, err), nil
+	}
 	// Preserve what the caller supplied before the profile resolves a default.
 	// This is submission metadata, never a replacement or authorization signal.
 	switch {
@@ -162,6 +165,9 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		return *submitted.NotCreated, nil
 	}
 	out := intakeResult(submitted)
+	if source.Kind == "ai_agent" && source.protected() && source.PurposeReference == "" {
+		out.Warnings = append(out.Warnings, PurposeUnverified)
+	}
 	if source.Kind == "ai_agent" && in.QueuePurpose == "" && in.IntakePath != IntakePathWaitHandoff {
 		out.Warnings = append(out.Warnings, IntakeWarningPurposeOmitted)
 	}
@@ -594,6 +600,13 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		Head: loc.head, Base: in.Base, ObjectFormat: loc.objectFormat, UID: os.Getuid(),
 		ConfigPath: configRel, KeyConfigPath: keyConfigRel, EnvFiles: envFiles,
 		Estimate: RequestEstimate{Class: profile.Admission.Class, WaitTimeout: profile.Admission.WaitTimeout, Timeout: profile.Timeout, Cores: profile.Admission.DeclaredCores()},
+	}
+	if in.QueuePurpose == "optional" && in.Policy == "" && in.QueueSeries == "" && defaultLatest(profile) &&
+		!in.Rerun && !rec.Fresh && in.IntakePath != IntakePathWaitHandoff && rec.Executor == "" && rec.FederationScope == "" {
+		profile.QueuePolicy = "latest-pending"
+		if c.CI.QueueTarget == "" {
+			c.CI.QueueTarget = primaryQueueTarget(ctx, rec.CommonDir)
+		}
 	}
 	wantsExpiry := profile.QueueExpireAfter != nil && profile.Purpose == "feedback"
 	wantsSupersede := profile.QueueSupersedePending != nil && *profile.QueueSupersedePending

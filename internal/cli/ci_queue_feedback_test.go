@@ -53,7 +53,7 @@ func TestQueuePurposeAuditUsesInitialSubmission(t *testing.T) {
 	r.Submissions = []cirun.QueueSubmission{agent}
 	records = append(records, r)
 	doc := queueSummary(records, time.Now())
-	want := purposeAudit{MissingOrigin: 2, PurposeMismatch: 1, UserViaAgent: 2, UserViaAgentUnknownTrigger: 1}
+	want := purposeAudit{MissingOrigin: 2, PurposeMismatch: 1, MissingReference: 2, NonExplicit: 2, UserViaAgent: 2, UserViaAgentUnknownTrigger: 1}
 	if doc.Pressure.PurposeAudit != want || doc.PendingPurposes["user"] != 4 || doc.PendingPurposes["optional"] != 1 {
 		t.Fatalf("audit=%+v purposes=%v", doc.Pressure.PurposeAudit, doc.PendingPurposes)
 	}
