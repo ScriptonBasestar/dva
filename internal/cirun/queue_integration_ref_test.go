@@ -41,3 +41,39 @@ func TestQueueIntegrationRefPinnedToCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueIntegrationRefLegacyBacklog(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	writeTreeFile(t, f.dev+"/dva.yml", intakeConfig)
+	writeTreeFile(t, f.dev+"/.gz-git.yaml", "branch: {integrationBranch: develop}\n")
+	commitIntakeFixture(t, f.dev, "integration separate from primary")
+	legacy := func(label string) QueueRequestRecord {
+		t.Helper()
+		head := f.commit(t, f.dev, label)
+		r := f.recorded(t, IntakeRequest{Dir: f.dev, Head: head, QueueIntent: QueueIntent{QueuePurpose: "optional"}})
+		r.QueuePolicy, r.SupersedeBranch, r.PendingTarget, r.ReplacementOff = "", "", "", replacementOffPolicy
+		r.RequiredProfile, r.RequiredContract = "", ""
+		if err := f.store.writeRecord(r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	a := legacy("first")
+	b := legacy("second")
+	f.integrate(t, a.Head)
+	plan, err := f.store.PreviewConsolidation(t.Context())
+	if err != nil || plan.Saved != 0 {
+		t.Fatalf("unintegrated: %+v %v", plan, err)
+	}
+	f.integrate(t, b.Head)
+	writeTreeFile(t, f.dev+"/.gz-git.yaml", "branch: {integrationBranch: master}\n")
+	plan, err = f.store.PreviewConsolidation(t.Context())
+	if err != nil || plan.Replacements[a.ID] != b.ID {
+		t.Fatalf("committed target: %+v %v", plan, err)
+	}
+	if err := f.store.recheckTargets(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.wantReplaced(t, a.ID, b.ID)
+}

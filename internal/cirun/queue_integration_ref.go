@@ -18,7 +18,7 @@ func inferredQueueTarget(ctx context.Context, r QueueRequestRecord, primary map[
 		return ""
 	}
 	const path = ".gz-git.yaml"
-	entry, err := boundedOutput(requestGit(ctx, r.CommonDir, "ls-tree", r.Head, "--", path), 4096)
+	entry, err := boundedOutput(requestGit(ctx, r.CommonDir, "--no-replace-objects", "--no-lazy-fetch", "ls-tree", r.Head, "--", path), 4096)
 	if err != nil {
 		return ""
 	}
@@ -27,7 +27,7 @@ func inferredQueueTarget(ctx context.Context, r QueueRequestRecord, primary map[
 		if !bytes.HasPrefix(entry, []byte("100644 blob ")) && !bytes.HasPrefix(entry, []byte("100755 blob ")) {
 			return ""
 		}
-		data, err := boundedOutput(requestGit(ctx, r.CommonDir, "cat-file", "blob", r.Head+":"+path), 1<<20)
+		data, err := boundedOutput(requestGit(ctx, r.CommonDir, "--no-replace-objects", "--no-lazy-fetch", "cat-file", "blob", r.Head+":"+path), 1<<20)
 		if err != nil {
 			return ""
 		}

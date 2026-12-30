@@ -135,12 +135,7 @@ func backlogCandidate(ctx context.Context, r QueueRequestRecord, primary map[str
 		return r, false
 	}
 	if target == "" {
-		var known bool
-		target, known = primary[r.CommonDir]
-		if !known {
-			target = primaryQueueTarget(ctx, r.CommonDir)
-			primary[r.CommonDir] = target
-		}
+		target = inferredQueueTarget(ctx, r, primary)
 	}
 	if target == "" {
 		return r, false
