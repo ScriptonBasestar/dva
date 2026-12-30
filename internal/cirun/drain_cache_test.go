@@ -15,7 +15,10 @@ func TestCargoTerminalAndHeld(t *testing.T) {
 	f := newIntakeFixture(t, nil)
 	r := f.recorded(t, IntakeRequest{Dir: f.root, Head: headOf(t, f.root), Profile: "full"})
 	at := time.Now().UTC()
-	receipts := t.TempDir()
+	receipts := filepath.Join(t.TempDir(), "ci")
+	if err := os.Mkdir(receipts, 0700); err != nil {
+		t.Fatal(err)
+	}
 	id := "abc0123456789defabc0123456789def"
 	applyResult(&r, drainResult{State: RequestUnknown, Reason: ReasonWindowBoundary, Counted: true, Receipt: filepath.Join(receipts, id+".json")}, 3, at)
 	for i := range maxDrainAttemptLines + 1 {
@@ -38,6 +41,9 @@ func TestCargoTerminalAndHeld(t *testing.T) {
 	}
 	if err := os.WriteFile(r.Receipt, data, 0600); err != nil {
 		t.Fatal(err)
+	}
+	if loaded, err := readResultReceipt(receipts, r.Receipt); err != nil || !cleanRetryInput(loaded) {
+		t.Fatalf("invalid retry receipt fixture: %v", err)
 	}
 	if err := f.store.writeRecord(r); err != nil {
 		t.Fatal(err)
