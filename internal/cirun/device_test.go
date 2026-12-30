@@ -68,12 +68,14 @@ func TestDirectDevExternalAdmissionDeadline(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				lease, err := resourceadmission.Acquire(t.Context(), f.resource, p, digest, "heavy", "interactive")
+				holder, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+				defer cancel()
+				lease, err := resourceadmission.Acquire(holder, f.resource, p, digest, "heavy", "interactive")
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer func() {
-					if err := lease.Complete(t.Context()); err != nil {
+					if err := lease.Complete(holder); err != nil {
 						t.Error(err)
 					}
 				}()
