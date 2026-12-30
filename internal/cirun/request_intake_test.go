@@ -631,3 +631,44 @@ func TestStagedQueueSnapshot(t *testing.T) {
 		t.Fatal("terminal snapshot ref retained")
 	}
 }
+
+func TestStagedCleanupFailureDoesNotStopDrain(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	submit := func(name string) *QueueRequestRecord {
+		t.Helper()
+		writeIntakeFile(t, filepath.Join(f.root, "src/input"), name)
+		if err := runGit(f.root, "add", "src/input"); err != nil {
+			t.Fatal(err)
+		}
+		result := f.submit(t, IntakeRequest{Staged: true, QueueIntent: QueueIntent{QueuePurpose: "user"}})
+		if result.Record == nil {
+			t.Fatalf("submit: %+v", result)
+		}
+		return result.Record
+	}
+	missing := submit("missing")
+	cancelled := submit("cancel")
+	other := newIntakeFixture(t, map[string]string{"other": "repo"})
+	other.store = f.store
+	next := other.submit(t, IntakeRequest{CheckDirty: true})
+	if next.Record == nil {
+		t.Fatalf("second repo: %+v", next)
+	}
+	if err := os.Rename(filepath.Join(f.root, ".git"), filepath.Join(f.root, "moved.git")); err != nil {
+		t.Fatal(err)
+	}
+	d := drainer{paths: drainPaths{Store: f.store}, sched: &Schedule{MaxAttempts: 1}}
+	for _, r := range []*QueueRequestRecord{missing, next.Record} {
+		outcome := d.finish(*r, drainResult{State: RequestSkipped, Reason: ReasonUnreachable}, outcomeDone)
+		if outcome.kind != outcomeDone {
+			t.Fatalf("drain stopped: %+v", outcome)
+		}
+		stored, err := f.store.Get(r.ID)
+		if err != nil || stored.State != RequestSkipped || stored.Reason != ReasonUnreachable {
+			t.Fatalf("stored: %+v %v", stored, err)
+		}
+	}
+	if r, err := f.store.Cancel(cancelled.ID, "done"); err != nil || r.State != RequestCancelled {
+		t.Fatalf("cancel: %+v %v", r, err)
+	}
+}

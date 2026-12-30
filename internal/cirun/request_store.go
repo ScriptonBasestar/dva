@@ -833,7 +833,9 @@ func (s RequestStore) writeRecord(rec QueueRequestRecord) (retErr error) {
 	}
 	if rec.StagedTree != "" && !rec.Live() {
 		if err := rec.stagedRef(false); err != nil {
-			return storeError(fmt.Errorf("record saved but staged ref cleanup failed: %w", err))
+			// The terminal result is already durable. A missing repository or
+			// moved ref must not turn cancellation into failure or halt the host queue.
+			fmt.Fprintf(os.Stderr, "dva ci: saved request %s, staged ref cleanup failed: %v\n", rec.ID, err)
 		}
 	}
 	return nil
