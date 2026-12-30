@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/deadline"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
@@ -36,6 +37,7 @@ func directTotal(wait, execution string) string {
 type directWait struct {
 	attempts    int
 	expired     error
+	external    *deadline.ExceededError
 	root, head  string
 	moved       error
 	cancelMoved context.CancelCauseFunc
@@ -50,17 +52,26 @@ type directWait struct {
 // Only the first admission can prove an uninterrupted wait. A later attempt
 // may follow a busy result that also carried a lease release failure.
 func (w *directWait) observeExpiry(ctx context.Context, cause error) {
-	if w == nil || w.attempts != 1 || context.Cause(ctx) != ErrDirectWait {
+	if w == nil || w.attempts != 1 {
 		return
 	}
-	if cause == ErrDirectWait || errors.Unwrap(cause) == ErrDirectWait || resourceadmission.SlotWaitExpired(cause) {
+	limit := context.Cause(ctx)
+	external, ok := limit.(*deadline.ExceededError)
+	if limit != ErrDirectWait && !ok {
+		return
+	}
+	if cause == limit || errors.Unwrap(cause) == limit || resourceadmission.SlotWaitExpired(cause) {
 		w.expired = cause
+		w.external = external
 	}
 }
 
 // The final error itself carries the proof. Wrapping it with another error,
 // reloading a receipt or joining a flight cannot reproduce this observation.
-type admissionExpiry struct{ error }
+type admissionExpiry struct {
+	error
+	external bool
+}
 
 func (e *admissionExpiry) Unwrap() error { return e.error }
 
@@ -70,13 +81,17 @@ func (w *directWait) certify(err error) error {
 	}
 	// classify either retained the original error or added the direct wait
 	// cause before the exact resource error observed at admission.
+	limit := ErrDirectWait
+	if w.external != nil {
+		limit = w.external
+	}
 	if err == w.expired {
-		return &admissionExpiry{err}
+		return &admissionExpiry{err, w.external != nil}
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes := joined.Unwrap()
-		if len(causes) == 2 && causes[0] == ErrDirectWait && causes[1] == w.expired {
-			return &admissionExpiry{err}
+		if len(causes) == 2 && causes[0] == limit && causes[1] == w.expired {
+			return &admissionExpiry{err, w.external != nil}
 		}
 	}
 	return err

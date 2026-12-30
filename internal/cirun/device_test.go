@@ -56,6 +56,50 @@ func TestDrainLightMemoryWarning(t *testing.T) {
 	}
 }
 
+func TestDirectDevExternalAdmissionDeadline(t *testing.T) {
+	for _, phase := range []string{"pressure", "slot"} {
+		t.Run(phase, func(t *testing.T) {
+			f := newQueueFixture(t)
+			t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+			pressureProbe = func(context.Context) (string, bool) { return "low disk", false }
+			if phase == "slot" {
+				pressureProbe = func(context.Context) (string, bool) { return "", false }
+				p, digest, err := resourceadmission.ReadPolicy(f.policy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lease, err := resourceadmission.Acquire(t.Context(), f.resource, p, digest, "heavy", "interactive")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := lease.Complete(t.Context()); err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			opts := f.options("true")
+			opts.ProfileName = "dev"
+			key := f.request(f.root, time.Second).Key
+			t.Setenv("DVA_DEADLINE", time.Now().Add(time.Second).Format(time.RFC3339Nano))
+			r, err := RunDirect(t.Context(), opts, key)
+			var signal strings.Builder
+			ReportCheckFailure(&signal, r, err)
+			if !errors.Is(err, context.DeadlineExceeded) || r.Status != "timed_out" || f.executions(t) != 0 ||
+				signal.String() != "dev-admission-deadline-v1\n" {
+				t.Fatalf("signal %q, admission %+v, error %v", signal.String(), r.Admission, err)
+			}
+			signal.Reset()
+			ReportCheckFailure(&signal, r, errors.Join(err, errors.New("cleanup")))
+			r.Steps = []StepReport{{Status: "timed_out"}}
+			ReportCheckFailure(&signal, r, err)
+			if signal.Len() != 0 {
+				t.Fatalf("ambiguous or started run signaled %q", signal.String())
+			}
+		})
+	}
+}
+
 func TestMemoryWarningAdmitsOnlyOneLightWorker(t *testing.T) {
 	t.Run("same policy", func(t *testing.T) { checkMemoryWarning(t, false) })
 	t.Run("different worker limits", func(t *testing.T) { checkMemoryWarning(t, true) })

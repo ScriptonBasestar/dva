@@ -39,13 +39,19 @@ func checkExits(err error) (int, bool) {
 // ReportCheckFailure never changes the CI verdict. Missing or incomplete
 // evidence leaves the supervisor's retry disabled.
 func ReportCheckFailure(w io.Writer, r Report, err error) {
-	if _, ok := err.(*admissionExpiry); ok {
+	if proof, ok := err.(*admissionExpiry); ok {
 		if r.Profile == "dev" && r.Status == "timed_out" && r.Queue != nil && r.Queue.Role == "leader" &&
 			r.ID != "" && !r.FinishedAt.IsZero() && len(r.Steps) == 0 && !r.CleanupUncertain &&
-			r.Admission != nil && r.Admission.Outcome == "wait_timeout" && r.Admission.ClaimID == "" &&
+			r.Admission != nil && r.Admission.ClaimID == "" &&
 			r.Admission.ExecutionDuration == nil && r.Provenance != nil && r.Provenance.Trigger == "direct" &&
-			r.Request == nil && r.SharedRun == "" && (r.ExternalDeadline == nil || !r.ExternalDeadline.Binding) {
-			_, _ = io.WriteString(w, "dev-admission-timeout-v1\n")
+			r.Request == nil && r.SharedRun == "" {
+			binding := r.ExternalDeadline != nil && r.ExternalDeadline.Binding
+			switch {
+			case proof.external && binding && r.ExternalDeadline.Source == "DVA_DEADLINE" && r.Admission.Outcome == "timed_out":
+				_, _ = io.WriteString(w, "dev-admission-deadline-v1\n")
+			case !proof.external && !binding && r.Admission.Outcome == "wait_timeout":
+				_, _ = io.WriteString(w, "dev-admission-timeout-v1\n")
+			}
 		}
 		return
 	}
