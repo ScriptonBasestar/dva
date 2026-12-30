@@ -24,6 +24,35 @@ func TestAgentDocuments(t *testing.T) {
 	}
 }
 
+func TestAgentPlanKeepsExecutionDetailsBeyondLimit(t *testing.T) {
+	const raw = `{
+		"schema":"dva-ci-plan/1","scope":"partial","selection":{"step":"verify"},
+		"dispatch":{"execution_location":"queue","total_timeout":"5m"},
+		"profile":{"queue_only":true,"admission":{"class":"heavy"},"steps":[
+			{"name":"prepare","run":"prepare","environment":{"TOKEN":"[redacted]"},"depends_on":null,"timeout":"","workdir":""},
+			{"name":"verify","run":"make test","timeout":"2m","workdir":"app","depends_on":["prepare"],
+			 "condition":{"run":"changed"},"reuse":{"scope":"repository","max_age":"1h","inputs":["src"],"probes":["tool version"]}},
+			{"name":"container","oci":{"argv":["check"],"environment":{"TOKEN":"[redacted]"}}}
+		]}}`
+	got, err := marshalAgent(json.RawMessage(raw), "dva ci", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{
+		"schema":"dva-ci-plan/1","scope":"partial","selection":{"step":"verify"},"full_output":"--json",
+		"dispatch":{"execution_location":"queue","total_timeout":"5m"},
+		"profile":{"queue_only":true,"admission":{"class":"heavy"},"steps":[
+			{"name":"prepare","run":"prepare"},
+			{"name":"verify","run":"make test","timeout":"2m","workdir":"app","depends_on":["prepare"],
+			 "condition":{"run":"changed"},"reuse":{"scope":"repository","max_age":"1h","probes":["tool version"]}},
+			{"name":"container","oci":{"argv":["check"]}}
+		]}}`
+	var actual, expected any
+	if json.Unmarshal(got, &actual) != nil || json.Unmarshal([]byte(want), &expected) != nil || !reflect.DeepEqual(actual, expected) {
+		t.Fatalf("unexpected compact plan: %s", got)
+	}
+}
+
 func TestAgentReportPreservesSyntheticOutcomes(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

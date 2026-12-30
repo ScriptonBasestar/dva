@@ -65,8 +65,13 @@ ci:
 	expect(run(0, "ci", "--list", "--json"), map[string]string{"schema": `"dva-ci-list/1"`})
 	plan := run(0, "ci", "dev", "--plan", "--json")
 	expect(plan, map[string]string{"schema": `"dva-ci-plan/1"`, "name": `"dev"`})
-	if strings.Contains(string(plan["profile"]), "fixture-secret") {
-		t.Fatal("plan exposes an environment value")
+	if strings.Contains(string(plan["profile"]), "fixture-secret") || !strings.Contains(string(plan["profile"]), "[redacted]") {
+		t.Fatal("full plan must retain redacted environment entries")
+	}
+	compact := run(0, "ci", "dev", "--plan", "--llm")
+	expect(compact, map[string]string{"full_output": `"--json"`, "scope": `"full"`})
+	if strings.Contains(string(compact["profile"]), "TOKEN") || !strings.Contains(string(compact["profile"]), "touch executed") {
+		t.Fatal("compact plan must preserve the command and omit environment entries")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "executed")); !os.IsNotExist(err) {
 		t.Fatalf("plan executed a step: %v", err)
@@ -119,7 +124,7 @@ ci:
 	}
 }
 
-func TestCIListOutputModes(t *testing.T) {
+func TestCIListAndPlanOutputModes(t *testing.T) {
 	dir := t.TempDir()
 	fixture := "ci:\n  contract: standard\n"
 	for _, profile := range []string{"dev", "commit", "integrate", "full"} {
@@ -150,6 +155,12 @@ func TestCIListOutputModes(t *testing.T) {
 		if err != nil || len(doc["contract_revision"]) == 0 || len(doc["required_entrypoints"]) == 0 ||
 			(doc["standard_definition"] == nil) != tc.compact || (string(doc["full_output"]) == `"--json"`) != tc.compact {
 			t.Fatalf("env=%v args=%v: %v stderr=%q list=%s", tc.env, args, err, stderr, doc)
+		}
+		args = append([]string{"ci", "dev", "--plan"}, tc.flags...)
+		plan, stderr, err := agentContractProcess(t, "TestAgentContractCIProcess", dir, tc.env, args...)
+		if err != nil || len(plan["dispatch"]) == 0 || (string(plan["full_output"]) == `"--json"`) != tc.compact ||
+			strings.Contains(string(plan["profile"]), `"environment"`) == tc.compact {
+			t.Fatalf("env=%v args=%v: %v stderr=%q plan=%s", tc.env, args, err, stderr, plan)
 		}
 	}
 }

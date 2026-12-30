@@ -47,7 +47,9 @@ gates until the project's acceptance contract adopts a split.
    [request and retry rules](references/execution.md#requests-and-retries).
 
 Check `dva ci <entrypoint-or-profile> --plan` for `dispatch` and host policy before
-running. Managed direct calls can wait for device capacity and join an identical
+running. Compact plans keep all step commands, conditions, dependencies and budgets.
+Inspect wrappers before ruling out tests. Use `--plan --json` for environment keys
+or complete reuse declarations. Managed direct calls can wait for device capacity and join an identical
 live request. See the shipped [contention and admission rules](references/execution.md#contention).
 To classify a pinned asynchronous request without submitting it, pass the
 literal CI arguments after `dva ci queue classify --`, for example

@@ -36,6 +36,10 @@ func marshalAgent(data any, command string, limit int) ([]byte, error) {
 		}
 		switch command {
 		case "dva ci":
+			if doc["schema"] == "dva-ci-plan/1" {
+				compactCIPlan(doc)
+				return json.Marshal(doc)
+			}
 			// Keep every available name. The pinned definition can be recovered by revision.
 			if doc["schema"] == "dva-ci-list/1" && doc["standard_definition"] != nil {
 				delete(doc, "standard_definition")
@@ -68,6 +72,36 @@ func marshalAgent(data any, command string, limit int) ([]byte, error) {
 		}
 	}
 	return json.Marshal(agentDocument(value, limit))
+}
+
+// Keep every command, condition and dependency, even beyond the display limit.
+// A step name alone cannot tell an agent whether it invokes tests.
+func compactCIPlan(doc map[string]any) {
+	profile, _ := doc["profile"].(map[string]any)
+	for _, key := range []string{"steps", "selection_steps"} {
+		steps, _ := profile[key].([]any)
+		for _, item := range steps {
+			step, _ := item.(map[string]any)
+			delete(step, "environment")
+			oci, _ := step["oci"].(map[string]any)
+			delete(oci, "environment")
+			for _, field := range []string{"workdir", "timeout"} {
+				if step[field] == "" {
+					delete(step, field)
+				}
+			}
+			if deps, _ := step["depends_on"].([]any); len(deps) == 0 {
+				delete(step, "depends_on")
+			}
+			// Retain scope, age and executable probes. The full declaration
+			// is required to audit cache inputs or establish reuse eligibility.
+			reuse, _ := step["reuse"].(map[string]any)
+			for _, field := range []string{"inputs", "outputs", "tools", "environment", "unless_environment"} {
+				delete(reuse, field)
+			}
+		}
+	}
+	doc["full_output"] = "--json"
 }
 
 func agentNames(entries map[string]any, limit int) map[string]any {
