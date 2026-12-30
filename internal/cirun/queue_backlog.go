@@ -2,7 +2,6 @@ package cirun
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +10,15 @@ import (
 
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
+
+// Save the former group on both sides of a promotion so an earlier
+// branch-local predecessor can still resolve the same durable link.
+func (r *QueueRequestRecord) promoteGroup(ref string) {
+	if r.QueuePurpose == "optional" && strings.HasPrefix(r.SupersedeBranch, queueBranchPrefix) && strings.HasPrefix(ref, queueTargetRemote) {
+		r.OriginalBranch = r.SupersedeBranch
+	}
+	r.SupersedeBranch, r.PendingTarget, r.ReplacementOff = ref, "", ""
+}
 
 // Only explicitly optional local feedback inherits the default. An explicit
 // legacy setting (even false) is a project decision, as is queue_policy: all.
@@ -197,7 +205,9 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 			preview.Incomplete = true
 			return nil
 		}
-		if keep != "" || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		// A drain handles cancellation at its loop boundary as a signal.
+		// A manual request has no such loop and must report an incomplete scan.
+		if keep != "" {
 			return ctx.Err()
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -29,6 +30,12 @@ func successorScope(a, b QueueRequestRecord) bool {
 		a.SupersededBy != b.ID || a.ReplacementID() != b.ID || !a.RequestedAt.Before(b.RequestedAt) ||
 		a.Head == b.Head || !equalEnvStates(a.EnvFiles, b.EnvFiles) {
 		return false
+	}
+	// Only follow an existing ID link. Never broaden grouping for a new submission.
+	if a.QueuePurpose == "optional" && b.QueuePurpose == "optional" && a.PendingTarget == "" &&
+		strings.HasPrefix(a.SupersedeBranch, queueBranchPrefix) && a.SupersedeBranch == b.OriginalBranch && b.targetGroup() {
+		b.SupersedeBranch = b.OriginalBranch
+		return a.sameReplacementScope(b)
 	}
 	return coveredScope(a, b)
 }

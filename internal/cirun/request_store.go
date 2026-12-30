@@ -109,6 +109,8 @@ type QueueRequestRecord struct {
 	// another: refs/heads/* for one worktree at that branch tip, or the
 	// refs/remotes/origin/* ref of ci.queue_target for every worktree.
 	SupersedeBranch string `json:"supersede_branch,omitempty"`
+	// OriginalBranch preserves incoming links made before target promotion.
+	OriginalBranch string `json:"original_branch,omitempty"`
 	// PendingTarget is the declared tracking ref at branch intake. Never
 	// infer it for older records from checkout names or submission metadata.
 	PendingTarget string `json:"pending_target,omitempty"`
@@ -490,8 +492,7 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 				source.Outcome = "repeated"
 			} else if r.joinsTarget(rec) {
 				// A join here would pin the commit for good once it is integrated.
-				r.SupersedeBranch = rec.SupersedeBranch
-				r.PendingTarget = ""
+				r.promoteGroup(rec.SupersedeBranch)
 				source.Outcome = "repeated"
 			} else if r.LiveJoins != nil {
 				*r.LiveJoins++

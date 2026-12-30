@@ -253,8 +253,7 @@ func (s RequestStore) cancelAncestorsLocked(next QueueRequestRecord, proven []Qu
 		// Preserve target replay without ever publishing an intermediate
 		// pending record in a different group.
 		if r.SupersedeBranch != next.SupersedeBranch {
-			r.SupersedeBranch, r.PendingTarget = next.SupersedeBranch, ""
-			r.ReplacementOff = ""
+			r.promoteGroup(next.SupersedeBranch)
 		}
 		r.State, r.Reason = RequestCancelled, "superseded"
 		r.SupersededBy = next.ID

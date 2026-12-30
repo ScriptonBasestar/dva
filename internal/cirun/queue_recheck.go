@@ -149,6 +149,8 @@ func (s RequestStore) commitTargetRecheck(before, next QueueRequestRecord, prove
 		return nil
 	}
 	if before.SupersedeBranch != next.SupersedeBranch {
+		current.promoteGroup(next.SupersedeBranch)
+		next.OriginalBranch = current.OriginalBranch
 		if err := s.writeRecord(next); err != nil {
 			return err
 		}

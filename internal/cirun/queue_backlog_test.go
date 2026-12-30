@@ -107,3 +107,37 @@ func TestPurposeReferenceBoundToDeclaration(t *testing.T) {
 		}
 	}
 }
+
+func TestBacklogPreservesOriginalBranchChain(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	writeTreeFile(t, f.dev+"/dva.yml", strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_policy: latest-pending\n", 1))
+	commitIntakeFixture(t, f.dev, "no target declared")
+	f.git(t, f.root, "remote", "add", "origin", f.root)
+	f.git(t, f.root, "config", "branch.master.remote", "origin")
+	f.git(t, f.root, "config", "branch.master.merge", "refs/heads/master")
+	task := f.worktree(t, "task", "develop")
+	a := f.recorded(t, IntakeRequest{Dir: task, Head: f.commit(t, task, "a")})
+	b := f.recorded(t, IntakeRequest{Dir: task, Head: f.commit(t, task, "b")})
+	f.wantReplaced(t, a.ID, b.ID)
+	if a.PendingTarget != "" || b.PendingTarget != "" {
+		t.Fatal("expected legacy branch scope")
+	}
+	integrated := f.worktree(t, "other", b.Head)
+	c := f.recorded(t, IntakeRequest{Dir: integrated, Head: f.commit(t, integrated, "c")})
+	f.git(t, f.root, "update-ref", "refs/remotes/origin/master", c.Head)
+	if err := f.store.recheckTargets(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.wantReplaced(t, b.ID, c.ID)
+	got := f.store.ResolveSuccessor(t.Context(), a.ID)
+	if got == nil || got.EffectiveResult != RequestPending || got.ResolvedRequestID != c.ID || len(got.Chain) != 3 || got.Chain[1] != b.ID {
+		t.Fatalf("lost chain: %+v", got)
+	}
+	prior := f.record(t, a.ID)
+	moved := f.record(t, b.ID)
+	prior.Top += "/other"
+	if successorScope(prior, moved) {
+		t.Fatal("accepted unrelated worktree")
+	}
+}
