@@ -63,6 +63,42 @@ func TestPinnedOptionalBaseProof(t *testing.T) {
 	}
 }
 
+func TestDeclarationAtCapacity(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		f := newTargetFixture(t)
+		spec := strings.Replace(intakeConfig, "ci:\n", "ci:\n  queue_target: develop\n", 1)
+		writeTreeFile(t, f.dev+"/dva.yml", spec)
+		base := f.commit(t, f.dev, "base")
+		a := f.commit(t, f.dev, "A")
+		f.integrate(t, a)
+		in := IntakeRequest{Dir: f.dev, Head: a, Base: base, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+		old := f.recorded(t, in)
+		writeTreeFile(t, f.dev+"/dva.yml", strings.Replace(spec, "    full:\n", "    full:\n      queue_base_independent: true\n", 1))
+		if changed {
+			writeTreeFile(t, f.dev+"/script.sh", "echo changed\n")
+		}
+		commitIntakeFixture(t, f.dev, "declare")
+		in.Head, in.Base = headOf(t, f.dev), a
+		f.integrate(t, in.Head)
+		if changed {
+			wantRefusal(t, f.submit(t, in), "repository_pending_limit")
+			if got := f.record(t, old.ID); got.State != RequestPending || got.BaseIndependent {
+				t.Fatal(got)
+			}
+			continue
+		}
+		next := f.recorded(t, in)
+		f.wantReplaced(t, old.ID, next.ID)
+		got := f.record(t, old.ID)
+		if !got.BaseIndependent || got.MigratedProfile != next.RequiredProfile || got.RequiredProfile != old.RequiredProfile || got.Key != old.Key {
+			t.Fatal(got)
+		}
+		if res := f.store.ResolveSuccessor(t.Context(), old.ID); res == nil || res.ResolvedRequestID != next.ID || res.EffectiveResult != RequestPending {
+			t.Fatal(res)
+		}
+	}
+}
+
 func TestHistoricalDeclarationOnly(t *testing.T) {
 	for _, mode := range []string{"only", "script", "other-config", "unintegrated", "digest", "inherited"} {
 		t.Run(mode, func(t *testing.T) {

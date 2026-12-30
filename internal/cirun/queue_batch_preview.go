@@ -61,7 +61,7 @@ func (s RequestStore) previewIntegrated(parent context.Context, rows []QueueRequ
 		if slices.ContainsFunc(rows, func(x QueueRequestRecord) bool { return x.Key == next.Key }) {
 			continue
 		}
-		direct, covered := s.proveCapacity(ctx, pending, next)
+		direct, covered, _ := s.proveCapacity(ctx, pending, next)
 		var ids []string
 		for id := range direct {
 			ids = append(ids, id)

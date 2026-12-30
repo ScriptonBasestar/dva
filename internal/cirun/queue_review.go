@@ -239,6 +239,10 @@ func (s RequestStore) cancelAncestorsLocked(next QueueRequestRecord, proven []Qu
 }
 
 func (s RequestStore) cancelProvenLocked(next QueueRequestRecord, proven []QueueRequestRecord, covered map[string]coveredRequest) error {
+	return s.cancelWithMigrationsLocked(next, proven, covered, nil)
+}
+
+func (s RequestStore) cancelWithMigrationsLocked(next QueueRequestRecord, proven []QueueRequestRecord, covered map[string]coveredRequest, migrations map[string]string) error {
 	current, err := s.readRecord(next.ID)
 	if err != nil {
 		return err
@@ -282,6 +286,11 @@ func (s RequestStore) cancelProvenLocked(next QueueRequestRecord, proven []Queue
 			r.Coverage = &c.edge
 		} else if r.SupersedeBranch != next.SupersedeBranch {
 			r.promoteGroup(next.SupersedeBranch)
+		}
+		// Publish the verified profile binding together with the terminal
+		// link, only after both original snapshots matched under the lock.
+		if digest := migrations[r.ID]; digest != "" {
+			r.BaseIndependent, r.MigratedProfile = true, digest
 		}
 		r.State, r.Reason = RequestCancelled, "superseded"
 		r.SupersededBy = next.ID

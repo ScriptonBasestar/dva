@@ -439,7 +439,7 @@ type submitResult struct {
 // are decided here, immediately before the rename, so a request another
 // process created since the caller's checks is returned instead of duplicated.
 func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult) (submitResult, error) {
-	proof, covered := s.capacityAncestors(rec)
+	proof, covered, migrations := s.capacityAncestors(rec)
 	lock, err := s.lock(true)
 	if err != nil {
 		return submitResult{}, err
@@ -471,7 +471,7 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 	}
 	current, err := s.readRecord(result.Record.ID)
 	if err == nil {
-		err = s.cancelProvenLocked(current, retire, covered)
+		err = s.cancelWithMigrationsLocked(current, retire, covered, migrations)
 	}
 	if err == nil {
 		current, err = s.readRecord(current.ID)

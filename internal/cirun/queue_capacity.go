@@ -76,29 +76,45 @@ func limitedHeavy(r QueueRequestRecord) bool {
 
 // Compute ancestry outside the lock. The admission decision consumes only
 // unchanged candidates in the locked snapshot, after joins and direct hits.
-func (s RequestStore) capacityAncestors(rec QueueRequestRecord) (map[string]QueueRequestRecord, map[string]coveredRequest) {
+func (s RequestStore) capacityAncestors(rec QueueRequestRecord) (map[string]QueueRequestRecord, map[string]coveredRequest, map[string]string) {
 	if !limitedHeavy(rec) || !rec.replacementEnabled() || rec.Fresh {
-		return nil, nil
+		return nil, nil, nil
 	}
 	rows, err := s.List(false)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return s.proveCapacity(ctx, rows, rec)
 }
 
-func (s RequestStore) proveCapacity(ctx context.Context, rows []QueueRequestRecord, rec QueueRequestRecord) (map[string]QueueRequestRecord, map[string]coveredRequest) {
+func (s RequestStore) proveCapacity(ctx context.Context, rows []QueueRequestRecord, rec QueueRequestRecord) (map[string]QueueRequestRecord, map[string]coveredRequest, map[string]string) {
 	next := rec
 	next.State = RequestPending
 	next.RequestedAt = time.Now().UTC()
 	next.LiveJoins = new(uint64)
 	candidates := map[string]QueueRequestRecord{}
+	migrations := map[string]string{}
 	for i := range rows {
 		r := &rows[i]
-		if !limitedHeavy(*r) || r.ReplacementRetentionReason() != "requires_pair_verification" || r.Head == next.Head ||
-			(!r.sameReplacementScope(next) && !r.pendingTargetScope(next)) || !equalEnvStates(r.EnvFiles, next.EnvFiles) {
+		if !limitedHeavy(*r) || r.ReplacementRetentionReason() != "requires_pair_verification" || r.Head == next.Head || !equalEnvStates(r.EnvFiles, next.EnvFiles) {
+			continue
+		}
+		// A declaration-only migration must be provable before a second
+		// request exists. Keep the untouched snapshot for the locked check.
+		prior := *r
+		if !prior.sameReplacementScope(next) && !prior.pendingTargetScope(next) {
+			digest := admissionBaseProof(localQueueContext(ctx), prior, next)
+			if digest == "" {
+				continue
+			}
+			prior.BaseIndependent, prior.MigratedProfile = true, digest
+			if !prior.sameReplacementScope(next) && !prior.pendingTargetScope(next) {
+				continue
+			}
+		}
+		if ctx.Err() != nil {
 			continue
 		}
 		if r.SupersedeBranch != next.SupersedeBranch && targetContains(ctx, next, next.SupersedeBranch) != "" {
@@ -106,13 +122,31 @@ func (s RequestStore) proveCapacity(ctx context.Context, rows []QueueRequestReco
 		}
 		if replacementCovers(ctx, *r, next) && (!next.transferableRequired() || successorInputsAvailable(ctx, next)) {
 			candidates[r.ID] = *r
+			if !r.BaseIndependent && prior.BaseIndependent {
+				migrations[r.ID] = prior.MigratedProfile
+			}
 		}
 	}
 	covered := s.coveragePlan(ctx, rows, next)
 	for id := range candidates {
 		delete(covered, id)
 	}
-	return candidates, covered
+	return candidates, covered, migrations
+}
+
+func admissionBaseProof(ctx context.Context, old, next QueueRequestRecord) string {
+	if old.BaseIndependent || !next.BaseIndependent || old.Profile != "full" || next.Profile != "full" ||
+		old.QueuePurpose != "optional" || next.QueuePurpose != "optional" || old.QueueSeries != "" || next.QueueSeries != "" ||
+		old.CommonDir != next.CommonDir || old.UID != next.UID || !next.targetGroup() || !old.FirstQueuedAt.IsZero() ||
+		(old.SupersedeBranch != next.SupersedeBranch && old.PendingTarget != next.SupersedeBranch) {
+		return ""
+	}
+	m := map[string]string{}
+	if pinnedBaseCheck(ctx, old, m) != "migrated" || m[old.ID] != next.RequiredProfile ||
+		targetContains(ctx, next, next.SupersedeBranch) != "" || !successorInputsAvailable(ctx, next) {
+		return ""
+	}
+	return m[old.ID]
 }
 
 func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source QueueSubmission, proof map[string]QueueRequestRecord) (*IntakeResult, []QueueRequestRecord) {
