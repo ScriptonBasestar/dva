@@ -45,7 +45,12 @@ gates until the project's acceptance contract adopts a split.
    fixes and the final push. Use a local commit when feedback is needed before
    publication or the workflow stays local. A failed push alone is no reason
    to submit another check.
-3. Check existing requests and evidence first. Reuse a matching request ID or
+3. Before optional submission, read `dva ci queue summary --json`. Check
+   `forecast.classes` for the planned class's tail wait, `optional_action`,
+   warnings and current host gates. A null estimate is unknown. On backlog
+   risk, consolidate optional full checks at integration. Do not automatically
+   retry a refusal or relabel discretionary work as required or user.
+4. Check existing requests and evidence first. Reuse a matching request ID or
    verified result. Submit each missing optional check once for the stable
    candidate, preserving distinct inputs and comparison bases. Follow the
    [request and retry rules](references/execution.md#requests-and-retries).

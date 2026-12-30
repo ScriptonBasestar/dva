@@ -157,3 +157,42 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 	}
 	return &IntakeResult{Capacity: &c, State: RequestRejected, Reason: "repository_pending_limit", ExitCode: 2, Detail: fmt.Sprintf("replaceable heavy pending limit %d (host heavy pending %d). Integrate changes and submit one consolidated verification. Do not retry automatically.", c.Limit, c.HostPending)}, nil
 }
+
+// Only after a host refusal, examine older optional heavy pairs in request
+// order. Never evict on age alone. The ordinary reconciler verifies ancestry,
+// inputs and the locked snapshot. Bound the extra local Git work at intake.
+func (s RequestStore) consolidateForSlot(ctx context.Context, rec QueueRequestRecord) (bool, error) {
+	rows, err := s.List(false)
+	if err != nil {
+		return false, err
+	}
+	groups := map[reviewScope][]QueueRequestRecord{}
+	var order []reviewScope
+	for _, r := range rows {
+		if r.State != RequestPending || r.UID != rec.UID || r.QueuePurpose != "optional" || !limitedHeavy(r) || r.QueueSeries != "" || r.QueuePolicy == "all" {
+			continue
+		}
+		k := r.reviewScope()
+		k.top = ""
+		if len(groups[k]) == 0 {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], r)
+	}
+	scan, cancel := context.WithTimeout(localQueueContext(ctx), 3*time.Second)
+	defer cancel()
+	scanned := false
+	for _, k := range order {
+		if scan.Err() != nil {
+			break
+		}
+		if len(groups[k]) < 2 {
+			continue
+		}
+		scanned = true
+		if err := s.reconcileOptional(scan, groups[k], "", nil); err != nil {
+			return false, err
+		}
+	}
+	return scanned, ctx.Err()
+}

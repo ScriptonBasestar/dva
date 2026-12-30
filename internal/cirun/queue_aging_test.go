@@ -100,7 +100,7 @@ func TestManualAndScheduledIndependentBase(t *testing.T) {
 		in := IntakeRequest{Dir: f.dev, Head: a, Base: base, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
 		first := f.recorded(t, in)
 		in.Head, in.Base = f.commit(t, f.dev, "b"), a
-		second := f.recorded(t, in)
+		second := f.seedPending(t, in)
 		f.integrate(t, in.Head)
 		for _, row := range []QueueRequestRecord{first, second} {
 			row.BaseIndependent = true

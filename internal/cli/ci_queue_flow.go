@@ -18,18 +18,25 @@ type retainedFlow struct {
 }
 
 type flowHour struct {
-	WorkerClaims int    `json:"worker_claims"`
-	Requested    int    `json:"requested"`
-	FirstClaims  int    `json:"first_claims"`
-	Passed       int    `json:"passed"`
-	Failed       int    `json:"failed"`
-	Superseded   int    `json:"superseded"`
-	Cancelled    int    `json:"cancelled"`
-	Skipped      int    `json:"skipped"`
-	Unknown      int    `json:"unknown"`
-	WaitSamples  int    `json:"first_claim_wait_samples"`
-	P50          *int64 `json:"first_claim_wait_p50_ms"`
-	P95          *int64 `json:"first_claim_wait_p95_ms"`
+	Joined         int    `json:"joined"`
+	Repeated       int    `json:"repeated"`
+	Expired        int    `json:"expired"`
+	OwnerCancelled int    `json:"owner_cancelled"`
+	CPUHolds       int    `json:"cpu_hold_events"`
+	PressureHolds  int    `json:"device_pressure_hold_events"`
+	SwapHolds      int    `json:"swap_hold_events"`
+	WorkerClaims   int    `json:"worker_claims"`
+	Requested      int    `json:"requested"`
+	FirstClaims    int    `json:"first_claims"`
+	Passed         int    `json:"passed"`
+	Failed         int    `json:"failed"`
+	Superseded     int    `json:"superseded"`
+	Cancelled      int    `json:"cancelled"`
+	Skipped        int    `json:"skipped"`
+	Unknown        int    `json:"unknown"`
+	WaitSamples    int    `json:"first_claim_wait_samples"`
+	P50            *int64 `json:"first_claim_wait_p50_ms"`
+	P95            *int64 `json:"first_claim_wait_p95_ms"`
 }
 
 func retainedQueueFlow(records []cirun.QueueRequestRecord, now time.Time) retainedFlow {
@@ -55,7 +62,28 @@ func classFlowWindow(records []cirun.QueueRequestRecord, start, end time.Time, c
 		if class != "" && r.EffectiveEstimate().Class != class {
 			continue
 		}
+		for _, sub := range r.Submissions {
+			if !inside(sub.At) {
+				continue
+			}
+			switch sub.Outcome {
+			case "joined":
+				out.Joined++
+			case "repeated":
+				out.Repeated++
+			}
+		}
 		for _, attempt := range r.DrainAttempts {
+			if attempt.Worker == nil && attempt.Mode == "" && inside(attempt.At) {
+				switch attempt.PreclaimHold {
+				case "cpu_load":
+					out.CPUHolds++
+				case "device_pressure":
+					out.PressureHolds++
+				case "swap":
+					out.SwapHolds++
+				}
+			}
 			if attempt.Worker != nil && inside(attempt.At) {
 				out.WorkerClaims++
 			}
@@ -77,6 +105,12 @@ func classFlowWindow(records []cirun.QueueRequestRecord, start, end time.Time, c
 				out.Failed++
 			case cirun.RequestCancelled:
 				out.Cancelled++
+				switch r.Reason {
+				case "expired":
+					out.Expired++
+				case "cancelled_by_owner":
+					out.OwnerCancelled++
+				}
 				if r.Reason == "superseded" && r.SupersededBy != "" {
 					out.Superseded++
 				}

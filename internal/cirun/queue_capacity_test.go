@@ -267,3 +267,20 @@ func TestSessionRepoOptionalFull(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestHostCapacityUsesOnlyIntegratedPairs(t *testing.T) {
+	f := newTargetFixture(t)
+	a := f.commit(t, f.dev, "first")
+	first := f.recorded(t, IntakeRequest{Dir: f.dev, Head: a})
+	other := f.worktree(t, "topic", a)
+	b := f.commit(t, other, "next")
+	second := f.seedPending(t, IntakeRequest{Dir: other, Head: b})
+	if _, err := f.store.consolidateForSlot(t.Context(), first); err != nil || f.record(t, first.ID).State != RequestPending {
+		t.Fatal(err)
+	}
+	f.integrate(t, b)
+	if ok, err := f.store.consolidateForSlot(t.Context(), first); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	f.wantReplaced(t, first.ID, second.ID)
+}

@@ -211,19 +211,22 @@ func TestQueuePurpose(t *testing.T) {
 				writeTreeFile(t, filepath.Join(other, "src/input"), "three\n")
 			}
 			next := f.submit(t, in)
-			if next.Intake != IntakeRecorded || next.Detail != "" {
-				t.Fatalf("next: %+v", next)
-			}
 			got, err := f.store.Get(old.Record.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if mode == "replace" || mode == "focus" || mode == "dirty" {
+				if next.Intake != IntakeRecorded || next.Detail != "" {
+					t.Fatalf("next: %+v", next)
+				}
 				if got.State != RequestCancelled || got.Reason != "superseded" || got.SupersededBy != next.Record.ID || got.ReplacementID() != next.Record.ID {
 					t.Fatalf("not replaced: %+v", got)
 				}
-			} else if got.State != RequestPending {
-				t.Fatalf("not protected: %+v", got)
+			} else {
+				wantRefusal(t, next, "repository_pending_limit")
+				if got.State != RequestPending {
+					t.Fatalf("not protected: %+v", got)
+				}
 			}
 		})
 	}

@@ -155,6 +155,15 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	}
 	decision := optionalLoadDecision(in, rec, time.Now(), SampleHost)
 	submitted, err := store.submitWithDecision(rec, in.Rerun, source, decision)
+	if err == nil && submitted.NotCreated != nil && submitted.NotCreated.Reason == "host_pending_limit" {
+		var scanned bool
+		scanned, err = store.consolidateForSlot(ctx, rec)
+		if err == nil && scanned {
+			// One final locked decision, including concurrent arrivals and joins.
+			decision = optionalLoadDecision(in, rec, time.Now(), SampleHost)
+			submitted, err = store.submitWithDecision(rec, in.Rerun, source, decision)
+		}
+	}
 	if err != nil {
 		if _, ok := errors.AsType[*RequestStoreError](err); ok {
 			return storeFailure(err), nil

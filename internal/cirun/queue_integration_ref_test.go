@@ -60,7 +60,11 @@ func TestQueueIntegrationRefLegacyBacklog(t *testing.T) {
 	legacy := func(label string) QueueRequestRecord {
 		t.Helper()
 		head := f.commit(t, f.dev, label)
-		r := f.recorded(t, IntakeRequest{Dir: f.dev, Head: head, QueueIntent: QueueIntent{QueuePurpose: "optional"}})
+		record := f.recorded
+		if label == "second" {
+			record = f.seedPending
+		}
+		r := record(t, IntakeRequest{Dir: f.dev, Head: head, QueueIntent: QueueIntent{QueuePurpose: "optional"}})
 		r.QueuePolicy, r.SupersedeBranch, r.PendingTarget, r.ReplacementOff = "", "", "", replacementOffPolicy
 		r.RequiredProfile, r.RequiredContract = "", ""
 		if err := f.store.writeRecord(r); err != nil {
@@ -103,6 +107,7 @@ func TestQueueIntegrationRefAtIntake(t *testing.T) {
 		t.Fatalf("ci.queue_target lost precedence: %q", got)
 	}
 	writeTreeFile(t, f.dev+"/dva.yml", intakeConfig)
+	f.store = newTestStore(t)
 	in.Head = f.commit(t, f.dev, "repository target")
 	if got := f.recorded(t, in).PendingTarget; got != "refs/remotes/origin/next" {
 		t.Fatalf("selected %q instead of integration branch", got)
@@ -122,7 +127,11 @@ func TestQueueIntegrationPreservesRecordedTargetAndOverride(t *testing.T) {
 	writeTreeFile(t, f.dev+"/.gz-git.yaml", "branch: {integrationBranch: develop}\n")
 	submit := func(dir, label string) QueueRequestRecord {
 		t.Helper()
-		return f.recorded(t, IntakeRequest{Dir: dir, Head: f.commit(t, dir, label),
+		record := f.recorded
+		if label == "third" {
+			record = f.seedPending
+		}
+		return record(t, IntakeRequest{Dir: dir, Head: f.commit(t, dir, label),
 			Policy: "latest-pending", QueueIntent: QueueIntent{QueuePurpose: "optional"}})
 	}
 	a := submit(f.dev, "first")

@@ -87,6 +87,7 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 }
 
 type queueSummaryDocument struct {
+	Forecast             queueForecast                  `json:"forecast"`
 	Guidance             []string                       `json:"guidance,omitempty"`
 	OptionalRetention    map[string]int                 `json:"optional_retention"`
 	Trend                *cirun.QueuePressure           `json:"queue_pressure"`
@@ -303,7 +304,14 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 	if agedHeavy && !runningHeavy && h.FirstClaims == 0 && h.WorkerClaims == 0 && h.Passed == 0 && h.Failed == 0 {
 		doc.Warnings = append(doc.Warnings, "heavy_no_claim_or_result_1h")
 	}
+	doc.Forecast = queueForecastFor(records, now)
+	if doc.Forecast.Action == "consolidate_before_submitting" {
+		doc.Warnings = append(doc.Warnings, "heavy_backlog_risk")
+	}
 	doc.Guidance = doc.guidance()
+	if doc.Forecast.Action == "consolidate_before_submitting" {
+		doc.Guidance = append(doc.Guidance, "Check matching requests and forecast.classes before submitting optional full. Consolidate on the integrated head. Keep required and user checks.")
+	}
 	return doc
 }
 
@@ -362,6 +370,11 @@ func runQueueSummary(cmd *cobra.Command) error {
 	fmt.Fprintf(&b, "\npending estimated classes %v\npending profiles %v\npending last drain reasons %v", doc.PendingClasses, doc.PendingProfiles, doc.PendingLastReasons)
 	fmt.Fprintf(&b, "\npending age buckets %v\npending 24h or more by profile %v\nretained 24h activity %s", doc.PendingAgeBuckets, doc.DelayedProfiles, doc.RecentActivity)
 	fmt.Fprintf(&b, "\noptional retention %v", doc.OptionalRetention)
+	day := doc.Flow.Day
+	fmt.Fprintf(&b, "\nretained 24h superseded %d expired %d owner cancelled %d joined %d repeated %d", day.Superseded, day.Expired, day.OwnerCancelled, day.Joined, day.Repeated)
+	fmt.Fprintf(&b, "\n24h hold events CPU %d device pressure %d swap %d", day.CPUHolds, day.PressureHolds, day.SwapHolds)
+	fmt.Fprintf(&b, "\nforecast at retained 24h pass/fail rates without arrivals: clear %s, tail wait heavy %s light %s (subject to host gates)", forecastDuration(doc.Forecast.ClearSeconds), forecastDuration(doc.Forecast.Classes["heavy"].WaitSeconds), forecastDuration(doc.Forecast.Classes["light"].WaitSeconds))
+	fmt.Fprintf(&b, "\noptional heavy pending %d/%d, %s", doc.Forecast.OptionalHeavy, doc.Forecast.OptionalLimit, doc.Forecast.Action)
 	last := doc.Flow.Last
 	fmt.Fprintf(&b, "\nretained last hour requested %d first claims %d passed %d failed %d cancelled %d skipped %d unknown %d",
 		last.Requested, last.FirstClaims, last.Passed, last.Failed, last.Cancelled, last.Skipped, last.Unknown)
