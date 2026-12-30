@@ -499,6 +499,10 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	}
 	if dc.class == "light" {
 		reason, critical := pressureProbe(admissionCtx)
+		if d.side && (critical || reason != "" || d.companionStopped()) {
+			d.removeTree(ctx, h)
+			return d.hold(rec, ReasonContended, note)
+		}
 		if d.warning != nil && (critical || (reason != "" && reason != memoryWarning)) {
 			d.warning = nil
 			d.removeTree(ctx, h)
@@ -542,6 +546,11 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.completeLease(ctx, lease)
 		d.removeTree(ctx, h)
 		return stopWith(DrainDeferred, errDrainYield)
+	}
+	if d.companionStopped() {
+		d.completeLease(ctx, lease)
+		d.removeTree(ctx, h)
+		return d.hold(rec, ReasonContended, note)
 	}
 	// The claim: the pair file first (it guards the tree), then the record.
 	running, err := d.claim(h, rec, lease, note)
@@ -589,6 +598,15 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		note.Detail = "short turn expired before execution"
 		return d.revert(rec, ReasonContended, note, DrainContended, errors.New(note.Detail))
+	}
+	if d.companionOf != "" {
+		reason, critical := pressureProbe(ctx)
+		now := queueNow()
+		if critical || reason != "" || d.sched.ModeAt(now) == modeFocus || !d.sched.Gate(now, true, 0, host).Start {
+			d.completeLease(ctx, lease)
+			d.removeTree(ctx, h)
+			return d.revert(rec, DrainLoadHigh, note, DrainLoadHigh, errDeviceHeld)
+		}
 	}
 	if d.stageLease != nil {
 		if err := d.checkStage(ctx, dc); err != nil {
@@ -705,7 +723,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		}
 	}
 	opts.HeldLease = &HeldLease{Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
-	if d.stageLease != nil {
+	if d.stageLease != nil || d.companionOf != "" {
 		opts.HeldLease.WorkerCap = 1
 	}
 	if dc.limitedLight {
@@ -745,7 +763,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 			return drainRun(runCtx, opts)
 		}
 		staged := d.stageContext(runCtx, hostCtx, rec, dc, lease)
-		return d.alongside(runCtx, hostCtx, rec, dc, func() (Report, error) { return drainRun(staged, opts) })
+		return d.alongside(runCtx, hostCtx, rec, dc, lease.ID(), func() (Report, error) { return drainRun(staged, opts) })
 	})
 	interruptCause := context.Cause(runCtx)
 	stopInterrupt()
@@ -991,7 +1009,7 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 		}
 		return d.stageLease, "", nil
 	}
-	share := resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight || d.activeIdle != nil}
+	share := resourceadmission.Share{CompanionOf: d.companionOf, Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight || d.activeIdle != nil}
 	acquire := func(limit time.Duration) (*resourceadmission.Lease, error) {
 		actx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()

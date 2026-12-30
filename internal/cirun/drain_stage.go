@@ -14,7 +14,7 @@ type stageTurn func(context.Context) error
 // On a point-constrained host use one synchronous turn between waves of
 // declared steps. Never suspend a process or extend a profile deadline.
 func (d *drainer) stageContext(ctx, hostCtx context.Context, r QueueRequestRecord, dc drainConfig, lease *resourceadmission.Lease) context.Context {
-	if parallelPoints(d.policy) || !d.longLocal(r, dc) || len(dc.opts.Profile.Steps) < 2 || len(dc.opts.Profile.Locks) > 0 || dc.limits.Timeout < 30*time.Minute {
+	if parallelPoints(d.policy) || !d.localHeavy(r, dc) || len(dc.opts.Profile.Steps) < 2 || len(dc.opts.Profile.Locks) > 0 || dc.limits.Timeout < 30*time.Minute {
 		return ctx
 	}
 	for _, s := range dc.opts.Profile.Steps {

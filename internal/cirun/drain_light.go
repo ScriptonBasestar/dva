@@ -12,28 +12,25 @@ import (
 const shortLightLimit = 10 * time.Minute
 
 func parallelPoints(p resourceadmission.Policy) bool {
-	h, l := p.Weights["heavy"], p.Weights["light"]
-	return h > 0 && l > 0 && p.MaxRunning >= 2 && p.MaxHeavy >= 1 && h+l <= resourceadmission.QueuePointShare(p)
+	return resourceadmission.QueuePairFits(p)
 }
 
-func (d *drainer) longLocal(r QueueRequestRecord, dc drainConfig) bool {
-	return !d.side && dc.class == "heavy" && dc.limits.Timeout >= turnQuantum && dc.shared == nil && r.Executor == "" && r.FederationScope == "" &&
+func (d *drainer) localHeavy(r QueueRequestRecord, dc drainConfig) bool {
+	return !d.side && dc.class == "heavy" && dc.limits.Timeout > 0 && dc.shared == nil && r.Executor == "" && r.FederationScope == "" &&
 		d.activeIdle == nil && d.warning == nil && d.backfill.id == "" && d.sched.ModeAt(queueNow()) != modeFocus
 }
 
-// Only subdivide implicit reservations. When there is no demand, keep the
-// entire worker budget and leave unused cores available for late arrivals.
+// Keep room for arrivals even when the heavy starts on an empty queue.
+// An explicit declaration reserves exactly the requested number of cores.
 func (d *drainer) reserveLight(r QueueRequestRecord, dc *drainConfig) {
-	if !d.longLocal(r, *dc) || !parallelPoints(d.policy) || dc.opts.Profile.Admission.DeclaredCores() != 0 || dc.cores <= 2 {
+	if !d.localHeavy(r, *dc) || !parallelPoints(d.policy) || dc.opts.Profile.Admission.DeclaredCores() != 0 || dc.cores < 2 {
 		return
 	}
-	if d.policy.WorkerLimit("heavy", "background", dc.cores) > dc.cores-2 {
-		rows, err := d.paths.Store.List(false)
-		if err != nil || d.lightChoice(rows, r, queueNow(), 2) == nil {
-			return
-		}
-	}
-	dc.cores -= 2
+	dc.cores -= min(2, dc.cores/2)
+}
+
+func (d *drainer) companionStopped() bool {
+	return d.selectCtx != nil && d.selectCtx.Err() != nil
 }
 
 func (d *drainer) lightChoice(rows []QueueRequestRecord, parent QueueRequestRecord, now time.Time, cores int) *QueueRequestRecord {
@@ -60,7 +57,7 @@ func (d *drainer) lightWorker() *drainer {
 }
 
 func (d *drainer) tryLight(ctx context.Context, parent QueueRequestRecord, cores int) bool {
-	if ctx.Err() != nil || d.yieldDue() {
+	if ctx.Err() != nil || d.yieldDue() || d.companionStopped() {
 		return true
 	}
 	rows, err := d.paths.Store.List(false)
@@ -74,7 +71,7 @@ func (d *drainer) tryLight(ctx context.Context, parent QueueRequestRecord, cores
 		return false
 	}
 	host := d.liveSample(ctx)
-	if host.Err != nil || !HostGate(d.sched, now, host).Start {
+	if host.Err != nil || !HostGate(d.sched, now, host).Start || !d.sched.Gate(now, true, 0, host).Start {
 		return false
 	}
 	if reason, critical := pressureProbe(ctx); critical || reason != "" {
@@ -88,6 +85,10 @@ func (d *drainer) tryLight(ctx context.Context, parent QueueRequestRecord, cores
 		}
 		d.backfill.until = d.stageUntil
 	}
+	if d.companionStopped() {
+		return false
+	}
+	d.setFilterHost(host)
 	d.sideResult = d.candidate(ctx, *r)
 	return true
 }
@@ -112,34 +113,60 @@ func (d *drainer) collectLight(child *drainer) {
 }
 
 // Only the coordinator may recover, expire or clean the queue. A sibling
-// owns a single independent candidate, including its normal admission.
-func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, dc drainConfig, run func() (Report, error)) (Report, error) {
+// runs at most one light at a time. Stop selecting when the heavy ends,
+// but let a claimed light settle under the host watchdog.
+func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, dc drainConfig, parentID string, run func() (Report, error)) (Report, error) {
 	spare := min(2, resourceadmission.QueueCoreShare()-dc.cores)
-	if !d.longLocal(r, dc) || spare < 1 || !parallelPoints(d.policy) {
+	if !d.localHeavy(r, dc) || spare < 1 || !parallelPoints(d.policy) {
 		return run()
 	}
 	child := d.lightWorker()
-	stop, done := make(chan struct{}), make(chan struct{})
+	child.companionOf = parentID
+	selection, stop := context.WithCancel(ctx)
+	child.selectCtx = selection
+	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		timer := time.NewTimer(0)
 		defer timer.Stop()
+		// A held candidate must not monopolize the light lane or be retried
+		// in a tight loop. Keep these exclusions local to this heavy run.
+		held := map[string]bool{}
+		resetHolds := func() {
+			for id := range held {
+				delete(child.excluded, id)
+			}
+			clear(held)
+		}
+		defer resetHolds()
 		for {
 			select {
-			case <-stop:
-				return
-			case <-ctx.Done():
+			case <-selection.Done():
 				return
 			case <-timer.C:
-				if ctx.Err() != nil || child.tryLight(hostCtx, r, spare) {
+				if child.companionStopped() || hostCtx.Err() != nil || child.yieldDue() {
 					return
 				}
-				timer.Reset(15 * time.Second)
+				child.backfill = backfillTurn{}
+				if !child.tryLight(hostCtx, r, spare) {
+					// Reconsider temporary contention after the next poll.
+					resetHolds()
+					timer.Reset(15 * time.Second)
+					continue
+				}
+				if child.sideResult.kind == outcomeStop || child.backfill.id == "" {
+					return
+				}
+				if child.sideResult.kind == outcomeHeld && !child.excluded[child.backfill.id] {
+					held[child.backfill.id] = true
+					child.excluded[child.backfill.id] = true
+				}
+				timer.Reset(0)
 			}
 		}
 	}()
 	report, err := run()
-	close(stop)
+	stop()
 	<-done
 	d.collectLight(child)
 	return report, err
@@ -152,12 +179,12 @@ func (d *drainer) exclusiveLongHead(head QueueRequestRecord, now time.Time) bool
 	return err == nil && limit >= turnQuantum && !head.WaitStart().IsZero() && queuePriorityAt(head, now) < 3 && now.Sub(head.WaitStart()) < turnQuantum && !queueDebounceUntil(head).After(now) && d.policy.Weights["light"] > 0
 }
 
-// ForecastCompanion models the single eligible parallel turn for a future
+// ForecastCompanion models the first eligible parallel turn for a future
 // reservation. Never infer free cores on an already running lease.
 func ForecastCompanion(p resourceadmission.Policy, head QueueRequestRecord, tail []QueueRequestRecord, now time.Time) int {
 	e := head.EffectiveEstimate()
 	limit, err := time.ParseDuration(e.Timeout)
-	if err != nil || limit < turnQuantum || head.State != RequestPending || e.Class != "heavy" || e.Cores < 0 || head.Executor != "" || head.FederationScope != "" || !parallelPoints(p) {
+	if err != nil || limit <= 0 || head.State != RequestPending || e.Class != "heavy" || e.Cores < 0 || head.Executor != "" || head.FederationScope != "" || !parallelPoints(p) {
 		return -1
 	}
 	spare := resourceadmission.QueueCoreShare() - e.Cores

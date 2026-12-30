@@ -8,8 +8,12 @@ import (
 
 func TestParallelLightShare(t *testing.T) {
 	p := resourceadmission.Policy{MaxRunning: 3, MaxHeavy: 1, Capacity: 4, Weights: map[string]int{"heavy": 2, "light": 1}}
+	if !parallelPoints(p) {
+		t.Fatal("a paired light should fit")
+	}
+	p.Capacity = 3
 	if parallelPoints(p) {
-		t.Fatal("two points are already occupied")
+		t.Fatal("low capacity host")
 	}
 	p.Capacity = 6
 	if !parallelPoints(p) {

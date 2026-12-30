@@ -350,3 +350,68 @@ func TestShareHeldAgedHeavyReservesNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundQueueCompanion(t *testing.T) {
+	withCPUs(t, 20)
+	p, dir := sharePolicy(), shareDir(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	claim := func(class string, cores int, parent string) *Lease {
+		l, err := AcquireShare(ctx, dir, p, "same", class, "background", Share{Pool: QueuePool, Cores: cores, CompanionOf: parent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	heavy := claim("heavy", 8, "")
+	defer func() {
+		if err := heavy.Complete(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	blocked := func(parent string, cores int) {
+		wait, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer stop()
+		l, err := AcquireShare(wait, dir, p, "same", "light", "background", Share{Pool: QueuePool, Cores: cores, CompanionOf: parent})
+		if l != nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected held light: %v %v", l, err)
+		}
+	}
+	blocked("", 1)
+	blocked("other", 1)
+	light := claim("light", 1, heavy.ID())
+	blocked(heavy.ID(), 1)
+	if err := light.Complete(ctx); err != nil {
+		t.Fatal(err)
+	}
+	next := claim("light", 2, heavy.ID())
+	if err := next.Complete(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestQueuePairLimits(t *testing.T) {
+	p := sharePolicy()
+	h := entry{ID: "h", Class: "heavy", Pool: QueuePool, Priority: "background", Cores: 8, leaseHeld: true, SupervisorPID: 1}
+	r := entry{Class: "light", Priority: "background", Pool: QueuePool, Cores: 2}
+	var q queueUsage
+	q.add(h, 2)
+	if !q.fits(p, r, 10, 2, "h") || q.fits(p, r, 9, 2, "h") {
+		t.Fatal("core limit")
+	}
+	for _, change := range []func(*entry){
+		func(e *entry) { e.leaseHeld = false }, func(e *entry) { e.Launching = 1 }, func(e *entry) { e.Priority = "normal" }, func(e *entry) { e.Class = "light" },
+	} {
+		bad := h
+		change(&bad)
+		var used queueUsage
+		used.add(bad, 2)
+		if used.fits(p, r, 10, 2, "h") {
+			t.Fatal("invalid sponsor", bad)
+		}
+	}
+	r.IdleOnly = true
+	if q.fits(p, r, 10, 2, "h") {
+		t.Fatal("idle-only light cannot share")
+	}
+}

@@ -14,6 +14,7 @@ func TestExclusiveStageDrain(t *testing.T) {
 	spec := strings.Replace(intakeConfig, "timeout: 1m", "timeout: 30m", 1)
 	spec = strings.Replace(spec, "    plain:", "        - name: second\n          run: \"true\"\n          depends_on: [unit]\n    plain:", 1)
 	d := newDrainFixtureWith(t, map[string]string{"dva.yml": spec})
+	writeIntakeFile(t, d.opts.PolicyPath, strings.Replace(drainTestPolicyJSON, `"max_running":3`, `"max_running":1`, 1))
 	light := newIntakeFixture(t, map[string]string{"dva.yml": strings.Replace(intakeConfig, "class: heavy", "class: light", 1)})
 	light.store = d.store
 	child := light.recorded(t, IntakeRequest{})
@@ -90,8 +91,8 @@ func TestRequiredLightSurvivesHeavySupersession(t *testing.T) {
 			spec = strings.Replace(spec, "    plain:", "        - name: second\n          run: \"true\"\n          depends_on: [unit]\n    plain:", 1)
 			spec = strings.Replace(spec, "class: heavy", "class: heavy\n        cores: 1", 1)
 			d := newDrainFixtureWith(t, map[string]string{"dva.yml": spec})
-			if mode == "parallel" {
-				writeIntakeFile(t, d.opts.PolicyPath, strings.Replace(drainTestPolicyJSON, `"capacity":4`, `"capacity":6`, 1))
+			if mode == "stage" {
+				writeIntakeFile(t, d.opts.PolicyPath, strings.Replace(drainTestPolicyJSON, `"max_running":3`, `"max_running":1`, 1))
 			}
 			_, err := d.store.update(d.rec.ID, func(r *QueueRequestRecord) error {
 				r.QueuePurpose = "optional"
@@ -149,5 +150,66 @@ func TestRequiredLightSurvivesHeavySupersession(t *testing.T) {
 				t.Fatalf("child=%s err=%v parent=%s doc=%+v", got.State, err, d.record(t).State, doc)
 			}
 		})
+	}
+}
+
+// Hold the heavy open until two independent light receipts have been
+// started. Each new light must see the preceding light already settled.
+func TestRefillPairedQueue(t *testing.T) {
+	if resourceadmission.QueueCoreShare() < 2 {
+		t.Skip("two queue cores required")
+	}
+	spec := strings.Replace(intakeConfig, "timeout: 1m", "timeout: 10m", 1)
+	d := newDrainFixtureWith(t, map[string]string{"dva.yml": spec})
+	var children []string
+	for range 2 {
+		f := newIntakeFixture(t, map[string]string{"dva.yml": strings.Replace(intakeConfig, "class: heavy", "class: light", 1)})
+		f.store = d.store
+		children = append(children, f.recorded(t, IntakeRequest{}).ID)
+	}
+	started := make(chan string, 2)
+	original := drainRun
+	drainRun = func(ctx context.Context, opts Options) (Report, error) {
+		if opts.Request.ID == d.rec.ID {
+			share := resourceadmission.QueueCoreShare()
+			if opts.HeldLease.Cores != share-min(2, share/2) {
+				t.Errorf("heavy reserved %d of %d", opts.HeldLease.Cores, share)
+			}
+			for range children {
+				select {
+				case id := <-started:
+					if id == "" || id == opts.HeldLease.Lease.ID() {
+						t.Error("missing independent light lease")
+					}
+				case <-time.After(12 * time.Second):
+					t.Error("light lane did not refill")
+					return Report{}, context.DeadlineExceeded
+				}
+			}
+		} else {
+			if opts.HeldLease.WorkerCap != 1 {
+				t.Error("uncapped light worker")
+			}
+			for _, id := range children {
+				if id != opts.Request.ID {
+					other, err := d.store.Get(id)
+					if err != nil || other.State == RequestRunning {
+						t.Errorf("overlapping light claims: %v", err)
+					}
+				}
+			}
+			started <- opts.HeldLease.Lease.ID()
+		}
+		return original(ctx, opts)
+	}
+	doc := d.drain(t, t.Context())
+	if doc.State != DrainIdle || doc.Processed.Ran != 3 || d.record(t).State != RequestPass {
+		t.Fatalf("doc=%+v", doc)
+	}
+	for _, id := range children {
+		got, err := d.store.Get(id)
+		if err != nil || got.State != RequestPass {
+			t.Fatalf("light=%s err=%v", got.State, err)
+		}
 	}
 }

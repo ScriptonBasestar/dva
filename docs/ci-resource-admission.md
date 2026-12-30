@@ -93,11 +93,10 @@ priority는 대기 순서다. host 정책을 지정한 경우에만 참가하므
 
 ## 대기열 몫
 
-대기열과 호스트 예약 실행기의 lease(`queue` pool)는 정책 한도에 더해 두 몫 안에서만
-실행된다(devenv ADR-0013 3절). 사람이 띄운 pool 없는 lease는 몫에 묶이지 않는다.
+대기열과 호스트 예약 실행기(`queue` pool)에만 정책 외 두 몫을 적용한다(devenv ADR-0013 3절).
 
 - `QueueCoreShare` = max(1, CPU 수/2): 실행 중인 `queue` lease의 선언 코어 합 상한.
-- `QueuePointShare` = floor(`capacity`/2): 그 lease 가중치 합 상한. 정책 스키마는 늘지 않는다.
+- `QueuePointShare` = floor(`capacity`/2): 기본 상한. [3점 예외](ci-queue-capacity.md#긴-검사-중-짧은-검사-처리).
 
 `dva resource run --queue-share [--cpu <코어>]`가 `queue` pool로 lease를 잡는다. `--cpu`는
 `--queue-share`와만 쓰는 양의 정수이고, 생략하면 light 1, heavy는 코어 몫 전체다. 한 작업이
