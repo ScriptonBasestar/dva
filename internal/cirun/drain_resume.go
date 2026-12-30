@@ -38,7 +38,7 @@ func (d *drainer) readScan() error {
 		return errors.New("invalid scan tail size or terminator")
 	}
 	d.scanTail = make(map[string]bool)
-	for _, id := range strings.Split(string(data[:len(data)-1]), "\n") {
+	for id := range strings.SplitSeq(string(data[:len(data)-1]), "\n") {
 		if !ValidRequestID(id) || d.scanTail[id] {
 			return errors.New("invalid scan tail request ID")
 		}
@@ -69,7 +69,7 @@ func (d *drainer) saveScan(rows []QueueRequestRecord) error {
 		return err
 	}
 	name := f.Name()
-	defer os.Remove(name)
+	defer func() { _ = os.Remove(name) }()
 	if _, err = f.WriteString(b.String()); err == nil {
 		err = f.Sync()
 	}

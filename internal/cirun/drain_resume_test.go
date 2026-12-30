@@ -98,7 +98,9 @@ func TestDrainTurnBudgetPreservesResult(t *testing.T) {
 	d := newDrainFixture(t)
 	d.stubRun(t, "succeeded", false)
 	run := drainRun
+	other := newIntakeFixture(t, nil)
 	drainRun = func(ctx context.Context, opts Options) (Report, error) {
+		d.recorded(t, IntakeRequest{Dir: other.root})
 		end := queueNow().Add(drainTurnBudget)
 		queueNow = func() time.Time { return end }
 		return run(ctx, opts)

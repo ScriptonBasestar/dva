@@ -466,7 +466,17 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			return d.stop(DrainDeferred, errDrainYield)
 		}
 		if !queueNow().Before(turnEnd) {
-			return d.stop(DrainDeferred, errTurnEnd)
+			// A settled last job is idle, not deferred. Inspect the live
+			// snapshot without admitting another job or starting recovery.
+			for i := range records {
+				if records[i].State == RequestPending {
+					return d.stop(DrainDeferred, errTurnEnd)
+				}
+			}
+			if err := d.clearScan(); err != nil {
+				return d.stop(DrainStoreError, err)
+			}
+			return d.stop(DrainIdle, nil)
 		}
 		d.setFilterHost(d.liveSample(ctx))
 		sampledAt := queueNow()
@@ -597,9 +607,6 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			return d.stop(DrainStoreError, err)
 		}
 		if ran {
-			if !queueNow().Before(turnEnd) {
-				return d.stop(DrainDeferred, errTurnEnd)
-			}
 			continue
 		}
 		if waiting > 0 || d.scanOmitted {
