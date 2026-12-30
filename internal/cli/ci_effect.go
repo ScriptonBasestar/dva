@@ -253,6 +253,10 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 		if key == "--timing-summary" && cmd.Name() == "history" {
 			continue
 		}
+		if key == "--fields" && cmd.Name() == "stats" && len(args) > 0 && validStatsFields(args[0]) {
+			args = args[1:]
+			continue
+		}
 		if key == "--target-duration" && cmd.Name() == "stats" && len(args) > 0 {
 			d, err := time.ParseDuration(args[0])
 			if err != nil || d <= 0 {

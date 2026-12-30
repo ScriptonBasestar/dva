@@ -12,7 +12,7 @@
 
 ## 하위 검사 비용과 목표 시간
 
-`dva ci stats --profile commit --since 7d --limit 100 --target-duration 30s --json`으로
+`dva ci stats --profile commit --since 7d --limit 100 --target-duration 30s --summary --max-rows 3`으로
 성공 시간 표본에서 목표를 초과한 건수와 분모를 확인한다. 양수인 조회 기준을 지정할 때만
 `duration_goal`이 생긴다. 목표와 같은 값은 초과에 포함하지 않는다. `warn_after`,
 실행 제한, 검사 결과와 큐 정책은 바뀌지 않는다. 시작하지 못한 요청은 입장 결과에서 확인한다.
@@ -32,3 +32,16 @@
 - `native_stage_costs.excluded_runs`는 이벤트 부재·부분 수집·불완전한 호출 등으로
   하위 비용을 계산할 수 없는 실행을 센다. 상위 통계는 유지한다. 계측이 전혀 없는 검사는
   관측할 수 없다. 실패·취소는 실행 상태 및 개별 기록에서 확인한다.
+
+## 통계 요약과 필드 선택
+
+에이전트 기본값과 `--llm`은 `dva-ci-stats-summary/1`을 한 줄로 출력한다.
+`--summary`도 같은 정보를 제공한다. `--max-rows`는 하위 검사 순위만 제한하고
+집계 표본은 유지한다. `native_stage_costs.omitted_ranking`은 생략된 순위 수다.
+`admission_counts`는 입장 결과별 시도 수이며 `omitted`에는 생략한 상세 그룹 수가 있다.
+구성별 시간 분포와 자원 상세가 필요할 때만 `--json --compact`로 전체 통계를 읽는다.
+
+`dva ci stats --profile commit --target-duration 30s --fields selected,status_counts,duration_goal`
+은 지정한 키만 JSON으로 반환한다. `--help`에 있는 최상위 이름만 중복 없이 지정한다.
+목표가 없을 때 요청한 `duration_goal`은 null이다. 필드 선택은 누락된 상태나 성공을
+증명하지 않는다. 순위를 선택하면 현재 요약 한도를 따르며 전체 순위는 `--full`로 요청한다.

@@ -38,6 +38,8 @@ manifest 자체에는 승인이 필요하지 않으며 자식 명령의 실행 �
 | 실행 전 계획 | `dva ci <프로필> --plan` | `profile.steps`, `dispatch`. 에이전트 요약에서도 모든 단계와 실행 예산을 유지한다 |
 | 전체 계획 | `dva ci <프로필> --plan --json` | 환경 변수 이름과 재사용 선언을 포함한다. 단계의 환경 값은 가린다 |
 | 대기 현황 | `dva ci queue list --json` | `requests`. 비어 있으면 빈 배열이다 |
+| 통계 요약 | `dva ci stats --summary --max-rows 3` | 전체 상태와 제외 건수, 표시할 하위 검사 순위. [필드 선택](ci-history-recorded-ranking.md#통계-요약과-필드-선택) |
+| 이력 요약 | `dva ci history --llm`, `ci show`, `ci compare` | 이력의 상태 집계와 각 실행의 단계 상태 수를 보존한다. 생략량은 `omitted` 또는 `display_omitted_*`로 알린다. 전체 관측과 의존 경로는 `--json`으로 확인한다 |
 | 현황 요약 | `dva ci queue list --llm` | `states`는 표시 한도와 관계없이 전체를 집계하고 `omitted_groups`는 생략한 묶음 수다 |
 | 접수한 요청의 상태 | `dva ci queue show <요청 ID> --json` | `state`. 접수(`pending`)·실행 중(`running`)과 종료를 구분한다 |
 | 검증된 판정 | `dva ci queue result <요청 ID> --json` | `outcome`(`succeeded`·`failed`) |

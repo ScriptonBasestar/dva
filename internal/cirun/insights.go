@@ -224,6 +224,17 @@ func DescribeTimings(s HistorySelection) TimingStats {
 
 // DescribeTimingsWithGoal also counts eligible runs exceeding a positive elapsed goal.
 func DescribeTimingsWithGoal(s HistorySelection, target time.Duration) TimingStats {
+	out, _ := describeTimings(s, target, true)
+	return out
+}
+
+// DescribeTimingOverview keeps the selection and ranking but skips per-group
+// distributions, worker budgets and stage mixes that the summary never emits.
+func DescribeTimingOverview(s HistorySelection, target time.Duration) (TimingStats, int) {
+	return describeTimings(s, target, false)
+}
+
+func describeTimings(s HistorySelection, target time.Duration, detail bool) (TimingStats, int) {
 	out := TimingStats{Schema: "dva-ci-stats/1", Selected: len(s.Runs), Status: map[string]int{}, Excluded: map[string]int{}, ReadExclusions: s.Excluded, Groups: []TimingGroup{}}
 	if target > 0 {
 		out.Goal = &DurationGoal{Target: target.String()}
@@ -274,6 +285,16 @@ func DescribeTimingsWithGoal(s HistorySelection, target time.Duration) TimingSta
 	for _, key := range keys {
 		runs := groups[key]
 		slices.SortStableFunc(runs, func(a, b Report) int { return b.StartedAt.Compare(a.StartedAt) })
+		if !detail {
+			for _, r := range runs {
+				if samples, reason := observedStages(r); reason != "" {
+					out.Native.Excluded[reason]++
+				} else {
+					totalsByStage.add(samples, r.ID)
+				}
+			}
+			continue
+		}
 		g := TimingGroup{LatestRunID: runs[0].ID, Key: key, Cache: runs[0].Observability.CacheCondition, Steps: map[string]TimingDistribution{}}
 		g.Resources = describeStepResources(runs)
 		g.StageMixes = describeStages(runs, totalsByStage, out.Native.Excluded)
@@ -300,7 +321,7 @@ func DescribeTimingsWithGoal(s HistorySelection, target time.Duration) TimingSta
 		out.Groups = append(out.Groups, g)
 	}
 	out.Native.Ranking = totalsByStage.ranked()
-	return out
+	return out, len(keys)
 }
 
 func appendObservedTime(values []time.Duration, v *string) []time.Duration {

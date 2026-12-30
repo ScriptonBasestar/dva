@@ -63,6 +63,9 @@ func marshalAgent(data any, command string, limit int) ([]byte, error) {
 			if summary, ok := agentQueue(doc, limit); ok {
 				return json.Marshal(summary)
 			}
+		case "dva ci history", "dva ci show", "dva ci compare":
+			compactReceipts(doc, limit)
+			return json.Marshal(doc)
 		case "dva ci logs":
 			if log, ok := doc["log"].(string); ok {
 				lines := strings.SplitAfter(log, "\n")

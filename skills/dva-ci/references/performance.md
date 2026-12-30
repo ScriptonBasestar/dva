@@ -12,10 +12,16 @@ commit target and a 60 s warning threshold, inspect the same sample with both
 thresholds. Check installed command help before using a new flag.
 
 ```sh
-dva ci stats --profile commit --since 7d --limit 100 --target-duration 30s --json
-dva ci stats --profile commit --since 7d --limit 100 --target-duration 60s --json
-dva ci history --profile commit --since 7d --timing-summary --json
+dva ci stats --profile commit --since 7d --limit 100 --target-duration 30s
+dva ci stats --profile commit --since 7d --limit 100 --target-duration 60s
+dva ci history --profile commit --since 7d --timing-summary --summary --max-rows 3
 ```
+
+Agents get a bounded summary by default. Use `--summary --max-rows 3`
+for a short ranking, or `--fields selected,status_counts,duration_goal` on
+stats for a focused JSON view. No external filter is required. Check
+`dva ci stats --help` for supported fields. Use `--json --compact` only when
+the full detail (for example step 3 below) is necessary.
 
 1. Record the selected count, excluded samples and status counts. Separate
    failed, canceled and timed-out attempts, including requests that never ran.
@@ -24,7 +30,7 @@ dva ci history --profile commit --since 7d --timing-summary --json
 2. Use `native_stage_costs.ranking` to locate frequent or expensive children.
    Compare calls with runs. Repeated calls can have different inputs. An empty
    ranking requires checking collection and instrumentation first.
-3. Within `observed_groups`, use `observed_stage_mixes` to find similar observed
+3. In the full stats output, within `observed_groups`, use `observed_stage_mixes` to find similar observed
    child names, multiplicities and worker budgets. Inspect the latest run and
    peak IDs with `dva ci show <id> --json`. Verify the exact selected inputs,
    revision, conditional steps, cache and host load separately. These groups

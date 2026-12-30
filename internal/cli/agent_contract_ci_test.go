@@ -62,6 +62,18 @@ ci:
 		}
 	}
 
+	for _, flags := range [][]string{{"--llm"}, {"--summary", "--compact", "--max-rows", "1"}, {"--json", "--summary"}} {
+		doc := run(0, append([]string{"ci", "stats", "--root", dir}, flags...)...)
+		expect(doc, map[string]string{"schema": `"dva-ci-stats-summary/1"`, "full_output": `"--json"`})
+		if doc["observed_groups"] != nil {
+			t.Fatal("summary expanded full groups")
+		}
+	}
+	expect(run(0, "ci", "stats", "--root", dir, "--json"), map[string]string{"schema": `"dva-ci-stats/1"`})
+	projected := run(0, "ci", "stats", "--root", dir, "--fields", "selected,duration_goal", "--llm")
+	if len(projected) != 2 || string(projected["duration_goal"]) != "null" || string(projected["selected"]) != "0" {
+		t.Fatal(projected)
+	}
 	expect(run(0, "ci", "--list", "--json"), map[string]string{"schema": `"dva-ci-list/1"`})
 	plan := run(0, "ci", "dev", "--plan", "--json")
 	expect(plan, map[string]string{"schema": `"dva-ci-plan/1"`, "name": `"dev"`})
