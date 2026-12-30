@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -197,6 +198,74 @@ func TestAgedHeavyReservesCapacityAgainstRollingLights(t *testing.T) {
 		t.Fatal(err)
 	case <-ctx.Done():
 		t.Fatal("heavy starved")
+	}
+}
+
+func TestIdleReservationAndLightPeerOrder(t *testing.T) {
+	if !stableBoot(bootID()) {
+		t.Skip("single-worker coexistence requires boot identity")
+	}
+	for _, tc := range []struct {
+		name                  string
+		idleOnly, aged, admit bool
+	}{
+		{name: "fresh exclusive allows backfill", idleOnly: true, admit: true},
+		{name: "aged exclusive reserves next turn", idleOnly: true, aged: true},
+		{name: "earlier peer has the second slot"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, p := shareDir(t), sharePolicy()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			direct := Share{RequireIdle: true, InteractiveWarning: true}
+			peer, err := AcquireShare(ctx, dir, p, "same", "light", "interactive", direct)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := peer.Complete(ctx); err != nil {
+					t.Error(err)
+				}
+			}()
+			// Hold the earlier waiter's lock without polling, so the later
+			// caller observes a stable turn rather than racing its acquisition.
+			earlier := entry{ID: strings.Repeat("a", 32), Policy: "same", State: "waiting",
+				Class: "light", Priority: "interactive", QueuedAt: time.Now().Add(-time.Second),
+				IdleOnly: tc.idleOnly, InteractiveWarning: !tc.idleOnly, PreferIdle: !tc.idleOnly}
+			if tc.aged {
+				earlier.QueuedAt = earlier.QueuedAt.Add(-time.Minute)
+			}
+			f, err := openPrivateRegular(filepath.Join(dir, earlier.ID+".lock"), os.O_CREATE|os.O_EXCL|os.O_RDWR)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := f.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			if err := tryLock(f); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeEntry(dir, earlier); err != nil {
+				t.Fatal(err)
+			}
+			wait, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+			defer stop()
+			next, err := AcquireShare(wait, dir, p, "same", "light", "interactive", direct)
+			if next != nil {
+				if closeErr := next.Complete(ctx); closeErr != nil {
+					t.Fatal(closeErr)
+				}
+			}
+			if tc.admit {
+				if err != nil || next == nil {
+					t.Fatalf("expected light backfill: %v", err)
+				}
+			} else if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "another waiting task or reserved capacity") {
+				t.Fatalf("expected order or reservation wait, got %v", err)
+			}
+		})
 	}
 }
 

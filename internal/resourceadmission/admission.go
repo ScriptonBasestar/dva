@@ -33,6 +33,9 @@ type entry struct {
 	// Unlike PreferIdle, this remains on the running lease. Older direct
 	// claims have no evidence of a single-worker warning restriction.
 	InteractiveWarning bool `json:",omitempty"`
+	// Waiting-only restriction. Unlike InteractiveWarning this request
+	// cannot share even with a confirmed single-worker light peer.
+	IdleOnly bool `json:",omitempty"`
 	// Process evidence recorded at admission and child start; absent on
 	// claims written by older dva versions.
 	SupervisorPID int    `json:",omitempty"`
@@ -229,12 +232,6 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		return nil, errors.New("light coexistence requires an idle-limited interactive light request outside the queue")
 	}
 	coreShare, pointShare := QueueCoreShare(), QueuePointShare(p)
-	// Compatibility checks reconstruct other workers' fingerprints from p.
-	// Keep local device restrictions out of that shared policy.
-	fit := p
-	if share.RequireIdle {
-		fit.MaxRunning = 1
-	}
 	rank := map[string]int{"background": 0, "normal": 1, "interactive": 2}
 	if _, ok := rank[priority]; !ok {
 		return nil, errors.New("unknown resource priority")
@@ -288,6 +285,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 	request := entry{ID: id, Policy: digest, WorkerLimits: &limits, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
 	request.PreferIdle = share.InteractiveWarning
 	request.InteractiveWarning = share.InteractiveWarning
+	request.IdleOnly = share.RequireIdle && !share.InteractiveWarning
 	lastWaitReason := "resource state lock"
 	for {
 		admitted := false
@@ -349,6 +347,8 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				created = true
 				entries = append(entries, request)
 			}
+			// A quarantine simulation must not replace the real wait diagnosis.
+			fit := p
 			pick := func(excluded map[string]bool) (string, error) {
 				var waiting []entry
 				used, running, heavy := 0, 0, 0
@@ -370,7 +370,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 						}
 						used += w
 						running++
-						if share.InteractiveWarning && running == 1 {
+						if running == 1 {
 							lightPeer = e.liveLightPeer()
 						}
 						if e.Class == "heavy" {
@@ -391,6 +391,9 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				}
 				now := time.Now()
 				orderWaiters(waiting, rank, now, age, running == 0)
+				if excluded == nil {
+					fit.MaxRunning = request.runningLimit(p.MaxRunning, running, lightPeer)
+				}
 				selected := ""
 				for _, candidate := range waiting {
 					w := p.Weights[candidate.Class]
@@ -409,12 +412,13 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 					if candidate.Class == "heavy" && now.Sub(candidate.QueuedAt) >= age && heavy < p.MaxHeavy && used+w > p.Capacity {
 						break
 					}
-					maxRunning := fit.MaxRunning
-					// Respect ordering between eligible peers even when a
-					// later caller wins the state lock first.
-					if running == 1 && lightPeer && candidate.InteractiveWarning {
-						maxRunning = min(2, p.MaxRunning)
+					// Use the candidate's restriction, not the polling caller's.
+					// Once an exclusive waiter reaches the front after aging,
+					// stop backfilling until the running leases finish.
+					if candidate.IdleOnly && running > 0 && now.Sub(candidate.QueuedAt) >= age {
+						break
 					}
+					maxRunning := candidate.runningLimit(p.MaxRunning, running, lightPeer)
 					if used+w <= p.Capacity && running < maxRunning && (candidate.Class != "heavy" || heavy < p.MaxHeavy) {
 						selected = candidate.ID
 						break
@@ -438,6 +442,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 			if selected == id {
 				request.State = "running"
 				request.PreferIdle = false
+				request.IdleOnly = false
 				request.SupervisorPID = os.Getpid()
 				request.Boot = bootID()
 				if err = writeEntry(dir, request); err != nil {
@@ -505,6 +510,16 @@ func SlotWaitExpired(err error) bool {
 		}
 		err = joined.Unwrap()[0]
 	}
+}
+
+func (e entry) runningLimit(limit, running int, lightPeer bool) int {
+	if e.IdleOnly || (e.InteractiveWarning && (running != 1 || !lightPeer)) {
+		return 1
+	}
+	if e.InteractiveWarning {
+		return min(2, limit)
+	}
+	return limit
 }
 
 func orderWaiters(waiting []entry, rank map[string]int, now time.Time, age time.Duration, idle bool) {
