@@ -62,7 +62,7 @@ func TestYieldBudgetReplacementRequiresUnclaimedOptionalLatest(t *testing.T) {
 				t.Fatalf("got %v want %v", got, tc.want)
 			}
 			if r.unjoinedBeforeClaim() {
-				t.Fatal("must not expand prune or expiration eligibility")
+				t.Fatal("must not expand strict preclaim eligibility")
 			}
 		})
 	}

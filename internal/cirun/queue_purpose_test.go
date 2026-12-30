@@ -302,8 +302,8 @@ func TestExplicitSeriesSharesOriginalProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	held, err := f.store.Get(first.Record.ID)
-	if err != nil || held.unjoinedBeforeClaim() {
-		t.Fatalf("CPU hold must still prevent pruning and expiration: %+v %v", held, err)
+	if err != nil || held.unjoinedBeforeClaim() || held.pruneBlocker() != "" {
+		t.Fatalf("CPU hold should affect strict history but not optional pruning: %+v %v", held, err)
 	}
 	writeTreeFile(t, filepath.Join(f.root, "src/input"), "second")
 	commitIntakeFixture(t, f.root, "second")

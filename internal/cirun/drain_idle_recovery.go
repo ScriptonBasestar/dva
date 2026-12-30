@@ -202,6 +202,7 @@ func (d *drainer) startIdle(ctx context.Context, mode string, now time.Time, rec
 
 var errIdleExpired = errors.New("idle recovery evidence expired or unavailable")
 var errIdleProofTTL = errors.New("idle proof expired")
+var errIdleBusy = errors.New("CPU idle outside 50-100%")
 var idleReadCounters = idleCounters
 var idleReadCPU = probeIdle
 
@@ -254,6 +255,12 @@ func (d *drainer) candidateHost(ctx context.Context) HostSample {
 	switch {
 	case !ok:
 		reason = "CPU idle probe unavailable"
+	case idle >= 0 && idle < 50 && probe.Err() == nil && h.Err == nil && d.sched.ModeAt(queueNow()) == p.mode:
+		// A measured dip invalidates the proof. Only preclaim callers may
+		// request another full observation within the original deadline.
+		p.until = time.Time{}
+		h.Err = fmt.Errorf("%w: %w: %d%%", errIdleExpired, errIdleBusy, idle)
+		return h
 	case idle < 50 || idle > 100:
 		reason = fmt.Sprintf("CPU idle outside 50-100%%: %d%%", idle)
 	default:

@@ -42,6 +42,9 @@ func TestPruneProtectsRequestsAndRecordsCancellation(t *testing.T) {
 		{"watchdog", func(r *QueueRequestRecord) {
 			r.DrainAttempts = []DrainAttempt{{Reason: ReasonWindowBoundary, Mode: modeFocus}}
 		}},
+		{"resource holds", func(r *QueueRequestRecord) {
+			r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}, {PreclaimHold: holdSwap}, {PreclaimHold: holdPressure}}
+		}},
 	}
 	lock, err := s.lock(true)
 	if err != nil {
@@ -63,7 +66,7 @@ func TestPruneProtectsRequestsAndRecordsCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"20261201T000000Z-00000001", "20261201T000000Z-0000000c", "20261201T000000Z-0000000d", "20261201T000000Z-0000000e"}
+	want := []string{"20261201T000000Z-00000001", "20261201T000000Z-0000000c", "20261201T000000Z-0000000d", "20261201T000000Z-0000000e", "20261201T000000Z-00000010"}
 	if plan.RetentionDetails["other_drain_history"] != 1 || plan.RetentionDetails["joined_request"] != 1 ||
 		plan.RetentionDetails["join_history_unknown"] != 1 || plan.Excluded["joined_or_attempted"] != 6 {
 		t.Fatalf("lost retention details: %+v", plan)
@@ -87,6 +90,26 @@ func TestPruneProtectsRequestsAndRecordsCancellation(t *testing.T) {
 	other, err := s.Get("20261201T000000Z-00000002")
 	if err != nil || other.State != RequestPending || other.UID != os.Getuid() {
 		t.Fatalf("required request changed: %+v %v", other, err)
+	}
+}
+
+func TestResourceHoldRetainsUncertainHistory(t *testing.T) {
+	zero := uint64(0)
+	for _, change := range []func(*QueueRequestRecord){
+		func(r *QueueRequestRecord) { r.QueuePolicy = "all" },
+		func(r *QueueRequestRecord) { r.Executor = "remote" },
+		func(r *QueueRequestRecord) { r.FederationScope = "remote" },
+		func(r *QueueRequestRecord) { r.DrainAttempts[0].Worker = &QueueWorker{} },
+		func(r *QueueRequestRecord) { r.DrainAttempts[0].Mode = modeLoad },
+		func(r *QueueRequestRecord) { r.DrainAttempts = append(r.DrainAttempts, DrainAttempt{Reason: "load"}) },
+	} {
+		r := testRecord("held")
+		r.State, r.QueuePurpose, r.LiveJoins, r.RequestedAt = RequestPending, "optional", &zero, time.Now()
+		r.DrainAttempts = []DrainAttempt{{PreclaimHold: holdCPULoad}}
+		change(&r)
+		if got := r.pruneBlocker(); got != "other_drain_history" {
+			t.Errorf("unexpected blocker %q for %+v", got, r)
+		}
 	}
 }
 

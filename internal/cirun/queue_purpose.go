@@ -95,9 +95,8 @@ const (
 	holdPressure = "device_pressure"
 )
 
-// Only replacement can discount these pre-claim resource holds, or the exact
-// historical swap and memory warnings. Pruning and expiration still inspect the
-// complete history. Never infer a hold from other load prose.
+// Only replacement can discount the exact historical swap and memory
+// warnings. Pruning and expiration require typed resource holds.
 func (r QueueRequestRecord) replaceableHistory() bool {
 	latest := r.QueuePolicy == "latest-pending" || r.QueuePolicy == "latest-only"
 	series := r.QueuePolicy == "" && r.QueueSeries != "" && r.replacementEnabled()

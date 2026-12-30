@@ -11,7 +11,7 @@ import (
 
 func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"eligible", "default", "pinned", "joined", "fresh", "rerun", "claimed", "held", "focus", "mixed", "before", "boundary", "watchdog"} {
+	for _, mode := range []string{"eligible", "default", "pinned", "joined", "fresh", "rerun", "claimed", "held", "focus", "mixed", "before", "boundary", "watchdog", "resources", "unknown-purpose"} {
 		t.Run(mode, func(t *testing.T) {
 			spec := intakeConfig
 			if mode != "default" {
@@ -19,6 +19,9 @@ func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
 			}
 			f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
 			in := IntakeRequest{CheckDirty: true, Rerun: mode == "rerun", Fresh: mode == "fresh"}
+			if mode == "resources" || mode == "before" {
+				in.QueuePurpose = "optional"
+			}
 			if mode == "pinned" {
 				in.Head = headOf(t, f.root)
 			}
@@ -27,6 +30,12 @@ func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
 				t.Fatalf("initial intake: %+v", res)
 			}
 			switch mode {
+			case "resources", "before", "unknown-purpose":
+				for _, hold := range []string{holdFocus, holdCPULoad, holdSwap, holdPressure} {
+					if err := f.store.noteUnclaimed(res.Record.ID, hold, drainNote{preclaimHold: hold}, res.Record.RequestedAt); err != nil {
+						t.Fatal(err)
+					}
+				}
 			case "joined":
 				if got := f.submit(t, IntakeRequest{Head: res.Record.Head}); got.Intake != IntakeLive {
 					t.Fatalf("join: %+v", got)
@@ -73,7 +82,7 @@ func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
 				records[0].Reason != got.Reason || !records[0].FinishedAt.Equal(got.FinishedAt) {
 				t.Fatalf("drain snapshot differs from persisted decision: %+v vs %+v", records, got)
 			}
-			if mode == "eligible" || mode == "focus" || mode == "boundary" {
+			if mode == "eligible" || mode == "focus" || mode == "boundary" || mode == "resources" {
 				if got.State != RequestCancelled || got.Reason != "expired" || !got.FinishedAt.Equal(at) {
 					t.Fatalf("expiration not recorded: %+v", got)
 				}

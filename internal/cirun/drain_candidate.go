@@ -157,6 +157,15 @@ func (rec QueueRequestRecord) EffectiveEstimate() RequestEstimate {
 	return rec.Estimate
 }
 
+const idleBusyReason = "CPU idle below recovery threshold"
+
+func (d *drainer) holdIdleBusy(rec QueueRequestRecord, note drainNote, err error) candidateOutcome {
+	note.Detail, note.preclaimHold = err.Error(), holdCPULoad
+	out := d.hold(rec, idleBusyReason, note)
+	out.refreshIdle = out.kind == outcomeHeld
+	return out
+}
+
 // candidate is «drain 한 번» 4.0–4.4 for one pending request.
 func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candidateOutcome {
 	h := drainTreeHash(rec.CommonDir)
@@ -185,6 +194,9 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	filterHost := d.host
 	if d.activeIdle != nil {
 		filterHost = d.candidateHost(ctx)
+		if errors.Is(filterHost.Err, errIdleBusy) {
+			return d.holdIdleBusy(rec, note, filterHost.Err)
+		}
 		if errors.Is(filterHost.Err, errIdleProofTTL) {
 			return stopWith(DrainLoadHigh, filterHost.Err)
 		}
@@ -264,6 +276,10 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 		return d.hold(rec, "class changed during idle recovery", note)
 	}
 	fresh := d.candidateHost(ctx)
+	if errors.Is(fresh.Err, errIdleBusy) {
+		d.removeTree(ctx, h)
+		return d.holdIdleBusy(rec, note, fresh.Err)
+	}
 	if errors.Is(fresh.Err, errIdleProofTTL) {
 		d.removeTree(ctx, h)
 		return stopWith(DrainLoadHigh, fresh.Err)
@@ -933,6 +949,8 @@ func QueueReasonGroup(reason string) string {
 		return "unobserved"
 	case focusHoldReason:
 		return "focus"
+	case idleBusyReason:
+		return "load"
 	case "debounce", reasonDockerUnavailable, reasonTimeoutBackoff:
 		return reason
 	case reasonYieldFit, ReasonFlightBusy, ReasonWorktreeRetained, ReasonWindowBoundary, ReasonContended, ReasonSignaled, ReasonDrainLost, ReasonWorktreeAddFailed, ReasonLaunchFailed, ReasonCleanupUnconfirmed, ReasonQuarantineBlocked:

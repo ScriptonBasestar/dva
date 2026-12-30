@@ -48,6 +48,14 @@ func (a DrainAttempt) beforeFocusClaim() bool {
 }
 
 func (r QueueRequestRecord) retentionReason() string {
+	// Only local, explicitly optional feedback may discount typed resource
+	// holds for expiry or owner-reviewed pruning. Replacement has its own rules.
+	localFeedback := r.QueuePurpose == "optional" && r.QueuePolicy != "all" &&
+		r.Executor == "" && r.FederationScope == ""
+	return r.historyBlocker(localFeedback)
+}
+
+func (r QueueRequestRecord) historyBlocker(allowResourceHolds bool) string {
 	switch {
 	case r.LiveJoins == nil:
 		return "join_history_unknown"
@@ -63,6 +71,9 @@ func (r QueueRequestRecord) retentionReason() string {
 		return "missing_request_time"
 	}
 	for _, attempt := range r.DrainAttempts {
+		if allowResourceHolds && attempt.Worker == nil && attempt.Mode == "" && resourcePreclaimHold(attempt.PreclaimHold) {
+			continue
+		}
 		if !attempt.beforeFocusClaim() {
 			return "other_drain_history"
 		}
@@ -71,7 +82,7 @@ func (r QueueRequestRecord) retentionReason() string {
 }
 
 func (r QueueRequestRecord) unjoinedBeforeClaim() bool {
-	return r.retentionReason() == ""
+	return r.historyBlocker(false) == ""
 }
 
 // drainSnapshot expires eligible requests and returns the resulting records
@@ -88,7 +99,7 @@ func (s RequestStore) drainSnapshot(now time.Time) ([]QueueRequestRecord, error)
 		return nil, err
 	}
 	for i, r := range records {
-		if r.protected() || r.QueueExpireAfter == "" || r.UID != os.Getuid() || !r.unjoinedBeforeClaim() {
+		if r.protected() || r.QueueExpireAfter == "" || r.UID != os.Getuid() || r.retentionReason() != "" {
 			continue
 		}
 		duration, err := time.ParseDuration(r.QueueExpireAfter)

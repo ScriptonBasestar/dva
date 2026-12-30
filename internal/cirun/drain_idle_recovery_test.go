@@ -94,6 +94,8 @@ func TestIdleCandidateReportsRecheckReason(t *testing.T) {
 		want    string
 	}{
 		{0, false, false, "CPU idle probe unavailable"},
+		{-1, true, false, "CPU idle outside 50-100%: -1%"},
+		{101, true, false, "CPU idle outside 50-100%: 101%"},
 		{49, true, false, "CPU idle outside 50-100%: 49%"},
 		{60, true, true, "idle proof expired"},
 	} {
@@ -110,6 +112,9 @@ func TestIdleCandidateReportsRecheckReason(t *testing.T) {
 		}
 		if errors.Is(h.Err, errIdleProofTTL) != tc.expired {
 			t.Fatalf("TTL classification = %v for %q", errors.Is(h.Err, errIdleProofTTL), tc.want)
+		}
+		if errors.Is(h.Err, errIdleBusy) != (tc.idle == 49) {
+			t.Fatalf("unexpected CPU dip classification: %v", h.Err)
 		}
 	}
 }
@@ -201,7 +206,7 @@ func TestIdleEligibility(t *testing.T) {
 
 func TestIdleDrainRechecksLease(t *testing.T) {
 	for _, at := range []string{"11:00", "17:00"} {
-		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired", "expired_twice", "flight_busy"} {
+		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired", "expired_twice", "flight_busy", "dip", "tree_dip", "persistent_dip"} {
 			t.Run(at+scenario, func(t *testing.T) {
 				d := newDrainFixture(t)
 				d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"version": 1`, `"version": 1, "focus_heavy_workers": 2`, 1))
@@ -257,7 +262,12 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 					}
 					return 7, true
 				}
+				probes := 0
 				idleReadCPU = func(context.Context) (int, bool) {
+					probes++
+					if scenario == "persistent_dip" || scenario == "dip" && probes == 1 || scenario == "tree_dip" && probes == 2 {
+						return 5, true
+					}
 					if admitted && scenario == "busy" {
 						return 49, true
 					}
@@ -280,6 +290,13 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				defer cancel()
 				doc := d.drain(t, ctx)
 				rec := d.record(t)
+				if scenario == "persistent_dip" {
+					if observations != 2 || admitted || d.runCalls != 0 || rec.State != RequestPending || rec.Attempts != 0 ||
+						doc.IdleCandidateReason != "load" || len(rec.DrainAttempts) == 0 || rec.DrainAttempts[len(rec.DrainAttempts)-1].PreclaimHold != holdCPULoad {
+						t.Fatalf("unexpected repeated CPU dip handling: observations=%d doc=%+v record=%+v", observations, doc, rec)
+					}
+					return
+				}
 				if scenario == "flight_busy" {
 					if admitted || d.runCalls != 0 || doc.IdleCandidate != rec.ID || doc.IdleCandidateResult != "held" || doc.IdleCandidateReason != ReasonFlightBusy {
 						t.Fatalf("missing idle hold diagnostic: %+v", doc)
@@ -289,11 +306,11 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				if !admitted {
 					t.Fatalf("did not reach admission: %+v", doc)
 				}
-				if scenario == "stable" || scenario == "expired" {
+				if scenario == "stable" || scenario == "expired" || scenario == "dip" || scenario == "tree_dip" {
 					if d.runCalls != 1 || d.runs[0].HeldLease.WorkerCap != 2 || doc.IdleHeavyRequest != rec.ID || doc.IdleCandidate != rec.ID || doc.IdleCandidateResult != "ran" || rec.State != RequestPass {
 						t.Fatalf("missing bounded run: %+v", doc)
 					}
-					if scenario == "expired" && observations != 2 {
+					if scenario != "stable" && observations != 2 {
 						t.Fatalf("observations = %d, want one fresh qualification", observations)
 					}
 				} else if d.runCalls != 0 || rec.Attempts != 0 || rec.State != RequestPending || rec.LeaseClaim != "" {
