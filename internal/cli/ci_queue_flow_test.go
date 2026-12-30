@@ -35,3 +35,28 @@ func TestRetainedQueueFlowMissingWait(t *testing.T) {
 		t.Fatalf("missing: %+v", f)
 	}
 }
+
+func TestFlowDayAndCPUObservations(t *testing.T) {
+	now := time.Now()
+	hour := now.Add(-time.Hour)
+	cpu := cirun.DrainAttempt{At: now, FirstAt: hour, PreclaimHold: "cpu_load", Count: 3}
+	pending := func(attempts ...cirun.DrainAttempt) cirun.QueueRequestRecord {
+		return cirun.QueueRequestRecord{State: cirun.RequestPending, DrainAttempts: attempts}
+	}
+	single := cirun.DrainAttempt{At: hour, PreclaimHold: "cpu_load"}
+	missing := cpu
+	missing.FirstAt = time.Time{}
+	f := retainedQueueFlow([]cirun.QueueRequestRecord{
+		pending(cpu), pending(single), pending(missing), pending(cpu, single),
+		pending(cirun.DrainAttempt{Reason: "cpu_load"}),
+		{State: cirun.RequestPass, FinishedAt: now.Add(-23 * time.Hour)},
+		{State: cirun.RequestFail, FinishedAt: now.Add(-24 * time.Hour)},
+		{State: cirun.RequestCancelled, FinishedAt: now, DrainAttempts: []cirun.DrainAttempt{cpu}},
+	}, now)
+	if f.Day.Passed != 1 || f.Day.Cancelled != 1 || f.Day.Failed != 0 || f.Last.Passed != 0 {
+		t.Fatalf("day: %+v", f)
+	}
+	if f.CPU.Requests != 4 || f.CPU.Samples != 1 || f.CPU.P50 == nil || *f.CPU.P50 != 3600000 || f.CPU.P95 == nil || *f.CPU.P95 != 3600000 {
+		t.Fatalf("CPU: %+v", f.CPU)
+	}
+}

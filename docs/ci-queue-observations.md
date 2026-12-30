@@ -133,3 +133,5 @@ dva ci queue list --all --json | jq '
      claimed: $waits | length,
      mean_wait_ms: ($waits | if length > 0 then add / length else null end)})'
 ```
+
+[CPU 보류 관측과 24시간 처리량](ci-queue-backlog.md#cpu-보류-관측과-처리량)을 함께 확인한다.

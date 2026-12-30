@@ -10,8 +10,10 @@ import (
 // Count events by their own timestamps. These are retained records, not
 // a complete event stream. A claim is not a grant or a completed test.
 type retainedFlow struct {
-	Last     flowHour `json:"last_hour"`
-	Previous flowHour `json:"previous_hour"`
+	Last     flowHour        `json:"last_hour"`
+	Previous flowHour        `json:"previous_hour"`
+	Day      flowHour        `json:"last_24h"`
+	CPU      cpuObservations `json:"pending_cpu"`
 }
 
 type flowHour struct {
@@ -28,51 +30,104 @@ type flowHour struct {
 }
 
 func retainedQueueFlow(records []cirun.QueueRequestRecord, now time.Time) retainedFlow {
-	var hours [2]flowHour
-	var waits [2][]int64
-	window := func(at time.Time) int {
-		if at.IsZero() || at.After(now) || !at.After(now.Add(-2*time.Hour)) {
-			return -1
-		}
-		if at.After(now.Add(-time.Hour)) {
-			return 0
-		}
-		return 1
-	}
+	var flow retainedFlow
+	flow.Last = flowWindow(records, now.Add(-time.Hour), now)
+	flow.Previous = flowWindow(records, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	flow.Day = flowWindow(records, now.Add(-24*time.Hour), now)
+	flow.CPU = pendingCPU(records, now)
+	return flow
+}
+
+func flowWindow(records []cirun.QueueRequestRecord, start, end time.Time) flowHour {
+	var out flowHour
+	var waits []int64
+	inside := func(at time.Time) bool { return !at.IsZero() && at.After(start) && !at.After(end) }
 	for i := range records {
 		r := &records[i]
-		if j := window(r.RequestedAt); j >= 0 {
-			hours[j].Requested++
+		if inside(r.RequestedAt) {
+			out.Requested++
 		}
-		if j := window(r.FirstClaimedAt); j >= 0 {
-			hours[j].FirstClaims++
+		if inside(r.FirstClaimedAt) {
+			out.FirstClaims++
 			if !r.RequestedAt.IsZero() && !r.RequestedAt.After(r.FirstClaimedAt) {
-				waits[j] = append(waits[j], r.FirstClaimedAt.Sub(r.RequestedAt).Milliseconds())
+				waits = append(waits, r.FirstClaimedAt.Sub(r.RequestedAt).Milliseconds())
 			}
 		}
-		if j := window(r.FinishedAt); j >= 0 {
+		if inside(r.FinishedAt) {
 			switch r.State {
 			case cirun.RequestPass:
-				hours[j].Passed++
+				out.Passed++
 			case cirun.RequestFail:
-				hours[j].Failed++
+				out.Failed++
 			case cirun.RequestCancelled:
-				hours[j].Cancelled++
+				out.Cancelled++
 			case cirun.RequestSkipped:
-				hours[j].Skipped++
+				out.Skipped++
 			case cirun.RequestUnknown:
-				hours[j].Unknown++
+				out.Unknown++
 			}
 		}
 	}
-	for j, values := range waits {
-		n := len(values)
-		if n > 0 {
-			slices.Sort(values)
-			hours[j].WaitSamples = n
-			p50, p95 := values[(n*50+99)/100-1], values[(n*95+99)/100-1]
-			hours[j].P50, hours[j].P95 = &p50, &p95
+	out.WaitSamples = len(waits)
+	out.P50, out.P95 = flowPercentiles(waits)
+	return out
+}
+
+func flowPercentiles(values []int64) (*int64, *int64) {
+	n := len(values)
+	if n == 0 {
+		return nil, nil
+	}
+	slices.Sort(values)
+	p50, p95 := values[(n*50+99)/100-1], values[(n*95+99)/100-1]
+	return &p50, &p95
+}
+
+type cpuObservations struct {
+	Requests int    `json:"requests"`
+	Samples  int    `json:"span_samples"`
+	P50      *int64 `json:"observed_span_p50_ms"`
+	P95      *int64 `json:"observed_span_p95_ms"`
+}
+
+// One span per pending request. This is the distance between observed CPU
+// decisions, including gaps, never an estimate of continuous blocked time.
+func pendingCPU(records []cirun.QueueRequestRecord, now time.Time) cpuObservations {
+	var spans []int64
+	var out cpuObservations
+	for i := range records {
+		r := &records[i]
+		if r.State != cirun.RequestPending || r.Attempts != 0 || !r.FirstClaimedAt.IsZero() || r.LeaseClaim != "" || !r.RetryQueuedAt.IsZero() {
+			continue
+		}
+		var first, last time.Time
+		valid := true
+		seen := false
+		for _, a := range r.DrainAttempts {
+			if a.PreclaimHold != "cpu_load" || a.Worker != nil || a.Mode != "" {
+				continue
+			}
+			seen = true
+			start := a.At
+			if a.Count > 1 {
+				start = a.FirstAt
+			}
+			if start.IsZero() || start.Before(r.RequestedAt) || start.Before(last) || a.At.Before(start) || a.At.After(now) {
+				valid = false
+			}
+			if first.IsZero() {
+				first = start
+			}
+			last = a.At
+		}
+		if seen {
+			out.Requests++
+		}
+		if valid && last.After(first) {
+			spans = append(spans, last.Sub(first).Milliseconds())
 		}
 	}
-	return retainedFlow{Last: hours[0], Previous: hours[1]}
+	out.Samples = len(spans)
+	out.P50, out.P95 = flowPercentiles(spans)
+	return out
 }

@@ -165,6 +165,7 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 	primary := map[string]string{}
 	type item struct{ before, after QueueRequestRecord }
 	var candidates []item
+	groups := baseProofGroups(rows)
 	for i := len(rows) - 1; i >= 0 && ctx.Err() == nil; i-- {
 		r := rows[i]
 		if keep != "" && len(candidates) == 0 && r.ID != keep {
@@ -177,8 +178,23 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 				continue
 			}
 		}
+		scope := r.reviewScope()
+		scope.top = ""
+		check := ""
+		if groups[scope] && r.State == RequestPending && r.QueuePurpose == "optional" && r.UID == os.Getuid() &&
+			r.Executor == "" && r.FederationScope == "" && (preview != nil || r.QueuePolicy == "latest-pending" && r.QueueSeries == "") {
+			check = pinnedBaseCheck(ctx, r)
+			if preview != nil {
+				policy := preview.Stored[r.ID]
+				policy.BaseCheck = check
+				preview.Stored[r.ID] = policy
+			}
+		}
 		next, ok := backlogCandidate(ctx, r, primary)
 		if ok {
+			if check == "pinned" {
+				next.BaseIndependent = true
+			}
 			candidates = append(candidates, item{r, next})
 		} else if r.ID == keep {
 			return ErrRequestNotCancellable
@@ -197,6 +213,7 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 			continue
 		}
 		var old []QueueRequestRecord
+		needProof := false
 		for _, a := range candidates[i+1:] {
 			prev := a.after
 			if removed[prev.ID] || !prev.RequestedAt.Before(next.RequestedAt) || prev.Head == next.Head || !prev.sameReplacementScope(next) || !equalEnvStates(prev.EnvFiles, next.EnvFiles) {
@@ -204,12 +221,26 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 			}
 			if queueAncestry(ctx, &prev, next.Head) == "ancestor" {
 				old = append(old, a.before)
+				if prev.Base != next.Base && (!a.before.BaseIndependent || !v.before.BaseIndependent) {
+					needProof = true
+				}
 			}
 		}
 		if len(old) == 0 || !successorInputsAvailable(ctx, next) || targetContains(ctx, next, next.SupersedeBranch) != "" {
 			continue
 		}
 		if preview == nil {
+			if needProof {
+				ok, err := s.restoreBaseProof(&v.before, old)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					continue
+				}
+			} else {
+				next.BaseIndependent = v.before.BaseIndependent
+			}
 			if err := s.commitTargetRecheck(v.before, next, old); err != nil {
 				return err
 			}

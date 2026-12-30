@@ -56,3 +56,25 @@ AI 호출자는 `DVA_CI_PURPOSE_REF`에 `user:<지시 ID>` 또는 `required:<게
 대기가 남고 2개 구간 이상이면 `sustained_growth`를 표시한다. 이전 요청에서 승계한
 대기 시작 시각까지 반영한 24시간 이상 대기는 `waiting_24h`로 알린다.
 표본은 실행 시간대, 부하 한도, worker 수를 변경하지 않는다.
+
+## 과거 full 요청의 기준 커밋 재검증
+
+`dva ci queue list --consolidation --json`의 `stored_replacement.<ID>.base_check`는
+서로 다른 기준이 있는 로컬 선택 full 그룹의 추가 진단이다. `enabled`는 저장된 정책 그대로다.
+`recorded`는 접수 시 독립성을 기록한 경우, `pinned`는 당시 커밋에서 명시적 선언을 복원한 경우다.
+기준 필수·준비(`base_required`), 단계 입력(`base_input`), 선언 없음(`undeclared`),
+정책 제한(`policy`), 프로필 불일치(`profile_mismatch`), 확인 실패(`unavailable`)는
+복원하지 않는다. 현재 브랜치의 설정을 과거에 적용하지 않는다.
+
+[양쪽 동의](ci-queue-aging.md#기준-커밋과-대체)와 기존 대체 조건을 모두 확인한 뒤
+실제 대체 시 잠금 아래 증명을 보강한다. 미리보기는 요청을 수정하지 않는다.
+실제 기준 SHA와 검증 키는 그대로 남긴다.
+
+## CPU 보류 관측과 처리량
+
+`summary --json`의 `retained_flow.last_24h`는 최근 24시간의 접수·최초 선점·종료를
+각 사건 시각으로 센다. 검사 통과·실패와 취소·건너뜀을 분리한다.
+`retained_flow.pending_cpu`는 최초 선점 전 CPU 보류가 기록된 대기 요청 수와
+요청별 첫 관측부터 끝 관측까지의 간격을 밀리초 중앙값과 95백분위로 표시한다.
+`span_samples`에는 단일 관측, 반복 시작 미상, 시계 역행, 미래 관측을 제외한다.
+기록 사이의 공백도 포함하므로 실제 연속 차단 시간으로 해석하지 않는다.

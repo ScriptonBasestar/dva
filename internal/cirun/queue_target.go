@@ -48,6 +48,7 @@ var replacementOffMessages = map[string]string{
 // means a newer commit of the group may replace it; RetainedBy names a fact
 // that keeps this pending request anyway.
 type QueueReplacement struct {
+	BaseCheck  string `json:"base_check,omitempty"` // Pinned profile audit in consolidation previews only.
 	Enabled    bool   `json:"enabled"`
 	Group      string `json:"group,omitempty"`
 	Name       string `json:"name,omitempty"`
