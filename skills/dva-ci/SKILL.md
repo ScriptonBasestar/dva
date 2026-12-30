@@ -62,6 +62,10 @@ When known, identify the trigger separately with
 `DVA_CI_TRIGGER` (for example `agent` for agent-initiated feedback).
 An `agent_queue_purpose_omitted` warning applies to future submissions. Keep
 the returned ID and do not resubmit to change its purpose.
+On `repository_pending_limit`, inspect `capacity.conflicts` and stop automatic
+retries. Consolidate optional feedback after integration. Keep mandatory checks
+on their own candidates. Follow the original ID through replacement with
+`dva ci queue result <id> --json`. Version 4 reports successor feedback only.
 Do not enqueue a second copy while waiting. Read `state`, `intake`, `warnings`,
 `reason` and `detail` from the submission. Exit 0 with `pending` or `running`
 means no test result yet. If `warnings` contains `pending_review_incomplete` or

@@ -55,6 +55,19 @@ or equivalent commit does not reset the count.
 
 ## Queue controls
 
+- Run `dva ci queue list --consolidation --json` to preview target replacements.
+  For eligible optional profiles use `queue_policy: latest-pending` and set
+  `ci.queue_target` to the actual integration branch. Submit a consolidated
+  candidate after integration. A backlog refusal is not a request ID.
+- In `queue explain`, inspect `required_obligation` for the pinned head and
+  base, original intake path, purpose source and pending retry reason. An
+  explicit head is distinct from a synchronous wait handoff. For a live retry
+  keep the existing ID. Do not downgrade a mandatory gate to avoid waiting.
+- A version 4 result follows `replacement_chain`. Check `effective_result`,
+  `satisfied` and `resolved_head`. Only the executed candidate owns the proof.
+  An unresolved link, failure or pending request does not satisfy feedback.
+
+
 - Inspect `dva ci queue show <id>` before cancelling. Use
   `dva ci queue cancel <id> --own-session` for an obsolete local optional
   request submitted solely by this session, still pending before its first
@@ -93,7 +106,7 @@ roots, such as a development database. Equal keys conflict for the same user and
 machine; names, product relationships, and directory ancestry never imply a
 shared resource. An unmanaged lock conflict returns `busy`. Managed direct
 requests wait within the total budget and can join identical live work. A
-superseded request provides no passing evidence. For scheduled work, `--queue`
+superseded request provides no direct evidence for its own SHA. For scheduled work, `--queue`
 submits a request and `--queue --wait <duration>` waits synchronously under
 the schedule. See [device admission](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-device.md).
 
