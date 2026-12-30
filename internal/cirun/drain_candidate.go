@@ -167,6 +167,46 @@ func (d *drainer) holdIdleBusy(rec QueueRequestRecord, note drainNote, err error
 	return out
 }
 
+// Bound each selection batch rather than dropping the unvisited tail.
+// An idle proof always uses its own live sample, never the batch sample.
+const filterSampleLifetime = 2 * time.Minute
+
+func (d *drainer) filterSample(ctx context.Context) HostSample {
+	if d.activeIdle != nil {
+		return d.candidateHost(ctx)
+	}
+	if age := queueNow().Sub(d.filterSampleAt); age < 0 || age >= filterSampleLifetime {
+		d.setFilterHost(d.liveSample(ctx))
+	}
+	return d.host
+}
+
+func (d *drainer) setFilterHost(host HostSample) {
+	d.host = host
+	d.filterSampleAt = queueNow()
+	d.focusHold = GateDecision{}
+}
+
+// In async focus there is no per-job boundary for heavy work. Only a
+// resource refusal is common to the batch. Never share an allowance or an
+// idle candidate's proof, and keep malformed estimates on the checkout path.
+func (d *drainer) filterPick(now time.Time, heavy bool, limits ProfileLimits, host HostSample) (drainDecision, error) {
+	if !heavy || d.activeIdle != nil || !d.sched.focusAdmission(d.sched.ModeAt(now)) {
+		return d.pick(now, heavy, limits, host)
+	}
+	if h := d.focusHold; h.preclaimHold != "" {
+		if _, err := d.sched.EffectiveLimit(limits); err != nil {
+			return drainDecision{}, err
+		}
+		return drainDecision{Reason: h.Reason, preclaimHold: h.preclaimHold}, nil
+	}
+	pick, err := d.pick(now, heavy, limits, host)
+	if err == nil && !pick.Start && resourcePreclaimHold(pick.preclaimHold) {
+		d.focusHold = GateDecision{Reason: pick.Reason, preclaimHold: pick.preclaimHold}
+	}
+	return pick, err
+}
+
 // candidate is «drain 한 번» 4.0–4.4 for one pending request.
 func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candidateOutcome {
 	h := drainTreeHash(rec.CommonDir)
@@ -192,9 +232,8 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	// The filter: the record's values decide without a tree, except a heavy
 	// exceeds_window, which 4.3 decides from the head.
 	est := rec.EffectiveEstimate()
-	filterHost := d.host
+	filterHost := d.filterSample(ctx)
 	if d.activeIdle != nil {
-		filterHost = d.candidateHost(ctx)
 		if errors.Is(filterHost.Err, errIdleBusy) {
 			return d.holdIdleBusy(rec, note, filterHost.Err)
 		}
@@ -205,7 +244,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	if limits, err := estimateLimits(est); rec.FederationScope == "" && err == nil && est.Timeout != "" && est.WaitTimeout != "" {
 		heavy := est.Class == "heavy"
 		if now := queueNow(); !drainExceedsWindow(d.sched, now, heavy, limits) {
-			if pick, err := d.pick(now, heavy, limits, filterHost); err == nil && !pick.Start {
+			if pick, err := d.filterPick(now, heavy, limits, filterHost); err == nil && !pick.Start {
 				note.Detail, note.preclaimHold = pick.Detail, pick.preclaimHold
 				return d.hold(rec, pick.Reason, note)
 			}
@@ -298,7 +337,7 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 		// remaining estimates use this sample before paying for more trees,
 		// and let recovery see the hold. Never share a candidate's idle proof.
 		if d.activeIdle == nil && resourcePreclaimHold(pick.preclaimHold) {
-			d.host = fresh
+			d.setFilterHost(fresh)
 		}
 		d.removeTree(ctx, h)
 		note.Detail, note.preclaimHold = pick.Detail, pick.preclaimHold

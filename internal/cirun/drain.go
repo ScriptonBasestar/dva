@@ -318,6 +318,8 @@ type drainer struct {
 	receipts              string // canonical receipt directory
 	env                   map[string]string
 	host                  HostSample
+	filterSampleAt        time.Time
+	focusHold             GateDecision
 	doc                   DrainDocument
 	// retained lists the paths left for the operator once each; retainedAt
 	// indexes it by path.
@@ -456,7 +458,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if d.yieldDue() {
 			return d.stop(DrainDeferred, errDrainYield)
 		}
-		d.host = d.liveSample(ctx)
+		d.setFilterHost(d.liveSample(ctx))
 		sampledAt := queueNow()
 		gate := HostGate(d.sched, sampledAt, d.host)
 		idleOnly := !gate.Start && gate.preclaimHold == holdCPULoad && d.idleReady != nil && sampledAt.Before(d.idleReady.until) && gate.Mode == d.idleReady.mode
@@ -480,6 +482,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		ran, waiting, restart := false, 0, false
 		pending := d.pendingTurn(ctx, records, now.Add(-d.sched.RetentionPeriod()), sampledAt, d.host)
 		for _, rec := range pending {
+			if ctx.Err() != nil {
+				return d.stop(DrainSignaled, context.Cause(ctx))
+			}
 			if d.excluded[rec.ID] {
 				waiting++
 				continue

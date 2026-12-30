@@ -577,3 +577,77 @@ func TestDrainLiveLoadRefusalFiltersRemainingHeavyRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestFocusBatchSharesOnlyHeavyRefusals(t *testing.T) {
+	s := mustSchedule(t, adrSchedule).ForAsyncDrain()
+	s.FocusHeavyWorkers = 1
+	d := drainer{sched: s}
+	now := kst(t, "12:00")
+	limits := ProfileLimits{Timeout: time.Minute, WaitTimeout: time.Minute}
+	d.setFilterHost(HostSample{CPUs: 8, Load5: 8})
+	pick := func(at time.Time, heavy bool, host HostSample) drainDecision {
+		t.Helper()
+		p, err := d.filterPick(at, heavy, limits, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := pick(now, true, d.host); p.preclaimHold != holdCPULoad || d.focusHold.preclaimHold != holdCPULoad {
+		t.Fatalf("missing shared refusal: %+v", p)
+	}
+	limits.Timeout *= 2
+	if p := pick(now, true, d.host); p.Start || p.preclaimHold != holdCPULoad {
+		t.Fatalf("lost heavy refusal: %+v", p)
+	}
+	if _, err := d.filterPick(now, true, ProfileLimits{}, d.host); err == nil {
+		t.Fatal("shared hold masked invalid limits")
+	}
+	if !pick(now, false, d.host).Start || !pick(kst(t, "03:00"), true, d.host).Start {
+		t.Fatal("shared refusal crossed class or window")
+	}
+	d.activeIdle = &idleProof{}
+	if !pick(now, true, idleHost).Start {
+		t.Fatal("idle candidate did not use its own sample")
+	}
+	d.activeIdle = nil
+	d.setFilterHost(idleHost)
+	if !pick(now, true, d.host).Start {
+		t.Fatal("old refusal survived a new sample")
+	}
+}
+
+func TestFilterBatchRefreshContinuesWithNextCandidate(t *testing.T) {
+	oldNow, oldHost := queueNow, sampleHost
+	t.Cleanup(func() { queueNow, sampleHost = oldNow, oldHost })
+	now := kst(t, "12:00")
+	queueNow = func() time.Time { return now }
+	samples := 0
+	sampleHost = func() HostSample { samples++; return idleHost }
+	s := mustSchedule(t, adrSchedule).ForAsyncDrain()
+	s.FocusHeavyWorkers = 1
+	d := drainer{sched: s}
+	d.setFilterHost(HostSample{CPUs: 8, Load5: 8})
+	next := func() bool {
+		pick, err := d.filterPick(now, true, ProfileLimits{Timeout: time.Minute, WaitTimeout: time.Minute}, d.filterSample(t.Context()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pick.Start
+	}
+	if next() {
+		t.Fatal("busy batch admitted heavy work")
+	}
+	now = now.Add(filterSampleLifetime - time.Second)
+	if next() || samples != 0 {
+		t.Fatal("refusal changed before refresh")
+	}
+	now = now.Add(time.Second)
+	if !next() || samples != 1 {
+		t.Fatal("old refusal hid a runnable tail candidate")
+	}
+	now = now.Add(-time.Minute)
+	if !next() || samples != 2 {
+		t.Fatal("clock reversal reused a future sample")
+	}
+}
