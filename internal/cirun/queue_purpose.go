@@ -152,8 +152,15 @@ func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 	}
 	// A covered predecessor must remain resolvable through every
 	// subsequent link, including the final profile and receipt.
-	if r.CoverageBaseBound && (!replayIntent(next) || !next.needsBoundReceipt() || !next.targetGroup()) {
-		return false
+	if r.CoverageBaseBound {
+		// A repeated submission has no ID or timestamp until recorded.
+		// Check its intent on a copy without relaxing stored record checks.
+		if next.ID == "" && next.RequestedAt.IsZero() {
+			next.RequestedAt = r.RequestedAt
+		}
+		if !replayIntent(next) || !next.needsBoundReceipt() || !next.targetGroup() {
+			return false
+		}
 	}
 	// Older optional records without a fingerprint retain their existing scope.
 	if r.QueuePurpose == "optional" && r.RequiredProfile != "" &&
