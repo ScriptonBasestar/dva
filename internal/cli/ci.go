@@ -51,7 +51,7 @@ const ciSupervisorEnv = "DVA_CI_SUPERVISOR"
 
 func ciHelpLong() string {
 	var b strings.Builder
-	b.WriteString("Without a profile, show help.\n\nUse --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands.\n\nWhen ci.contract is standard, these four entrypoints are required:\n")
+	b.WriteString("Without a profile, show help.\n\nUse --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands.\n--list defaults to JSON and supports compact agent output.\n\nWhen ci.contract is standard, these four entrypoints are required:\n")
 	allIndependent := true
 	for _, entrypoint := range config.StandardCIEntrypoints() {
 		fmt.Fprintf(&b, "  %s — %s. %s", entrypoint.Name, entrypoint.Purpose, entrypoint.Description)
@@ -79,13 +79,10 @@ var ciCmd = &cobra.Command{
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if ciList {
-			if !jsonOutput || !cmd.InheritedFlags().Changed("json") {
-				return errors.New("--list requires --json")
-			}
 			if len(args) != 0 {
 				return errors.New("--list cannot be combined with a profile name")
 			}
-			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "llm", "limit"} {
+			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "limit"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--list cannot be combined with --%s", name)
 				}
@@ -447,7 +444,7 @@ func ciOwner(c *config.Config, project string) (*config.Config, error) {
 
 func init() {
 	ciCmd.GroupID = "core"
-	ciCmd.Flags().BoolVar(&ciList, "list", false, "List available CI entrypoints, profiles, and reusable checks as JSON; requires --json")
+	ciCmd.Flags().BoolVar(&ciList, "list", false, "List available CI entrypoints, profiles, and reusable checks as JSON (use --json for full details)")
 	ciCmd.Flags().BoolVar(&ciLookup, "lookup", false, "Inspect current step reuse eligibility without executing checks or writing CI state")
 	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
 	ciCmd.Flags().StringVar(&ciStep, "step", "", "Run a declared selectable step and its prerequisites")

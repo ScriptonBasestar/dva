@@ -13,7 +13,7 @@
 커밋·전체 검증은 `dva ci commit` / `dva ci full`(long run: agents do not run; idle/CI/user only)을 사용합니다.
 에이전트는 개발 호스트에서 허용되는 검사와 시간 예산을 함께 확인합니다.
 CI 조회 명령과 호스트 실행 규칙은 [CI 프로필](docs/53-ci-profiles.md)을 참조하세요.
-표준 계약 채택 시 `dva ci --list --json`으로 진입점을 찾고
+표준 계약 채택 시 `dva ci --list`로 진입점을 찾고
 `dva ci <name> --plan --json`으로 확장된 실행 범위를 확인합니다. 필수 진입점,
 선택 프로필과 결과 증거는 [DVA 표준 CI 계약](docs/ci-standard.md)을 따릅니다.
 제품별 선행 조건과 기존 필수 검사는 제품 지침에 유지합니다.
@@ -122,8 +122,14 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 | `--debug` | 디버그 로깅 활성화 |
 | `--dry-run` | 실행 계획만 표시 (실제 실행하지 않음) |
 | `--json` | 전체 JSON 출력. 에이전트 기본값과 `--llm`보다 우선한다. |
-| `--llm` | 에이전트용 한 줄 JSON. 기본값은 환경변수 `DVA_OUTPUT=llm`으로 설정한다. |
+| `--llm` | 에이전트용 한 줄 JSON. 에이전트 환경에서는 자동으로 적용된다. |
 | `--limit N` | 요약에 표시할 양의 행 수(기본 5). CI history와 stats에서는 기존 조회 한도다. |
+
+출력 옵션을 생략하면 `DVA_OUTPUT`을 먼저 확인한다. `llm`이면 요약하고 빈 값이면 자동 감지를 끈다.
+환경 변수가 없을 때는 비어 있지 않은 `CODEX_THREAD_ID`, `CLAUDECODE=1` 또는
+`AI_AGENT` 값이 `codex`, `claude`, `hermes`, `opencode`, `gemini` 중 하나이면 요약한다.
+`dva ci --list`는 기본으로 JSON을 출력한다. 요약은 모든 이름과 계약 리비전을 유지하고
+표준 정의는 생략한다. `dva ci --list --json`으로 전체 정의를 볼 수 있다.
 
 에이전트 출력은 DVA가 만드는 JSON 응답에 적용한다. 일반 셸은 기존 출력을 유지한다.
 `--llm=false`로 에이전트 기본값을 끌 수 있다. 외부 프로그램에 넘긴 출력과 도움말,

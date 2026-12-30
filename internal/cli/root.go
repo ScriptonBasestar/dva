@@ -83,7 +83,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "Enable debug logging")
 	rootCmd.PersistentFlags().BoolVar(&dryRun, "dry-run", false, "Show execution plan without running")
 	rootCmd.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Full JSON output")
-	rootCmd.PersistentFlags().BoolVar(&llmOutput, "llm", false, "Compact agent JSON (default with DVA_OUTPUT=llm)")
+	rootCmd.PersistentFlags().BoolVar(&llmOutput, "llm", false, "Compact JSON (automatic for agents, override with --llm=false or --json)")
 	rootCmd.PersistentFlags().IntVar(&agentRows, "limit", defaultAgentRows, "Maximum rows in agent summaries")
 
 	coreGroup := &cobra.Group{ID: "core", Title: "Core Commands"}
@@ -205,7 +205,7 @@ func wrapDirectHelp(cmd *cobra.Command) {
 // Execute is the main entry point for the CLI.
 func Execute() {
 	// Environment defaults apply to the CLI entry point, not embedded calls.
-	llmOutput = os.Getenv("DVA_OUTPUT") == "llm"
+	llmOutput = defaultOutputMode() == "llm"
 	// The relative DVA_TIME_BUDGET_SECONDS starts counting here, at this
 	// process's start, and becomes the absolute DVA_DEADLINE every child
 	// inherits; an invalid value fails before anything else runs.

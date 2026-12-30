@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ScriptonBasestar/dva/internal/output"
@@ -18,7 +19,10 @@ func wrapAgentFlags(cmd *cobra.Command) {
 	run := cmd.RunE
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		// A root flag before the subcommand can be absent from its local argv.
-		filtered, limit, err := manualAgentArgs(args, llmOutput, hasAgentFlag(os.Args[1:]))
+		explicit := hasAgentFlag(os.Args[1:])
+		// Detection alone must not claim an external program's --limit.
+		ownsLimit := llmOutput && (explicit || os.Getenv("DVA_OUTPUT") == "llm")
+		filtered, limit, err := manualAgentArgs(args, ownsLimit, explicit)
 		if err != nil {
 			return err
 		}
@@ -78,12 +82,28 @@ func manualAgentArgs(args []string, enabled, explicit bool) ([]string, int, erro
 var llmOutput bool
 var agentRows int
 
+// Output preferences are advisory. Never use these markers for authorization.
+// An explicit environment setting (including an empty one) overrides detection.
+func defaultOutputMode() string {
+	if mode, set := os.LookupEnv("DVA_OUTPUT"); set {
+		return mode
+	}
+	if os.Getenv("CODEX_THREAD_ID") != "" || os.Getenv("CLAUDECODE") == "1" {
+		return "llm"
+	}
+	switch strings.ToLower(os.Getenv("AI_AGENT")) {
+	case "codex", "claude", "hermes", "opencode", "gemini":
+		return "llm"
+	}
+	return ""
+}
+
 // Before command selection only format errors. Once Cobra resolves the
 // command, use parsed flags so option values aren't mistaken for switches.
 func prepareAgentOutput(args []string) {
 	jsonOutput, llmOutput = false, false
 	applyRootPersistentFlagsFromArgs(args)
-	llmOutput = selectAgentMode(llmOutput, jsonOutput, args, os.Getenv("DVA_OUTPUT"))
+	llmOutput = selectAgentMode(llmOutput, jsonOutput, args, defaultOutputMode())
 	if llmOutput {
 		jsonOutput = true
 		output.SetAgentOutput("", defaultAgentRows)
@@ -109,7 +129,7 @@ func configureAgentOutput(cmd *cobra.Command) error {
 	if cmd.DisableFlagParsing {
 		jsonOutput, llmOutput = false, false
 		applyRootPersistentFlagsFromArgs(os.Args[1:])
-		llmOutput = selectAgentMode(llmOutput, jsonOutput, os.Args[1:], os.Getenv("DVA_OUTPUT"))
+		llmOutput = selectAgentMode(llmOutput, jsonOutput, os.Args[1:], defaultOutputMode())
 	} else {
 		// Preserve callers that request full JSON programmatically.
 		if jsonOutput || (cmd.Flags().Changed("json") && !cmd.Flags().Changed("llm")) {

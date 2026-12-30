@@ -118,3 +118,38 @@ ci:
 		expect(run(2, "ci", "queue", "result", id, "--json"), map[string]string{"reason": `"` + reason + `"`, "exit_code": "2"})
 	}
 }
+
+func TestCIListOutputModes(t *testing.T) {
+	dir := t.TempDir()
+	fixture := "ci:\n  contract: standard\n"
+	for _, profile := range []string{"dev", "commit", "integrate", "full"} {
+		fixture += "  " + profile + ":\n    steps: [{name: smoke, run: 'true'}]\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte(fixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		env, flags []string
+		compact    bool
+	}{
+		{nil, nil, false},
+		{[]string{"CI=true"}, nil, false},
+		{[]string{"CODEX_THREAD_ID=fixture"}, nil, true},
+		{[]string{"CLAUDECODE=1"}, nil, true},
+		{[]string{"AI_AGENT=opencode"}, nil, true},
+		{[]string{"AI_AGENT=unknown"}, nil, false},
+		{[]string{"DVA_OUTPUT=llm"}, nil, true},
+		{[]string{"CODEX_THREAD_ID=fixture", "DVA_OUTPUT="}, nil, false},
+		{nil, []string{"--llm"}, true},
+		{[]string{"CODEX_THREAD_ID=fixture"}, []string{"--llm=false"}, false},
+		{[]string{"CODEX_THREAD_ID=fixture"}, []string{"--json"}, false},
+		{[]string{"CLAUDECODE=1"}, []string{"--llm", "--json"}, false},
+	} {
+		args := append([]string{"ci", "--list"}, tc.flags...)
+		doc, stderr, err := agentContractProcess(t, "TestAgentContractCIProcess", dir, tc.env, args...)
+		if err != nil || len(doc["contract_revision"]) == 0 || len(doc["required_entrypoints"]) == 0 ||
+			(doc["standard_definition"] == nil) != tc.compact || (string(doc["full_output"]) == `"--json"`) != tc.compact {
+			t.Fatalf("env=%v args=%v: %v stderr=%q list=%s", tc.env, args, err, stderr, doc)
+		}
+	}
+}

@@ -35,6 +35,12 @@ func marshalAgent(data any, command string, limit int) ([]byte, error) {
 			return raw, nil
 		}
 		switch command {
+		case "dva ci":
+			// Keep every available name. The pinned definition can be recovered by revision.
+			if doc["schema"] == "dva-ci-list/1" && doc["standard_definition"] != nil {
+				delete(doc, "standard_definition")
+				doc["full_output"] = "--json"
+			}
 		case "dva ls":
 			return json.Marshal(agentNames(doc, limit))
 		case "dva manifest", "dva show":

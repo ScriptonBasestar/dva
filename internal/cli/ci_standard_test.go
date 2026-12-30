@@ -107,19 +107,6 @@ func TestCIListJSONCommandDoesNotExecuteChecks(t *testing.T) {
 	}
 }
 
-func TestCIListRequiresJSON(t *testing.T) {
-	oldJSON, oldList := jsonOutput, ciList
-	jsonOutput, ciList = true, true
-	jsonFlag := ciCmd.InheritedFlags().Lookup("json")
-	oldChanged := jsonFlag.Changed
-	jsonFlag.Changed = false
-	t.Cleanup(func() { jsonOutput, ciList = oldJSON, oldList })
-	t.Cleanup(func() { jsonFlag.Changed = oldChanged })
-	if err := ciCmd.RunE(ciCmd, nil); err == nil || err.Error() != "--list requires --json" {
-		t.Fatalf("--list without --json error = %v", err)
-	}
-}
-
 func TestCIListJSONValidationErrorIsParseable(t *testing.T) {
 	output.ResetStdoutDocument()
 	t.Cleanup(output.ResetStdoutDocument)
@@ -129,7 +116,7 @@ func TestCIListJSONValidationErrorIsParseable(t *testing.T) {
 	oldChanged := jsonFlag.Changed
 	jsonFlag.Changed = false
 	t.Cleanup(func() { jsonOutput, ciList = oldJSON, oldList; jsonFlag.Changed = oldChanged })
-	err := ciCmd.RunE(ciCmd, nil)
+	err := ciCmd.RunE(ciCmd, []string{"dev"})
 	if err == nil {
 		t.Fatal("expected --list validation error")
 	}
@@ -140,7 +127,7 @@ func TestCIListJSONValidationErrorIsParseable(t *testing.T) {
 			ExitCode int    `json:"exit_code"`
 		} `json:"error"`
 	}
-	if decodeErr := json.Unmarshal([]byte(data), &envelope); decodeErr != nil || envelope.Error.Message != "--list requires --json" || envelope.Error.ExitCode == 0 {
+	if decodeErr := json.Unmarshal([]byte(data), &envelope); decodeErr != nil || envelope.Error.Message != "--list cannot be combined with a profile name" || envelope.Error.ExitCode == 0 {
 		t.Fatalf("CI list error is not a parseable JSON envelope: %q (decode err %v)", data, decodeErr)
 	}
 }
@@ -166,7 +153,7 @@ func TestCIHelpPublishesListCapabilityLine(t *testing.T) {
 			t.Errorf("CI help entrypoint metadata drifted from the pinned CI contract; missing %q", wantEntry)
 		}
 	}
-	if !slices.Contains(lines, want) || !strings.Contains(content, "When ci.contract is standard, these four entrypoints are required:") || !strings.Contains(content, "dev — Get fast feedback while editing") || !strings.Contains(content, "These entrypoints do not automatically include one another") || !strings.Contains(content, "Reusable command bodies belong in ci.checks") || !strings.Contains(content, "Legacy configurations without ci.contract: standard") || !slices.Contains(lines, "Local receipt commands: history, show, compare, stats (read-only v1)") {
+	if !slices.Contains(lines, "--list defaults to JSON and supports compact agent output.") || !slices.Contains(lines, want) || !strings.Contains(content, "When ci.contract is standard, these four entrypoints are required:") || !strings.Contains(content, "dev — Get fast feedback while editing") || !strings.Contains(content, "These entrypoints do not automatically include one another") || !strings.Contains(content, "Reusable command bodies belong in ci.checks") || !strings.Contains(content, "Legacy configurations without ci.contract: standard") || !slices.Contains(lines, "Local receipt commands: history, show, compare, stats (read-only v1)") {
 		t.Fatalf("help omits a standalone CI capability line:\n%s", out.String())
 	}
 }
