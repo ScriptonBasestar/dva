@@ -228,3 +228,30 @@ func TestCIPlanWithoutProfileUsesDevDefault(t *testing.T) {
 		})
 	}
 }
+
+func TestCIPlanNodeArgumentsBeforeAdmission(t *testing.T) {
+	jobs := 2
+	profile := config.CIProfile{ToolJobs: &jobs, Steps: []config.CIStep{
+		{Name: "direct", Run: "jest --maxWorkers=8"},
+		{Name: "wrapper", Run: "./check.sh", Environment: map[string]string{"DVA_NODE_RUNNER": "playwright"}},
+	}}
+	data := captureStdout(t, func() {
+		if err := printCIPlan("dev", profile); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var plan struct {
+		Rows []struct {
+			Requested int    `json:"requested_workers"`
+			Applied   int    `json:"applied_workers"`
+			Jobs      int    `json:"jobs_before_admission"`
+			Control   string `json:"control"`
+		} `json:"node_worker_plan"`
+	}
+	if err := json.Unmarshal([]byte(data), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Rows) != 2 || plan.Rows[0].Requested != 8 || plan.Rows[0].Applied != 2 || plan.Rows[0].Jobs != 2 || plan.Rows[0].Control != "capped" || plan.Rows[1].Control != "unknown" || strings.Contains(data, "playwright") {
+		t.Fatal(data)
+	}
+}

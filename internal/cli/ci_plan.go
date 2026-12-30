@@ -64,18 +64,19 @@ func printCIPlanWithInputs(name string, profile config.CIProfile, contract strin
 		dispatch.Managed = false
 	}
 	return output.PrintJSON(struct {
-		Schema           string             `json:"schema"`
-		Name             string             `json:"name"`
-		Contract         string             `json:"contract,omitempty"`
-		ContractRevision string             `json:"contract_revision,omitempty"`
-		Entrypoint       string             `json:"entrypoint,omitempty"`
-		Scope            string             `json:"scope,omitempty"`
-		ProfileSHA256    string             `json:"profile_sha256,omitempty"`
-		BudgetKind       ciPlanBudgetKind   `json:"budget_kind"`
-		Profile          config.CIProfile   `json:"profile"`
-		Dispatch         ciPlanDispatch     `json:"dispatch"`
-		Selection        *ciSelection       `json:"selection,omitempty"`
-		QueueInputs      *cirun.QueueInputs `json:"queue_inputs,omitempty"`
+		Schema           string               `json:"schema"`
+		Name             string               `json:"name"`
+		Contract         string               `json:"contract,omitempty"`
+		ContractRevision string               `json:"contract_revision,omitempty"`
+		Entrypoint       string               `json:"entrypoint,omitempty"`
+		Scope            string               `json:"scope,omitempty"`
+		ProfileSHA256    string               `json:"profile_sha256,omitempty"`
+		BudgetKind       ciPlanBudgetKind     `json:"budget_kind"`
+		Profile          config.CIProfile     `json:"profile"`
+		Dispatch         ciPlanDispatch       `json:"dispatch"`
+		Selection        *ciSelection         `json:"selection,omitempty"`
+		NodeWorkerPlan   []cirun.NodeStepPlan `json:"node_worker_plan,omitempty"`
+		QueueInputs      *cirun.QueueInputs   `json:"queue_inputs,omitempty"`
 	}{
 		Schema: "dva-ci-plan/1", Name: name, Contract: contract,
 		ContractRevision: func() string {
@@ -86,7 +87,7 @@ func printCIPlanWithInputs(name string, profile config.CIProfile, contract strin
 		}(),
 		Entrypoint: name, Scope: scope, ProfileSHA256: digest,
 		BudgetKind: ciPlanBudgetKind{kind, source}, Profile: profile,
-		Dispatch: dispatch, Selection: selected, QueueInputs: inputs,
+		Dispatch: dispatch, Selection: selected, QueueInputs: inputs, NodeWorkerPlan: cirun.NodeWorkerPlan(profile),
 	})
 }
 

@@ -194,3 +194,24 @@ func nodeProbe(b *WorkerBudget) resourceadmission.NodeProbe {
 	p.Directory, _ = os.MkdirTemp("", "dva-node-workers-")
 	return p
 }
+
+// NodeStepPlan estimates native runner arguments before host admission.
+// It deliberately inspects no step or host environment values.
+type NodeStepPlan struct {
+	Step            string `json:"step"`
+	BeforeAdmission int    `json:"jobs_before_admission"`
+	NodeBudget
+}
+
+func NodeWorkerPlan(profile config.CIProfile) []NodeStepPlan {
+	jobs, _ := toolWorkerBudget(profile, availableCPUs())
+	var plans []NodeStepPlan
+	for _, step := range profile.Steps {
+		if step.OCI != nil {
+			continue
+		}
+		_, b := nodeCommand(step.Run, jobs)
+		plans = append(plans, NodeStepPlan{Step: step.Name, BeforeAdmission: jobs, NodeBudget: b})
+	}
+	return plans
+}
