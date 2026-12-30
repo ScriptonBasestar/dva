@@ -106,6 +106,12 @@ func TestReconnectInheritedCancellation(t *testing.T) {
 	f.integrate(t, user.Head)
 	latest := f.recorded(t, user)
 	check(RequestPending, latest.ID)
+	// An inconclusive latest execution must not revive the older pass.
+	for _, state := range []string{RequestUnknown, RequestSkipped} {
+		latest.State, latest.Attempts = state, 1
+		save(latest)
+		check("unresolved", "")
+	}
 	latest.State, latest.Attempts = RequestFail, 1
 	replayReceipt(t, f, &latest, "failed", proof.Profile, "b")
 	check(RequestFail, latest.ID)

@@ -58,7 +58,7 @@ func (s RequestStore) reconnect(ctx context.Context, a QueueRequestRecord, expec
 		if ctx.Err() != nil {
 			break
 		}
-		if b.State != RequestPending && b.State != RequestRunning && b.State != RequestPass && b.State != RequestFail || !reconnectScope(a, b) {
+		if b.State == RequestCancelled || !reconnectScope(a, b) {
 			continue
 		}
 		c := queuedConfig(ctx, b)
