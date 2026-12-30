@@ -2,6 +2,12 @@ package cirun
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -60,7 +66,7 @@ func (s RequestStore) recheckTargets(ctx context.Context) error {
 				proven = append(proven, *prev)
 			}
 		}
-		if len(proven) > 0 {
+		if len(proven) > 0 && successorInputsAvailable(ctx, next) {
 			if err := s.commitTargetRecheck(r, next, proven); err != nil {
 				return err
 			}
@@ -103,7 +109,7 @@ func (s RequestStore) DifferingEnvFiles(r QueueRequestRecord) (map[string][]stri
 	}
 	out := map[string][]string{}
 	for _, other := range records {
-		if other.ID == r.ID || other.State != RequestPending || !(r.sameReplacementScope(other) || r.pendingTargetScope(other) || other.pendingTargetScope(r)) || equalEnvStates(r.EnvFiles, other.EnvFiles) {
+		if other.ID == r.ID || other.State != RequestPending || (!r.sameReplacementScope(other) && !r.pendingTargetScope(other) && !other.pendingTargetScope(r)) || equalEnvStates(r.EnvFiles, other.EnvFiles) {
 			continue
 		}
 		var paths []string
@@ -120,4 +126,53 @@ func (s RequestStore) DifferingEnvFiles(r QueueRequestRecord) (map[string][]stri
 		out[other.ID] = paths
 	}
 	return out, nil
+}
+
+// A removed checkout cannot supply a present ignored input. Verify ordinary
+// blobs in the common object store without following symlinks or fetching.
+func successorInputsAvailable(ctx context.Context, r QueueRequestRecord) bool {
+	_, err := os.Lstat(r.Top)
+	removed := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !removed {
+		return false
+	}
+	for _, f := range r.EnvFiles {
+		if !removed && !f.Pinned {
+			info, err := os.Stat(f.Path)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return false
+			}
+			if err == nil && !info.Mode().IsRegular() {
+				return false
+			}
+			state, err := measureEnvFile(r.Top, f.Path, err == nil)
+			if err != nil || state.Location != f.Location || state.Present != f.Present || state.Digest != f.Digest {
+				return false
+			}
+			continue
+		}
+		if !filepath.IsLocal(f.Location) || filepath.Join(r.Top, filepath.FromSlash(f.Location)) != f.Path {
+			return false
+		}
+		gitDir := "--git-dir=" + r.CommonDir
+		entry, err := requestGitOutput(ctx, "", "--no-replace-objects", "--no-lazy-fetch", gitDir, "--literal-pathspecs", "ls-tree", "-z", r.Head, "--", f.Location)
+		if err != nil {
+			return false
+		}
+		if !f.Present {
+			if entry != "" {
+				return false
+			}
+			continue
+		}
+		if !strings.HasPrefix(entry, "100644 blob ") && !strings.HasPrefix(entry, "100755 blob ") {
+			return false
+		}
+		data, err := requestGit(ctx, "", "--no-replace-objects", "--no-lazy-fetch", gitDir, "cat-file", "blob", r.Head+":"+f.Location).Output()
+		sum := sha256.Sum256(data)
+		if err != nil || hex.EncodeToString(sum[:]) != f.Digest {
+			return false
+		}
+	}
+	return true
 }
