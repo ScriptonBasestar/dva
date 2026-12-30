@@ -316,12 +316,12 @@ func tryFlight(state, key string) (*os.File, error) {
 	return f, nil
 }
 
-// A synchronous receipt has no binding to this queue ID. A transferable
-// required request can inherit predecessors until claim, even after the
+// A synchronous receipt has no binding to this queue ID. A profile-bound
+// request can inherit predecessors until claim, even after the
 // drain snapshot. Decide from immutable intent, never from a stale list of
 // predecessors. Isolated siblings also need a dedicated execution.
 func (r QueueRequestRecord) canJoinFlight(note drainNote) bool {
-	return r.FederationScope == "" && note.inputs == nil && !r.transferableRequired()
+	return r.FederationScope == "" && note.inputs == nil && !r.needsBoundReceipt()
 }
 
 // flight is 4.4: the flight lock, the join decision, admission, the claim,

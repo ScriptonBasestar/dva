@@ -627,7 +627,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	if transfer && !local {
 		return fail(rejected(ReasonInvalidRequest, errors.New("required latest-pending needs a local request without rerun, fresh, series or wait handoff")))
 	}
-	if transfer {
+	if transfer || (local && in.QueuePurpose == "optional" && policy == "latest-pending") {
 		if in.Base != "" {
 			if err := bindComparisonBase(profile); err != nil {
 				return fail(rejected(ReasonConfigError, err))

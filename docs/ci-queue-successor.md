@@ -15,7 +15,7 @@ A부터 순서대로 나열한다. `resolved_request_id`와 `resolved_head`는 �
 `evidence`의 ID와 바인딩은 후속 요청에만 적용한다. 이전 SHA 자체의 성공으로 기록하지 않는다.
 `--standard`와 `--diagnostics`는 직접 증거만 제공한다. 원본의 직접 증거가 없으면 종료 코드 2다.
 
-[이전 가능한 필수 검사](ci-queue-purpose.md)는 후속 영수증의 프로필 지문도 대조한다.
+[이전 가능한 필수 검사](ci-queue-purpose.md)와 새 로컬 `latest-pending` 선택 검사는 후속 영수증의 프로필 지문도 대조한다.
 표준 계약은 전체 범위 성공과 충족을 요구한다. 비표준 프로필은 성공한 단계만 있는 영수증을 요구한다.
 
 `show`와 `explain`의 `resolution`도 같은 판정을 사용한다. `summary`의

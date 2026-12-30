@@ -61,11 +61,12 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
-	CancelSession      string              `json:"cancel_session,omitempty"`
-	ExpectedGeneration int64               `json:"expected_generation,omitempty"`
-	Executor           string              `json:"executor,omitempty"`
-	ExpectedKey        string              `json:"expected_verification_key,omitempty"`
-	FederationScope    string              `json:"federation_scope,omitempty"`
+	CancelSession      string `json:"cancel_session,omitempty"`
+	ExpectedGeneration int64  `json:"expected_generation,omitempty"`
+	Executor           string `json:"executor,omitempty"`
+	ExpectedKey        string `json:"expected_verification_key,omitempty"`
+	FederationScope    string `json:"federation_scope,omitempty"`
+	// Evidence required for successor success, including optional latest-pending.
 	RequiredProfile    string              `json:"required_profile_sha256,omitempty"`
 	RequiredContract   string              `json:"required_contract,omitempty"`
 	QueuePolicy        string              `json:"queue_policy,omitempty"`

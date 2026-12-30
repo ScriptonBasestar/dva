@@ -106,8 +106,8 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 }
 
 func successorPass(r QueueRequestRecord, report Report) bool {
-	if r.transferableRequired() {
-		if report.Provenance == nil || report.Provenance.ProfileSHA256 != r.RequiredProfile || report.Contract != r.RequiredContract || len(report.Steps) == 0 {
+	if r.needsBoundReceipt() {
+		if len(r.RequiredProfile) != 64 || report.Provenance == nil || report.Provenance.ProfileSHA256 != r.RequiredProfile || report.Contract != r.RequiredContract || len(report.Steps) == 0 {
 			return false
 		}
 		if report.Contract == "" {

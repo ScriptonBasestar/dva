@@ -39,6 +39,11 @@ func (q QueueIntent) validate(pinned, retry, fresh, enabled bool) error {
 	return nil
 }
 
+// A successful successor needs a receipt bound to the queued profile.
+func (r QueueRequestRecord) needsBoundReceipt() bool {
+	return r.transferableRequired() || (r.QueuePurpose == "optional" && r.RequiredProfile != "" && r.QueuePolicy == "latest-pending")
+}
+
 // Required records predating explicit transfer consent remain pinned.
 func (r QueueRequestRecord) transferableRequired() bool {
 	return r.QueuePurpose == "required" && r.QueuePolicy == "latest-pending" &&
@@ -144,6 +149,11 @@ func legacySwapCeiling(reason string) bool {
 
 func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 	if r.Executor != next.Executor || r.FederationScope != next.FederationScope || !r.replacementEnabled() || !next.replacementEnabled() || r.QueueSeries != next.QueueSeries {
+		return false
+	}
+	// Older optional records without a fingerprint retain their existing scope.
+	if r.QueuePurpose == "optional" && r.RequiredProfile != "" &&
+		(r.RequiredProfile != next.RequiredProfile || r.RequiredContract != next.RequiredContract) {
 		return false
 	}
 	if r.transferableRequired() || next.transferableRequired() {

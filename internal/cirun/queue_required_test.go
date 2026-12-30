@@ -105,12 +105,27 @@ func TestRequiredPolicyAndExactJoin(t *testing.T) {
 
 func TestRequiredOriginalID(t *testing.T) {
 	t.Parallel()
+	testOriginalID(t, "required")
+}
+
+func TestOptionalIntegrationOriginalID(t *testing.T) {
+	t.Parallel()
+	testOriginalID(t, "optional")
+}
+
+func testOriginalID(t *testing.T, purpose string) {
+	t.Helper()
 	f := newTargetFixture(t)
+	if purpose == "optional" {
+		spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: integration\n", 1)
+		writeTreeFile(t, f.dev+"/dva.yml", spec)
+		commitIntakeFixture(t, f.dev, "integration without a standard contract")
+	}
 	var first, last QueueRequestRecord
 	for i, label := range []string{"first", "second", "third"} {
 		h := f.commit(t, f.dev, label)
 		f.integrate(t, h)
-		last = f.recorded(t, IntakeRequest{Dir: f.dev, Head: h, QueueIntent: QueueIntent{QueuePurpose: "required"}})
+		last = f.recorded(t, IntakeRequest{Dir: f.dev, Head: h, QueueIntent: QueueIntent{QueuePurpose: purpose}})
 		if i == 0 {
 			first = last
 		}
@@ -162,6 +177,10 @@ func TestRequiredOriginalID(t *testing.T) {
 	write(report)
 	check("unresolved")
 	report.Provenance.ProfileSHA256 = last.RequiredProfile
+	report.Scope = "partial"
+	write(report)
+	check("unresolved")
+	report.Scope = ""
 	report.Request.Head = first.Head
 	write(report)
 	check("unresolved")
