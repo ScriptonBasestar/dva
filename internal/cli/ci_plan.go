@@ -58,7 +58,11 @@ func printCIPlanWithInputs(name string, profile config.CIProfile, contract strin
 			scope = "partial"
 		}
 	}
-	dispatch := ciPlanDispatch{cirun.DirectPlan(name, profile), "invoking_host", pipechainLookupEligible(selected, os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE"), ciFresh || profile.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))}
+	dispatch := ciPlanDispatch{cirun.DirectPlan(name, profile), "invoking_host", !profile.QueueOnly && pipechainLookupEligible(selected, os.Getenv("DVA_CI_PIPECHAIN_REUSE_FILE"), ciFresh || profile.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))}
+	if profile.QueueOnly {
+		dispatch.ExecutionLocation = "queue"
+		dispatch.Managed = false
+	}
 	return output.PrintJSON(struct {
 		Schema           string             `json:"schema"`
 		Name             string             `json:"name"`

@@ -11,7 +11,7 @@
 [실행 주체](ci-queue.md)는 `dispatch.queue_owner`로 확인한다.
 Pipechain이 실행 중인 단계는 로컬 큐에 다시 접수할 수 없다.
 
-프로필의 [`queue_junit` 설정](ci-queue-junit.md)으로 작업 트리 정리 전에 JUnit XML을 보존할 수 있다.
+[`queue_only`](ci-queue-standard-result.md)로 비동기 실행을 강제하고 [`queue_junit`](ci-queue-junit.md)으로 JUnit XML을 보존한다.
 
 Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 비동기 drain은
 기존 결과에 합류하지 못한 경우 자원 확보 전에 호스트 환경의 `docker info`를 최대 5초간 확인한다.
@@ -21,7 +21,7 @@ Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 
 
 ## root와 commit
 
-- root는 현재 디렉터리(symlink를 푼 경로)에서 위로 찾은 `dva.yml`의 디렉터리다. `DVA_FILE`은
+- root는 실제 현재 경로에서 위로 찾은 `dva.yml`의 디렉터리다. `DVA_FILE`은
   쓰지 않는다. 실행할 drain이 요청자의 환경을 보지 못하기 때문이다.
 - commit은 root가 든 Git 작업 트리의 `HEAD`, 또는 `--head`로 준 전체 객체 이름(sha1 40자,
   sha256 64자)이다. 짧은 이름이나 `HEAD` 같은 이름은 받지 않는다.

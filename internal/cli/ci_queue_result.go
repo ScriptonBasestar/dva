@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 func resolutionText(r *cirun.QueueResolution) string {
@@ -19,12 +20,13 @@ func resolutionText(r *cirun.QueueResolution) string {
 func queueResultCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "result <request-id>", Short: "Verify the terminal receipt for one queued request", Args: cobra.ExactArgs(1),
-		Long: "Read a verified outcome or follow an optional supersession chain (version 4). --standard and --diagnostics require direct evidence. Exit 0 for a verified outcome, 2 for an unknown request or unavailable proof, 5 for a store error. Compare binding with show --with-binding --json.",
+		Long: "Read a verified outcome or follow an optional supersession chain (version 4). --standard and --diagnostics require direct evidence. Exit 0 for a verified outcome (with --require-standard-pass, only for a matching full standard success), 2 for an unknown request or unavailable proof, 5 for a store error. Compare binding with show --with-binding --json.",
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueResult(cmd, args[0]) },
 	}
 	cmd.Flags().Bool("diagnostics", false, "Include unverified and other failed step counts plus available JUnit diagnostics (version 2)")
 	cmd.Flags().Bool("standard", false, "Include available bound standard CI evidence (version 3)")
-	cmd.MarkFlagsMutuallyExclusive("diagnostics", "standard")
+	cmd.Flags().String("require-standard-pass", "", "Require a current full standard PASS for the exact binding from queue show --with-binding (version 3, exit 2 if unmet)")
+	cmd.MarkFlagsMutuallyExclusive("diagnostics", "standard", "require-standard-pass")
 	return cmd
 }
 
@@ -40,6 +42,14 @@ func runQueueResult(cmd *cobra.Command, id string) error {
 	if err != nil {
 		return err
 	}
+	gate := cmd.Flags().Changed("require-standard-pass")
+	binding, err := cmd.Flags().GetString("require-standard-pass")
+	if err != nil {
+		return err
+	}
+	if gate {
+		withStandard = true
+	}
 	if diagnostics && withStandard {
 		return fmt.Errorf("--diagnostics and --standard cannot be combined")
 	}
@@ -52,6 +62,14 @@ func runQueueResult(cmd *cobra.Command, id string) error {
 		result = standard.QueueResult
 	} else if err == nil {
 		result, err = store.Result(id)
+	}
+	if err == nil && gate {
+		proof := standard.Standard
+		if result.Binding != binding || result.Outcome != "succeeded" || proof == nil ||
+			proof.ContractRevision != config.StandardCIContractRevision || proof.Scope != "full" || !proof.Satisfied {
+			const reason = "standard_pass_required"
+			return printRequestDocument(cmd.OutOrStdout(), map[string]any{"exit_code": 2, "reason": reason}, reason, 2)
+		}
 	}
 	if err == nil {
 		text := fmt.Sprintf("request %s: %s attempt %d (%s)", id, result.Outcome, result.Attempt, result.AttemptID)

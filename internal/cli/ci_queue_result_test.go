@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/output"
 )
 
@@ -66,6 +67,24 @@ func TestQueueResultDocument(t *testing.T) {
 	if got := read(false); len(got) != 6 || got["version"] != 3.0 || got["standard"] != nil {
 		t.Fatalf("legacy standard result: %v", got)
 	}
+	gate := func(want string, code int) {
+		t.Helper()
+		check := queueResultCommand()
+		if err := check.Flags().Set("require-standard-pass", want); err != nil {
+			t.Fatal(err)
+		}
+		output.ResetStdoutDocument()
+		b := captureStdout(t, func() { err = runQueueResult(check, rec.ID) })
+		doc := decodeDocument(t, b)
+		if code == 0 {
+			if err != nil || doc["version"] != 3.0 || doc["binding"] != want {
+				t.Fatalf("expected bound PASS: %s %v", b, err)
+			}
+		} else if exitCodeOf(t, err) != code || doc["reason"] != "standard_pass_required" {
+			t.Fatalf("expected gate rejection: %s %v", b, err)
+		}
+	}
+	gate(binding.(string), 2) // Legacy receipt.
 	pass := true
 	standard := cirun.Report{ID: run, Profile: rec.Profile, Status: "succeeded",
 		Contract: "standard", ContractRevision: strings.Repeat("c", 40), Entrypoint: "full", Scope: "full", Satisfied: &pass,
@@ -81,6 +100,34 @@ func TestQueueResultDocument(t *testing.T) {
 	if got := read(false); len(got) != 7 || got["version"] != 3.0 || got["standard"] == nil || got["attempt_id"] != run {
 		t.Fatalf("standard result: %v", got)
 	}
+	gate(binding.(string), 2) // Old revision.
+	standard.ContractRevision = config.StandardCIContractRevision
+	for _, satisfied := range []bool{false, true} {
+		pass = satisfied
+		data, err = json.Marshal(standard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(rec.Receipt, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if satisfied {
+			gate(binding.(string), 0)
+			gate("", 2)
+			gate(strings.Repeat("0", 64), 2)
+		} else {
+			gate(binding.(string), 2)
+		}
+	}
+	standard.Steps = append(standard.Steps, cirun.StepReport{Status: "failed"})
+	data, err = json.Marshal(standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(rec.Receipt, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	gate(binding.(string), 2) // Contradictory step and receipt statuses.
 	if err = cmd.Flags().Set("standard", "false"); err != nil {
 		t.Fatal(err)
 	}

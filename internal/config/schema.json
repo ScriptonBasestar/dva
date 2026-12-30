@@ -87,6 +87,10 @@
             }
           }
         },
+        "queue_only": {
+          "type": "boolean",
+          "description": "Require asynchronous queue execution of the committed profile. Requires admission and excludes external_git_inputs."
+        },
         "queue_base_required": {
           "type": "boolean",
           "description": "Require an explicit comparison commit on asynchronous CI requests"

@@ -100,6 +100,7 @@ type CIProfile struct {
 	BudgetSources         map[string]string    `yaml:"-" json:"budget_sources,omitempty"`
 	Admission             *CIAdmission         `yaml:"admission,omitempty" json:"admission,omitempty"`
 	Fresh                 bool                 `yaml:"fresh,omitempty" json:"fresh,omitempty"`
+	QueueOnly             bool                 `yaml:"queue_only,omitempty" json:"queue_only,omitempty"`
 	QueueBaseRequired     bool                 `yaml:"queue_base_required,omitempty" json:"queue_base_required,omitempty"`
 	QueuePrepare          *string              `yaml:"queue_prepare,omitempty" json:"queue_prepare,omitempty"`
 	QueueRequiresDocker   bool                 `yaml:"queue_requires_docker,omitempty" json:"queue_requires_docker,omitempty"`
@@ -407,6 +408,9 @@ func validateCICheck(name string, step CIStep) error {
 }
 
 func validateCIProfile(name string, profile CIProfile) error {
+	if profile.QueueOnly && (profile.Admission == nil || len(profile.ExternalGitInputs) != 0) {
+		return fmt.Errorf("ci profile %q: queue_only requires admission and does not support external_git_inputs", name)
+	}
 	if cmd := profile.QueuePrepare; cmd != nil && (profile.Admission == nil || strings.TrimSpace(*cmd) == "" || strings.ContainsRune(*cmd, 0)) {
 		return fmt.Errorf("ci profile %q: queue_prepare requires admission and a nonempty command without NUL", name)
 	}
@@ -729,6 +733,7 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	}
 	// A fresh profile cannot accidentally regain cached execution in an overlay.
 	base.Fresh = base.Fresh || other.Fresh
+	base.QueueOnly = base.QueueOnly || other.QueueOnly
 	base.QueueBaseRequired = base.QueueBaseRequired || other.QueueBaseRequired
 	if other.QueuePrepare != nil {
 		base.QueuePrepare = other.QueuePrepare

@@ -108,6 +108,9 @@ func queueReadArgs(cmd *cobra.Command, args []string) bool {
 		if len(args) < 1 || !queueEffectID.MatchString(args[0]) {
 			return false
 		}
+		if cmd.Name() == "result" && len(args) == 3 && args[1] == "--require-standard-pass" {
+			return validSHA256(args[2])
+		}
 		return len(args) == 1 || len(args) == 2 && ((cmd.Name() == "show" && json && args[1] == "--with-binding") || (cmd.Name() == "result" && (args[1] == "--diagnostics" || args[1] == "--standard")))
 	}
 }

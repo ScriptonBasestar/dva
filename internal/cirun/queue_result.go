@@ -166,6 +166,9 @@ func standardEvidence(rec QueueRequestRecord, report Report) *QueueStandardEvide
 		}
 		success := false
 		for _, step := range report.Steps {
+			if step.Status != "succeeded" && step.Status != "skipped" {
+				return nil
+			}
 			success = success || step.Status == "succeeded"
 		}
 		if !success {

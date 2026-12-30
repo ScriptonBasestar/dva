@@ -239,6 +239,10 @@ var ciCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		// Async intake returned above. --queue --wait still runs the working copy.
+		if profile.QueueOnly && !ciPlan && !dryRun && !ciLookup {
+			return fmt.Errorf("ci profile %q sets queue_only: use an asynchronous --queue request without --wait", name)
+		}
 		if ciQueue && profile.QueueBaseRequired {
 			return fmt.Errorf("ci profile %q requires an asynchronous --queue request with --base", name)
 		}

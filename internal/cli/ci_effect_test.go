@@ -15,6 +15,8 @@ func TestCICommandEffects(t *testing.T) {
 		{"queue list --review --limit 2 --llm", "read-only"},
 		{"queue summary --json", "read-only"},
 		{"queue result 20261229T024440Z-df814a1f --standard --json", "read-only"},
+		{"queue result 20261229T024440Z-df814a1f --require-standard-pass " + strings.Repeat("a", 64) + " --json", "read-only"},
+		{"queue result 20261229T024440Z-df814a1f --require-standard-pass --queue", "unknown"},
 		{"history --profile full --limit 5 --json", "read-only"},
 		{"show abcdef12 --json", "read-only"},
 		{"compare abcdef12 abcdef13", "read-only"},
