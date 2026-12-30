@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // Walk the real tree, not the curated manifest. Include hidden and nested
@@ -32,11 +33,21 @@ func TestCommandOutputContracts(t *testing.T) {
 				t.Errorf("%s: flag ownership disagrees with %q", cmd.CommandPath(), policy)
 			}
 			if cmd != rootCmd {
-				for _, name := range []string{"json", "llm", "output", "summary", "full", "compact", "pretty", "max-rows", "quiet", "verbose", "debug"} {
-					if flag := cmd.LocalFlags().Lookup(name); flag != nil {
-						t.Errorf("%s shadows --%s", cmd.CommandPath(), name)
+				// LocalFlags merges inherited flags into package-level commands.
+				// Inspect both sets directly so this walk cannot change later tests.
+				check := func(flag *pflag.Flag) {
+					common := rootCmd.PersistentFlags()
+					if inherited := common.Lookup(flag.Name); inherited != nil && inherited != flag {
+						t.Errorf("%s shadows --%s", cmd.CommandPath(), flag.Name)
+					}
+					if flag.Shorthand != "" {
+						if inherited := common.ShorthandLookup(flag.Shorthand); inherited != nil && inherited != flag {
+							t.Errorf("%s shadows -%s", cmd.CommandPath(), flag.Shorthand)
+						}
 					}
 				}
+				cmd.Flags().VisitAll(check)
+				cmd.PersistentFlags().VisitAll(check)
 			}
 		}
 		for _, child := range cmd.Commands() {
