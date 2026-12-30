@@ -164,7 +164,7 @@ func TestQueuePurpose(t *testing.T) {
 	for _, purpose := range []string{"required", "user"} {
 		t.Run(purpose, func(t *testing.T) {
 			f := newIntakeFixture(t, map[string]string{"dva.yml": spec})
-			got := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: purpose}, CheckDirty: true})
+			got := f.submit(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: purpose}, Policy: "all", CheckDirty: true})
 			if got.Record == nil || got.Record.QueuePurpose != purpose || got.Record.SupersedeBranch != "" || got.Record.QueueExpireAfter != "" {
 				t.Fatalf("protected request: %+v", got)
 			}

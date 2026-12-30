@@ -32,7 +32,7 @@ const (
 )
 
 var replacementOffMessages = map[string]string{
-	replacementOffProtected:      "a required or user request is always kept",
+	replacementOffProtected:      "a pinned required or user request is kept",
 	replacementOffPolicy:         "neither the profile nor the submission enables replacement",
 	replacementOffRerunFresh:     "a rerun or fresh request is always kept",
 	replacementOffWaitHandoff:    "a synchronous wait keeps its request",

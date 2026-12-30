@@ -20,8 +20,26 @@ func (r *QueueRequestRecord) promoteGroup(ref string) {
 	r.SupersedeBranch, r.PendingTarget, r.ReplacementOff = ref, "", ""
 }
 
-// Only explicitly optional local feedback inherits the default. An explicit
-// legacy setting (even false) is a project decision, as is queue_policy: all.
+// A required check may follow a newer pending candidate but never interrupt
+// a running one. Only an explicit submission can override a profile pin.
+func requiredPolicy(in IntakeRequest, p config.CIProfile, local bool) string {
+	if in.Policy != "" {
+		return in.Policy
+	}
+	if !local || p.QueueRequiredPolicy == "all" {
+		return "all"
+	}
+	if p.QueueRequiredPolicy == "latest-pending" {
+		return "latest-pending"
+	}
+	if p.QueuePolicy == "all" || (p.QueueSupersedePending != nil && !*p.QueueSupersedePending) {
+		return "all"
+	}
+	return "latest-pending"
+}
+
+// Eligibility for historical optional records is deliberately narrower
+// than the policy for new submissions. Do not reinterpret older obligations.
 func defaultLatest(p config.CIProfile) bool {
 	return p.QueuePolicy == "" && p.QueueSupersedePending == nil && (p.Purpose == "" || p.Purpose == "feedback")
 }

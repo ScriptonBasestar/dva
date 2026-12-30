@@ -66,7 +66,7 @@ func TestQueueConfiguredReplacement(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				protected := mode == "all" || mode == "required" || mode == "user"
+				protected := mode == "all" || mode == "user"
 				if i == 0 {
 					if r.State != RequestRunning || (r.InterruptBy != "") != (mode == "latest-only" || mode == "manual") {
 						t.Fatalf("running: %+v", r)

@@ -601,31 +601,36 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		ConfigPath: configRel, KeyConfigPath: keyConfigRel, EnvFiles: envFiles,
 		Estimate: RequestEstimate{Class: profile.Admission.Class, WaitTimeout: profile.Admission.WaitTimeout, Timeout: profile.Timeout, Cores: profile.Admission.DeclaredCores()},
 	}
-	if in.QueuePurpose == "optional" && in.Policy == "" && in.QueueSeries == "" && defaultLatest(profile) &&
-		!in.Rerun && !rec.Fresh && in.IntakePath != IntakePathWaitHandoff && rec.Executor == "" && rec.FederationScope == "" {
-		profile.QueuePolicy = "latest-pending"
-		if c.CI.QueueTarget == "" {
-			c.CI.QueueTarget = primaryQueueTarget(ctx, rec.CommonDir)
-		}
-	}
+	// The selected head identifies the input, not the lifetime of the
+	// obligation. Keep the resolved profile intact for receipt comparison.
+	local := !in.Rerun && !rec.Fresh && in.IntakePath != IntakePathWaitHandoff &&
+		rec.Executor == "" && rec.FederationScope == "" && in.QueueSeries == ""
 	wantsExpiry := profile.QueueExpireAfter != nil && profile.Purpose == "feedback"
 	wantsSupersede := profile.QueueSupersedePending != nil && *profile.QueueSupersedePending
 	policy := profile.QueuePolicy
 	if in.Policy != "" {
 		policy = in.Policy
 	}
-	// Required intent is independent of the optional feedback policy.
-	transfer := in.QueuePurpose == "required" && (in.Policy == "latest-pending" ||
-		(in.Policy == "" && profile.QueueRequiredPolicy == "latest-pending"))
-	if transfer && (in.Head == "" || in.Rerun || rec.Fresh || in.IntakePath == IntakePathWaitHandoff ||
-		rec.Executor != "" || rec.FederationScope != "" || in.QueueSeries != "") {
-		if in.Policy != "" {
-			return fail(rejected(ReasonInvalidRequest, errors.New("required latest-pending needs a pinned local request without rerun, fresh, series or wait handoff")))
+	if in.QueuePurpose == "required" {
+		policy = requiredPolicy(in, profile, local)
+	}
+	if in.QueuePurpose == "user" || profile.Purpose == "release" {
+		if in.Policy != "" && in.Policy != "all" {
+			return fail(rejected(ReasonInvalidRequest, errors.New("user and release requests require policy all")))
 		}
-		transfer = false
+		policy = "all"
+	}
+	if local && in.QueuePurpose == "optional" && policy == "" && profile.QueueSupersedePending == nil {
+		policy = "latest-pending"
+		if c.CI.QueueTarget == "" {
+			c.CI.QueueTarget = primaryQueueTarget(ctx, rec.CommonDir)
+		}
+	}
+	transfer := in.QueuePurpose == "required" && policy == "latest-pending"
+	if transfer && !local {
+		return fail(rejected(ReasonInvalidRequest, errors.New("required latest-pending needs a local request without rerun, fresh, series or wait handoff")))
 	}
 	if transfer {
-		policy = "latest-pending"
 		if in.Base != "" {
 			if err := bindComparisonBase(profile); err != nil {
 				return fail(rejected(ReasonConfigError, err))
@@ -650,7 +655,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 			return fail(rejected(ReasonInvalidRequest, errors.New("protected requests cannot be replaced")))
 		}
 		if !in.protected() && !in.Rerun && !rec.Fresh && in.IntakePath != IntakePathWaitHandoff {
-			if profile.Purpose != "" && profile.Purpose != "feedback" {
+			if profile.Purpose != "" && profile.Purpose != "feedback" && (policy != "latest-pending" || in.QueuePurpose != "optional") {
 				return fail(rejected(ReasonInvalidRequest, errors.New("profile does not allow replacement")))
 			}
 			in.QueuePurpose = "optional"
@@ -696,7 +701,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 			}
 		}
 		// Expiry still follows the submitting checkout alone.
-		if wantsExpiry && !transfer && implicit && branch != "" {
+		if wantsExpiry && policy != "all" && !transfer && implicit && branch != "" {
 			rec.QueueExpireAfter = *profile.QueueExpireAfter
 		}
 	}

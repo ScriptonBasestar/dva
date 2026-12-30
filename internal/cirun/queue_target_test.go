@@ -132,6 +132,7 @@ func TestTargetGroupKeepsUnrelatedRequests(t *testing.T) {
 			switch mode {
 			case "required", "user":
 				in.QueuePurpose = mode
+				in.Policy = "all"
 			case "base":
 				in.Base = headOf(t, f.root)
 			}
