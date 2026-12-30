@@ -24,6 +24,35 @@ func TestAgentDocuments(t *testing.T) {
 	}
 }
 
+func TestAgentPlanOnlyDropsExactDuplicates(t *testing.T) {
+	for _, tc := range []struct {
+		name, retained string
+		duplicate      bool
+	}{
+		{"equal", `"entrypoint":"dev","dispatch":{"admission":{"priority":"interactive","class":"light"},"purpose":"feedback","execution_timeout":"1m"}`, true},
+		{"different", `"entrypoint":"commit","dispatch":{"admission":{"class":"light","priority":"background"},"purpose":"verification","execution_timeout":"60s"}`, false},
+		{"absent", `"dispatch":{"total_timeout":"1m"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const declared = `"name":"dev","profile":{"admission":{"class":"light","priority":"interactive"},"purpose":"feedback","timeout":"1m"}`
+			raw := json.RawMessage(`{"schema":"dva-ci-plan/1",` + tc.retained + "," + declared + "}")
+			got, err := marshalAgent(raw, "dva ci", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantFields := declared
+			if tc.duplicate {
+				wantFields = `"profile":{}`
+			}
+			want := `{"schema":"dva-ci-plan/1","full_output":"--json",` + tc.retained + "," + wantFields + "}"
+			var actual, expected any
+			if json.Unmarshal(got, &actual) != nil || json.Unmarshal([]byte(want), &expected) != nil || !reflect.DeepEqual(actual, expected) {
+				t.Fatalf("unexpected compact plan: %s", got)
+			}
+		})
+	}
+}
+
 func TestAgentPlanKeepsExecutionDetailsBeyondLimit(t *testing.T) {
 	const raw = `{
 		"schema":"dva-ci-plan/1","scope":"partial","selection":{"step":"verify"},

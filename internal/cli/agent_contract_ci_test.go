@@ -159,6 +159,7 @@ func TestCIListAndPlanOutputModes(t *testing.T) {
 		args = append([]string{"ci", "dev", "--plan"}, tc.flags...)
 		plan, stderr, err := agentContractProcess(t, "TestAgentContractCIProcess", dir, tc.env, args...)
 		if err != nil || len(plan["dispatch"]) == 0 || (string(plan["full_output"]) == `"--json"`) != tc.compact ||
+			string(plan["entrypoint"]) != `"dev"` || (plan["name"] == nil) != tc.compact ||
 			strings.Contains(string(plan["profile"]), `"environment"`) == tc.compact {
 			t.Fatalf("env=%v args=%v: %v stderr=%q plan=%s", tc.env, args, err, stderr, plan)
 		}

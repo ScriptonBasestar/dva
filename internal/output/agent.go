@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -78,6 +79,19 @@ func marshalAgent(data any, command string, limit int) ([]byte, error) {
 // A step name alone cannot tell an agent whether it invokes tests.
 func compactCIPlan(doc map[string]any) {
 	profile, _ := doc["profile"].(map[string]any)
+	dispatch, _ := doc["dispatch"].(map[string]any)
+	// Dispatch can supply defaults or omit the execution budget. Only
+	// collapse aliases when the complete value survives in the summary.
+	dropDuplicate := func(fields map[string]any, key string, retained any) {
+		if retained != nil && reflect.DeepEqual(fields[key], retained) {
+			delete(fields, key)
+		}
+	}
+	dropDuplicate(doc, "name", doc["entrypoint"])
+	dropDuplicate(profile, "admission", dispatch["admission"])
+	dropDuplicate(profile, "purpose", dispatch["purpose"])
+	dropDuplicate(profile, "timeout", dispatch["execution_timeout"])
+
 	for _, key := range []string{"steps", "selection_steps"} {
 		steps, _ := profile[key].([]any)
 		for _, item := range steps {

@@ -48,6 +48,9 @@ gates until the project's acceptance contract adopts a split.
 
 Check `dva ci <entrypoint-or-profile> --plan` for `dispatch` and host policy before
 running. Compact plans keep all step commands, conditions, dependencies and budgets.
+Read `entrypoint` and `dispatch` for effective policy. If `dispatch.execution_timeout`
+is absent, check `profile.timeout`. Compact plans omit matching `name` and profile
+fields. Use `--plan --json` when checking what the project explicitly declared.
 Inspect wrappers before ruling out tests. Use `--plan --json` for environment keys
 or complete reuse declarations. Managed direct calls can wait for device capacity and join an identical
 live request. See the shipped [contention and admission rules](references/execution.md#contention).

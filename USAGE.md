@@ -133,7 +133,12 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 
 `dva ci <profile> --plan`의 에이전트 요약은 표시 한도와 관계없이 모든 단계의 명령,
 조건, 의존 관계와 지정된 시간 제한을 유지한다. 실행 위치와 대기 예산은 `dispatch`에서,
-선택 범위는 `scope`와 `selection`에서 확인한다. 단계별 환경 변수, 비어 있는 단계 옵션과
+선택 범위는 `scope`와 `selection`에서 확인한다. 요약에서 `name`은 `entrypoint`와 같을 때만 생략한다.
+`profile.admission`, `profile.purpose`, `profile.timeout`은 각각 `dispatch.admission`,
+`dispatch.purpose`, `dispatch.execution_timeout`과 값이 같을 때만 생략한다.
+실행 시간 제한이 `dispatch`에 없으면 `profile.timeout`을 확인한다.
+선언 여부를 구별하거나 기존 필드 경로를 사용하는 파서는 `--plan --json`을 사용한다.
+단계별 환경 변수, 비어 있는 단계 옵션과
 재사용 대상 파일·도구·환경 변수 목록은 생략한다. 전체 선언은 `--plan --json`으로 확인한다.
 이때도 환경 변수 값은 가린다. 스크립트 내부에서 테스트를 실행하는지는 별도로 확인한다.
 
