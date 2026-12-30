@@ -23,7 +23,7 @@ POSIX 호스트는 자동 검증을 시작하는 환경에 `DVA_CI_SUPERVISOR`�
 `worker_limits`의 선택적 양의 정수 `heavy`·`light`에 더해 `background_heavy`는 background
 heavy 직접 실행과 비동기 큐만 제한한다. 더 작은 한도를 유지한다. 구버전은 새 키를 거부한다.
 CPU·RSS 강제 제한은 아니다. 숫자형 `PYTEST_XDIST_AUTO_NUM_WORKERS` 등은 제한하고
-GOFLAGS와 알 수 없는 형식은 유지한다.
+GOFLAGS의 패키지 병렬도도 제한한다. 다른 옵션과 알 수 없는 형식은 유지한다.
 
 우선순위는 interactive·normal·background다. 오래 기다리면 우선순위가 올라가며,
 같은 순위의 대기 순서를 따른다. 현재 용량에 들어가지 않는 요청은 빈 용량을 사용할

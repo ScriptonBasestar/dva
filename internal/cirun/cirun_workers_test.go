@@ -29,7 +29,7 @@ func TestWorkerBudgetLanguageEvidenceIsSafe(t *testing.T) {
 		flags, workers string
 		want           int
 	}{
-		{"-p=2 -p=4", "0", 4}, {"-p=2 -p=bad", "auto", 0}, {"'-p=3'", "invalid", 1},
+		{"-p=2 -p=4", "0", 4}, {"-p=2 -p=bad", "auto", 0}, {"'-p=3'", "invalid", 3},
 	} {
 		env := []string{"GOFLAGS=" + tc.flags, "GOMAXPROCS=2", "PYTEST_WORKERS=" + tc.workers, "SECRET_TOKEN=do-not-record"}
 		b := workerBudget(ciEnv(env, nil, 2), nil, env, 2, "test")

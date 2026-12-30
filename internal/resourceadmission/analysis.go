@@ -62,7 +62,7 @@ func (o *leaseObservation) recordStep(origin Origin, step, kind string, limit in
 		row.Unknown++
 	}
 	if s.compilers > 0 {
-		above := s.compilers > limit || (s.supplied > 0 && s.compilers > s.supplied)
+		above := (limit > 0 && s.compilers > limit) || (s.supplied > 0 && s.compilers > s.supplied)
 		if above {
 			row.CompilerMismatch++
 		}

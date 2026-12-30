@@ -50,3 +50,20 @@ func TestConcurrentPointsAndFollowUp(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestUncappedIntervalsAreMeasuredWithoutExcess(t *testing.T) {
+	at := time.Unix(100, 0)
+	var s intervalStats
+	s.add(at.Add(-500*time.Millisecond), map[processKey]float64{{1, 1}: 0}, 0)
+	s.add(at, map[processKey]float64{{1, 1}: 1}, 0)
+	if s.samples != 1 || s.points[100] != 2 || s.longest != 0 {
+		t.Fatal(s)
+	}
+	s.compilers = 2
+	l := Lease{}
+	l.recordCommand(time.Second, 500*time.Millisecond, Origin{}, 0, "build", s)
+	r := l.result()
+	if r.Compilers[0].AboveBudget || r.WorkerSignal != "unknown" || len(r.steps) != 0 {
+		t.Fatal(r)
+	}
+}

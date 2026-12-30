@@ -53,7 +53,7 @@ func ciEnv(base []string, add map[string]string, workers int) []string {
 			}
 		}
 	}
-	if !strings.Contains(" "+m["GOFLAGS"]+" ", " -p=") {
+	if _, jobs := resourceadmission.GoFlags(m["GOFLAGS"], 0); jobs == 0 && !strings.Contains(" "+m["GOFLAGS"]+" ", " -p=") {
 		m["GOFLAGS"] = strings.TrimSpace(m["GOFLAGS"] + " -p=1")
 	}
 	for k, v := range add {

@@ -2,8 +2,11 @@ package cirun
 
 import (
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
@@ -18,20 +21,23 @@ type shadowParent struct {
 // requests. Only an estimate: no checkout, claim, or scheduler mutation.
 func (o *drainObserver) shadowCount(ctx context.Context, at time.Time, h HostSample, s *Schedule, dir string) *int {
 	parent := o.parent.Load()
-	rows, ok := shadowRows(o.store)
+	probe, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	rows, ok := shadowRows(probe, o.store)
 	if !ok {
 		return nil
 	}
-	probe, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer cancel()
 	claims, err := resourceadmission.StatusForPolicy(probe, dir, o.policy, o.digest)
-	if err != nil || o.parent.Load() != parent || time.Since(at) > 2*time.Second {
+	if err != nil || probe.Err() != nil || o.parent.Load() != parent || time.Since(at) > 2*time.Second {
 		return nil
 	}
 	return shadowEligible(at, h, s, rows, claims, o.policy, parent)
 }
 
-func shadowRows(store RequestStore) ([]QueueRequestRecord, bool) {
+func shadowRows(ctx context.Context, store RequestStore) ([]QueueRequestRecord, bool) {
+	if ctx.Err() != nil {
+		return nil, false
+	}
 	info, err := os.Lstat(store.Dir)
 	if err != nil || checkPrivateDir(info) != nil {
 		return nil, false
@@ -45,8 +51,40 @@ func shadowRows(store RequestStore) ([]QueueRequestRecord, bool) {
 		return nil, false
 	}
 	defer releaseStoreLock(f)
-	rows, err := store.readAll()
-	return rows, err == nil
+	dir, err := os.Open(store.Dir)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = dir.Close() }()
+	// No sorting or unbounded directory allocation under the shared lock.
+	// Abandon the entire estimate on contention, cancellation or timeout.
+	var pending []QueueRequestRecord
+	for ctx.Err() == nil {
+		names, err := dir.Readdirnames(32)
+		if errors.Is(err, io.EOF) {
+			return pending, ctx.Err() == nil
+		}
+		if err != nil {
+			return nil, false
+		}
+		for _, name := range names {
+			if ctx.Err() != nil {
+				return nil, false
+			}
+			id, ok := strings.CutSuffix(name, ".json")
+			if !ok || !ValidRequestID(id) {
+				continue
+			}
+			r, err := store.readRecord(id)
+			if err != nil {
+				return nil, false
+			}
+			if r.State == RequestPending && r.EffectiveEstimate().Class == "light" {
+				pending = append(pending, r)
+			}
+		}
+	}
+	return nil, false
 }
 
 // Each candidate is compared independently to one snapshot. A paired
@@ -110,7 +148,7 @@ func shadowEligible(at time.Time, h HostSample, s *Schedule, rows []QueueRequest
 			continue
 		}
 		e := r.EffectiveEstimate()
-		if e.Class != "light" || e.Cores < 0 || max(1, e.Cores) > available || resourceadmission.QueueWorkerLimit(p, "light", max(1, e.Cores)) != 1 {
+		if e.Class != "light" || e.Cores < 0 || max(1, e.Cores) > available || (!sponsor && resourceadmission.QueueWorkerLimit(p, "light", max(1, e.Cores)) != 1) {
 			continue
 		}
 		limits, err := estimateLimits(e)

@@ -26,7 +26,7 @@ type intervalStats struct {
 func (s *intervalStats) add(now time.Time, current map[processKey]float64, limit int) {
 	prev, gap := s.previous, now.Sub(s.at)
 	s.previous, s.at = current, now
-	if gap < 400*time.Millisecond || gap > 650*time.Millisecond || len(prev) == 0 || len(prev) != len(current) || limit < 1 {
+	if gap < 400*time.Millisecond || gap > 650*time.Millisecond || len(prev) == 0 || len(prev) != len(current) {
 		s.streak = 0
 		return
 	}
@@ -49,7 +49,7 @@ func (s *intervalStats) add(now time.Time, current map[processKey]float64, limit
 		s.points[boundary.Unix()] = cores
 	}
 	s.peak = max(s.peak, cores)
-	if cores <= float64(limit) {
+	if limit < 1 || cores <= float64(limit) {
 		s.streak = 0
 		return
 	}
@@ -68,7 +68,7 @@ func (l *Lease) WaitCommand(cmd *exec.Cmd, started time.Time, origin Origin, lim
 	}
 	var stats intervalStats
 	var stop, done chan struct{}
-	if intervalSupported && limit > 0 && cmd.Process != nil {
+	if intervalSupported && cmd.Process != nil {
 		for _, v := range cmd.Env {
 			if flags, ok := strings.CutPrefix(v, "GOFLAGS="); ok {
 				_, stats.supplied = GoFlags(flags, 0)
