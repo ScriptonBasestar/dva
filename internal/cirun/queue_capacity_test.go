@@ -78,7 +78,12 @@ func TestSessionFeedbackLimit(t *testing.T) {
 	for i, purpose := range []string{"required", "user"} {
 		r := request(12 + i)
 		r.QueuePurpose = purpose
-		if got := submit(r, false, source); got.Outcome != submitRecorded {
+		origin := source
+		origin.QueueIntent = r.QueueIntent
+		if err := origin.checkPurposeReference(purpose + ":session-limit-test"); err != nil {
+			t.Fatal(err)
+		}
+		if got := submit(r, false, origin); got.Outcome != submitRecorded {
 			t.Fatalf("%s obligation: %+v", purpose, got)
 		}
 	}

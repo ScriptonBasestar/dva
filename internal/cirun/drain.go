@@ -305,6 +305,7 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 
 // drainer is one drain's state after the lock is held.
 type drainer struct {
+	stageTree             string
 	stageLease            *resourceadmission.Lease
 	stageUntil            time.Time
 	stageUncertain        bool

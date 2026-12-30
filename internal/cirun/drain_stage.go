@@ -48,6 +48,7 @@ func (d *drainer) stageContext(ctx context.Context, r QueueRequestRecord, dc dra
 			return nil
 		}
 		d.collectLight(child)
+		d.stageTree = child.stageTree
 		if child.stageUncertain {
 			tracker.mu.Lock()
 			tracker.uncertain = true

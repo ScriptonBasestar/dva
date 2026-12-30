@@ -81,6 +81,12 @@ func (d *drainer) cleanupContext(ctx context.Context) (context.Context, context.
 // removeTree removes this drain's tree for h; a tree it cannot remove is
 // retained with the reason.
 func (d *drainer) removeTree(ctx context.Context, h string) {
+	// A synchronous child shares the still-live guard. Only its owner may
+	// request normal removal after completing the lease.
+	if d.stageLease != nil {
+		d.stageTree = h
+		return
+	}
 	cctx, cancel := d.cleanupContext(ctx)
 	defer cancel()
 	if reason := d.dirs.removeTree(cctx, h); reason != "" {
@@ -764,6 +770,10 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 			d.dirs.recycle(h, rec, running.LeaseClaim, slot)
 		}
 		d.removeTree(ctx, h)
+		if d.stageLease == nil && d.stageTree != "" {
+			d.removeTree(ctx, d.stageTree)
+			d.stageTree = ""
+		}
 	}
 	if errors.Is(runErr, errPublication) && !quarantined {
 		note.Detail = runErr.Error()
