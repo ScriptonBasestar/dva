@@ -14,13 +14,17 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
-func TestIdleRefreshOnlyForUnclaimedTimeout(t *testing.T) {
+func TestIdleRefreshForTransientUnclaimedAdmission(t *testing.T) {
 	for _, tc := range []struct {
 		state string
 		err   error
 		want  bool
 	}{
 		{DrainContended, context.DeadlineExceeded, true},
+		{DrainLoadHigh, errIdleBusy, true},
+		{DrainLoadHigh, errIdleExpired, false},
+		{DrainLoadHigh, errors.Join(errIdleBusy, resourceadmission.ErrPolicyMismatch), false},
+		{DrainSignaled, errIdleBusy, false},
 		{DrainContended, resourceadmission.ErrPolicyMismatch, false},
 		{DrainContended, errors.Join(context.DeadlineExceeded, resourceadmission.ErrPolicyMismatch), false},
 		{DrainSignaled, context.DeadlineExceeded, false},
@@ -206,7 +210,7 @@ func TestIdleEligibility(t *testing.T) {
 
 func TestIdleDrainRechecksLease(t *testing.T) {
 	for _, at := range []string{"11:00", "17:00"} {
-		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired", "expired_twice", "flight_busy", "dip", "tree_dip", "persistent_dip"} {
+		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired", "expired_twice", "flight_busy", "dip", "tree_dip", "persistent_dip", "admission_dip", "repeated_admission_dip"} {
 			t.Run(at+scenario, func(t *testing.T) {
 				d := newDrainFixture(t)
 				d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"version": 1`, `"version": 1, "focus_heavy_workers": 2`, 1))
@@ -265,6 +269,9 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				probes := 0
 				idleReadCPU = func(context.Context) (int, bool) {
 					probes++
+					if scenario == "admission_dip" && probes == 3 || scenario == "repeated_admission_dip" && probes%3 == 0 {
+						return 44, true
+					}
 					if scenario == "persistent_dip" || scenario == "dip" && probes == 1 || scenario == "tree_dip" && probes == 2 {
 						return 5, true
 					}
@@ -290,6 +297,14 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				defer cancel()
 				doc := d.drain(t, ctx)
 				rec := d.record(t)
+				if scenario == "repeated_admission_dip" {
+					if observations != 2 || probes != 6 || admitted || d.runCalls != 0 || rec.State != RequestPending ||
+						!rec.FirstClaimedAt.IsZero() || rec.LeaseClaim != "" || rec.Attempts != 0 || rec.LastDrainReason() != idleBusyReason ||
+						len(rec.DrainAttempts) == 0 || rec.DrainAttempts[len(rec.DrainAttempts)-1].PreclaimHold != holdCPULoad {
+						t.Fatalf("unexpected admission dip handling: observations=%d probes=%d doc=%+v record=%+v", observations, probes, doc, rec)
+					}
+					return
+				}
 				if scenario == "persistent_dip" {
 					if observations != 2 || admitted || d.runCalls != 0 || rec.State != RequestPending || rec.Attempts != 0 ||
 						doc.IdleCandidateReason != "load" || len(rec.DrainAttempts) == 0 || rec.DrainAttempts[len(rec.DrainAttempts)-1].PreclaimHold != holdCPULoad {
@@ -306,7 +321,7 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				if !admitted {
 					t.Fatalf("did not reach admission: %+v", doc)
 				}
-				if scenario == "stable" || scenario == "expired" || scenario == "dip" || scenario == "tree_dip" {
+				if scenario == "stable" || scenario == "expired" || scenario == "dip" || scenario == "tree_dip" || scenario == "admission_dip" {
 					if d.runCalls != 1 || d.runs[0].HeldLease.WorkerCap != 2 || doc.IdleHeavyRequest != rec.ID || doc.IdleCandidate != rec.ID || doc.IdleCandidateResult != "ran" || rec.State != RequestPass {
 						t.Fatalf("missing bounded run: %+v", doc)
 					}

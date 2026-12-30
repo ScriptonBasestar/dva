@@ -90,6 +90,34 @@ func TestQueueSummaryBacklogWarnings(t *testing.T) {
 	}
 }
 
+func TestQueueSummaryGuidance(t *testing.T) {
+	now := time.Now()
+	pending := cirun.QueueRequestRecord{State: cirun.RequestPending, RequestedAt: now.Add(-time.Hour)}
+	cancelled := cirun.QueueRequestRecord{State: cirun.RequestCancelled, FinishedAt: now}
+	doc := queueSummary([]cirun.QueueRequestRecord{pending, cancelled}, now)
+	if len(doc.Guidance) != 1 || !strings.Contains(doc.Guidance[0], "No first claims") || doc.Flow.Last.Cancelled != 1 {
+		t.Fatalf("cancellations masked stalled work: %+v", doc)
+	}
+	for _, r := range []cirun.QueueRequestRecord{
+		{State: cirun.RequestRunning},
+		{State: cirun.RequestCancelled, FirstClaimedAt: now},
+		{State: cirun.RequestPass, FinishedAt: now},
+		{State: cirun.RequestFail, FinishedAt: now},
+	} {
+		if got := queueSummary([]cirun.QueueRequestRecord{pending, r}, now); len(got.Guidance) != 0 {
+			t.Fatalf("unexpected guidance with activity: %v", got.Guidance)
+		}
+	}
+	pending.RequestedAt = now.Add(-59 * time.Minute)
+	if got := queueSummary([]cirun.QueueRequestRecord{pending}, now); len(got.Guidance) != 0 {
+		t.Fatalf("premature guidance: %v", got.Guidance)
+	}
+	doc.OptionalRetention = map[string]int{"base_mismatch": 2, "not_ancestor": 1, "series_mismatch": 1, "environment_mismatch": 1}
+	if hints := doc.guidance(); len(hints) != 4 || !strings.Contains(hints[1], "queue_base_independent") {
+		t.Fatalf("missing or duplicate hints: %v", hints)
+	}
+}
+
 func TestQueueSummaryAndExplainReadOnly(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "requests")
 	stubQueue(t, func() (cirun.RequestStore, error) { return cirun.RequestStore{Dir: dir}, nil }, cirun.IntakeResult{})

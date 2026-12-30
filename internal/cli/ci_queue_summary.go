@@ -87,6 +87,7 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 }
 
 type queueSummaryDocument struct {
+	Guidance             []string                       `json:"guidance,omitempty"`
 	OptionalRetention    map[string]int                 `json:"optional_retention"`
 	Trend                *cirun.QueuePressure           `json:"queue_pressure"`
 	Effective            map[string]int                 `json:"superseded_effective_results,omitempty"`
@@ -178,6 +179,27 @@ func replacementStates(records []cirun.QueueRequestRecord) map[string]int {
 		counts[state]++
 	}
 	return counts
+}
+
+// Retained observations are hints only. A mismatch is not evidence that a
+// request can be removed, and cancelled work is not verification throughput.
+func (d *queueSummaryDocument) guidance() []string {
+	var hints []string
+	last := d.Flow.Last
+	if d.Pending > 0 && d.Running == 0 && d.OldestAgeSeconds != nil && *d.OldestAgeSeconds >= 3600 &&
+		last.FirstClaims == 0 && last.Passed == 0 && last.Failed == 0 {
+		hints = append(hints, "No first claims or pass/fail results observed in the last hour with aged work pending. Check the scheduled drain and inspect holds with dva ci queue explain <id>.")
+	}
+	if d.OptionalRetention["base_mismatch"] > 0 {
+		hints = append(hints, "base_mismatch: verify that changing the base preserves all checks before declaring queue_base_independent on both optional latest-pending revisions. Existing requests keep their original scope.")
+	}
+	if d.OptionalRetention["not_ancestor"] > 0 || d.OptionalRetention["series_mismatch"] > 0 {
+		hints = append(hints, "Divergent histories or series: submit routine optional feedback once on the integrated head when it covers the batch. Keep distinct obligations separate.")
+	}
+	if d.OptionalRetention["environment_mismatch"] > 0 {
+		hints = append(hints, "environment_mismatch: compare the declared environment inputs before assuming equivalent coverage.")
+	}
+	return hints
 }
 
 func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummaryDocument {
@@ -274,6 +296,7 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 			doc.Warnings = append(doc.Warnings, "retained_requests_exceed_finishes_24h")
 		}
 	}
+	doc.Guidance = doc.guidance()
 	return doc
 }
 
@@ -332,6 +355,12 @@ func runQueueSummary(cmd *cobra.Command) error {
 	fmt.Fprintf(&b, "\npending estimated classes %v\npending profiles %v\npending last drain reasons %v", doc.PendingClasses, doc.PendingProfiles, doc.PendingLastReasons)
 	fmt.Fprintf(&b, "\npending age buckets %v\npending 24h or more by profile %v\nretained 24h activity %s", doc.PendingAgeBuckets, doc.DelayedProfiles, doc.RecentActivity)
 	fmt.Fprintf(&b, "\noptional retention %v", doc.OptionalRetention)
+	last := doc.Flow.Last
+	fmt.Fprintf(&b, "\nretained last hour requested %d first claims %d passed %d failed %d cancelled %d skipped %d unknown %d",
+		last.Requested, last.FirstClaims, last.Passed, last.Failed, last.Cancelled, last.Skipped, last.Unknown)
+	for _, hint := range doc.Guidance {
+		fmt.Fprintf(&b, "\n%s", hint)
+	}
 	if doc.OldestAgeSeconds != nil {
 		fmt.Fprintf(&b, "\npending age seconds p50 %d p95 %d oldest %d (samples %d, unknown %d)", *doc.PendingAgeP50Seconds, *doc.PendingAgeP95Seconds, *doc.OldestAgeSeconds, doc.PendingAgeSamples, doc.PendingAgeUnknown)
 	}

@@ -60,12 +60,13 @@ type candidateOutcome struct {
 	refreshIdle bool
 }
 
-// Only an unclaimed admission timeout can be retried after transient contention.
+// Only an unclaimed admission timeout or a measured CPU dip can request a new observation.
 // A changed policy, a failed store operation or a started job must stop the turn.
 func unclaimedAdmission(state string, err error) candidateOutcome {
 	out := stopWith(state, err)
-	out.refreshIdle = state == DrainContended && errors.Is(err, context.DeadlineExceeded) &&
-		!errors.Is(err, resourceadmission.ErrPolicyMismatch)
+	out.refreshIdle = !errors.Is(err, resourceadmission.ErrPolicyMismatch) &&
+		(state == DrainContended && errors.Is(err, context.DeadlineExceeded) ||
+			state == DrainLoadHigh && errors.Is(err, errIdleBusy))
 	return out
 }
 
@@ -438,7 +439,11 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		if err != nil {
 			note.Detail = err.Error()
 		}
-		if noteErr := d.paths.Store.noteUnclaimed(rec.ID, admissionReason(state), note, queueNow()); noteErr != nil {
+		reason := admissionReason(state)
+		if state == DrainLoadHigh && errors.Is(err, errIdleBusy) {
+			reason, note.preclaimHold = idleBusyReason, holdCPULoad
+		}
+		if noteErr := d.paths.Store.noteUnclaimed(rec.ID, reason, note, queueNow()); noteErr != nil {
 			if errors.Is(noteErr, ErrRequestCancelled) {
 				return candidateOutcome{kind: outcomeDone}
 			}
@@ -888,7 +893,7 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 	}
 	for {
 		host := d.candidateHost(ctx)
-		if errors.Is(host.Err, errIdleProofTTL) {
+		if errors.Is(host.Err, errIdleProofTTL) || errors.Is(host.Err, errIdleBusy) {
 			return nil, DrainLoadHigh, host.Err
 		}
 		now := queueNow()
