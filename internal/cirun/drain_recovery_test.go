@@ -564,3 +564,45 @@ func TestSharedSwapRecoveryNeedsRunnableWork(t *testing.T) {
 	h.pressureReason = nil
 	check(false)
 }
+
+func TestHeavyWarningObservationDoesNotAdmit(t *testing.T) {
+	s := mustSchedule(t, adrSchedule)
+	s.FocusHeavyWorkers = 1
+	d := drainer{sched: s.ForAsyncDrain()}
+	now := kst(t, "16:30")
+	h := HostSample{CPUs: 4, Load5: 4, SwapUsed: 1, pressureReason: func() string { return memoryWarning }}
+	r := QueueRequestRecord{State: RequestPending, RequestedAt: now.Add(-time.Hour), Estimate: RequestEstimate{Class: "heavy"}}
+	rows := []QueueRequestRecord{r}
+	if heavy, ok := d.hostRecovery(now, h, rows, modeLoad); !heavy || !ok || d.canRecheckLoad(now, h, rows) || d.sched.Gate(now, true, 0, h).Start {
+		t.Fatal("combined warning must allow observation only")
+	}
+	if d.observeHeavyWarning(now.Add(-time.Second), h, rows) || d.observeHeavyWarning(now, h, append(rows, QueueRequestRecord{State: RequestPending, Estimate: RequestEstimate{Class: "light"}})) {
+		t.Fatal("recent or mixed queue qualified")
+	}
+	for _, reason := range []string{"critical memory pressure", "rapidly increasing swap use", "device pressure unavailable"} {
+		bad := h
+		bad.pressureReason = func() string { return reason }
+		if _, ok := d.hostRecovery(now, bad, rows, modeLoad); ok {
+			t.Fatal(reason)
+		}
+	}
+	focus := kst(t, "10:00")
+	rows[0].RequestedAt = focus.Add(-time.Hour)
+	d.host = h
+	if got := d.recoveryBudget(modeFocus, focus, rows); got != 5*time.Minute {
+		t.Fatal(got)
+	}
+	d.sched = s
+	if d.observeHeavyWarning(focus, h, rows) || d.observeHeavyWarning(now, h, rows) {
+		t.Fatal("synchronous warning recovery")
+	}
+	var samples recoverySamples
+	h.Load5 = 0
+	if samples.observeClass(s, now, h, true) || samples.observeClass(s, now.Add(10*time.Second), h, true) {
+		t.Fatal("warning admitted")
+	}
+	h.pressureReason = func() string { return "" }
+	if samples.observeClass(s, now.Add(20*time.Second), h, true) || !samples.observeClass(s, now.Add(30*time.Second), h, true) {
+		t.Fatal("two clear samples required")
+	}
+}

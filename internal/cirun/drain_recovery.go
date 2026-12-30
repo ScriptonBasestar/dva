@@ -27,9 +27,12 @@ func beginIdleStream(d *drainer, ctx context.Context, mode string, now time.Time
 // This changes neither the sample thresholds nor the order of candidates.
 func (d *drainer) recoveryBudget(mode string, now time.Time, records []QueueRequestRecord) time.Duration {
 	short := min(time.Minute, d.sched.RetryPeriod())
-	// Only asynchronous focus schedules with an explicit heavy cap use
-	// the CPU gate. Keep the shorter budget for swap/pressure holds.
+	// A transient warning can mask the CPU hold in an async focus window.
+	// Give a ready, aged heavy queue the same observation budget.
 	focusCPU := d.sched.focusAdmission(mode) && d.canRecheckLoad(now, d.host, records)
+	if mode == modeFocus && !focusCPU && short >= time.Minute && d.observeHeavyWarning(now, d.host, records) {
+		return 5 * time.Minute
+	}
 	if (mode != modeLoad && !focusCPU) || short < time.Minute {
 		return short
 	}
@@ -79,7 +82,31 @@ func (d *drainer) hostRecovery(now time.Time, host HostSample, records []QueueRe
 	if host.Err == nil && host.SwapUsed >= d.sched.Load.MaxSwapUsedBytes {
 		return heavy, pressureSupported() && host.pressureReason != nil
 	}
-	return heavy, d.canRecheckLoad(now, host, records)
+	return heavy, d.canRecheckLoad(now, host, records) || heavy && d.observeHeavyWarning(now, host, records)
+}
+
+// This permits observation only. In particular, canRecheckLoad and the
+// idle proof must still reject any warning. No lease is held while waiting.
+func (d *drainer) observeHeavyWarning(now time.Time, host HostSample, records []QueueRequestRecord) bool {
+	mode := d.sched.ModeAt(now)
+	if !d.sched.asyncDrain || !pressureSupported() || (mode != modeLoad && !d.sched.focusAdmission(mode)) ||
+		host.Err != nil || host.CPUs < 1 || host.SwapUsed < 0 || host.SwapUsed >= d.sched.Load.MaxSwapUsedBytes ||
+		math.IsNaN(host.Load5) || math.IsInf(host.Load5, 0) || host.Load5 < 0 || host.pressureReason == nil {
+		return false
+	}
+	heavy, ready := d.recoveryClass(now, records)
+	if !ready || !heavy || host.pressureReason() != memoryWarning {
+		return false
+	}
+	for i := range records {
+		r := &records[i]
+		if r.State == RequestPending && !d.excluded[r.ID] && r.EffectiveEstimate().Class == "heavy" &&
+			r.Attempts == 0 && r.RetryQueuedAt.IsZero() && !r.RequestedAt.IsZero() &&
+			now.Sub(r.RequestedAt) >= time.Hour && !queueDebounceUntil(*r).After(now) {
+			return true
+		}
+	}
+	return false
 }
 
 // A light request can leave debounce or retry backoff while we wait for
