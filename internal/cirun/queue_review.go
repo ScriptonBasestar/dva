@@ -306,7 +306,15 @@ func (s RequestStore) Supersede(ctx context.Context, id string, running bool) (i
 			return 0, err
 		}
 		if n > 0 {
-			return 0, nil
+			if r.QueuePurpose == "required" {
+				return 0, nil
+			}
+			// Keep normal optional ancestor handling in the same operation.
+			// A retried keeper may qualify only for explicit replay.
+			r, err = s.Get(id)
+			if err != nil || r.State != RequestPending || r.Attempts != 0 {
+				return 0, err
+			}
 		}
 	}
 	if !running && r.QueuePurpose == "optional" && r.QueueSeries == "" {

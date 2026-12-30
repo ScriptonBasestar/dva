@@ -117,7 +117,7 @@ func (d *drainer) finish(rec QueueRequestRecord, res drainResult, kind outcomeKi
 		return stopWith(DrainStoreError, err)
 	}
 	switch {
-	case res.Reason == ReasonJoined:
+	case res.Reason == ReasonJoined && updated.State != RequestPending:
 		d.doc.Processed.Joined++
 	case res.State == RequestSkipped:
 		d.doc.Processed.Skipped++

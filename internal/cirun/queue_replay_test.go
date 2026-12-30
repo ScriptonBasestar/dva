@@ -65,6 +65,9 @@ func TestLegacyReplayRetries(t *testing.T) {
 		r.DrainAttempts = []DrainAttempt{{At: r.FirstClaimedAt, Reason: "running", Worker: &QueueWorker{Attempt: 1}}, {At: r.RetryQueuedAt, Reason: r.Reason}, {PreclaimHold: holdCPULoad}}
 		replayReceipt(t, f, r, r.Reason, proof.Profile, []string{"a", "b"}[i])
 	}
+	if !b.canJoinFlight(drainNote{}) {
+		t.Fatal("legacy snapshot must be eligible before replay")
+	}
 	bad := a
 	bad.Receipt = b.Receipt
 	if f.store.replayPending(bad, proof) {
@@ -76,6 +79,11 @@ func TestLegacyReplayRetries(t *testing.T) {
 	f.wantReplaced(t, a.ID, b.ID)
 	if old := f.record(t, a.ID); old.Receipt != a.Receipt || old.Attempts != 1 || !old.RetryQueuedAt.Equal(a.RetryQueuedAt) {
 		t.Fatal("retry history lost")
+	}
+	// A drain using the earlier snapshot must not settle the new obligation.
+	updated, err := f.store.recordResult(b.ID, drainResult{State: RequestPass, Reason: ReasonJoined, Receipt: "unbound"}, 2, time.Now().UTC())
+	if err != nil || updated.State != RequestPending || updated.Receipt != b.Receipt || updated.Reason != b.Reason {
+		t.Fatalf("late join consumed replay: %+v %v", updated, err)
 	}
 	b = f.record(t, b.ID)
 	if b.canJoinFlight(drainNote{}) || b.Attempts != 1 || !b.WaitStart().Equal(a.RequestedAt) {
@@ -140,10 +148,11 @@ func TestLegacyReplayViaIntegratedRecord(t *testing.T) {
 	f, a, b := replayFixture(t)
 	// The keeper descends from the replayed commit, not the original one.
 	dir := f.worktree(t, "integrated", b.Head)
+	ancestor := f.recorded(t, IntakeRequest{Dir: dir, Head: f.commit(t, dir, "ancestor"), Policy: "all", QueueIntent: QueueIntent{QueuePurpose: "required"}})
 	c := f.recorded(t, IntakeRequest{Dir: dir, Head: f.commit(t, dir, "integrated"), Policy: "all", QueueIntent: QueueIntent{QueuePurpose: "required"}})
 	f.integrate(t, c.Head)
 	b.State, b.Reason, b.SupersededBy = RequestCancelled, "superseded", c.ID
-	for _, r := range []*QueueRequestRecord{&a, &b, &c} {
+	for _, r := range []*QueueRequestRecord{&a, &b, &ancestor, &c} {
 		r.QueuePurpose, r.QueuePolicy, r.SupersedeBranch, r.ReplacementOff = "optional", "latest-pending", developTracking, ""
 		if r == &a {
 			r.SupersedeBranch = "refs/heads/topic"
@@ -156,6 +165,7 @@ func TestLegacyReplayViaIntegratedRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wantReplaced(t, a.ID, b.ID)
+	f.wantReplaced(t, ancestor.ID, c.ID)
 	got := f.store.ResolveSuccessor(t.Context(), a.ID)
 	if got == nil || got.EffectiveResult != RequestPending || got.ResolvedRequestID != c.ID || len(got.Chain) != 3 {
 		t.Fatalf("chain %+v", got)

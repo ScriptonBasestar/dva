@@ -228,6 +228,11 @@ func repeatedDrift(r *QueueRequestRecord, res drainResult) bool {
 // repeated input drift, optional timeouts and unknowns at the limit are finished.
 func (s RequestStore) recordResult(id string, res drainResult, maxAttempts int, at time.Time) (QueueRequestRecord, error) {
 	return s.update(id, func(r *QueueRequestRecord) error {
+		// An explicit replay may have bound this pending request after the
+		// drain took its snapshot. Leave it pending for a dedicated attempt.
+		if res.Reason == ReasonJoined && r.needsBoundReceipt() {
+			return nil
+		}
 		applyResult(r, res, maxAttempts, at)
 		return nil
 	})
