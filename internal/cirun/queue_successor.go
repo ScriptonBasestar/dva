@@ -62,18 +62,37 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	bindings := map[string]string{id: binding}
+	var manual replayEvidence
 	for r.State == RequestCancelled {
 		nextID := r.ReplacementID()
 		if nextID == "" || nextID != r.SupersededBy || bindings[nextID] != "" || ctx.Err() != nil {
 			return out
 		}
 		next, key, err := s.GetBound(nextID)
-		if err != nil || !successorScope(r, next) || !replacementCovers(ctx, r, next) {
+		if err != nil {
 			return out
+		}
+		if r.ManualReplay {
+			proof, ok := replayProfile(ctx, r)
+			if !ok || r.RequiredProfile == "" || !replayScope(r, next) || !exactReplay(ctx, r, next) {
+				return out
+			}
+			manual = proof
+		} else if !successorScope(r, next) || !replacementCovers(ctx, r, next) {
+			return out
+		}
+		if manual.Profile != "" {
+			p, ok := replayProfile(ctx, next)
+			if !ok || p != manual || next.Base != r.Base || next.QueuePurpose != r.QueuePurpose {
+				return out
+			}
 		}
 		bindings[nextID] = key
 		out.Chain = append(out.Chain, nextID)
 		r = next
+	}
+	if manual.Profile != "" && !r.needsBoundReceipt() {
+		return out
 	}
 	lock, err := s.lock(false)
 	if err != nil || lock == nil {

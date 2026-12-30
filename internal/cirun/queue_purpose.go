@@ -41,7 +41,7 @@ func (q QueueIntent) validate(pinned, retry, fresh, enabled bool) error {
 
 // A successful successor needs a receipt bound to the queued profile.
 func (r QueueRequestRecord) needsBoundReceipt() bool {
-	return r.transferableRequired() || (r.QueuePurpose == "optional" && r.RequiredProfile != "" && r.QueuePolicy == "latest-pending")
+	return r.transferableRequired() || (r.QueuePurpose == "required" && r.RequiredProfile != "" && r.QueuePolicy == "") || (r.QueuePurpose == "optional" && r.RequiredProfile != "" && r.QueuePolicy == "latest-pending")
 }
 
 // Required records predating explicit transfer consent remain pinned.

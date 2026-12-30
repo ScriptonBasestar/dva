@@ -294,11 +294,20 @@ func queueAncestry(ctx context.Context, older *QueueRequestRecord, head string) 
 	return "unknown"
 }
 
-// Supersede applies the same ownership, ancestry and scope checks as automatic replacement.
+// Supersede also accepts verified historical replays only on explicit keep.
 func (s RequestStore) Supersede(ctx context.Context, id string, running bool) (int, error) {
 	r, err := s.Get(id)
 	if err != nil {
 		return 0, err
+	}
+	if !running && replayIntent(r) {
+		n, err := s.linkReplays(ctx, r)
+		if err != nil {
+			return 0, err
+		}
+		if n > 0 {
+			return 0, nil
+		}
 	}
 	if !running && r.QueuePurpose == "optional" && r.QueueSeries == "" {
 		if _, ok := backlogCandidate(ctx, r, map[string]string{}); ok {

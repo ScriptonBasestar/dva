@@ -132,6 +132,8 @@ type QueueRequestRecord struct {
 	// TimeoutSteps pins the last counted optional deadline across drains.
 	TimeoutSteps string `json:"timeout_steps_sha256,omitempty"`
 	CancelDetail string `json:"cancel_detail,omitempty"`
+	// ManualReplay requires an exact Git replay proof on every result lookup.
+	ManualReplay bool `json:"manual_replay,omitempty"`
 	// SupersededBy identifies the direct replacement, not evidence for this head.
 	SupersededBy string `json:"superseded_by,omitempty"`
 	// Receipt is the absolute path of the result's CI receipt.
