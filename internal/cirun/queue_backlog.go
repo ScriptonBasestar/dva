@@ -140,12 +140,22 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 		if keep != "" && len(candidates) == 0 && r.ID != keep {
 			continue
 		}
+		if keep != "" && len(candidates) > 0 {
+			a, b := r.reviewScope(), candidates[0].before.reviewScope()
+			a.top, b.top = "", ""
+			if a != b {
+				continue
+			}
+		}
 		next, ok := backlogCandidate(ctx, r, primary)
 		if ok {
 			candidates = append(candidates, item{r, next})
 		} else if r.ID == keep {
 			return ErrRequestNotCancellable
 		}
+	}
+	if keep != "" && len(candidates) == 0 && ctx.Err() == nil {
+		return ErrRequestNotCancellable
 	}
 	removed := map[string]bool{}
 	for i, v := range candidates {

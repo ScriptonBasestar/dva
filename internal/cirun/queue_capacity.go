@@ -93,11 +93,11 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 		}
 		c.Conflicts = append(c.Conflicts, item)
 	}
-	if rec.QueuePurpose == "optional" && len(retire) == 0 && c.HostOptional >= c.HostLimit && len(c.Conflicts) == 0 {
-		return &IntakeResult{Capacity: &c, State: RequestRejected, Reason: "host_pending_limit", ExitCode: 2, Detail: fmt.Sprintf("host optional heavy pending %d at or above limit %d. Do not retry automatically.", c.HostOptional, c.HostLimit)}, nil
-	}
 	if c.HostPending >= heavyBacklogThreshold {
 		c.Limit = 1
+	}
+	if rec.QueuePurpose == "optional" && len(retire) == 0 && c.HostOptional >= c.HostLimit && len(c.Conflicts) < c.Limit {
+		return &IntakeResult{Capacity: &c, State: RequestRejected, Reason: "host_pending_limit", ExitCode: 2, Detail: fmt.Sprintf("host optional heavy pending %d at or above limit %d. Do not retry automatically.", c.HostOptional, c.HostLimit)}, nil
 	}
 	if len(retire) > 0 || len(c.Conflicts) < c.Limit {
 		return nil, retire
