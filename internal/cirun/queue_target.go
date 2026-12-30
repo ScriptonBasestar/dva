@@ -133,36 +133,39 @@ func targetContains(ctx context.Context, rec QueueRequestRecord, tracking string
 	}
 }
 
-// pendingTargetScope only compares local optional requests. The caller must
+// pendingTargetScope only compares local replaceable requests. The caller must
 // prove both target membership and ancestry before cancelling a branch request.
 func (r QueueRequestRecord) pendingTargetScope(next QueueRequestRecord) bool {
 	if r.PendingTarget == "" || r.PendingTarget != next.SupersedeBranch ||
 		!strings.HasPrefix(r.SupersedeBranch, queueBranchPrefix) || !next.targetGroup() ||
 		(r.QueuePolicy != "latest-pending" && r.QueuePolicy != "latest-only") ||
 		(next.QueuePolicy != "latest-pending" && next.QueuePolicy != "latest-only") ||
-		r.QueuePurpose != "optional" || next.QueuePurpose != "optional" ||
+		!r.replaceablePurpose() || !next.replaceablePurpose() ||
 		r.Executor != "" || next.Executor != "" || r.FederationScope != "" || next.FederationScope != "" ||
 		r.QueueSeries != "" || next.QueueSeries != "" ||
 		r.ReplacementRetentionReason() != "requires_pair_verification" ||
 		next.ReplacementRetentionReason() != "requires_pair_verification" {
 		return false
 	}
-	r.SupersedeBranch = r.PendingTarget
+	r.SupersedeBranch, r.PendingTarget = r.PendingTarget, ""
 	return r.sameReplacementScope(next)
 }
 
 // joinsTarget reports whether a repeated submission may move the live record
 // to its target group: the same commit before and after integration. Only an
-// unshared optional request still waiting in a branch group qualifies, so the
+// unshared replaceable request still waiting in a branch group qualifies, so the
 // move never drops the obligation of another submission.
 func (r QueueRequestRecord) joinsTarget(rec QueueRequestRecord) bool {
-	if r.QueuePurpose != "optional" || rec.QueuePurpose != "optional" || r.UID != rec.UID || r.Head != rec.Head ||
+	if !r.replaceablePurpose() || !rec.replaceablePurpose() || r.UID != rec.UID || r.Head != rec.Head ||
 		!rec.targetGroup() || !strings.HasPrefix(r.SupersedeBranch, queueBranchPrefix) ||
 		r.ReplacementRetentionReason() != "requires_pair_verification" {
 		return false
 	}
 	moved := r
-	moved.SupersedeBranch = rec.SupersedeBranch
+	if r.transferableRequired() && r.PendingTarget != rec.SupersedeBranch {
+		return false
+	}
+	moved.SupersedeBranch, moved.PendingTarget = rec.SupersedeBranch, ""
 	return moved.sameReplacementScope(rec) && equalEnvStates(r.EnvFiles, rec.EnvFiles)
 }
 

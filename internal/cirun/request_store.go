@@ -486,7 +486,7 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 			// Repeating the same optional series is one obligation. A different
 			// intent sharing this execution must still pin it against replacement.
 			source.Outcome = "joined"
-			if rec.QueuePurpose == "optional" && r.QueuePurpose == "optional" && r.sameReplacementScope(rec) {
+			if rec.replaceablePurpose() && r.replaceablePurpose() && r.sameReplacementScope(rec) {
 				source.Outcome = "repeated"
 			} else if r.joinsTarget(rec) {
 				// A join here would pin the commit for good once it is integrated.

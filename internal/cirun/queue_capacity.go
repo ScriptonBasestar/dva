@@ -55,7 +55,7 @@ func (s RequestStore) capacityAncestors(rec QueueRequestRecord) map[string]Queue
 		if r.SupersedeBranch != next.SupersedeBranch && targetContains(ctx, next, next.SupersedeBranch) != "" {
 			continue
 		}
-		if queueAncestry(ctx, r, next.Head) == "ancestor" {
+		if replacementCovers(ctx, *r, next) && (!next.transferableRequired() || successorInputsAvailable(ctx, next)) {
 			candidates[r.ID] = *r
 		}
 	}

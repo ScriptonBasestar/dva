@@ -204,11 +204,11 @@ func (s RequestStore) supersedePending(ctx context.Context, next QueueRequestRec
 				continue
 			}
 		}
-		if queueAncestry(ctx, &candidates[i], next.Head) == "ancestor" {
+		if replacementCovers(ctx, candidates[i], next) {
 			proven = append(proven, candidates[i])
 		}
 	}
-	if ctx.Err() != nil || len(proven) == 0 {
+	if ctx.Err() != nil || len(proven) == 0 || (next.transferableRequired() && !successorInputsAvailable(ctx, next)) {
 		return ctx.Err()
 	}
 	return s.cancelAncestors(next, proven)

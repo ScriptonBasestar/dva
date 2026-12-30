@@ -17,7 +17,7 @@ import (
 // Re-evaluate only an explicit target recorded at submission. Never infer
 // coverage from a task name, source hint, worktree disappearance or age.
 func targetCandidate(ctx context.Context, r QueueRequestRecord) (QueueRequestRecord, bool) {
-	if r.QueuePurpose != "optional" || r.Fresh || r.Executor != "" || r.FederationScope != "" || r.QueueSeries != "" ||
+	if !r.replaceablePurpose() || r.Fresh || r.Executor != "" || r.FederationScope != "" || r.QueueSeries != "" ||
 		(r.QueuePolicy != "latest-pending" && r.QueuePolicy != "latest-only") ||
 		r.ReplacementRetentionReason() != "requires_pair_verification" {
 		return r, false
@@ -100,12 +100,12 @@ func (s RequestStore) walkTargets(ctx context.Context, records []QueueRequestRec
 		var proven []QueueRequestRecord
 		for i := range records {
 			prev := &records[i]
-			if !prev.RequestedAt.Before(next.RequestedAt) || prev.Head == next.Head || prev.QueuePurpose != "optional" ||
+			if !prev.RequestedAt.Before(next.RequestedAt) || prev.Head == next.Head || !prev.replaceablePurpose() ||
 				prev.ReplacementRetentionReason() != "requires_pair_verification" || (!prev.sameReplacementScope(next) && !prev.pendingTargetScope(next)) ||
 				!equalEnvStates(prev.EnvFiles, next.EnvFiles) {
 				continue
 			}
-			if queueAncestry(ctx, prev, next.Head) == "ancestor" {
+			if replacementCovers(ctx, *prev, next) {
 				proven = append(proven, *prev)
 			}
 		}

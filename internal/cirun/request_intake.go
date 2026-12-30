@@ -205,7 +205,7 @@ func (s submitResult) reviewsAncestors() bool {
 	case submitRecorded:
 		return r.replacementEnabled()
 	case submitLive:
-		return r.targetGroup() && r.QueuePurpose == "optional" && r.ReplacementRetentionReason() == "requires_pair_verification"
+		return r.targetGroup() && r.replaceablePurpose() && r.ReplacementRetentionReason() == "requires_pair_verification"
 	default:
 		return false
 	}
