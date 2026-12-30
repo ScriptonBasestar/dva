@@ -1,0 +1,158 @@
+package cirun
+
+import (
+	"context"
+	"math"
+	"runtime"
+	"sync/atomic"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
+)
+
+// Only the live drain creates this observer. It cannot supply an idleProof,
+// mutate the admission swap tracker, or feed a result back into scheduling.
+type drainObserver struct {
+	events  chan resourceadmission.DrainEvent
+	dropped atomic.Uint64
+}
+
+func (d *drainer) observeLight(reason, parent, candidate string) {
+	if d.observer == nil {
+		return
+	}
+	path := "drain"
+	if d.stageLease != nil {
+		path = "stage"
+	} else if d.companionOf != "" {
+		path = "companion"
+	}
+	e := resourceadmission.DrainEvent{At: time.Now().UTC(), Reason: reason, Parent: parent, Candidate: candidate, Path: path}
+	select {
+	case d.observer.events <- e:
+	default:
+		d.observer.dropped.Add(1)
+	}
+}
+
+func (d *drainer) startObserver(ctx context.Context) func() {
+	o := &drainObserver{events: make(chan resourceadmission.DrainEvent, 128)}
+	d.observer = o
+	probe, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		o.run(probe, d.paths.Claims, d.sched)
+	}()
+	return func() {
+		cancel()
+		<-done
+		if n := o.dropped.Load(); n > 0 {
+			d.warnf("resource observations unavailable: %d", n)
+		}
+	}
+}
+
+func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
+	save := func(e resourceadmission.DrainEvent, p *resourceadmission.IdleSample) {
+		if err := resourceadmission.RecordDrain(dir, e, p); err != nil {
+			o.dropped.Add(1)
+		}
+	}
+	var points chan idlePoint
+	start := func() {
+		points = make(chan idlePoint, 2)
+		go streamIdle(ctx, points)
+	}
+	if runtime.GOOS == "darwin" {
+		start()
+	}
+	var window shadowWindow
+	var growth swapGrowthTracker
+	count := 0
+	for {
+		select {
+		case <-ctx.Done():
+			if points != nil {
+				for range points {
+				}
+			}
+			for {
+				select {
+				case e := <-o.events:
+					save(e, nil)
+				default:
+					return
+				}
+			}
+		case e := <-o.events:
+			save(e, nil)
+		case p, ok := <-points:
+			if !ok {
+				points = nil
+				if ctx.Err() == nil && count >= 121 {
+					count = 0
+					window = shadowWindow{}
+					start()
+				} else if ctx.Err() == nil {
+					save(resourceadmission.DrainEvent{At: time.Now().UTC(), Reason: "idle_unavailable"}, nil)
+				}
+				continue
+			}
+			count++
+			if p.err != nil || p.percent < 0 {
+				window = shadowWindow{previous: p.at}
+				continue
+			}
+			host := SampleHost()
+			// Never call the live sample's pressure closure: it updates the real swap baseline.
+			raw, err := sampleDevicePressure(ctx)
+			reason, _ := classifyDevicePressure(raw)
+			if err != nil || !raw.swapKnown || growth.observe(p.at, raw.swapUsed) {
+				reason = "unavailable"
+			}
+			host.pressureReason = func() string { return reason }
+			sample := window.compare(s, p, host)
+			save(resourceadmission.DrainEvent{At: sample.At, Reason: "sample_" + sample.Shadow}, &sample)
+		}
+	}
+}
+
+type shadowWindow struct {
+	previous, start time.Time
+	intervals       int
+}
+
+func (w *shadowWindow) compare(s *Schedule, p idlePoint, h HostSample) resourceadmission.IdleSample {
+	now := p.at
+	r := resourceadmission.IdleSample{At: now.UTC(), Idle: p.percent, Load: h.Load5, Limit: float64(h.CPUs) * s.Load.lightLimit(), Current: "unknown", Shadow: "unknown"}
+	prev := w.previous
+	w.previous = now
+	gap := now.Sub(prev)
+	wall := now.UnixMilli() - prev.UnixMilli()
+	if h.Err != nil || h.CPUs < 1 || h.SwapUsed < 0 || h.Load5 < 0 || math.IsNaN(h.Load5) || math.IsInf(h.Load5, 0) || p.err != nil || p.percent < 0 || p.percent > 100 {
+		r.Load = 0
+		w.intervals = 0
+		return r
+	}
+	gate := HostGate(s, now, h)
+	r.Current = "hold"
+	if gate.Start {
+		r.Current = "start"
+	} else if gate.preclaimHold == holdCPULoad {
+		r.Current = "load"
+	}
+	r.Shadow = r.Current
+	if prev.IsZero() || gap < 4500*time.Millisecond || gap > 6*time.Second || wall < 4500 || wall > 6000 || p.percent < 40 || gate.Mode != modeLoad || h.SwapUsed >= s.Load.MaxSwapUsedBytes || h.pressureReason == nil || h.pressureReason() != "" {
+		w.intervals = 0
+		return r
+	}
+	if w.intervals == 0 {
+		w.start = prev
+	}
+	w.intervals++
+	if r.Current == "load" && w.intervals >= 6 && now.Sub(w.start) >= 30*time.Second && now.UnixMilli()-w.start.UnixMilli() >= 30000 {
+		r.Shadow = "would_start"
+	}
+	return r
+}

@@ -445,7 +445,7 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 		}
 	}
 	waited := make(chan error, 1)
-	go func() { waited <- waitResourceProcess(stepCtx, cmd, resourceStart) }()
+	go func() { waited <- waitResourceProcess(stepCtx, cmd, resourceStart, step.Name) }()
 	select {
 	case err := <-waited:
 		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() > 0 && exit.ExitCode() < 124 && stepCtx.Err() == nil && childScope == nil {

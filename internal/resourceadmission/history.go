@@ -45,12 +45,15 @@ type CommandUsage struct {
 	Excess      bool    `json:"observed_excess,omitempty"`
 }
 type HistoryEntry struct {
-	Usage    []CommandUsage `json:"command_usage,omitempty"`
-	Omitted  int            `json:"ungrouped_commands,omitempty"`
-	ID       string         `json:"id"`
-	Class    string         `json:"class"`
-	Priority string         `json:"priority"`
-	Pool     string         `json:"pool,omitempty"`
+	ExcessDetails []ExcessDetail `json:"excess_details,omitempty"`
+	ShortExcess   int            `json:"short_excess,omitempty"`
+	LongExcess    int            `json:"long_excess,omitempty"`
+	Usage         []CommandUsage `json:"command_usage,omitempty"`
+	Omitted       int            `json:"ungrouped_commands,omitempty"`
+	ID            string         `json:"id"`
+	Class         string         `json:"class"`
+	Priority      string         `json:"priority"`
+	Pool          string         `json:"pool,omitempty"`
 	Origin
 	ReservedCores  int       `json:"reserved_cores,omitempty"`
 	WorkerLimit    int       `json:"worker_limit,omitempty"`
@@ -64,30 +67,32 @@ type HistoryEntry struct {
 }
 
 type leaseObservation struct {
-	mu      sync.Mutex
-	claim   entry
-	start   time.Time
-	cpu     time.Duration
-	waited  int
-	over    bool
-	usage   []CommandUsage
-	omitted int
+	details     []ExcessDetail
+	short, long int
+	mu          sync.Mutex
+	claim       entry
+	start       time.Time
+	cpu         time.Duration
+	waited      int
+	over        bool
+	usage       []CommandUsage
+	omitted     int
 }
 
 // ObserveWait includes descendants accounted for by the OS at wait(2).
 // It cannot count detached work or prove a hard limit on concurrent threads.
 func (l *Lease) ObserveWait(state *os.ProcessState, elapsed time.Duration) {
-	l.ObserveCommand(state, elapsed, Origin{}, 0)
+	l.ObserveCommand(state, elapsed, Origin{}, 0, "resource-run")
 }
 
-func (l *Lease) ObserveCommand(state *os.ProcessState, elapsed time.Duration, origin Origin, limit int) {
+func (l *Lease) ObserveCommand(state *os.ProcessState, elapsed time.Duration, origin Origin, limit int, step string) {
 	if state == nil || l == nil {
 		return
 	}
-	l.observeCPU(state.UserTime()+state.SystemTime(), elapsed, origin, limit)
+	l.observeCPU(state.UserTime()+state.SystemTime(), elapsed, origin, limit, step)
 }
 
-func (l *Lease) observeCPU(cpu, elapsed time.Duration, origin Origin, limit int) {
+func (l *Lease) observeCPU(cpu, elapsed time.Duration, origin Origin, limit int, steps ...string) {
 	o := &l.observation
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -103,6 +108,25 @@ func (l *Lease) observeCPU(cpu, elapsed time.Duration, origin Origin, limit int)
 	}
 	excess := limit > 0 && elapsed > 0 && cpu.Seconds()/elapsed.Seconds() > float64(limit)
 	o.over = o.over || excess
+	if excess {
+		kind := "short"
+		if elapsed >= time.Second {
+			kind = "long"
+			o.long++
+		} else {
+			o.short++
+		}
+		if len(o.details) < 16 {
+			name := ""
+			if len(steps) > 0 {
+				name = (Origin{Profile: steps[0]}).safe().Profile
+			}
+			if name == "" {
+				name = "unknown"
+			}
+			o.details = append(o.details, ExcessDetail{Origin: origin, Step: name, Limit: limit, CPU: cpu.Seconds(), Elapsed: elapsed.Seconds(), Kind: kind})
+		}
+	}
 	for i := range o.usage {
 		u := &o.usage[i]
 		if u.Origin == origin && u.WorkerLimit == limit {
@@ -124,7 +148,7 @@ func (l *Lease) result() HistoryEntry {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	e := o.claim
-	r := HistoryEntry{Usage: append([]CommandUsage(nil), o.usage...), Omitted: o.omitted, ID: e.ID, Class: e.Class, Priority: e.Priority, Pool: e.Pool, Origin: e.Origin, ReservedCores: e.Cores, WorkerLimit: e.WorkerLimit, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: time.Now().UTC(), WaitedCommands: o.waited, WorkerSignal: "unknown"}
+	r := HistoryEntry{ExcessDetails: append([]ExcessDetail(nil), o.details...), ShortExcess: o.short, LongExcess: o.long, Usage: append([]CommandUsage(nil), o.usage...), Omitted: o.omitted, ID: e.ID, Class: e.Class, Priority: e.Priority, Pool: e.Pool, Origin: e.Origin, ReservedCores: e.Cores, WorkerLimit: e.WorkerLimit, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: time.Now().UTC(), WaitedCommands: o.waited, WorkerSignal: "unknown"}
 	if elapsed := time.Since(o.start); o.waited > 0 && elapsed > 0 {
 		seconds := o.cpu.Seconds()
 		avg := seconds / elapsed.Seconds()
@@ -149,7 +173,7 @@ func readPrivateData(path string, dst any) error {
 	if err != nil {
 		return err
 	}
-	const maxSize = 2 << 20
+	const maxSize = 4 << 20
 	b, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
@@ -175,9 +199,13 @@ func recent(dir string) ([]HistoryEntry, error) {
 // Writers already hold state.lock. An observation failure must not leave
 // a completed claim active or invalidate the child's exit status.
 func (l *Lease) archive() {
+	result := l.result()
+	if err := recordUsage(l.dir, result); err != nil {
+		observationWarning("hourly usage")
+	}
 	rows, err := recent(l.dir)
 	if err == nil {
-		rows = append([]HistoryEntry{l.result()}, rows[:min(len(rows), historyLimit-1)]...)
+		rows = append([]HistoryEntry{result}, rows[:min(len(rows), historyLimit-1)]...)
 		err = writeData(l.dir, "history", rows)
 	}
 	if err != nil {

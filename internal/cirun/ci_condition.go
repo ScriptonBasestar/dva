@@ -97,7 +97,7 @@ func runCondition(ctx context.Context, root string, step config.CIStep, inherite
 	pid := cmd.Process.Pid
 	defer observeResourceCleanup(conditionCtx, pid)
 	waited := make(chan error, 1)
-	go func() { waited <- waitResourceProcess(conditionCtx, cmd, resourceStart) }()
+	go func() { waited <- waitResourceProcess(conditionCtx, cmd, resourceStart, "condition."+step.Name) }()
 	select {
 	case err := <-waited:
 		cleanupGroup(pid)

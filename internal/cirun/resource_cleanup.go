@@ -113,14 +113,14 @@ func ResourceOrigin(root, profile, route string) resourceadmission.Origin {
 	return resourceadmission.Origin{Repository: repo, Profile: profile, Actor: submissionOrigin(os.Getenv).Runtime, Route: route}
 }
 
-func waitResourceProcess(ctx context.Context, cmd *exec.Cmd, started time.Time) error {
+func waitResourceProcess(ctx context.Context, cmd *exec.Cmd, started time.Time, step string) error {
 	err := cmd.Wait()
 	if tracker, ok := ctx.Value(resourceCleanupKey{}).(*resourceCleanupTracker); ok && tracker != nil {
 		limit, _ := strconv.Atoi(environmentValue(cmd.Env, "DVA_RESOURCE_WORKER_LIMIT"))
 		if tracker.workerCap > 0 && (limit < 1 || tracker.workerCap < limit) {
 			limit = tracker.workerCap
 		}
-		tracker.lease.ObserveCommand(cmd.ProcessState, time.Since(started), tracker.origin, limit)
+		tracker.lease.ObserveCommand(cmd.ProcessState, time.Since(started), tracker.origin, limit, step)
 	}
 	return err
 }

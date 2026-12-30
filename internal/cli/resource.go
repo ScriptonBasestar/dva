@@ -309,7 +309,7 @@ func newResourceCommand() *cobra.Command {
 	run.Flags().StringVar(&reportPath, "report-file", "", "New private report path")
 	run.Flags().BoolVar(&queueShare, "queue-share", false, "Take the lease in the queue's CPU share, as the host's scheduled runner does; a job larger than the share exits 2 (exceeds_queue_share) before admission")
 	run.Flags().IntVar(&cpu, "cpu", 0, "With --queue-share, the cores the command declares (default: light 1, heavy the whole queue core share)")
-	var history bool
+	var history, observations bool
 	var statusPolicy string
 	status := &cobra.Command{Use: "status", Short: "Inspect cooperative resource claims", Long: "Read current waiting and running claims. Interrupted active claims remain quarantined for operator review.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		statusPolicy, err := resolveResourcePolicyPath(statusPolicy)
@@ -326,6 +326,13 @@ func newResourceCommand() *cobra.Command {
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), time.Second)
 		defer cancel()
+		if observations {
+			rows, err := resourceadmission.Observations(ctx, dir, time.Now())
+			if err != nil {
+				return err
+			}
+			return writeResult(cmd, rows)
+		}
 		if history {
 			rows, err := resourceadmission.History(ctx, dir)
 			if err != nil {
@@ -340,6 +347,8 @@ func newResourceCommand() *cobra.Command {
 		return writeResult(cmd, entries)
 	}}
 	status.Flags().BoolVar(&history, "history", false, "Show the most recent 128 completed resource leases")
+	status.Flags().BoolVar(&observations, "observations", false, "Show hourly CPU usage, drain idle samples and light decisions")
+	status.MarkFlagsMutuallyExclusive("history", "observations")
 	status.Flags().StringVar(&statusPolicy, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")
 	registerCommands(resource, outputStream, run)
 	registerCommands(resource, outputJSONDoc, status, newResourceRecoverCommand())

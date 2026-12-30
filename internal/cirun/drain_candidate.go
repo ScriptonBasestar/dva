@@ -102,6 +102,9 @@ func (d *drainer) hold(rec QueueRequestRecord, reason string, note drainNote) ca
 		}
 		return stopWith(DrainStoreError, err)
 	}
+	if d.side {
+		d.lightHold = QueueReasonGroup(reason)
+	}
 	d.doc.Processed.Held++
 	if d.activeIdle != nil {
 		d.doc.IdleCandidateReason = QueueReasonGroup(reason)

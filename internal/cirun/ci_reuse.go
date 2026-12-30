@@ -558,7 +558,7 @@ func runMiseWhich(parent context.Context, workdir, mise, name string, env []stri
 	pid := cmd.Process.Pid
 	defer observeResourceCleanup(ctx, pid)
 	waited := make(chan error, 1)
-	go func() { waited <- waitResourceProcess(ctx, cmd, resourceStart) }()
+	go func() { waited <- waitResourceProcess(ctx, cmd, resourceStart, "mise-which") }()
 	select {
 	case err := <-waited:
 		cleanupGroup(pid)

@@ -164,7 +164,7 @@ func runInputCheckout(ctx context.Context, cmd *exec.Cmd) error {
 	pid := cmd.Process.Pid
 	defer observeResourceCleanup(ctx, pid)
 	waited := make(chan error, 1)
-	go func() { waited <- waitResourceProcess(ctx, cmd, resourceStart) }()
+	go func() { waited <- waitResourceProcess(ctx, cmd, resourceStart, "input-checkout") }()
 	select {
 	case err := <-waited:
 		cleanupGroup(pid)

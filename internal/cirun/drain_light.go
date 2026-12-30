@@ -50,17 +50,45 @@ func (d *drainer) companionStopped() bool {
 }
 
 func (d *drainer) lightChoice(rows []QueueRequestRecord, parent QueueRequestRecord, now time.Time, cores int) *QueueRequestRecord {
+	return d.chooseLight(rows, parent, now, cores, false)
+}
+
+func (d *drainer) chooseLight(rows []QueueRequestRecord, parent QueueRequestRecord, now time.Time, cores int, record bool) *QueueRequestRecord {
 	for _, r := range orderPendingAt(rows, time.Time{}, now) {
 		e := r.EffectiveEstimate()
-		if r.CommonDir == "" || r.CommonDir == parent.CommonDir || r.Key == parent.Key || d.excluded[r.ID] || r.Executor != "" || r.FederationScope != "" ||
-			e.Class != "light" || e.Cores < 0 || max(1, e.Cores) > cores || queueDebounceUntil(r).After(now) || r.timeoutRetryAt(now).After(now) {
+		if e.Class != "light" {
 			continue
 		}
-		if deadline, err := r.expirationDeadline(); err != nil || !deadline.IsZero() && !deadline.After(now) {
-			continue
+		reason := ""
+		switch {
+		case r.CommonDir == "":
+			reason = "missing_repo"
+		case r.CommonDir == parent.CommonDir:
+			reason = "same_repo"
+		case r.Key == parent.Key:
+			reason = "same_key"
+		case d.excluded[r.ID]:
+			reason = "excluded"
+		case r.Executor != "" || r.FederationScope != "":
+			reason = "remote"
+		case e.Cores < 0 || max(1, e.Cores) > cores:
+			reason = "cores"
+		case queueDebounceUntil(r).After(now):
+			reason = "debounce"
+		case r.timeoutRetryAt(now).After(now):
+			reason = "retry"
+		default:
+			if deadline, err := r.expirationDeadline(); err != nil || !deadline.IsZero() && !deadline.After(now) {
+				reason = "expiry"
+			} else if limit, err := time.ParseDuration(e.Timeout); err != nil || limit <= 0 || limit > shortLightLimit {
+				reason = "timeout"
+			}
 		}
-		if limit, err := time.ParseDuration(e.Timeout); err == nil && limit > 0 && limit <= shortLightLimit {
+		if reason == "" {
 			return &r
+		}
+		if record {
+			d.observeLight("reject_"+reason, parent.ID, r.ID)
 		}
 	}
 	return nil
@@ -69,20 +97,29 @@ func (d *drainer) lightChoice(rows []QueueRequestRecord, parent QueueRequestReco
 func (d *drainer) lightWorker() *drainer {
 	opts := d.opts
 	opts.Output = io.Discard
-	return &drainer{side: true, opts: opts, paths: d.paths, dirs: d.dirs, policy: d.policy, digest: d.digest, sched: d.sched, state: d.state, receipts: d.receipts, env: maps.Clone(d.env), excluded: maps.Clone(d.excluded), retainedAt: map[string]int{}}
+	return &drainer{observer: d.observer, side: true, opts: opts, paths: d.paths, dirs: d.dirs, policy: d.policy, digest: d.digest, sched: d.sched, state: d.state, receipts: d.receipts, env: maps.Clone(d.env), excluded: maps.Clone(d.excluded), retainedAt: map[string]int{}}
 }
 
 // A companion starts only light work. Keep strict pressure and swap checks
 // even when ordinary light requests qualify for recovery.
 func (s *Schedule) permitsCompanion(now time.Time, host HostSample) bool {
-	if host.Err != nil || host.CPUs < 1 || host.Load5 < 0 || math.IsNaN(host.Load5) || math.IsInf(host.Load5, 0) ||
-		host.SwapUsed < 0 || host.SwapUsed >= s.Load.MaxSwapUsedBytes || s.ModeAt(now) == modeFocus {
-		return false
+	return s.companionRefusal(now, host) == ""
+}
+func (s *Schedule) companionRefusal(now time.Time, host HostSample) string {
+	switch {
+	case host.Err != nil || host.CPUs < 1 || host.Load5 < 0 || math.IsNaN(host.Load5) || math.IsInf(host.Load5, 0) || host.SwapUsed < 0:
+		return "unavailable"
+	case host.SwapUsed >= s.Load.MaxSwapUsedBytes:
+		return "swap"
+	case s.ModeAt(now) == modeFocus:
+		return "focus"
+	case host.pressureReason != nil && host.pressureReason() != "":
+		return "pressure"
 	}
-	if host.pressureReason != nil && host.pressureReason() != "" {
-		return false
+	if gate := HostGate(s, now, host); !gate.Start {
+		return QueueReasonGroup(gate.Reason)
 	}
-	return HostGate(s, now, host).Start
+	return ""
 }
 
 func (d *drainer) tryLight(ctx context.Context, parent QueueRequestRecord, cores int) bool {
@@ -95,30 +132,56 @@ func (d *drainer) tryLight(ctx context.Context, parent QueueRequestRecord, cores
 		return true
 	}
 	now := queueNow()
-	r := d.lightChoice(rows, parent, now, cores)
-	if r == nil || d.sched.ModeAt(now) == modeFocus {
+	r := d.chooseLight(rows, parent, now, cores, true)
+	if r == nil {
+		d.observeLight("no_candidate", parent.ID, "")
+		return false
+	}
+	event := func(reason string) { d.observeLight(reason, parent.ID, r.ID) }
+	if d.sched.ModeAt(now) == modeFocus {
+		event("reject_focus")
 		return false
 	}
 	host := d.liveSample(ctx)
-	if !d.sched.permitsCompanion(now, host) {
+	if reason := d.sched.companionRefusal(now, host); reason != "" {
+		event("reject_" + reason)
 		return false
 	}
 	if reason, critical := pressureProbe(ctx); critical || reason != "" {
+		event("reject_pressure")
 		return false
 	}
 	d.backfill = backfillTurn{id: r.ID, class: "light", until: now.Add(turnQuantum)}
 	if d.stageLease != nil {
 		limit, _ := time.ParseDuration(r.EffectiveEstimate().Timeout)
 		if !now.Add(limit).Before(d.stageUntil) {
+			event("reject_stage_window")
 			return false
 		}
 		d.backfill.until = d.stageUntil
 	}
 	if d.companionStopped() {
+		event("reject_parent_ended")
 		return false
 	}
+	d.lightHold = ""
+	event("selected")
 	d.setFilterHost(host)
 	d.sideResult = d.candidate(ctx, *r)
+	switch d.sideResult.kind {
+	case outcomeRan:
+		event("ran")
+	case outcomeHeld:
+		if d.lightHold == "" {
+			event("held")
+		} else {
+			event("held_" + d.lightHold)
+		}
+	case outcomeDone:
+		event("settled")
+	case outcomeStop:
+		event("stop_" + d.sideResult.state)
+	}
 	return true
 }
 
@@ -147,6 +210,13 @@ func (d *drainer) collectLight(child *drainer) {
 func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, dc drainConfig, parentID string, run func() (Report, error)) (Report, error) {
 	spare := companionCores(d.policy, dc.cores)
 	if !d.localHeavy(r, dc) || spare < 1 {
+		if dc.class == "heavy" {
+			if spare < 1 {
+				d.observeLight("no_spare", r.ID, "")
+			} else {
+				d.observeLight("ineligible_heavy", r.ID, "")
+			}
+		}
 		return run()
 	}
 	child := d.lightWorker()

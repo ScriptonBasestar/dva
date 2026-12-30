@@ -74,6 +74,7 @@ const drainCleanupTimeout = 30 * time.Second
 
 // DrainOptions is one `dva ci queue drain`.
 type DrainOptions struct {
+	observe bool
 	// YieldAt stops new admissions at a cooperative boundary; running work keeps its own deadline.
 	YieldAt time.Time
 	// FitBeforeYield reserves admission, execution and grace before YieldAt.
@@ -177,6 +178,7 @@ func hostDrainPaths() (drainPaths, error) {
 // including a refusal before anything changed, is a document; its ExitCode
 // is the command's exit code.
 func DrainQueue(ctx context.Context, opts DrainOptions) DrainDocument {
+	opts.observe = !opts.DryRun
 	return runDrain(ctx, opts, hostDrainPaths)
 }
 
@@ -299,12 +301,18 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 			return d.stop(DrainConfigError, err)
 		}
 	}
+	if opts.observe && !opts.DryRun {
+		stop := d.startObserver(ctx)
+		defer stop()
+	}
 	d.env = drainEnvNote()
 	return d.run(ctx)
 }
 
 // drainer is one drain's state after the lock is held.
 type drainer struct {
+	observer              *drainObserver
+	lightHold             string
 	companionOf           string
 	selectCtx             context.Context
 	stageTree             string
@@ -489,6 +497,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		d.setFilterHost(d.liveSample(ctx))
 		sampledAt := queueNow()
 		gate := HostGate(d.sched, sampledAt, d.host)
+		if !gate.Start {
+			d.observeLight("host_"+QueueReasonGroup(gate.Reason), "", "")
+		}
 		idleOnly := !gate.Start && gate.preclaimHold == holdCPULoad && d.idleReady != nil && sampledAt.Before(d.idleReady.until) && gate.Mode == d.idleReady.mode
 		if !gate.Start && !idleOnly {
 			if heavy, observe := d.hostRecovery(sampledAt, d.host, records, gate.Mode); !rechecked && observe && queueNow().Before(turnEnd) {
