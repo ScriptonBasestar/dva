@@ -137,6 +137,11 @@ func TestOpenHeavyTurnRestoresRepositoryOrder(t *testing.T) {
 		}
 	}
 	checkTurn("selected_heavy", short.ID)
+	overdue := head
+	overdue.FirstQueuedAt = now.Add(-24 * time.Hour)
+	if got := first(now, overdue, short, last); got != "long" {
+		t.Fatalf("overdue heavy turn lost to %s", got)
+	}
 	next := job("next", "2m", 50*time.Minute)
 	short.State, short.Attempts, short.FirstClaimedAt, short.FinishedAt = RequestPass, 1, now, now.Add(time.Minute)
 	if got := first(now.Add(time.Minute), last, head, short, next); got != "long" {

@@ -212,7 +212,7 @@ func (d *drainer) heavyTurn(rows []QueueRequestRecord, now, finished time.Time, 
 		return 0, none, "head_not_long"
 	case head.timeoutRetryAt(now).After(now) || queueDebounceUntil(head).After(now):
 		return 0, none, "head_deferred"
-	case head.QueuePriority == "urgent":
+	case head.QueuePriority == "urgent" || head.overdueAt(now):
 		return 0, none, "urgent_head"
 	case head.CommonDir == "" || head.RequestedAt.After(finished) || finished.After(now):
 		return 0, none, "ineligible_head"

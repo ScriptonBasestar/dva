@@ -476,12 +476,15 @@ func validateCIProfile(name string, profile CIProfile) error {
 		return err
 	}
 	if profile.QueueBaseIndependent != nil && *profile.QueueBaseIndependent {
+		if profile.QueueBaseRequired || (profile.QueuePrepare != nil && strings.Contains(*profile.QueuePrepare, "DVA_BASE")) {
+			return fmt.Errorf("ci profile %q: queue_base_independent conflicts with required or prepared comparison base", name)
+		}
 		if profile.Fresh || (profile.Purpose != "" && profile.Purpose != "feedback") {
 			return fmt.Errorf("ci profile %q: queue_base_independent requires non-fresh feedback", name)
 		}
 		for _, step := range profile.Steps {
 			_, overrides := step.Environment["DVA_BASE"]
-			if strings.Contains(step.Run, "DVA_BASE") || overrides || (step.Reuse != nil && slices.Contains(step.Reuse.Environment, "DVA_BASE")) {
+			if strings.Contains(step.Run, "DVA_BASE") || (step.Condition != nil && strings.Contains(step.Condition.Run, "DVA_BASE")) || overrides || (step.Reuse != nil && slices.Contains(step.Reuse.Environment, "DVA_BASE")) {
 				return fmt.Errorf("ci profile %q: queue_base_independent conflicts with DVA_BASE", name)
 			}
 		}

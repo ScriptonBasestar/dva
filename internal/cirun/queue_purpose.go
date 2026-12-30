@@ -165,7 +165,7 @@ func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 	if len(r.DrainAttempts) != 0 && !next.replaceablePurpose() {
 		return false
 	}
-	a, b := r.reviewScope(), next.reviewScope()
+	a, b := r.exactReviewScope(), next.exactReviewScope()
 	if independentBases(r, next) {
 		a.base, b.base = "", ""
 	}

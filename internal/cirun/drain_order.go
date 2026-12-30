@@ -107,11 +107,8 @@ func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []Queue
 		if first < 0 {
 			first = i
 		}
-		start := r.WaitStart()
-		if !r.RetryQueuedAt.IsZero() {
-			start = r.RetryQueuedAt
-		}
-		if start.IsZero() || now.Sub(start) < 24*time.Hour {
+		start := r.turnStart()
+		if !r.overdueAt(now) {
 			continue
 		}
 		if oldest < 0 || start.Before(oldestAt) {

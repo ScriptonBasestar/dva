@@ -14,6 +14,17 @@ func (r *QueueRequestRecord) WaitStart() time.Time {
 	return r.RequestedAt
 }
 
+func (r *QueueRequestRecord) turnStart() time.Time {
+	if !r.RetryQueuedAt.IsZero() {
+		return r.RetryQueuedAt
+	}
+	return r.WaitStart()
+}
+func (r *QueueRequestRecord) overdueAt(now time.Time) bool {
+	start := r.turnStart()
+	return !start.IsZero() && now.Sub(start) >= 24*time.Hour
+}
+
 func overdueIdle(r QueueRequestRecord, now time.Time) bool {
 	if r.WaitStart().IsZero() || now.Sub(r.WaitStart()) < 24*time.Hour || r.UID != os.Getuid() || r.Executor != "" || r.CommonDir == "" || r.Head == "" || r.Fresh || r.QueuePurpose != "optional" {
 		return false

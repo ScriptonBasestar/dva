@@ -49,7 +49,18 @@ type reviewScope struct {
 	uid                                                                    int
 }
 
+// The manual backlog scan uses this coarse prefilter. A comparison base
+// can only be waived by the pairwise check in sameReplacementScope.
+// Public review groups still report exact comparison inputs.
 func (r QueueRequestRecord) reviewScope() reviewScope {
+	scope := r.exactReviewScope()
+	if r.QueuePurpose == "optional" {
+		scope.base = ""
+	}
+	return scope
+}
+
+func (r QueueRequestRecord) exactReviewScope() reviewScope {
 	return reviewScope{r.CommonDir, r.Top, r.RelPath, r.ConfigPath, r.KeyConfigPath, r.Profile, r.Subproject, r.Base, r.ObjectFormat, r.UID}
 }
 
@@ -98,15 +109,15 @@ func ReviewQueue(ctx context.Context, records []QueueRequestRecord) map[string]Q
 		if !r.unattempted() && !optionalBeforeClaim {
 			continue
 		}
-		groups := []reviewGroup{{reviewScope: r.reviewScope()}}
+		groups := []reviewGroup{{reviewScope: r.exactReviewScope()}}
 		if r.targetGroup() {
-			group := reviewGroup{r.reviewScope(), r.SupersedeBranch}
+			group := reviewGroup{r.exactReviewScope(), r.SupersedeBranch}
 			group.top = ""
 			groups = []reviewGroup{group, groups[0]}
 		} else if r.PendingTarget != "" {
 			// Only look up the target. A branch tip must never become the
 			// target group's newest candidate before integration.
-			group := reviewGroup{r.reviewScope(), r.PendingTarget}
+			group := reviewGroup{r.exactReviewScope(), r.PendingTarget}
 			group.top = ""
 			if target := latest[group]; target != nil && r.pendingTargetScope(*target) {
 				groups = append(groups, group)

@@ -90,3 +90,31 @@ func TestIndependentOptionalIntake(t *testing.T) {
 		t.Fatalf("chain: %+v", result)
 	}
 }
+
+func TestManualAndScheduledIndependentBase(t *testing.T) {
+	for _, manual := range []bool{true, false} {
+		f := newTargetFixture(t)
+		base := f.commit(t, f.dev, "base")
+		a := f.commit(t, f.dev, "a")
+		f.integrate(t, a)
+		in := IntakeRequest{Dir: f.dev, Head: a, Base: base, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+		first := f.recorded(t, in)
+		in.Head, in.Base = f.commit(t, f.dev, "b"), a
+		second := f.recorded(t, in)
+		f.integrate(t, in.Head)
+		for _, row := range []QueueRequestRecord{first, second} {
+			row.BaseIndependent = true
+			if err := f.store.writeRecord(row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if manual {
+			if _, err := f.store.Supersede(t.Context(), second.ID, false); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := f.store.recheckTargets(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.wantReplaced(t, first.ID, second.ID)
+	}
+}
