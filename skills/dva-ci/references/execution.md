@@ -24,7 +24,8 @@
 ## Requests and retries
 
 Before running or submitting a check, inspect `dva ci status` and
-`dva ci queue list --json`. Use `dva ci queue show <id>` for a candidate
+`dva ci queue list`. If rows are omitted, use `dva ci queue list --json` to rule out duplicates.
+Use `dva ci queue show <id>` for a candidate
 request. Compare the repository, profile, scope, head, comparison base,
 contract, inputs, tools and environment. If submission was interrupted,
 reconcile the request before sending another.
@@ -36,7 +37,7 @@ reconcile the request before sending another.
   sharing results. Preserve each distinct obligation when requests join.
 - For completed work, use `dva ci queue result <id>` or the original receipt.
   Reuse a result only when the consuming gate accepts its scope and evidence.
-  Check `dva ci <profile> --lookup --json` for native step reuse eligibility.
+  Check `dva ci <profile> --lookup --json` for all step reuse records.
 - For a newer candidate, submit only checks still due. `latest-pending`
   replaces eligible pending required and optional requests by default. `latest-only` can also request
   interruption of eligible running optional work. Use it only for checks safe
@@ -57,7 +58,7 @@ or equivalent commit does not reset the count.
 
 ## Queue controls
 
-- Run `dva ci queue list --consolidation --json` to preview target replacements.
+- Run `dva ci queue list --consolidation` to preview target replacements.
   DVA detects the primary checkout's same-name origin tracking branch.
   Set `ci.queue_target` if the integration branch differs. Submit a consolidated
   candidate after integration. A backlog refusal is not a request ID.

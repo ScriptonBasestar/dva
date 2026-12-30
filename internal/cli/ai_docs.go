@@ -21,7 +21,7 @@ This project uses DVA for all build, test, and run operations.
 Always use DVA commands instead of raw docker compose or language-specific tools.
 
 - Usage guide: [%s](%s)
-- Available commands: run ` + "`dva ls`" + ` or ` + "`dva manifest -f json`" + `
+- Available commands: run ` + "`dva ls`" + ` or ` + "`dva manifest`" + `
 `
 
 // generateAIDocs creates the DVA guide and updates CLAUDE.md/AGENTS.md.

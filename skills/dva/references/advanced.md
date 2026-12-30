@@ -398,7 +398,7 @@ Steps with `parallel: true` execute concurrently within their batch.
 | Environment not set up | `dva doctor --fix` |
 | Compose project name mismatch | `dva config validate --fix` |
 | Legacy config format | `dva config validate` |
-| Unknown available commands | `dva ls` or `dva manifest -f json` |
+| Unknown available commands | `dva ls` or `dva manifest` |
 | Service won't start | `dva up --force` (skip health checks) |
 | Configuration inspection | `dva config show -f yaml` |
 | Debug execution flow | `dva --debug <command>` |

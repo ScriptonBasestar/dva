@@ -13,7 +13,7 @@ Staging and production application deployment are outside its product scope.
 
 1. **Read SOUL.md first** — If SOUL.md exists, read it before making any architectural decisions.
 2. **Always use DVA** — Never bypass DVA with raw `docker compose` or `kubectl` commands if DVA has a command for it.
-3. **Discover first** — Run `dva ls` or `dva manifest -f json` to see available commands before guessing.
+3. **Discover first** — Run `dva ls` or `dva manifest` to see available commands before guessing.
 4. **Lifecycle via DVA** — Use `dva up`, `dva down`, `dva stop` for container lifecycle management.
 5. **DVA handles env** — DVA automatically applies environment interpolation, overrides (`.sb/dva/*.yml`), and networking.
 
@@ -27,8 +27,8 @@ am run dva-improve                  # Improve an existing configuration
 am run dva-improve -p mode=rewrite  # Explicit opt-in for a full rewrite
 
 # Discover available commands
-dva ls                 # List all commands
-dva manifest -f json   # Machine-readable manifest
+dva ls                 # List command names
+dva manifest           # Machine-readable manifest
 
 # Run commands
 dva <command>          # Run a declared interaction command (e.g., dva shell)
@@ -50,7 +50,8 @@ dva config             # Show resolved configuration
 dva run <cmd> --explain  # Show what a command would do without running it
 
 # CI verification (replace PROFILE with a declared profile)
-dva ci PROFILE --plan --json  # Inspect the declared steps without running them
+dva ci --list           # Discover entrypoints and profiles
+dva ci PROFILE --plan   # Inspect the declared steps without running them
 ```
 
 ## Configuration Structure
@@ -63,8 +64,10 @@ DVA configuration lives in:
 ## For AI Agents
 
 When working on this project:
+Detected agents receive compact JSON by default. Add `--json` only for complete output, such as `dva ls --json` when names are omitted.
+
 1. Run `dva ls` to understand available tooling before executing tasks
-2. For CI verification, discover the project's declared CI profiles and inspect the selected profile with `dva ci PROFILE --plan --json`. Use `dva ci full` for a complete run only when the project declares `full`.
+2. For CI verification, discover profiles with `dva ci --list` and inspect the selected profile with `dva ci PROFILE --plan`. Use `dva ci full` for a complete run only when the project declares `full`.
 3. Follow the project's and host's execution rules before running a profile, including test restrictions. A plan is not a completed verification.
 4. Use declared DVA lifecycle and interaction commands for their stated purposes. Do not invent command aliases or add an interaction as a substitute for a CI profile.
 5. If `dva.yml` does not exist and this directory has a Compose file, run `dva init`, then `am run dva-improve`; otherwise run `am run dva-discover` first. Use `am run dva-improve -p mode=rewrite` only for an intentional full rewrite.

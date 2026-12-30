@@ -124,7 +124,7 @@ dva config validate
 dva config validate --strict
 dva ls
 dva show
-dva manifest -f json
+dva manifest
 ```
 
 When validating many devboxes, run validation per config directory. Group failures by cause: missing subproject config, legacy compose schema, reserved command conflict, version mismatch, and strict migration warnings.

@@ -15,7 +15,7 @@ Require explicit user authority before:
 - installing or replacing a global DVA executable;
 - reverting unrelated user changes.
 
-Discover named commands and plans before execution with `dva manifest -f json`
+Discover named commands and plans before execution with `dva manifest`
 or `dva ls`. Use the exact target and plan named by the user or resolved from
 project context; do not substitute a similarly named lifecycle surface.
 
@@ -26,9 +26,9 @@ Run the lowest-risk applicable checks first:
 1. Confirm referenced files and commands exist.
 2. Record the installed executable path and `dva version`.
 3. Run `dva config validate`; classify every warning.
-4. Compare `dva config show -f yaml` and `dva manifest -f json` with the intended
+4. Compare `dva config show -f yaml` and `dva manifest` with the intended
    merged configuration and command surface.
-5. Run `dva doctor --json` without fixes and assign failures to configuration,
+5. Run `dva doctor` without fixes and assign failures to configuration,
    tool, project, or environment.
 6. Inspect a printed plan only through a preview path already proven
    non-mutating for that installed version.

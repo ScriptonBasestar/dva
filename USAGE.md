@@ -14,7 +14,7 @@
 에이전트는 개발 호스트에서 허용되는 검사와 시간 예산을 함께 확인합니다.
 CI 조회 명령과 호스트 실행 규칙은 [CI 프로필](docs/53-ci-profiles.md)을 참조하세요.
 표준 계약 채택 시 `dva ci --list`로 진입점을 찾고
-`dva ci <name> --plan --json`으로 확장된 실행 범위를 확인합니다. 필수 진입점,
+`dva ci <name> --plan`으로 확장된 실행 범위를 확인합니다. 필수 진입점,
 선택 프로필과 결과 증거는 [DVA 표준 CI 계약](docs/ci-standard.md)을 따릅니다.
 제품별 선행 조건과 기존 필수 검사는 제품 지침에 유지합니다.
 로컬 실행별 시간과 느린 단계는 [CI 이력 분석](docs/ci-history-analysis.md)을 참조하세요.
@@ -31,7 +31,7 @@ tree면 `<revision>-dirty (vcs)`) 보고하며 `--json`의 `commit_source`가 �
 v0.4.1 이하에서 ldflags 없이 만든 빌드(module 설치·checkout 빌드 모두)와, VCS revision도
 module 버전도 없는 빌드(`-buildvcs=false` 등)는 commit을 `dev`로 보고한다
 (ISSUE-533).
-`dva manifest -f json`으로 설치본의 명령과 프로젝트 선언을 조회한다.
+`dva manifest`으로 설치본의 명령과 프로젝트 선언을 조회한다.
 
 | 기능 | 제공 시점 | 현재 지원·제한 |
 |---|---|---|

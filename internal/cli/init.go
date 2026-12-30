@@ -35,7 +35,7 @@ Use --recursive to also scaffold dva.yml in detected sub-projects. The sub-proje
 scan runs even when the current directory itself has no Compose file and no
 recognized language manifest.
 After scaffolding, run 'dva config validate'.
-For CI, inspect 'dva ci --list --json' and 'dva ci commit --plan --json'.
+For CI, inspect 'dva ci --list' and 'dva ci commit --plan'.
 Review each check's inputs, tools and environment before enabling reuse. Confirm
 that relevant changes select checks and unrelated changes do not.
 Optional AI analysis requires am: 'am run dva-discover' inspects the project and

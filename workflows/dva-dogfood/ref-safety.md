@@ -52,9 +52,9 @@ help safely in a disposable fixture.
 2. Capture `dva version`; capture relevant `--help` only after its path is proven
    non-executing.
 3. `dva config validate` succeeds; classify every warning.
-4. `dva config show -f yaml` and `dva manifest -f json` match the expected merged
+4. `dva config show -f yaml` and `dva manifest` match the expected merged
    config and command surface.
-5. `dva doctor --json` runs without fixes; classify environment/tool/project
+5. `dva doctor` runs without fixes; classify environment/tool/project
    failures.
 6. A printed or rendered execution plan is inspected without running target
    lifecycle. Treat lifecycle `--dry-run` as unsafe until each selected runner's
@@ -66,7 +66,7 @@ help safely in a disposable fixture.
    This check needs no daemon — passing it does not prove a daemon is reachable.
 8. For CI changes, compare the declared profiles, stages, and effective budgets
    with the actual hooks, Make aliases, scripts and hosted jobs. Use the manifest
-   or `dva ci <profile> --plan --json` when supported. Run allowed static checks
+   or `dva ci <profile> --plan` when supported. Run allowed static checks
    and collect test evidence from authorized runners. Report inspected scope,
    executed checks and unrun tests separately.
 9. Runtime startup and health checks run only when authorized and locally safe.

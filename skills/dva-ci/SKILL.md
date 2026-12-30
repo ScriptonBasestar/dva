@@ -21,12 +21,14 @@ when a technical verification method is needed.
 When a project adopts the shared CI standard, follow the portable
 [standard CI reference](references/standard-contract.md) for required
 entrypoints and machine-readable evidence. Discover available entrypoints with
-`dva ci --list --json`; use `dva ci <name> --plan --json` to inspect resolved
+`dva ci --list`; use `dva ci <name> --plan` to inspect resolved
 scope before execution. Preserve product-specific prerequisites and gates.
 Event names are not automatic hooks. A bare `dva ci` shows help. Name the
 entrypoint or profile explicitly in scripts and hooks.
 Use `dva ci history --summary` for recorded timings and `dva ci stats` for descriptive distributions.
-Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. Pass `--json` for automation. Keep current required
+Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. Detected agents receive compact JSON by default.
+Add `--json` only for complete output, such as the full standard definition or an unabridged receipt.
+Keep current required
 gates until the project's acceptance contract adopts a split.
 
 ## Discover and execute
@@ -44,7 +46,7 @@ gates until the project's acceptance contract adopts a split.
    candidate, preserving distinct inputs and comparison bases. Follow the
    [request and retry rules](references/execution.md#requests-and-retries).
 
-Check `dva ci <entrypoint-or-profile> --plan --json` for `dispatch` and host policy before
+Check `dva ci <entrypoint-or-profile> --plan` for `dispatch` and host policy before
 running. Managed direct calls can wait for device capacity and join an identical
 live request. See the shipped [contention and admission rules](references/execution.md#contention).
 To classify a pinned asynchronous request without submitting it, pass the
@@ -65,7 +67,7 @@ the returned ID and do not resubmit to change its purpose.
 On `repository_pending_limit`, inspect `capacity.conflicts` and stop automatic
 retries. Consolidate eligible work on the integrated candidate. Eligible local required and optional checks
 default to `latest-pending`. Use `--head` to select the commit and `--policy all`
-to pin an exact gate. User and release requests stay pinned. Follow the original ID with
+to pin an exact gate. User and release requests stay pinned. For the complete result, follow the original ID with
 `dva ci queue result <id> --json`. Version 4 reports successor feedback only.
 Do not enqueue a second copy while waiting. Read `state`, `intake`, `warnings`,
 `reason` and `detail` from the submission. Exit 0 with `pending` or `running`
@@ -97,11 +99,11 @@ inspect `covered` and every step's state. Read the
 [portable lookup and evidence guidance](references/standard-contract.md#read-only-discovery-and-evidence)
 before adopting explicit repository-scope reuse; checkout isolation remains the default.
 
-1. Run `dva version` and `dva manifest -f json`. Select an entry from
-   `ci_profiles` based on its declared purpose, stages and callers.
-   Use `dva ci <profile> --plan --json` to inspect declarations without loading
+1. Run `dva version` and `dva ci --list`. Select an entry
+   based on its declared purpose, stages and callers. For full `ci_profiles` records, use `dva manifest --json`.
+   Use `dva ci <profile> --plan` to inspect declarations without loading
    the project environment. Use `--dry-run` for the resolved execution preview
-   and `--lookup --json` for machine-readable reuse eligibility.
+   and `--lookup --json` for complete per-step reuse evidence.
 2. Use `dva ci status` before starting expensive work. When a conflict provides
    a run ID, inspect it with `dva ci logs <run-id>`. Independent roots and different
    declared resource locks may run concurrently. Do not launch a second

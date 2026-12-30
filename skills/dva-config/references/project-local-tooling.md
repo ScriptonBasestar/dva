@@ -40,7 +40,7 @@ move from Make into stack/plans. Never parse a Makefile to synthesize an install
 or copy tool pins into `dva.yml`. A build manifest classifies a project; it does
 not by itself authorize installing tools or generating commands.
 
-Discover `dva manifest -f json` and `dva ls` before execution. Validate a changed
+Discover `dva manifest` and `dva ls` before execution. Validate a changed
 declaration with `dva config validate`; use provision for authorized preparation
 and interaction/CI profiles for verification. Existing provision and command
 identities are sufficient: do not create a second tool inventory or ledger.

@@ -46,7 +46,7 @@ func TestDVAGuideUsesNamedPlanLifecycle(t *testing.T) {
 
 func TestDVAGuideUsesDeclaredCIProfiles(t *testing.T) {
 	for _, fragment := range []string{
-		"dva ci PROFILE --plan --json",
+		"`dva ci --list`", "`dva ci PROFILE --plan`", "compact JSON by default",
 		"only when the project declares `full`",
 		"host's execution rules",
 		"A plan is not a completed verification",

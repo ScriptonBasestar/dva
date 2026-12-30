@@ -10,7 +10,7 @@ Available on all commands:
 |------|-------|-------------|
 | `--debug` | | Enable debug logging |
 | `--dry-run` | `--explain`, `-e` | Preview flag; prove non-mutation in a disposable fixture before lifecycle use |
-| `--json` | | JSON output (LLM-optimized) |
+| `--json` | | Full JSON only when all fields or rows are needed |
 
 ## Core Commands
 
@@ -39,7 +39,7 @@ List all available interaction commands.
 
 ```bash
 dva ls                # table format
-dva ls -f json        # JSON output
+dva ls --json         # all names and runner details
 dva ls -f yaml        # YAML output
 dva ls -d             # detailed info (runner type, service, command)
 ```
@@ -188,7 +188,7 @@ Stack rows name the entry, which is what a plan's `entries[].name` and the tag f
 
 ```bash
 dva show                  # human-readable summary
-dva show --json           # JSON output
+dva show --json           # full configuration details
 ```
 
 ### `dva status`
@@ -197,7 +197,7 @@ Display workspace status: container states, health check results, command counts
 
 ```bash
 dva status                # human-readable
-dva status --json         # JSON output
+dva status --json         # complete status records
 dva status --all          # whole declared stack, past default_plan
 ```
 
@@ -275,7 +275,6 @@ Output structured command manifest optimized for LLM consumption.
 
 ```bash
 dva manifest              # default output
-dva manifest -f json      # JSON format
 dva manifest -f yaml      # YAML format
 ```
 
@@ -300,7 +299,6 @@ Check environment prerequisites and diagnose configuration issues.
 ```bash
 dva doctor                # run all checks
 dva doctor --fix          # auto-fix fixable issues
-dva doctor --json         # JSON output
 ```
 
 Built-in checks: Docker daemon, compose files, devcontainer.json, .gitignore for `.sb/dva/`.

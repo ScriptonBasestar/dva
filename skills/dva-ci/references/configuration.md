@@ -31,8 +31,8 @@ ci:
           run: go test ./... -run Smoke
 ```
 
-Use `dva ci --list --json` to discover declared entrypoints and
-`dva ci <name> --plan --json` to inspect their resolved checks. The root-level
+Use `dva ci --list` to discover declared entrypoints and
+`dva ci <name> --plan` to inspect their resolved checks. The root-level
 entrypoints are required by the shared contract; `profiles` remain reusable
 implementation units. Existing configurations that only declare `profiles`
 remain valid for legacy operation.

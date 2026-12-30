@@ -20,7 +20,7 @@ claude --plugin-dir ./claude-plugin
 **DVA는 `dva.yml` 기반으로 동작합니다.** Docker Compose, Kubernetes, 로컬 실행 등을 추상화하여 단일 명령어로 제공합니다.
 
 ```bash
-dva manifest -f json   # 사용 가능한 명령 확인 (LLM 최적화)
+dva manifest           # 에이전트에서는 명령 이름을 요약해 표시
 dva show               # 모드, 환경, 명령어 요약
 dva up                 # 서비스 시작
 dva test               # 테스트 실행

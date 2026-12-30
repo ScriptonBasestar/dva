@@ -29,8 +29,8 @@ and its [project-local tooling reference](../dva-config/references/project-local
 
 - **Use DVA for declared workflows.** Raw tools are allowed for read-only
   validation (`docker compose ... config`) or when no DVA command exists; state why.
-- **NEVER parse `dva.yml` manually.** Use `dva manifest -f json` for structured command discovery or `dva config show` for merged configuration output.
-- **NEVER guess available commands.** Run `dva ls` or `dva manifest -f json` to discover project-specific commands before execution.
+- **NEVER parse `dva.yml` manually.** Use `dva manifest` for structured command discovery or `dva config show` for merged configuration output.
+- **NEVER guess available commands.** Run `dva ls` or `dva manifest` to discover project-specific commands before execution.
 - **Do not trust lifecycle `--dry-run` blindly.** Prove the installed version is
   non-mutating in a disposable fixture before using it with up/down/provision.
 - **When `am` is available, `am run dva-improve` can assist broad configuration rewrites; it is optional.** For targeted config authoring or migration, start from the bundled templates and validate with `dva config validate`.
@@ -42,7 +42,10 @@ paths, read **`references/operation-safety.md`** and use its authority and dispo
 
 ## Project Context
 
-Run `dva show` and `dva ls -f json` first. If either reports no `dva.yml`, DVA is not configured
+Detected agents receive compact JSON by default. Omit `--json` for routine queries.
+If `omitted` is positive, check the full list with `dva ls --json` before ruling out a command.
+
+Run `dva show` and `dva ls` first. If either reports no `dva.yml`, DVA is not configured
 here: use the `dva-config` skill to initialize it.
 
 ## Workflow
@@ -52,13 +55,12 @@ here: use the `dva-config` skill to initialize it.
 Before executing any build, test, or run task, discover available commands:
 
 ```bash
-dva manifest -f json    # LLM-optimized structured output
-dva ls                  # human-readable command list
-dva ls -f json          # JSON command list with runner info
+dva manifest            # structured command manifest
+dva ls                  # command names
 dva config show -f yaml # merged configuration
 ```
 
-Read the `dynamic_commands` section from manifest output to identify project-specific commands and their runners (DockerCompose, Kubectl, or Local).
+For runner details, use `dva manifest --json` and read the full `dynamic_commands` records.
 
 ### Author or Migrate Configuration
 
@@ -94,7 +96,7 @@ read them only as raw config-migrate inputs. After editing, run:
 dva config validate
 dva config validate --strict
 dva ls
-dva manifest -f json
+dva manifest
 ```
 
 ### Execute Commands
@@ -203,7 +205,7 @@ with a plan and use the lifecycle verbs above.
 |------|-------------|
 | `--debug` | Enable debug logging |
 | `--dry-run` | Preview flag; verify non-mutation for the installed version before lifecycle use. |
-| `--json` | JSON output (LLM-optimized) |
+| `--json` | Full JSON only when all fields or rows are needed |
 
 ## LLM Integration
 
@@ -215,9 +217,9 @@ DVA provides first-class LLM support:
 am run dva-discover        # project analysis and options discovery
 am run dva-improve         # AI-based dva.yml generation/improvement
 am run dva-diagnose        # AI-based error diagnosis and configuration fix
-dva manifest -f json       # structured command manifest for AI
+dva manifest               # structured command manifest for AI
 dva config docs            # regenerate AI agent configuration (CLAUDE.md/AGENTS.md)
-dva --json <command>       # JSON output on any command
+dva --json <command>       # full DVA output when required
 ```
 
 ## Additional Resources

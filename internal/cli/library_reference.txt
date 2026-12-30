@@ -206,7 +206,7 @@
 ### CI Initial Setup
 - [ ] Read the declared profiles and their callers. Map each check to its event and input scope before choosing a name. Preserve existing required checks and callers when splitting a profile.
 - [ ] Use the [CI naming and event contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-lifecycle.md#재사용할-검사-묶음) when proposing new profiles. Keep E2E outside `test`, include project-required E2E in `full`, and keep any `audit` scope identical to `full --fresh`.
-- [ ] Check the merged declarations and compare profile names, step scopes and budgets with the actual callers. Use the manifest, or `dva ci <profile> --plan --json` on versions that support it.
+- [ ] Check the merged declarations and compare profile names, step scopes and budgets with the actual callers. Use the manifest, or `dva ci <profile> --plan` on versions that support it.
 - [ ] Inspect logical CPU and available memory, distinguish measurements from estimates, and record unknown memory with conservative initial `tool_jobs: 1`
 - [ ] Inspect CI step dependencies, existing worker settings, and command-level parallel flags
 - [ ] Start with one heavy stage and build workers capped by logical CPU count and four; use at most two below 8 GiB available memory and one below 4 GiB
@@ -1048,7 +1048,7 @@ be proven, omit `default_plan` so bare `dva up` fails and forces a name.
 
 | Level | Rule |
 |-------|------|
-| Required | Discover names with `dva ls`, `dva show`, or `dva manifest -f json`; run lifecycle as `dva up <plan>`, `dva stop <plan>`, and `dva down <plan>` |
+| Required | Discover names with `dva ls`, `dva show`, or `dva manifest`; run lifecycle as `dva up <plan>`, `dva stop <plan>`, and `dva down <plan>` |
 | Recommended | Use `dva up local-infra` for dependencies only and `dva up local-dev` for the verified native workflow |
 | Discouraged | Bare `dva up`; it hides which `default_plan` was selected and is suitable only for a documented human shortcut |
 | Forbidden | `dva up *`, guessed plan names, raw Compose/Kubernetes lifecycle duplicates, and making `full-stack` the generated default |

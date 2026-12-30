@@ -52,14 +52,15 @@ Products may use this DVA contract without adopting engineering-definer.
 
 ## Read-only discovery and evidence
 
-- `dva ci --list --json` discovers required entrypoints, optional profiles and
-  reusable checks without running them. Its `standard_definition.entrypoints`
+- `dva ci --list` discovers required entrypoints, optional profiles and
+  reusable checks without running them. Only request `dva ci --list --json` for the full definition.
+  Its `standard_definition.entrypoints`
   carries purpose, description and automatic inclusion metadata.
 - `dva ci --help` explains the four standard entrypoints even when no project
   configuration is present.
 - `dva manifest --json` keeps `ci_required_entrypoints` and adds `ci_entrypoints`
   metadata at manifest schema `1.15`; schema `1.16` adds `config_freshness`.
-- `dva ci <name> --plan --json` shows the resolved scope and `contract_revision`.
+- `dva ci <name> --plan` shows the resolved scope and `contract_revision`.
 - `dva ci <profile> --lookup` inspects step reuse eligibility without running
   checks. Review `covered` and every step state; a successful lookup is not a
   passing gate. Checkout isolation remains the default for reuse.

@@ -625,7 +625,7 @@ steps:
 
       | Level | Rule |
       |-------|------|
-      | Required | Discover names with `dva ls`, `dva show`, or `dva manifest -f json`; run lifecycle as `dva up <plan>`, `dva stop <plan>`, and `dva down <plan>` |
+      | Required | Discover names with `dva ls`, `dva show`, or `dva manifest`; run lifecycle as `dva up <plan>`, `dva stop <plan>`, and `dva down <plan>` |
       | Recommended | Use `dva up local-infra` for dependencies only and `dva up local-dev` for the verified native workflow |
       | Discouraged | Bare `dva up`; it hides which `default_plan` was selected and is suitable only for a documented human shortcut |
       | Forbidden | `dva up *`, guessed plan names, raw Compose/Kubernetes lifecycle duplicates, and making `full-stack` the generated default |

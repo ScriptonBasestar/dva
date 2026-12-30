@@ -90,13 +90,14 @@ configuration authoring, migration, and defect attribution.
 
 ### 2. Capture a Read-Only Baseline
 
+Detected agents receive compact JSON by default. Add `--json` only when the audit needs complete records.
 Run supported equivalents of:
 
 ```bash
 dva config validate
 dva config show -f yaml
-dva manifest -f json
-dva doctor --json
+dva manifest
+dva doctor
 ```
 
 These commands need a `dva.yml`. In New mode they only report that it is missing, so go to
@@ -207,7 +208,7 @@ evidence:
    `compose.yaml` that `include:`s a renamed/removed file passes an existence check but fails at `up`.
 2. `dva config validate` succeeds; classify every remaining warning.
 3. `dva config show` and `dva manifest` match intended effective configuration and command surface.
-4. `dva doctor --json` failures are assigned to config, tool, or environment.
+4. `dva doctor` failures are assigned to config, tool, or environment.
 5. A supported printed plan preserves runner, services, order, and dependencies for every named
    plan. Verify `up`, `down`, `stop`, and `restart` semantics separately using
    `references/diagnosis.md`; use lifecycle previews only after proving they do not execute.
