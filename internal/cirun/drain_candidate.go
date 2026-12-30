@@ -191,8 +191,29 @@ func (d *drainer) setFilterHost(host HostSample) {
 // resource refusal is common to the batch. Never share an allowance or an
 // idle candidate's proof, and keep malformed estimates on the checkout path.
 func (d *drainer) filterPick(now time.Time, heavy bool, limits ProfileLimits, host HostSample) (drainDecision, error) {
-	if !heavy || d.activeIdle != nil || !d.sched.focusAdmission(d.sched.ModeAt(now)) {
+	if !heavy || d.activeIdle != nil {
 		return d.pick(now, heavy, limits, host)
+	}
+	mode := d.sched.ModeAt(now)
+	if !d.sched.focusAdmission(mode) {
+		// Let Gate check each deadline first. Share only a negative pressure
+		// probe on the same batch sample. Never memoize a grant.
+		if probe := host.pressureReason; probe != nil && pressureSupported() {
+			host.pressureReason = func() string {
+				if h := d.focusHold; h.Mode == mode && h.preclaimHold == holdPressure {
+					return h.Reason
+				}
+				reason := probe()
+				if reason != "" {
+					d.focusHold = GateDecision{Mode: mode, Reason: reason, preclaimHold: holdPressure}
+				}
+				return reason
+			}
+		}
+		return d.pick(now, heavy, limits, host)
+	}
+	if d.focusHold.Mode != mode {
+		d.focusHold = GateDecision{}
 	}
 	if h := d.focusHold; h.preclaimHold != "" {
 		if _, err := d.sched.EffectiveLimit(limits); err != nil {
@@ -202,7 +223,7 @@ func (d *drainer) filterPick(now time.Time, heavy bool, limits ProfileLimits, ho
 	}
 	pick, err := d.pick(now, heavy, limits, host)
 	if err == nil && !pick.Start && resourcePreclaimHold(pick.preclaimHold) {
-		d.focusHold = GateDecision{Reason: pick.Reason, preclaimHold: pick.preclaimHold}
+		d.focusHold = GateDecision{Mode: mode, Reason: pick.Reason, preclaimHold: pick.preclaimHold}
 	}
 	return pick, err
 }

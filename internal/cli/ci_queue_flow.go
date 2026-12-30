@@ -10,23 +10,26 @@ import (
 // Count events by their own timestamps. These are retained records, not
 // a complete event stream. A claim is not a grant or a completed test.
 type retainedFlow struct {
-	Last     flowHour        `json:"last_hour"`
-	Previous flowHour        `json:"previous_hour"`
-	Day      flowHour        `json:"last_24h"`
-	CPU      cpuObservations `json:"pending_cpu"`
+	Last      flowHour        `json:"last_hour"`
+	Previous  flowHour        `json:"previous_hour"`
+	Day       flowHour        `json:"last_24h"`
+	HeavyLast flowHour        `json:"heavy_last_hour"`
+	CPU       cpuObservations `json:"pending_cpu"`
 }
 
 type flowHour struct {
-	Requested   int    `json:"requested"`
-	FirstClaims int    `json:"first_claims"`
-	Passed      int    `json:"passed"`
-	Failed      int    `json:"failed"`
-	Cancelled   int    `json:"cancelled"`
-	Skipped     int    `json:"skipped"`
-	Unknown     int    `json:"unknown"`
-	WaitSamples int    `json:"first_claim_wait_samples"`
-	P50         *int64 `json:"first_claim_wait_p50_ms"`
-	P95         *int64 `json:"first_claim_wait_p95_ms"`
+	WorkerClaims int    `json:"worker_claims"`
+	Requested    int    `json:"requested"`
+	FirstClaims  int    `json:"first_claims"`
+	Passed       int    `json:"passed"`
+	Failed       int    `json:"failed"`
+	Superseded   int    `json:"superseded"`
+	Cancelled    int    `json:"cancelled"`
+	Skipped      int    `json:"skipped"`
+	Unknown      int    `json:"unknown"`
+	WaitSamples  int    `json:"first_claim_wait_samples"`
+	P50          *int64 `json:"first_claim_wait_p50_ms"`
+	P95          *int64 `json:"first_claim_wait_p95_ms"`
 }
 
 func retainedQueueFlow(records []cirun.QueueRequestRecord, now time.Time) retainedFlow {
@@ -34,16 +37,29 @@ func retainedQueueFlow(records []cirun.QueueRequestRecord, now time.Time) retain
 	flow.Last = flowWindow(records, now.Add(-time.Hour), now)
 	flow.Previous = flowWindow(records, now.Add(-2*time.Hour), now.Add(-time.Hour))
 	flow.Day = flowWindow(records, now.Add(-24*time.Hour), now)
+	flow.HeavyLast = classFlowWindow(records, now.Add(-time.Hour), now, "heavy")
 	flow.CPU = pendingCPU(records, now)
 	return flow
 }
 
 func flowWindow(records []cirun.QueueRequestRecord, start, end time.Time) flowHour {
+	return classFlowWindow(records, start, end, "")
+}
+
+func classFlowWindow(records []cirun.QueueRequestRecord, start, end time.Time, class string) flowHour {
 	var out flowHour
 	var waits []int64
 	inside := func(at time.Time) bool { return !at.IsZero() && at.After(start) && !at.After(end) }
 	for i := range records {
 		r := &records[i]
+		if class != "" && r.EffectiveEstimate().Class != class {
+			continue
+		}
+		for _, attempt := range r.DrainAttempts {
+			if attempt.Worker != nil && inside(attempt.At) {
+				out.WorkerClaims++
+			}
+		}
 		if inside(r.RequestedAt) {
 			out.Requested++
 		}
@@ -61,6 +77,9 @@ func flowWindow(records []cirun.QueueRequestRecord, start, end time.Time) flowHo
 				out.Failed++
 			case cirun.RequestCancelled:
 				out.Cancelled++
+				if r.Reason == "superseded" && r.SupersededBy != "" {
+					out.Superseded++
+				}
 			case cirun.RequestSkipped:
 				out.Skipped++
 			case cirun.RequestUnknown:

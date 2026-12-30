@@ -52,6 +52,11 @@ func integratedScope(a, b QueueRequestRecord) bool {
 	}
 	x, y := a.exactReviewScope(), b.exactReviewScope()
 	x.top, y.top, x.profile, y.profile = "", "", "", ""
+	// A prior inherited comparison must stay fixed. Otherwise both
+	// revisions must have opted in independently, even across profiles.
+	if independentBases(a, b) {
+		x.base, y.base = "", ""
+	}
 	return x == y
 }
 

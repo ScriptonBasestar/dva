@@ -45,13 +45,15 @@ func (s RequestStore) recheckTargets(ctx context.Context) error {
 }
 
 type ConsolidationPreview struct {
-	Before       int                         `json:"pending_before"`
-	After        int                         `json:"pending_after"`
-	Saved        int                         `json:"estimated_runs_saved"`
-	Replacements map[string]string           `json:"replacements"`
-	Stored       map[string]QueueReplacement `json:"stored_replacement"`
-	Retained     map[string]string           `json:"retained"`
-	Incomplete   bool                        `json:"incomplete"`
+	Integrated      []batchPreview              `json:"integrated_candidates,omitempty"`
+	BatchIncomplete bool                        `json:"integrated_scan_incomplete,omitempty"`
+	Before          int                         `json:"pending_before"`
+	After           int                         `json:"pending_after"`
+	Saved           int                         `json:"estimated_runs_saved"`
+	Replacements    map[string]string           `json:"replacements"`
+	Stored          map[string]QueueReplacement `json:"stored_replacement"`
+	Retained        map[string]string           `json:"retained"`
+	Incomplete      bool                        `json:"incomplete"`
 }
 
 func (s RequestStore) PreviewConsolidation(ctx context.Context) (ConsolidationPreview, error) {
@@ -80,6 +82,9 @@ func (s RequestStore) PreviewConsolidation(ctx context.Context) (ConsolidationPr
 	err = s.walkTargets(ctx, rows, &doc)
 	doc.Saved = len(doc.Replacements)
 	doc.After = doc.Before - doc.Saved
+	if err == nil && !doc.Incomplete {
+		s.previewIntegrated(ctx, rows, &doc)
+	}
 	return doc, err
 }
 

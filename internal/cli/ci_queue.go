@@ -270,6 +270,8 @@ type queueListEntry struct {
 	LastDrainReason  string                 `json:"last_drain_reason,omitempty"`
 	LastDrainGroup   string                 `json:"last_drain_group"`
 	LiveJoins        *uint64                `json:"live_joins,omitempty"`
+	WaitStart        time.Time              `json:"wait_start,omitzero"`
+	SupersededBy     string                 `json:"superseded_by,omitempty"`
 	FirstClaimWaitMS *int64                 `json:"first_claim_wait_ms,omitempty"`
 }
 
@@ -311,7 +313,7 @@ func runQueueList(cmd *cobra.Command, all bool) error {
 				doc.Requests = append(doc.Requests, queueListEntry{
 					Priority: priority, QueueIntent: r.QueueIntent,
 					Submitter: firstQueueSubmitter(r),
-					LiveJoins: r.LiveJoins, FirstClaimWaitMS: wait,
+					LiveJoins: r.LiveJoins, FirstClaimWaitMS: wait, WaitStart: r.WaitStart(), SupersededBy: r.SupersededBy,
 					RequestID: r.ID, State: r.State, Profile: r.Profile, Subproject: r.Subproject,
 					Head: r.Head, Top: r.Top, RelPath: r.RelPath, RequestedAt: r.RequestedAt,
 					Attempts: r.Attempts, Reason: r.Reason, LastDrainReason: last,

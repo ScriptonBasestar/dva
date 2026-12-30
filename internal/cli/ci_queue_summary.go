@@ -213,6 +213,7 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 	doc.PendingPurposes = map[string]int{}
 	doc.ReplacementStates = replacementStates(records)
 	doc.Flow = retainedQueueFlow(records, now)
+	agedHeavy, runningHeavy := false, false
 	ages := make([]int64, 0, len(records))
 	cutoff := now.Add(-24 * time.Hour)
 	for _, r := range records {
@@ -225,6 +226,7 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 		switch r.State {
 		case cirun.RequestRunning:
 			doc.Running++
+			runningHeavy = runningHeavy || r.EffectiveEstimate().Class == "heavy"
 		case cirun.RequestPending:
 			doc.Pending++
 			priority := r.PriorityAt(now)
@@ -256,6 +258,7 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 				doc.PendingAgeBuckets["unknown"]++
 			} else {
 				age := now.Sub(start)
+				agedHeavy = agedHeavy || class == "heavy" && age >= time.Hour
 				ages = append(ages, int64(age.Seconds()))
 				switch {
 				case age < time.Hour:
@@ -295,6 +298,10 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 		} else if doc.RetainedRequested24h > doc.RetainedFinished24h {
 			doc.Warnings = append(doc.Warnings, "retained_requests_exceed_finishes_24h")
 		}
+	}
+	h := doc.Flow.HeavyLast
+	if agedHeavy && !runningHeavy && h.FirstClaims == 0 && h.WorkerClaims == 0 && h.Passed == 0 && h.Failed == 0 {
+		doc.Warnings = append(doc.Warnings, "heavy_no_claim_or_result_1h")
 	}
 	doc.Guidance = doc.guidance()
 	return doc
@@ -358,6 +365,9 @@ func runQueueSummary(cmd *cobra.Command) error {
 	last := doc.Flow.Last
 	fmt.Fprintf(&b, "\nretained last hour requested %d first claims %d passed %d failed %d cancelled %d skipped %d unknown %d",
 		last.Requested, last.FirstClaims, last.Passed, last.Failed, last.Cancelled, last.Skipped, last.Unknown)
+	fmt.Fprintf(&b, " (superseded within cancelled %d)", last.Superseded)
+	h := doc.Flow.HeavyLast
+	fmt.Fprintf(&b, "\nheavy last hour first claims %d worker claims %d passed %d failed %d cancelled %d (superseded %d) skipped %d", h.FirstClaims, h.WorkerClaims, h.Passed, h.Failed, h.Cancelled, h.Superseded, h.Skipped)
 	for _, hint := range doc.Guidance {
 		fmt.Fprintf(&b, "\n%s", hint)
 	}

@@ -651,3 +651,35 @@ func TestFilterBatchRefreshContinuesWithNextCandidate(t *testing.T) {
 		t.Fatal("clock reversal reused a future sample")
 	}
 }
+
+func TestHeavyPressureBatchKeepsWindowChecks(t *testing.T) {
+	if !pressureSupported() {
+		t.Skip("no pressure probe")
+	}
+	d := drainer{sched: mustSchedule(t, adrSchedule).ForAsyncDrain()}
+	calls := 0
+	host := HostSample{CPUs: 8, pressureReason: func() string { calls++; return "warning" }}
+	d.setFilterHost(host)
+	pick := func(at string, duration time.Duration) drainDecision {
+		p, err := d.filterPick(kst(t, at), true, ProfileLimits{Timeout: duration, WaitTimeout: time.Minute}, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for range 2 {
+		if p := pick("03:00", time.Minute); p.preclaimHold != holdPressure {
+			t.Fatal(p)
+		}
+	}
+	if calls != 1 {
+		t.Fatal(calls)
+	}
+	if p := pick("03:00", 10*time.Hour); p.preclaimHold != holdFocusBoundary {
+		t.Fatal(p)
+	}
+	d.setFilterHost(host)
+	if p := pick("03:00", time.Minute); p.preclaimHold != holdPressure || calls != 2 {
+		t.Fatal(p, calls)
+	}
+}

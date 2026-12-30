@@ -74,6 +74,10 @@ func (s RequestStore) capacityAncestors(rec QueueRequestRecord) (map[string]Queu
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	return s.proveCapacity(ctx, rows, rec)
+}
+
+func (s RequestStore) proveCapacity(ctx context.Context, rows []QueueRequestRecord, rec QueueRequestRecord) (map[string]QueueRequestRecord, map[string]coveredRequest) {
 	next := rec
 	next.State = RequestPending
 	next.RequestedAt = time.Now().UTC()

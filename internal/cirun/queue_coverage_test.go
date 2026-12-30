@@ -263,3 +263,69 @@ func TestCoverageRejectsDifferentInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegratedIndependentBases(t *testing.T) {
+	f := coverageFixture(t)
+	path := filepath.Join(f.dev, "dva.yml")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := string(body)
+	for _, name := range []string{"narrow", "full"} {
+		spec = strings.Replace(spec, "    "+name+":\n", "    "+name+":\n      queue_base_independent: true\n      queue_policy: latest-pending\n", 1)
+	}
+	writeTreeFile(t, path, spec)
+	commitIntakeFixture(t, f.dev, "independent scopes")
+	base := f.commit(t, f.dev, "base")
+	a := f.commit(t, f.dev, "first")
+	f.integrate(t, a)
+	in := IntakeRequest{Dir: f.dev, Profile: "narrow", Head: a, Base: base, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+	old := f.recorded(t, in)
+	in.Head, in.Profile, in.Base = f.commit(t, f.dev, "next"), "full", a
+	f.integrate(t, in.Head)
+	next := f.recorded(t, in)
+	f.wantReplaced(t, old.ID, next.ID)
+	if got := f.store.ResolveSuccessor(t.Context(), old.ID); got == nil || got.EffectiveResult != RequestPending {
+		t.Fatal(got)
+	}
+	old.CoverageBaseBound = true
+	if integratedScope(old, next) {
+		t.Fatal("inherited base moved")
+	}
+	old.CoverageBaseBound = false
+	next.BaseIndependent = false
+	if integratedScope(old, next) {
+		t.Fatal("one-sided consent")
+	}
+}
+
+func TestIntegratedBatchPreviewDoesNotSubmit(t *testing.T) {
+	f := coverageFixture(t)
+	f.git(t, f.root, "remote", "add", "origin", f.root)
+	f.git(t, f.dev, "switch", "--detach")
+	f.git(t, f.root, "switch", "develop")
+	a := f.commit(t, f.root, "first")
+	f.integrate(t, a)
+	f.git(t, f.root, "branch", "--set-upstream-to=origin/develop", "develop")
+	in := IntakeRequest{Dir: f.root, Head: a, Profile: "full", QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+	first := f.recorded(t, in)
+	in.Head, in.Profile = f.commit(t, f.root, "second"), "narrow"
+	f.integrate(t, in.Head)
+	second := f.recorded(t, in)
+	tip := f.commit(t, f.root, "tip")
+	f.integrate(t, tip)
+	preview, err := f.store.PreviewConsolidation(t.Context())
+	if err != nil || preview.BatchIncomplete || len(preview.Integrated) != 1 || preview.Integrated[0].Head != tip || len(preview.Integrated[0].IDs) != 2 || preview.Saved != 0 {
+		t.Fatalf("preview %+v %v", preview, err)
+	}
+	for _, id := range []string{first.ID, second.ID} {
+		if f.record(t, id).State != RequestPending {
+			t.Fatal(id)
+		}
+	}
+	in.Head, in.Profile = tip, "full"
+	next := f.recorded(t, in)
+	f.wantReplaced(t, first.ID, next.ID)
+	f.wantReplaced(t, second.ID, next.ID)
+}

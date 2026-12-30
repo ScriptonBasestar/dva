@@ -60,3 +60,26 @@ func TestFlowDayAndCPUObservations(t *testing.T) {
 		t.Fatalf("CPU: %+v", f.CPU)
 	}
 }
+
+func TestHeavyStallSeparatesSuperseded(t *testing.T) {
+	now := time.Now()
+	rows := []cirun.QueueRequestRecord{
+		{State: cirun.RequestPending, RequestedAt: now, FirstQueuedAt: now.Add(-2 * time.Hour), Estimate: cirun.RequestEstimate{Class: "heavy"}},
+		{State: cirun.RequestCancelled, FinishedAt: now, Reason: "superseded", SupersededBy: "next", Estimate: cirun.RequestEstimate{Class: "heavy"}},
+		{State: cirun.RequestCancelled, FinishedAt: now},
+		{State: cirun.RequestPass, FinishedAt: now, Estimate: cirun.RequestEstimate{Class: "light"}},
+	}
+	d := queueSummary(rows, now)
+	if d.Flow.Last.Cancelled != 2 || d.Flow.Last.Superseded != 1 || d.Flow.HeavyLast.Passed != 0 || len(d.Warnings) != 1 || d.Warnings[0] != "heavy_no_claim_or_result_1h" {
+		t.Fatalf("%+v", d)
+	}
+	rows[0].DrainAttempts = []cirun.DrainAttempt{{At: now, Worker: &cirun.QueueWorker{Attempt: 2}}}
+	if d := queueSummary(rows, now); len(d.Warnings) != 0 || d.Flow.HeavyLast.WorkerClaims != 1 {
+		t.Fatal(d)
+	}
+	rows[0].DrainAttempts = nil
+	rows[3].Estimate.Class = "heavy"
+	if d := queueSummary(rows, now); len(d.Warnings) != 0 {
+		t.Fatal(d.Warnings)
+	}
+}

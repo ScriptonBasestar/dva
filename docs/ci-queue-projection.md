@@ -92,3 +92,22 @@ JSON의 `guidance`는 안내가 있을 때만 나오는 설명문 목록이다.
 - `pending_history.cpu_hold_requests`는 실행 전 CPU 부하 보류가 명시된 요청을 한 번씩 센다.
   그중 `cpu_hold_pair_checks`는 후속 요청과의 비교가 필요한 건수다. 다른 보류 이력이나 합류로
   보호되는 요청은 포함하지 않는다. 두 지표 모두 취소 권한이나 실행 결과를 의미하지 않는다.
+
+## 통합 후보와 실행 정체 확인
+
+`dva ci queue list --consolidation --json`의 `integrated_candidates`는 같은 로컬 저장소의
+선택 heavy 요청 둘 이상을 포함하는 통합 후보를 제안한다. 기본 체크아웃의 추적 브랜치와
+로컬 origin 참조를 사용한다. 기존 프로필과 기준을 유지해 접수 입력과 검사 범위를 다시 확인한다.
+기준이 다르면 양쪽에 독립성 선언이 있고 승계한 기준이 고정되지 않은 경우에만 통합 검사로
+대체할 수 있다. 후보끼리 중복될 수 있다. 제출 전 원격과 일치하는지 확인하고 한 건씩
+제출한 뒤 다시 조회한다. 후보는 예약이나 절감 실적에 포함하지 않는다.
+`integrated_scan_incomplete`는 후보 탐색 시간 초과를 뜻한다.
+
+`list --all --json`의 `wait_start`는 이전 요청에서 승계된 대기 시간을 반영한다.
+`superseded_by`는 직접 후속 ID다. `summary`의 `retained_flow.heavy_last_hour`는
+heavy만 집계한다. 각 기간의 `worker_claims`는 재시도를 포함한 보존된 워커 인수 기록이며
+검사 결과는 `passed`와 `failed`로 확인한다. `superseded`는 `cancelled`의 부분집합이다.
+한 시간 이상 기다린 heavy가 있고 실행 중인 heavy가 없으며 지난 한 시간 동안 heavy 최초 인수,
+워커 인수와 성공·실패 모두 없으면 `heavy_no_claim_or_result_1h` 경고를 낸다.
+장비 압박으로도 발생할 수 있다. 후보 필터는 같은 표본과 시간대에서 heavy 메모리 보류만
+재사용할 수 있다. 실행 직전 검사와 개별 시간 경계는 유지한다.
