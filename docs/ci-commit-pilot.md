@@ -40,7 +40,7 @@ dva ci affected --queue --head "$candidate" --base "$target" --queue-purpose opt
 
 ## staged 입력 계약
 
-`commit`은 Git index와 같은 작업 트리에서 실행하는 저장소 소유 검사다.
+직접 실행한 `dva ci commit`은 Git index와 같은 작업 트리에서 실행하는 저장소 소유 검사다.
 자동 snapshot·stash를 만들거나 파일을 stage하지 않는다. 다음 조건이 필요하다.
 
 - staged 변경이 존재하고 merge conflict가 없다.
@@ -52,6 +52,12 @@ dva ci affected --queue --head "$candidate" --base "$target" --queue-purpose opt
 보고하지 않는다. 관련 없는 사용자 변경도 자동으로 stage하거나 지우지 않는다.
 사용자가 입력을 정리하거나 작업 중 검사인 `dev`를 선택한다. ignore된 로컬 설정·도구는
 여전히 실행 환경의 일부이며 staged 검증이 완전한 재현 환경이나 비밀값 격리를 뜻하지 않는다.
+
+[`--queue --staged` 예약](ci-queue-staged.md)은 고정한 트리만 검사한다.
+`tools/commitverify`는 실행기가 확인한 스냅샷과 현재 HEAD·인덱스가 일치할 때
+스냅샷 부모를 변경 목록과 공백 검사 양쪽의 기준으로 사용한다. Go 형식 검사와
+빈 변경 거부도 그대로 적용한다. 원래 작업 트리의 미스테이징 변경은 이 결과로
+검증되지 않는다. 커밋 전에 부모와 인덱스 트리가 예약 시점과 같은지 다시 확인한다.
 
 ## 검사와 시간 예산
 

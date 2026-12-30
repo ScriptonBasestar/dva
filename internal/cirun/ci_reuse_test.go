@@ -86,6 +86,14 @@ func TestStepReuseSeparatesSelectedTargets(t *testing.T) {
 	if err != nil || first.key != same.key {
 		t.Fatalf("same target did not produce same key: %v", err)
 	}
+	staged, err := reuseFor(t.Context(), root, step, []string{"DVA_CI_TARGET=docs/a.md", config.CIStagedHeadEnv + "=snapshot-a"})
+	if err != nil || first.key == staged.key {
+		t.Fatalf("ordinary and staged executions shared a key: %v", err)
+	}
+	changed, err := reuseFor(t.Context(), root, step, []string{"DVA_CI_TARGET=docs/a.md", config.CIStagedHeadEnv + "=snapshot-b"})
+	if err != nil || staged.key == changed.key {
+		t.Fatalf("different snapshots shared a key: %v", err)
+	}
 	other, err := reuseFor(context.Background(), root, step, []string{"DVA_CI_TARGET=docs/b.md"})
 	if err != nil || first.key == other.key {
 		t.Fatalf("different targets shared a key: %v", err)

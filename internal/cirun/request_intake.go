@@ -279,7 +279,7 @@ func prepareQueueRequest(ctx context.Context, in IntakeRequest, contract *string
 		if rec.FederationScope != "" {
 			return refuse(rejected(ReasonInvalidRequest, errors.New("--staged requires local execution")))
 		}
-		rec.StagedParent, rec.StagedTree = parent, tree
+		rec.StagedInput, rec.StagedParent, rec.StagedTree = true, parent, tree
 		return rec, nil, nil
 	}
 	if in.CheckDirty {
@@ -595,7 +595,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	if err != nil {
 		return fail(rejected(ReasonConfigOutsideHead, fmt.Errorf("config file %s resolves outside the worktree %s", configFile, loc.top)))
 	}
-	key := RequestKey{CommonDir: loc.commonDir, RelPath: loc.rel, Subproject: in.Subproject, Profile: profileName, Head: loc.head, Base: in.Base, ConfigPath: keyConfigRel, Fresh: in.Fresh || profile.Fresh}
+	key := RequestKey{staged: in.Staged, CommonDir: loc.commonDir, RelPath: loc.rel, Subproject: in.Subproject, Profile: profileName, Head: loc.head, Base: in.Base, ConfigPath: keyConfigRel, Fresh: in.Fresh || profile.Fresh}
 	for _, f := range envFiles {
 		key.EnvFiles = append(key.EnvFiles, EnvFileState{Location: f.Location, Present: f.Present, Digest: f.Digest})
 	}

@@ -223,6 +223,9 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 	// entry to the limit), so absence and a limit value are different
 	// executions the key must discriminate, unlike the informational budget.
 	keys := []string{"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "GOFLAGS", "GOTOOLCHAIN", "CGO_ENABLED", "GOMAXPROCS", "CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "PYTEST_MAX_WORKERS", "PYTEST_XDIST_AUTO_NUM_WORKERS", "PYTHONPATH", "PYTHONHOME", "PYTHONSAFEPATH", "MAKEFLAGS", "MFLAGS", config.CISubprojectEnv}
+	if values[config.CIStagedHeadEnv] != "" {
+		keys = append(keys, config.CIStagedHeadEnv)
+	}
 	keys = append(keys, step.Reuse.Environment...)
 	keys = append(keys, step.Reuse.UnlessEnvironment...)
 	for key := range step.Environment {

@@ -39,6 +39,7 @@ func (e *BusyError) Error() string {
 func (e *BusyError) Unwrap() error { return ErrBusy }
 
 type Options struct {
+	stagedHead      string // validated synthetic commit, set only by the local drain
 	previousAttempt *Report
 	shared          *federationRun
 	// Only the drain supplies this after recording the lease and workspace.

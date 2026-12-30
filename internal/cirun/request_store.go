@@ -61,6 +61,7 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
+	StagedInput        bool   `json:"staged_input,omitempty"` // absent on legacy checkout-only requests
 	StagedTree         string `json:"staged_tree,omitempty"`
 	StagedParent       string `json:"staged_parent,omitempty"`
 	CancelSession      string `json:"cancel_session,omitempty"`

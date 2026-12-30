@@ -4,12 +4,15 @@ title: "Staged queue accepts an index-dependent commit profile that cannot run i
 type: bug
 priority: P2
 origin-key: "dva:ci:staged-queue-index-only-commit"
-status: todo
+status: done
 ownership: local
 severity: medium
 discovered-in: "ci-history-read: required staged commit request 20261230T160827Z-b7fcd5f4"
 discovered-at: 2026-12-31
 created: 2026-12-31
+resolution: fixed
+resolved-at: 2026-12-30T16:55:39Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary
@@ -18,8 +21,8 @@ created: 2026-12-31
 
 DVA가 필수 `commit` 요청을 접수해도 실행 시 인덱스와 HEAD가 같아 검사가 실패한다.
 사용자는 대기한 뒤에야 해당 경로로 검증할 수 없음을 알게 된다.
-[예약 계약](../../docs/ci-queue-staged.md)은 검사용 커밋을 별도 작업 트리에 체크아웃하고
-[commit 입력 계약](../../docs/ci-commit-pilot.md)은 원본 인덱스의 변경을 요구한다.
+[예약 계약](../../../docs/ci-queue-staged.md)은 검사용 커밋을 별도 작업 트리에 체크아웃하고
+[commit 입력 계약](../../../docs/ci-commit-pilot.md)은 원본 인덱스의 변경을 요구한다.
 `dva.yml`의 `integrity` 단계는 `tools/commitverify`에서 빈 변경을 거부한다.
 
 ## Reproduction

@@ -31,6 +31,9 @@ const CIParentRunEnv = "DVA_CI_PARENT_RUN"
 // CICompositionEnv is issued only by opted-in native CI steps.
 const CICompositionEnv = "DVA_CI_COMPOSITION"
 
+// CIStagedHeadEnv names the verified synthetic commit of a staged queue request.
+const CIStagedHeadEnv = "DVA_CI_STAGED_HEAD"
+
 // CIExternalGitVerifiedEnv is set by the supervisor only after input measurement.
 const CIExternalGitVerifiedEnv = "DVA_CI_EXTERNAL_GIT_VERIFIED"
 
@@ -622,7 +625,7 @@ func validateCIProfile(name string, profile CIProfile) error {
 				return err
 			}
 		}
-		for _, key := range []string{CIParentRunEnv, CISubprojectEnv, CICompositionEnv, CIFreshEnv, CIDeadlineEnv, CITimeBudgetEnv, CIExternalGitVerifiedEnv, "DVA_CI_TARGET"} {
+		for _, key := range []string{CIParentRunEnv, CISubprojectEnv, CICompositionEnv, CIFreshEnv, CIDeadlineEnv, CITimeBudgetEnv, CIExternalGitVerifiedEnv, CIStagedHeadEnv, "DVA_CI_TARGET"} {
 			if _, reserved := step.Environment[key]; reserved {
 				return fmt.Errorf("ci profile %q step %q: environment must not set reserved %s", name, step.Name, key)
 			}

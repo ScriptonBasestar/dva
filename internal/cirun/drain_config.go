@@ -205,7 +205,13 @@ func resolveDrainConfig(ctx context.Context, rec QueueRequestRecord, wt string, 
 	for _, f := range files {
 		dc.envFiles = append(dc.envFiles, EnvFileState{Location: f.Location, Present: f.Present, Digest: f.Digest})
 	}
-	if rec.Base != "" {
+	if rec.StagedInput {
+		if err := verifyStagedObject(ctx, top, rec); err != nil {
+			return dc, estimate, skipWith(ReasonInvalidRequest, err)
+		}
+		dc.opts.stagedHead = rec.Head
+	}
+	if rec.Base != "" || rec.StagedInput {
 		key, err := drainRekey(rec, dc.envFiles)(Attestation{})
 		if err != nil {
 			return dc, estimate, skipWith(ReasonInvalidRequest, err)
@@ -289,7 +295,7 @@ func sameEnvFiles(recorded, now []RequestEnvFile) error {
 func drainRekey(rec QueueRequestRecord, envFiles []EnvFileState) func(Attestation) (RequestKey, error) {
 	return func(Attestation) (RequestKey, error) {
 		return RequestKey{
-			direct: rec.localFederationKey(), CommonDir: rec.CommonDir, RelPath: rec.RelPath, Subproject: rec.Subproject,
+			staged: rec.StagedInput, direct: rec.localFederationKey(), CommonDir: rec.CommonDir, RelPath: rec.RelPath, Subproject: rec.Subproject,
 			Profile: rec.Profile, Head: rec.Head, Base: rec.Base, ConfigPath: rec.KeyConfigPath,
 			EnvFiles: envFiles, Fresh: rec.Fresh,
 		}, nil

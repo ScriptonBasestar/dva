@@ -19,6 +19,7 @@ import (
 // asynchronous queue run them once. The request intake (dva TASK-637) builds
 // its key with this type as well.
 type RequestKey struct {
+	staged bool   // distinguish the staged step environment from an explicit --head
 	direct string // domain separation for live inputs, never persisted in async keys
 	// CommonDir is the absolute Git common directory.
 	CommonDir string
@@ -54,7 +55,8 @@ type EnvFileState struct {
 // Digest is the sha256 hex of the compact UTF-8 JSON array
 // ["v2", common dir, relative path, subproject, profile, head, config path,
 // [[location, present, content sha256 or ""], ...], fresh] with
-// "dirty:<digest>" appended for a dirty tree. Changing this layout changes every
+// "staged-input:v1" appended for staged input and "dirty:<digest>" for a dirty
+// tree. Changing the shared layout changes every
 // key; queued request records (dva TASK-637) store it.
 func (k RequestKey) Digest() (string, error) {
 	envFiles := make([][3]any, 0, len(k.EnvFiles))
@@ -65,6 +67,9 @@ func (k RequestKey) Digest() (string, error) {
 	if k.Base != "" {
 		fields[0] = "v3"
 		fields = append(fields, strings.ToLower(k.Base))
+	}
+	if k.staged {
+		fields = append(fields, "staged-input:v1")
 	}
 	if k.DirtyDigest != "" {
 		fields = append(fields, "dirty:"+k.DirtyDigest)

@@ -54,12 +54,39 @@ func verify(ctx context.Context, phase string, run runner, out io.Writer) error 
 	if phase != "integrity" {
 		return fmt.Errorf("unknown phase %q", phase)
 	}
-	changes, err := staged(ctx, run)
+	// The drain checks the canonical snapshot against the recorded tree and
+	// parent. Require the same checkout and an untouched index at step time.
+	head := os.Getenv("DVA_CI_STAGED_HEAD")
+	base := ""
+	if head != "" {
+		// Use the same original objects as the drain, including when resolving
+		// the parent or its tree in a repository with replacement refs.
+		execute := run
+		run = func(ctx context.Context, args ...string) ([]byte, error) {
+			if args[0] == "git" {
+				args = append([]string{"git", "--no-replace-objects"}, args[1:]...)
+			}
+			return execute(ctx, args...)
+		}
+		current, err := run(ctx, "git", "rev-parse", "--verify", "HEAD^{commit}")
+		if err != nil || head != strings.TrimSpace(string(current)) {
+			return errors.New("staged snapshot HEAD mismatch")
+		}
+		if _, err := run(ctx, "git", "diff", "--cached", "--quiet", head, "--"); err != nil {
+			return fmt.Errorf("index differs from staged snapshot: %w", err)
+		}
+		base = head + "^"
+	}
+	changes, err := staged(ctx, run, base)
 	if err != nil {
 		return err
 	}
 	sel := selectChanges(changes)
-	if details, err := run(ctx, "git", "diff", "--cached", "--check"); err != nil {
+	check := []string{"git", "diff", "--cached", "--check"}
+	if base != "" {
+		check = append(check, base, "--")
+	}
+	if details, err := run(ctx, check...); err != nil {
 		return fmt.Errorf("staged whitespace check: %w\n%s", err, details)
 	}
 	if len(sel.goFiles) > 0 {
@@ -80,7 +107,7 @@ func verify(ctx context.Context, phase string, run runner, out io.Writer) error 
 	return nil
 }
 
-func staged(ctx context.Context, run runner) ([]change, error) {
+func staged(ctx context.Context, run runner, base string) ([]change, error) {
 	flags, err := run(ctx, "git", "ls-files", "-v", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("inspect index flags: %w", err)
@@ -109,7 +136,11 @@ func staged(ctx context.Context, run runner) ([]change, error) {
 	if len(untracked) != 0 {
 		return nil, errors.New("nonignored untracked files: worktree must equal index")
 	}
-	raw, err := run(ctx, "git", "diff", "--cached", "--name-status", "-z", "--")
+	args := []string{"git", "diff", "--cached", "--name-status", "-z"}
+	if base != "" {
+		args = append(args, base)
+	}
+	raw, err := run(ctx, append(args, "--")...)
 	if err != nil {
 		return nil, fmt.Errorf("inspect staged changes: %w", err)
 	}

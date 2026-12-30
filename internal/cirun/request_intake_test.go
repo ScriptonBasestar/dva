@@ -614,6 +614,7 @@ func TestStagedQueueSnapshot(t *testing.T) {
 	if git("show", r.Head+":src/input") != "staged" || git("show", ":src/input") != "staged" || git("ls-tree", r.Head, "untracked") != "" {
 		t.Fatal("wrong snapshot contents")
 	}
+	checkStagedDrain(t, f, *r)
 	if again := f.submit(t, in); again.Intake != IntakeLive || again.Record.ID != r.ID {
 		t.Fatalf("did not join: %+v", again)
 	}
@@ -670,5 +671,43 @@ func TestStagedCleanupFailureDoesNotStopDrain(t *testing.T) {
 	}
 	if r, err := f.store.Cancel(cancelled.ID, "done"); err != nil || r.State != RequestCancelled {
 		t.Fatalf("cancel: %+v %v", r, err)
+	}
+}
+
+func checkStagedDrain(t *testing.T, f intakeFixture, r QueueRequestRecord) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "checkout")
+	if err := runGit(f.root, "worktree", "add", "--detach", dir, r.Head); err != nil {
+		t.Fatal(err)
+	}
+	dc, _, skip := resolveDrainConfig(t.Context(), r, dir, nil)
+	if skip != nil || dc.opts.stagedHead != r.Head {
+		t.Fatalf("staged input missing: head=%q skip=%+v", dc.opts.stagedHead, skip)
+	}
+	// The staged environment changes step semantics even for the same object.
+	ordinary := f.submit(t, IntakeRequest{Head: r.Head, Base: r.Base, QueueIntent: QueueIntent{QueuePurpose: "required"}})
+	if ordinary.Record == nil || ordinary.Record.Key == r.Key || ordinary.Record.StagedInput {
+		t.Fatalf("explicit head reused staged result: %+v", ordinary)
+	}
+	legacy := r
+	legacy.StagedInput = false
+	legacy.Key = ordinary.Record.Key
+	old, _, skip := resolveDrainConfig(t.Context(), legacy, dir, nil)
+	if skip != nil || old.opts.stagedHead != "" {
+		t.Fatalf("legacy checkout changed: head=%q skip=%+v", old.opts.stagedHead, skip)
+	}
+	for _, field := range []string{"parent", "tree", "key"} {
+		bad := r
+		switch field {
+		case "parent":
+			bad.StagedParent = r.Head
+		case "tree":
+			bad.StagedTree = r.Head
+		case "key":
+			bad.Key = legacy.Key
+		}
+		if _, _, skip := resolveDrainConfig(t.Context(), bad, dir, nil); skip == nil {
+			t.Fatalf("accepted wrong %s", field)
+		}
 	}
 }

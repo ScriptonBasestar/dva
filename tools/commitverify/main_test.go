@@ -51,7 +51,7 @@ func gitIn(t *testing.T, dir string, args ...string) {
 func TestStagedGuardRealGit(t *testing.T) {
 	dir, run := gitFixture(t)
 	ctx := context.Background()
-	if _, err := staged(ctx, run); err == nil || !strings.Contains(err.Error(), "no staged") {
+	if _, err := staged(ctx, run, ""); err == nil || !strings.Contains(err.Error(), "no staged") {
 		t.Fatalf("empty staged selection: %v", err)
 	}
 	name := "with space\nand newline.go"
@@ -59,18 +59,18 @@ func TestStagedGuardRealGit(t *testing.T) {
 	if err := os.WriteFile(path, []byte("package sample\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := staged(ctx, run); err == nil || !strings.Contains(err.Error(), "untracked") {
+	if _, err := staged(ctx, run, ""); err == nil || !strings.Contains(err.Error(), "untracked") {
 		t.Fatalf("untracked: %v", err)
 	}
 	gitIn(t, dir, "add", "--", name)
-	changes, err := staged(ctx, run)
+	changes, err := staged(ctx, run, "")
 	if err != nil || len(changes) != 1 || changes[0].paths[0] != name {
 		t.Fatalf("staged path: %#v %v", changes, err)
 	}
 	if err := os.WriteFile(path, []byte("package changed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := staged(ctx, run); err == nil || !strings.Contains(err.Error(), "unstaged") {
+	if _, err := staged(ctx, run, ""); err == nil || !strings.Contains(err.Error(), "unstaged") {
 		t.Fatalf("unstaged: %v", err)
 	}
 }
@@ -91,7 +91,7 @@ func TestStagedRejectsHiddenIndexFlags(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := staged(context.Background(), run); err == nil || !strings.Contains(err.Error(), "assume-unchanged or skip-worktree") {
+			if _, err := staged(context.Background(), run, ""); err == nil || !strings.Contains(err.Error(), "assume-unchanged or skip-worktree") {
 				t.Fatalf("hidden flag accepted: %v", err)
 			}
 			after, err := run(context.Background(), "git", "ls-files", "-v", "-z")
@@ -115,7 +115,7 @@ func TestIndexFlagsMalformed(t *testing.T) {
 
 func TestGitErrorIsNotClean(t *testing.T) {
 	run := func(context.Context, ...string) ([]byte, error) { return nil, errors.New("git unavailable") }
-	if _, err := staged(context.Background(), run); err == nil || !strings.Contains(err.Error(), "git unavailable") {
+	if _, err := staged(context.Background(), run, ""); err == nil || !strings.Contains(err.Error(), "git unavailable") {
 		t.Fatalf("got %v", err)
 	}
 }

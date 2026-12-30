@@ -588,6 +588,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			externalGitVerified = "1"
 		}
 		env = setCIEnvironment(env, config.CIExternalGitVerifiedEnv, externalGitVerified)
+		env = setCIEnvironment(env, config.CIStagedHeadEnv, opts.stagedHead)
 		env = setCIEnvironment(env, "DVA_CI_RUN_ID", id)
 		env = setCIEnvironment(env, "DVA_CI_EVENTS_DIR", report.Observability.EventsDir)
 		freshValue := "0"
