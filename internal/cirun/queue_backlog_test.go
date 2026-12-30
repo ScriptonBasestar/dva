@@ -113,9 +113,6 @@ func TestBacklogPreservesOriginalBranchChain(t *testing.T) {
 	f := newTargetFixture(t)
 	writeTreeFile(t, f.dev+"/dva.yml", strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_policy: latest-pending\n", 1))
 	commitIntakeFixture(t, f.dev, "no target declared")
-	f.git(t, f.root, "remote", "add", "origin", f.root)
-	f.git(t, f.root, "config", "branch.master.remote", "origin")
-	f.git(t, f.root, "config", "branch.master.merge", "refs/heads/master")
 	task := f.worktree(t, "task", "develop")
 	a := f.recorded(t, IntakeRequest{Dir: task, Head: f.commit(t, task, "a")})
 	b := f.recorded(t, IntakeRequest{Dir: task, Head: f.commit(t, task, "b")})
@@ -123,6 +120,10 @@ func TestBacklogPreservesOriginalBranchChain(t *testing.T) {
 	if a.PendingTarget != "" || b.PendingTarget != "" {
 		t.Fatal("expected legacy branch scope")
 	}
+	// Make the primary tracking branch available only after the legacy submissions.
+	f.git(t, f.root, "remote", "add", "origin", f.root)
+	f.git(t, f.root, "config", "branch.master.remote", "origin")
+	f.git(t, f.root, "config", "branch.master.merge", "refs/heads/master")
 	integrated := f.worktree(t, "other", b.Head)
 	c := f.recorded(t, IntakeRequest{Dir: integrated, Head: f.commit(t, integrated, "c")})
 	f.git(t, f.root, "update-ref", "refs/remotes/origin/master", c.Head)

@@ -57,3 +57,50 @@ func TestQueueDefaultPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestQueueDefaultTarget(t *testing.T) {
+	t.Parallel()
+	for _, purpose := range []string{"required", "optional"} {
+		t.Run(purpose, func(t *testing.T) {
+			f := newTargetFixture(t)
+			writeTreeFile(t, f.dev+"/dva.yml", intakeConfig)
+			commitIntakeFixture(t, f.dev, "no queue settings")
+			f.git(t, f.root, "remote", "add", "origin", f.root)
+			f.git(t, f.root, "config", "branch.master.remote", "origin")
+			f.git(t, f.root, "config", "branch.master.merge", "refs/heads/master")
+
+			submit := func(dir, label string) QueueRequestRecord {
+				h := f.commit(t, dir, label)
+				return f.recorded(t, IntakeRequest{Dir: dir, Head: h, QueueIntent: QueueIntent{QueuePurpose: purpose}})
+			}
+			a := submit(f.dev, "first")
+			b := submit(f.dev, "second")
+			f.wantReplaced(t, a.ID, b.ID)
+			other := f.worktree(t, "topic", b.Head)
+			c := submit(other, "third")
+			const tracking = "refs/remotes/origin/master"
+			if b.PendingTarget != tracking || c.PendingTarget != tracking {
+				t.Fatalf("tracking %q %q", b.PendingTarget, c.PendingTarget)
+			}
+			if err := f.store.recheckTargets(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if f.record(t, b.ID).State != RequestPending {
+				t.Fatal("crossed worktrees before integration")
+			}
+			f.git(t, f.root, "update-ref", tracking, c.Head)
+			if err := f.store.recheckTargets(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			f.wantReplaced(t, b.ID, c.ID)
+			got := f.store.ResolveSuccessor(t.Context(), a.ID)
+			if got == nil || got.EffectiveResult != RequestPending || got.ResolvedRequestID != c.ID || len(got.Chain) != 3 {
+				t.Fatalf("lost original ID: %+v", got)
+			}
+			f.git(t, f.root, "config", "branch.master.merge", "refs/heads/other")
+			if primaryQueueTarget(t.Context(), c.CommonDir) != "" {
+				t.Fatal("mismatched tracking branch")
+			}
+		})
+	}
+}

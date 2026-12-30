@@ -622,9 +622,6 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	}
 	if local && in.QueuePurpose == "optional" && policy == "" && profile.QueueSupersedePending == nil {
 		policy = "latest-pending"
-		if c.CI.QueueTarget == "" {
-			c.CI.QueueTarget = primaryQueueTarget(ctx, rec.CommonDir)
-		}
 	}
 	transfer := in.QueuePurpose == "required" && policy == "latest-pending"
 	if transfer && !local {
@@ -694,10 +691,14 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		branch := branchAt(ctx, loc.top, rec.Head)
 		rec.ReplacementOff = replacementOffPolicy
 		if wantsSupersede {
-			rec.SupersedeBranch, rec.ReplacementOff = replacementGroup(ctx, rec, c.CI.QueueTarget, branch)
-			if latest && c.CI.QueueTarget != "" && branch != "" && rec.SupersedeBranch == branch &&
+			target := c.CI.QueueTarget
+			if target == "" && latest && local {
+				target = primaryQueueTarget(ctx, rec.CommonDir)
+			}
+			rec.SupersedeBranch, rec.ReplacementOff = replacementGroup(ctx, rec, target, branch)
+			if latest && target != "" && branch != "" && rec.SupersedeBranch == branch &&
 				rec.Executor == "" && rec.FederationScope == "" {
-				rec.PendingTarget = queueTargetRemote + c.CI.QueueTarget
+				rec.PendingTarget = queueTargetRemote + target
 			}
 		}
 		// Expiry still follows the submitting checkout alone.

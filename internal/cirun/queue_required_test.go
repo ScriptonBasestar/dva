@@ -110,7 +110,7 @@ func TestRequiredOriginalID(t *testing.T) {
 	for i, label := range []string{"first", "second", "third"} {
 		h := f.commit(t, f.dev, label)
 		f.integrate(t, h)
-		last = f.recorded(t, requiredCandidate(f.dev, h))
+		last = f.recorded(t, IntakeRequest{Dir: f.dev, Head: h, QueueIntent: QueueIntent{QueuePurpose: "required"}})
 		if i == 0 {
 			first = last
 		}
