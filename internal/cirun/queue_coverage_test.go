@@ -37,6 +37,36 @@ func coverageFixture(t *testing.T) targetFixture {
 	return f
 }
 
+func TestInheritedCoverageRequiresReplayableSuccessor(t *testing.T) {
+	t.Parallel()
+	f := coverageFixture(t)
+	a := f.commit(t, f.dev, "first")
+	f.integrate(t, a)
+	in := IntakeRequest{Dir: f.dev, Profile: "narrow", Head: a, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+	old := f.recorded(t, in)
+	in.Head, in.Profile = f.commit(t, f.dev, "second"), "full"
+	f.integrate(t, in.Head)
+	b := f.recorded(t, in)
+	f.wantReplaced(t, old.ID, b.ID)
+	b = f.record(t, b.ID)
+	if _, err := f.store.markRunning(b.ID, "lease", drainNote{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	in.Head = f.commit(t, f.dev, "third")
+	f.integrate(t, in.Head)
+	c := f.recorded(t, in)
+	if !b.sameReplacementScope(c) {
+		t.Fatal("ordinary successor should match")
+	}
+	if n, err := f.store.SupersedeRunning(t.Context(), c.ID); err != nil || n != 0 || f.record(t, b.ID).InterruptBy != "" {
+		t.Fatalf("interrupted inherited work: %d %v", n, err)
+	}
+	c.QueueExpireAfter = "1h"
+	if b.sameReplacementScope(c) {
+		t.Fatal("expiring successor would lose the inherited check")
+	}
+}
+
 func TestInheritedCoveragePreservesBase(t *testing.T) {
 	f := coverageFixture(t)
 	path := filepath.Join(f.dev, "dva.yml")

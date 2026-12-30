@@ -150,6 +150,11 @@ func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 	if r.Executor != next.Executor || r.FederationScope != next.FederationScope || !r.replacementEnabled() || !next.replacementEnabled() || r.QueueSeries != next.QueueSeries {
 		return false
 	}
+	// A covered predecessor must remain resolvable through every
+	// subsequent link, including the final profile and receipt.
+	if r.CoverageBaseBound && (!replayIntent(next) || !next.needsBoundReceipt() || !next.targetGroup()) {
+		return false
+	}
 	// Older optional records without a fingerprint retain their existing scope.
 	if r.QueuePurpose == "optional" && r.RequiredProfile != "" &&
 		(r.RequiredProfile != next.RequiredProfile || r.RequiredContract != next.RequiredContract) {
