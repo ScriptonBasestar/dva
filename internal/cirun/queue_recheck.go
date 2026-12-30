@@ -57,6 +57,7 @@ type ConsolidationPreview struct {
 }
 
 func (s RequestStore) PreviewConsolidation(ctx context.Context) (ConsolidationPreview, error) {
+	ctx = localQueueContext(ctx)
 	rows, err := s.List(false)
 	doc := ConsolidationPreview{Stored: map[string]QueueReplacement{}, Replacements: map[string]string{}, Retained: map[string]string{}}
 	if err != nil {

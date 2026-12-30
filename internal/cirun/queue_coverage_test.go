@@ -329,3 +329,27 @@ func TestIntegratedBatchPreviewDoesNotSubmit(t *testing.T) {
 	f.wantReplaced(t, first.ID, next.ID)
 	f.wantReplaced(t, second.ID, next.ID)
 }
+
+func TestLocalQueueContextLeavesPromisedConfigMissing(t *testing.T) {
+	f := newTargetFixture(t)
+	f.git(t, f.root, "config", "uploadpack.allowFilter", "true")
+	dir := filepath.Join(t.TempDir(), "partial")
+	f.git(t, f.root, "clone", "--no-local", "--filter=blob:none", "--no-checkout", f.root, dir)
+	head := headOf(t, f.root)
+	missing := func() bool { return runGit(dir, "--no-lazy-fetch", "cat-file", "-e", head+":dva.yml") != nil }
+	if !missing() {
+		t.Fatal("fixture already has config")
+	}
+	// A working copy permits discovery, but the pinned config must come from Git.
+	writeIntakeFile(t, filepath.Join(dir, "dva.yml"), intakeConfig)
+	ctx := localQueueContext(t.Context())
+	if kind, _, _ := headObject(ctx, dir, head, "dva.yml"); kind == "blob" {
+		t.Fatal("preview read a promised object")
+	}
+	if _, rejected, err := prepareQueueRequest(ctx, IntakeRequest{Dir: dir, Head: head, Profile: "full", QueueIntent: QueueIntent{QueuePurpose: "optional"}}, nil); err == nil && rejected == nil {
+		t.Fatal("accepted missing input")
+	}
+	if !missing() {
+		t.Fatal("preview hydrated a partial clone")
+	}
+}

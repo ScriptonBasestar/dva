@@ -905,11 +905,21 @@ func parseBatchCheck(record string) (string, error) {
 	return "", fmt.Errorf("unexpected git cat-file --batch-check answer %q", record)
 }
 
+// Propagate read-only object access through nested intake and profile probes.
+type localQueueObjects struct{}
+
+func localQueueContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localQueueObjects{}, true)
+}
+
 // requestGit runs git with every GIT_* variable removed (a hook's GIT_DIR must
 // not redirect -C) and LC_ALL=C. An empty dir runs without -C.
 func requestGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	if dir != "" {
 		args = append([]string{"-C", dir}, args...)
+	}
+	if ctx.Value(localQueueObjects{}) == true {
+		args = append([]string{"--no-lazy-fetch", "--no-replace-objects"}, args...)
 	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.WaitDelay = time.Second
