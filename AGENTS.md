@@ -19,6 +19,7 @@ DVA는 개발 환경 구성을 일관되게 선언하고, 암호화된 설정과
 |------|---------------|
 | 제품 판단 | `SOUL.yaml` → `PRODUCT.md` |
 | 아키텍처·구현 | `SOUL.yaml` → `PRODUCT.md` → `ARCHITECTURE.md` |
+| 기능의 설계 의도 | [INTENT.md](INTENT.md) → 해당 기능의 근거 문서 |
 | 사용법 | `README.md` → `USAGE.md` |
 | 릴리스·작업 계획 | `PRODUCT.md` → `ROADMAP.md` → `tasks/README.md` |
 | 코드 작업 | `AGENTS.md` → `ARCHITECTURE.md` → 해당 소스 |
@@ -29,6 +30,7 @@ DVA는 개발 환경 구성을 일관되게 선언하고, 암호화된 설정과
 - `docs/README.md`: 설계 문서 분류와 읽는 순서
 - `SOUL.yaml`: Why, 핵심 신념, 변하지 않는 tradeoff
 - `PRODUCT.md`: What/Who, 사용자 가치, 제품 경계와 현재 상태
+- `INTENT.md`: 주요 기능이 해결하는 문제와 설계 변경 시 검토할 조건
 - `ARCHITECTURE.md`: How, 컴포넌트 책임, 의존 방향, 데이터 흐름
 - `README.md`/`USAGE.md`: 설치, 시작, 사용자 레퍼런스
 - `ROADMAP.md`: 다음 릴리스 목표와 인수 기준 (미공개 변경 목록은 `CHANGELOG.md`)
