@@ -87,7 +87,7 @@ drain은 멈출 때 문서 하나를 표준 출력에 낸다(`--json`이면 JSON
 | 상태 | 종료 | 뜻 |
 | --- | --- | --- |
 | `idle` | 0 | 처리할 `pending` 요청이 없다 |
-| `deferred` | 0 | 남은 요청이 모두 보류됐다(창, `flight_busy`, 시도 횟수 안의 `unknown`) |
+| `deferred` | 0 | 남은 요청이 보류됐거나 [회차 한도](ci-queue-yield.md)에 닿았다 |
 | `load_high` | 0 | swap·부하가 한도다(시작 전, 입장 시도 사이, 입장 뒤 재확인) |
 | `contended` | 0 | 입장 대기 한계 안에 lease를 잡지 못했거나, 입장 중·뒤에 창이 거절했거나, 첫 단계 전에 B에 닿았다 |
 | `already_running` | 0 | 다른 drain이 실행 중이다 |

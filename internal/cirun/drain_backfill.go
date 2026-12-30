@@ -22,7 +22,7 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 	if d.backfill.class == "heavy" {
 		d.backfill = backfillTurn{}
 	}
-	pending := orderPendingAt(records, cutoff, now)
+	pending := d.remainingScan(orderPendingAt(records, cutoff, now))
 	// When only the heavy load threshold is exceeded, examine light jobs first.
 	// Their own Gate and admission checks still run with a fresh sample.
 	mode := d.sched.ModeAt(now)

@@ -305,6 +305,9 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 
 // drainer is one drain's state after the lock is held.
 type drainer struct {
+	scanTail              map[string]bool
+	resuming              bool
+	scanOmitted           bool
 	idleReady, activeIdle *idleProof
 	warning               *warningWindow
 	backfill              backfillTurn
@@ -442,6 +445,10 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 	if err := d.paths.Store.recheckTargets(ctx); err != nil {
 		return d.stop(DrainStoreError, err)
 	}
+	if err := d.readScan(); err != nil {
+		return d.stop(DrainStoreError, err)
+	}
+	turnEnd := now.Add(drainTurnBudget)
 	rechecked := false
 	idleRefreshed := false
 	for {
@@ -458,12 +465,15 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if d.yieldDue() {
 			return d.stop(DrainDeferred, errDrainYield)
 		}
+		if !queueNow().Before(turnEnd) {
+			return d.stop(DrainDeferred, errTurnEnd)
+		}
 		d.setFilterHost(d.liveSample(ctx))
 		sampledAt := queueNow()
 		gate := HostGate(d.sched, sampledAt, d.host)
 		idleOnly := !gate.Start && gate.preclaimHold == holdCPULoad && d.idleReady != nil && sampledAt.Before(d.idleReady.until) && gate.Mode == d.idleReady.mode
 		if !gate.Start && !idleOnly {
-			if heavy, observe := d.hostRecovery(sampledAt, d.host, records, gate.Mode); !rechecked && observe {
+			if heavy, observe := d.hostRecovery(sampledAt, d.host, records, gate.Mode); !rechecked && observe && queueNow().Before(turnEnd) {
 				rechecked = true
 				if d.recoverPressure(ctx, gate.Mode, records, heavy) {
 					continue
@@ -480,8 +490,13 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		priorLoad := d.doc.HoldReasons["load"]
 		priorHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
 		ran, waiting, restart := false, 0, false
+		preserveScan := false
 		pending := d.pendingTurn(ctx, records, now.Add(-d.sched.RetentionPeriod()), sampledAt, d.host)
-		for _, rec := range pending {
+		scanEnd := queueNow().Add(scanSlice)
+		if turnEnd.Before(scanEnd) {
+			scanEnd = turnEnd
+		}
+		for i, rec := range pending {
 			if ctx.Err() != nil {
 				return d.stop(DrainSignaled, context.Cause(ctx))
 			}
@@ -491,6 +506,12 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			}
 			if d.yieldDue() {
 				return d.stop(DrainDeferred, errDrainYield)
+			}
+			if !queueNow().Before(scanEnd) {
+				if i == 0 {
+					return d.stop(DrainDeferred, errTurnEnd)
+				}
+				return d.pauseScan(pending[i:])
 			}
 			if queueDebounceUntil(rec).After(sampledAt) {
 				out := d.hold(rec, "debounce", drainNote{preclaimHold: "debounce"})
@@ -540,7 +561,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				// The candidate has released any worktree and lease. Allow one
 				// bounded fresh observation, never a TTL extension.
 				deadline, enough := idleRefreshDeadline(time.Now(), observationDeadline)
-				if _, treeErr := os.Lstat(d.dirs.treePath(drainTreeHash(rec.CommonDir))); enough && errors.Is(treeErr, os.ErrNotExist) {
+				if _, treeErr := os.Lstat(d.dirs.treePath(drainTreeHash(rec.CommonDir))); enough && errors.Is(treeErr, os.ErrNotExist) && queueNow().Before(turnEnd) {
 					idleRefreshed = true
 					refreshCtx, cancel := context.WithDeadline(ctx, deadline)
 					ok := d.recoverPressure(refreshCtx, gate.Mode, pending, true)
@@ -559,13 +580,29 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			}
 			if out.kind == outcomeRan {
 				ran = true
+				preserveScan = !d.scanTail[rec.ID]
 				break
 			}
 		}
-		if ran || restart {
+		if restart {
 			continue
 		}
-		if waiting > 0 {
+		// Running an unrelated light job must not lose the saved tail.
+		if ran && d.resuming && d.scanTail != nil && preserveScan {
+			continue
+		}
+		// A real execution earns a fresh repository turn. A complete
+		// sweep also returns to ordinary order, including on recovery.
+		if err := d.clearScan(); err != nil {
+			return d.stop(DrainStoreError, err)
+		}
+		if ran {
+			if !queueNow().Before(turnEnd) {
+				return d.stop(DrainDeferred, errTurnEnd)
+			}
+			continue
+		}
+		if waiting > 0 || d.scanOmitted {
 			pressureHolds := d.doc.HoldReasons["swap_limit"] + d.doc.HoldReasons["device_pressure"]
 			// HostGate admits light work between the two CPU limits. Only
 			// observe heavy recovery after giving every ready light job a turn.
@@ -575,7 +612,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 			// window. Re-enter selection only after stable heavy samples.
 			heavyWindow := mode == modeOpen || mode == modeLoad || d.sched.focusAdmission(mode)
 			recoverDevice := heavyWindow && pressureHolds > priorHolds && d.host.pressureReason != nil && pressureSupported()
-			if !rechecked && (recoverLoad || recoverDevice) {
+			if !rechecked && (recoverLoad || recoverDevice) && queueNow().Before(turnEnd) {
 				rechecked = true
 				if d.recoverPressure(ctx, mode, pending, true) {
 					continue
