@@ -18,6 +18,23 @@ func TestCICommandEffects(t *testing.T) {
 		{"queue result 20261229T024440Z-df814a1f --standard --json", "read-only"},
 		{"queue result 20261229T024440Z-df814a1f --require-standard-pass " + strings.Repeat("a", 64) + " --json", "read-only"},
 		{"queue result 20261229T024440Z-df814a1f --require-standard-pass --queue", "unknown"},
+		{"status", "read-only"},
+		{"status --active-only --root /repo --json", "read-only"},
+		{"status --json --root=/a --root /b --delta", "read-only"},
+		{"status --root=/repo --active-only", "read-only"},
+		{"status --active-only --json", "unknown"},
+		{"status --delta", "unknown"},
+		{"status --root /repo --active-only --delta", "unknown"},
+		{"status --root /repo --active-only --active-only", "unknown"},
+		{"status --root /repo --delta --delta", "unknown"},
+		{"status --root=", "unknown"},
+		{"status --root relative", "unknown"},
+		{"status --root --wait", "unknown"},
+		{"status --root /repo --queue", "unknown"},
+		{"status --fresh", "unknown"},
+		{"status --json --json", "unknown"},
+		{"status --root /repo -- full", "unknown"},
+		{"run status", "execution"},
 		{"history --profile full --limit 5 --json", "read-only"},
 		{"show abcdef12 --json", "read-only"},
 		{"compare abcdef12 abcdef13", "read-only"},
@@ -59,5 +76,12 @@ func TestCICommandEffects(t *testing.T) {
 		if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Schema != "dva-ci-effect/1" || got.Effect != tc.want || !slices.Equal(got.Args, args) {
 			t.Errorf("%q: got %s, want %s (%v)", tc.input, out.String(), tc.want, err)
 		}
+	}
+}
+
+func TestStatusEffectPreservesRootArgv(t *testing.T) {
+	args := []string{"status", "--root", "/example repo", "--active-only", "--json"}
+	if got := classifyCIEffect(slices.Clone(args)); got.Effect != "read-only" || !slices.Equal(got.Args, args) {
+		t.Fatal(got)
 	}
 }

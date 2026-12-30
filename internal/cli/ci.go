@@ -468,10 +468,10 @@ func init() {
 		Use: "status", Short: "List CI run receipts on this machine", Args: cobra.NoArgs,
 		Long: "List local CI receipts, including active executions. Interrupted runs without a lock are stale. With --delta pass the accumulated versions JSON object on stdin ({} initially).",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateCIStatus(roots, activeOnly, delta); err != nil {
+				return err
+			}
 			if activeOnly {
-				if delta || len(roots) == 0 {
-					return errors.New("--active-only requires --root and cannot be combined with --delta")
-				}
 				reports, err := cirun.ActiveForRoots("", roots)
 				if err != nil {
 					return err
@@ -484,9 +484,6 @@ func init() {
 					return err
 				}
 				return output.PrintJSON(result.Reports)
-			}
-			if len(roots) == 0 {
-				return errors.New("--delta requires --root")
 			}
 			const maxInput = 16 << 20
 			raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxInput+1))
@@ -661,4 +658,20 @@ func newCIRunCommand(parent *cobra.Command) *cobra.Command {
 	}
 	cmd.Flags().AddFlagSet(parent.Flags())
 	return cmd
+}
+
+// Both the handler and the effect classifier validate scope without opening receipts.
+func validateCIStatus(roots []string, activeOnly, delta bool) error {
+	if activeOnly && (delta || len(roots) == 0) {
+		return errors.New("--active-only requires --root and cannot be combined with --delta")
+	}
+	if delta && len(roots) == 0 {
+		return errors.New("--delta requires --root")
+	}
+	for _, root := range roots {
+		if !filepath.IsAbs(root) || strings.ContainsRune(root, 0) {
+			return fmt.Errorf("CI status root must be absolute: %q", root)
+		}
+	}
+	return nil
 }

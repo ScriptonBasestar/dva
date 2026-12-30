@@ -9,7 +9,7 @@
 {"schema":"dva-ci-effect/1","effect":"read-only","args":["queue","list","--consolidation","--json"]}
 ```
 
-`read-only`는 등록된 이력·로그 및 큐 조회 중 명시적으로 검토한 형식이다.
+`read-only`는 등록된 상태·이력·로그 및 큐 조회 중 명시적으로 검토한 형식이다.
 `queue-intake`는 고정 커밋 비동기 제출, `execution`은 검사 실행 가능 경로,
 `queue-mutation`은 큐 변경 가능 경로다. 미지원 형식은 `unknown` 또는 보수적인
 실행·변경 분류를 받는다. 분류는 인자의 실행 성격만 나타내며 성공이나 권한을 보장하지 않는다.
@@ -23,3 +23,12 @@
 
 두 형식 모두 단독 변경 명령이다. 실행 중단 옵션, 중복 옵션, 잘못된 ID 등은 이 두 분류를
 받지 않는다. 기존 소비자는 인식하지 못하는 분류를 거부해야 한다.
+
+## 실행 상태 조회
+
+`dva ci queue classify --effect -- status --active-only --root /work/app --json`은
+`read-only`다. `status` 단독 조회와 반복 가능한 절대 경로 `--root`·`--root=경로`를
+지원한다. `--active-only`와 `--delta`는 각각 루트가 필요하며 함께 사용할 수 없다.
+`--json`과 두 모드 플래그는 각각 한 번만 허용한다. 잘못된 조합은 `unknown`이다.
+분류는 표준 입력이나 상태 저장소를 읽지 않는다. 실제 `--active-only` 조회는
+종료 영수증의 파일 식별 정보를 캐시할 수 있으며 검사를 시작하지 않는다.

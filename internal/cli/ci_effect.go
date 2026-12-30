@@ -56,6 +56,10 @@ func ciEffectKind(args []string) string {
 		switch cmd.Name() {
 		case "run", "retry-failed":
 			return "execution"
+		case "status":
+			if statusReadArgs(cmd, tail) {
+				return "read-only"
+			}
 		case "history", "stats", "show", "compare", "logs":
 			if receiptReadArgs(cmd, tail) {
 				return "read-only"
@@ -180,4 +184,36 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 		args = args[1:]
 	}
 	return !seen["--root"] || !seen["--repository-local-id"]
+}
+
+// Accept reviewed flags only. Never mutate the live Cobra flags or consume
+// stdin for --delta. Each --root is one path, even when it contains spaces.
+func statusReadArgs(cmd *cobra.Command, args []string) bool {
+	var roots []string
+	seen := map[string]bool{}
+	for len(args) > 0 {
+		flag, value, attached := strings.Cut(args[0], "=")
+		args = args[1:]
+		if !strings.HasPrefix(flag, "--") || (flag != "--json" && cmd.Flags().Lookup(strings.TrimPrefix(flag, "--")) == nil) {
+			return false
+		}
+		switch flag {
+		case "--json", "--active-only", "--delta":
+			if attached || seen[flag] {
+				return false
+			}
+			seen[flag] = true
+		case "--root":
+			if !attached {
+				if len(args) == 0 {
+					return false
+				}
+				value, args = args[0], args[1:]
+			}
+			roots = append(roots, value)
+		default:
+			return false
+		}
+	}
+	return validateCIStatus(roots, seen["--active-only"], seen["--delta"]) == nil
 }
