@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"time"
 )
 
 // QueuePool is the pool of leases the queue and the host's scheduled runner
@@ -95,6 +96,10 @@ func QueueWorkerLimit(p Policy, class string, cores int) int {
 // Share places a lease in a pool. The zero value is an ordinary lease that
 // only the policy's capacity, max_running and max_heavy admit.
 type Share struct {
+	// WorkerCap records stricter execution limits for observations only.
+	WorkerCap  int
+	QueueSince time.Time
+	Origin     Origin
 	// CompanionOf binds a short background light to the heavy lease owned
 	// by its drain. It never changes the per-job or host-wide limits.
 	CompanionOf string

@@ -494,7 +494,15 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	admissionCtx := ctx
 	if short {
 		var cancel context.CancelFunc
-		admissionCtx, cancel = context.WithTimeout(ctx, min(time.Second, d.backfill.until.Sub(queueNow())-pick.Remaining))
+		budget := time.Second
+		if d.companionOf != "" && d.selectCtx != nil {
+			budget = 15 * time.Second
+		}
+		admissionCtx, cancel = context.WithTimeout(ctx, min(budget, d.backfill.until.Sub(queueNow())-pick.Remaining))
+		if d.companionOf != "" && d.selectCtx != nil {
+			stop := context.AfterFunc(d.selectCtx, cancel)
+			defer stop()
+		}
 		defer cancel()
 	}
 	if dc.class == "light" {
@@ -517,8 +525,8 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.removeTree(ctx, h)
 		return d.hold(rec, ReasonContended, note)
 	}
-	lease, state, err := d.admit(admissionCtx, heavy, dc, pick)
-	if short && ctx.Err() == nil && ((lease == nil && errors.Is(err, context.DeadlineExceeded)) || (lease != nil && !d.backfill.fits(queueNow(), dc.class, pick.Remaining))) {
+	lease, state, err := d.admit(admissionCtx, heavy, dc, pick, rec)
+	if short && ctx.Err() == nil && ((lease == nil && (errors.Is(err, context.DeadlineExceeded) || d.companionStopped())) || (lease != nil && !d.backfill.fits(queueNow(), dc.class, pick.Remaining))) {
 		if lease != nil {
 			d.completeLease(ctx, lease)
 		}
@@ -1002,14 +1010,17 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 // waits at most try_wait and pauses retry_interval before the next, until
 // the deadline. A heavy deadline is never past B − R, so Gate's boundary
 // check with the time left + R holds throughout.
-func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick drainDecision) (*resourceadmission.Lease, string, error) {
+func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick drainDecision, rec QueueRequestRecord) (*resourceadmission.Lease, string, error) {
 	if d.stageLease != nil {
 		if err := d.checkStage(ctx, dc); err != nil {
 			return nil, DrainContended, err
 		}
 		return d.stageLease, "", nil
 	}
-	share := resourceadmission.Share{CompanionOf: d.companionOf, Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight || d.activeIdle != nil}
+	share := resourceadmission.Share{Origin: ResourceOrigin(rec.Top, rec.Profile, "queue"), QueueSince: rec.WaitStart(), CompanionOf: d.companionOf, Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight || d.activeIdle != nil}
+	if heavy && (d.activeIdle != nil || d.sched.ModeAt(queueNow()) == modeFocus) {
+		share.WorkerCap = d.sched.FocusHeavyWorkers
+	}
 	acquire := func(limit time.Duration) (*resourceadmission.Lease, error) {
 		actx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
@@ -1045,7 +1056,11 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 		if d.activeIdle != nil {
 			left = min(left, time.Second)
 		}
-		lease, err := acquire(min(d.sched.TryWaitPeriod(), left))
+		attempt := min(d.sched.TryWaitPeriod(), left)
+		if d.companionOf != "" && d.activeIdle == nil {
+			attempt = left
+		}
+		lease, err := acquire(attempt)
 		if err == nil {
 			return lease, "", nil
 		}

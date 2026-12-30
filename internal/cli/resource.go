@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/deadline"
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 	"github.com/spf13/cobra"
@@ -151,6 +152,8 @@ func newResourceCommand() *cobra.Command {
 				}
 			}
 		}()
+		cwd, _ := os.Getwd()
+		share.Origin = cirun.ResourceOrigin(cwd, "", "resource-run")
 		lease, err := resourceadmission.AcquireShare(waitCtx, dir, p, digest, class, priority, share)
 		cancel()
 		<-waitDone
@@ -267,6 +270,9 @@ func newResourceCommand() *cobra.Command {
 		if child.Process != nil && (err == nil || exitErr != nil || code == 124) {
 			result.ExitCode = &code
 		}
+		if childWaited {
+			lease.ObserveWait(child.ProcessState, time.Since(started))
+		}
 		if child.Process == nil || (childWaited && resourceGroupGone(child.Process.Pid)) {
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Second)
 			releaseErr := lease.Complete(cleanupCtx)
@@ -303,6 +309,7 @@ func newResourceCommand() *cobra.Command {
 	run.Flags().StringVar(&reportPath, "report-file", "", "New private report path")
 	run.Flags().BoolVar(&queueShare, "queue-share", false, "Take the lease in the queue's CPU share, as the host's scheduled runner does; a job larger than the share exits 2 (exceeds_queue_share) before admission")
 	run.Flags().IntVar(&cpu, "cpu", 0, "With --queue-share, the cores the command declares (default: light 1, heavy the whole queue core share)")
+	var history bool
 	var statusPolicy string
 	status := &cobra.Command{Use: "status", Short: "Inspect cooperative resource claims", Long: "Read current waiting and running claims. Interrupted active claims remain quarantined for operator review.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		statusPolicy, err := resolveResourcePolicyPath(statusPolicy)
@@ -319,12 +326,20 @@ func newResourceCommand() *cobra.Command {
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), time.Second)
 		defer cancel()
+		if history {
+			rows, err := resourceadmission.History(ctx, dir)
+			if err != nil {
+				return err
+			}
+			return writeResult(cmd, rows)
+		}
 		entries, err := resourceadmission.StatusForPolicy(ctx, dir, p, digest)
 		if err != nil {
 			return err
 		}
 		return writeResult(cmd, entries)
 	}}
+	status.Flags().BoolVar(&history, "history", false, "Show the most recent 128 completed resource leases")
 	status.Flags().StringVar(&statusPolicy, "policy", "", "Absolute host policy path (or DVA_RESOURCE_POLICY)")
 	registerCommands(resource, outputStream, run)
 	registerCommands(resource, outputJSONDoc, status, newResourceRecoverCommand())

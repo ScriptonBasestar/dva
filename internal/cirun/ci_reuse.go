@@ -551,13 +551,14 @@ func runMiseWhich(parent context.Context, workdir, mise, name string, env []stri
 	cmd.Dir, cmd.Env = workdir, env
 	cmd.Stdout, cmd.Stderr = out, io.Discard
 	cmd.WaitDelay = time.Second
+	resourceStart := time.Now()
 	if err := startResourceProcess(ctx, cmd); err != nil {
 		return nil, fmt.Errorf("start mise which: %w", err)
 	}
 	pid := cmd.Process.Pid
 	defer observeResourceCleanup(ctx, pid)
 	waited := make(chan error, 1)
-	go func() { waited <- cmd.Wait() }()
+	go func() { waited <- waitResourceProcess(ctx, cmd, resourceStart) }()
 	select {
 	case err := <-waited:
 		cleanupGroup(pid)

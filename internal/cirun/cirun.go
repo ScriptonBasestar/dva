@@ -237,6 +237,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				share.RequireIdle = limitedLight
 				share.InteractiveWarning = limitedLight && opts.canShareLightWarning()
 			}
+			share.Origin = ResourceOrigin(opts.Root, opts.ProfileName, "ci")
 			opts.directWait.phase("admission")
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
 			if err != nil {

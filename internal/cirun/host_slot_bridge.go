@@ -17,6 +17,7 @@ const hostSlotBridgeWait = 5 * time.Minute
 
 type hostSlotBridgeKey struct{}
 type hostSlotBridge struct {
+	origin      resourceadmission.Origin
 	policy      resourceadmission.Policy
 	digest, dir string
 }
@@ -79,13 +80,13 @@ func resolveHostSlotBridge(opts Options) (*hostSlotBridge, error) {
 	if opts.resourceDirectory != "" {
 		dir = opts.resourceDirectory
 	}
-	return &hostSlotBridge{policy: policy, digest: digest, dir: dir}, nil
+	return &hostSlotBridge{origin: ResourceOrigin(opts.Root, opts.ProfileName, "host-slot"), policy: policy, digest: digest, dir: dir}, nil
 }
 
 func (b *hostSlotBridge) acquire(ctx context.Context, label string, out io.Writer) (*resourceadmission.Lease, *AdmissionObservation, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, hostSlotBridgeWait)
 	defer cancel()
-	return admissionWait(waitCtx, b.dir, b.policy, b.digest, "heavy", "normal", resourceadmission.Share{}, label, out)
+	return admissionWait(waitCtx, b.dir, b.policy, b.digest, "heavy", "normal", resourceadmission.Share{Origin: b.origin}, label, out)
 }
 
 func finishHostSlotBridge(lease *resourceadmission.Lease, tracker *resourceCleanupTracker) error {

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -156,13 +157,14 @@ func runInputCheckout(ctx context.Context, cmd *exec.Cmd) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	resourceStart := time.Now()
 	if err := startResourceProcess(ctx, cmd); err != nil {
 		return err
 	}
 	pid := cmd.Process.Pid
 	defer observeResourceCleanup(ctx, pid)
 	waited := make(chan error, 1)
-	go func() { waited <- cmd.Wait() }()
+	go func() { waited <- waitResourceProcess(ctx, cmd, resourceStart) }()
 	select {
 	case err := <-waited:
 		cleanupGroup(pid)

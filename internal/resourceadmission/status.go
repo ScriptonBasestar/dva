@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/statedir"
 )
@@ -19,6 +20,11 @@ func DefaultDirectory() (string, error) {
 }
 
 type StatusEntry struct {
+	Origin
+	StartedAt     time.Time `json:"started_at,omitzero"`
+	QueuedAt      time.Time `json:"queued_at,omitzero"`
+	WorkerLimit   int       `json:"worker_limit,omitempty"`
+	ReservedCores int       `json:"reserved_cores,omitempty"`
 	// OriginalPolicy identifies a compatible, but not identical, policy.
 	// A recovery plan or release still requires this exact fingerprint.
 	OriginalPolicy string `json:"-"`
@@ -99,7 +105,7 @@ func policyStatus(ctx context.Context, dir, digest string, p *Policy) ([]StatusE
 			if !e.compatible(p, digest) {
 				return ErrPolicyMismatch
 			}
-			item := StatusEntry{ID: e.ID, Class: e.Class, Priority: e.Priority, State: e.State, Pool: e.Pool, Cores: e.Cores}
+			item := StatusEntry{Origin: e.Origin, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, WorkerLimit: e.WorkerLimit, ReservedCores: e.Cores, ID: e.ID, Class: e.Class, Priority: e.Priority, State: e.State, Pool: e.Pool, Cores: e.Cores}
 			if e.Policy != digest {
 				item.OriginalPolicy = e.Policy
 			}

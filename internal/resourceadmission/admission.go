@@ -21,6 +21,10 @@ import (
 var ErrPolicyMismatch = errors.New("resource policy differs from existing state")
 
 type entry struct {
+	Origin      Origin
+	QueueSince  time.Time `json:",omitzero"`
+	StartedAt   time.Time `json:",omitzero"`
+	WorkerLimit int       `json:",omitempty"`
 	// Set only by a queue drain for its independent light claim. The
 	// sponsor must still be held when the waiter wins under state.lock.
 	CompanionOf string `json:",omitempty"`
@@ -51,8 +55,9 @@ type entry struct {
 	Cores int    `json:",omitempty"`
 }
 type Lease struct {
-	dir, id string
-	lock    *os.File
+	observation leaseObservation
+	dir, id     string
+	lock        *os.File
 }
 
 func (l *Lease) ID() string {
@@ -129,7 +134,10 @@ func lockFile(ctx context.Context, path string, create bool, fn func() error) (r
 }
 
 func writeEntry(dir string, e entry) (retErr error) {
-	b, err := json.Marshal(e)
+	return writeData(dir, e.ID+".json", e)
+}
+func writeData(dir, name string, value any) (retErr error) {
+	b, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
@@ -152,7 +160,7 @@ func writeEntry(dir string, e entry) (retErr error) {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dir, e.ID+".json"))
+	return os.Rename(tmp, filepath.Join(dir, name))
 }
 
 func readEntries(dir string) ([]entry, error) {
@@ -286,6 +294,20 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		limits = map[string]int{}
 	}
 	request := entry{ID: id, Policy: digest, WorkerLimits: &limits, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
+	request.Origin = share.Origin.safe()
+	request.WorkerLimit = p.WorkerLimit(class, priority, share.Cores)
+	if share.WorkerCap > 0 && (request.WorkerLimit < 1 || share.WorkerCap < request.WorkerLimit) {
+		request.WorkerLimit = share.WorkerCap
+	}
+	if (share.RequireIdle || share.CompanionOf != "") && class == "light" {
+		request.WorkerLimit = 1
+	}
+	if class == "light" && share.Pool == QueuePool && priority == "background" && !share.QueueSince.IsZero() && !share.QueueSince.After(request.QueuedAt) {
+		request.QueueSince = share.QueueSince.UTC()
+		if !share.RequireIdle {
+			request.QueuedAt = request.QueueSince
+		}
+	}
 	if share.CompanionOf != "" {
 		if priority != "background" {
 			return nil, errors.New("queue companion requires background priority")
@@ -398,6 +420,9 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				}
 				now := time.Now()
 				orderWaiters(waiting, rank, now, age, running == 0)
+				if len(waiting) > 1 {
+					lightOrder(waiting, now, age, lightTurns(dir))
+				}
 				if excluded == nil {
 					limit = request.runningLimit(p.MaxRunning, running, lightPeer)
 				}
@@ -447,6 +472,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				}
 			}
 			if selected == id {
+				request.StartedAt = time.Now().UTC()
 				request.State = "running"
 				request.PreferIdle = false
 				request.IdleOnly = false
@@ -455,6 +481,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				if err = writeEntry(dir, request); err != nil {
 					return err
 				}
+				recordTurn(dir, request)
 				admitted = true
 			} else {
 				lastWaitReason = admissionWaitReason(entries, p, limit, request, coreShare, pointShare)
@@ -469,7 +496,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		}
 		if admitted {
 			success = true
-			return &Lease{dir: dir, id: id, lock: lf}, nil
+			return &Lease{dir: dir, id: id, lock: lf, observation: leaseObservation{claim: request, start: time.Now()}}, nil
 		}
 		if err := waitForSlot(ctx, lastWaitReason); err != nil {
 			return nil, err
@@ -619,7 +646,13 @@ func (l *Lease) Complete(ctx context.Context) error {
 	if l == nil || l.lock == nil {
 		return errors.New("resource lease already closed")
 	}
-	err := locked(ctx, filepath.Join(l.dir, "state.lock"), func() error { return os.Remove(filepath.Join(l.dir, l.id+".json")) })
+	err := locked(ctx, filepath.Join(l.dir, "state.lock"), func() error {
+		if err := os.Remove(filepath.Join(l.dir, l.id+".json")); err != nil {
+			return err
+		}
+		l.archive()
+		return nil
+	})
 	if err != nil {
 		return err
 	}

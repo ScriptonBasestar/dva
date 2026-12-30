@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -98,4 +100,20 @@ func (t *resourceCleanupTracker) isUncertain() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.uncertain
+}
+
+func ResourceOrigin(root, profile, route string) resourceadmission.Origin {
+	repo := ""
+	if root != "" {
+		repo = filepath.Base(filepath.Clean(root))
+	}
+	return resourceadmission.Origin{Repository: repo, Profile: profile, Actor: submissionOrigin(os.Getenv).Runtime, Route: route}
+}
+
+func waitResourceProcess(ctx context.Context, cmd *exec.Cmd, started time.Time) error {
+	err := cmd.Wait()
+	if tracker, ok := ctx.Value(resourceCleanupKey{}).(*resourceCleanupTracker); ok && tracker != nil {
+		tracker.lease.ObserveWait(cmd.ProcessState, time.Since(started))
+	}
+	return err
 }
