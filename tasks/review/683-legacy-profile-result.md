@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 depends-on: []
 created: 2026-12-30
 ---
@@ -16,8 +16,8 @@ Recover a missing profile fingerprint from immutable Git inputs for linked optio
 
 ## Completion Criteria
 
-- [ ] Resolve the old custom profile key against its verified full receipt and reject inconsistent evidence. | verify: human — inspect TestLegacyNamedSuccessor and queue result
+- [x] Resolve the old custom profile key against its verified full receipt and reject inconsistent evidence. | verify: human — inspect TestLegacyNamedSuccessor and queue result
 
 ## Verification
 
-Check the direct and predecessor results independently.
+The direct result succeeded. The candidate returned pass and satisfied for the predecessor with the successor receipt.

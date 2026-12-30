@@ -62,6 +62,7 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	bindings := map[string]string{id: binding}
+	var predecessors []QueueRequestRecord
 	var manual replayEvidence
 	var covered []config.CIStep
 	for r.State == RequestCancelled {
@@ -94,12 +95,27 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 				return out
 			}
 		}
+		predecessors = append(predecessors, r)
 		bindings[nextID] = key
 		out.Chain = append(out.Chain, nextID)
 		r = next
 	}
 	if manual.Profile != "" && !r.needsBoundReceipt() {
 		return out
+	}
+	// Old custom profiles have neither a recorded fingerprint nor a
+	// built-in standard entrypoint. Recover the binding only for this
+	// lookup, before taking the lock. Keep every on-disk record intact.
+	if r.State == RequestPass && !r.needsBoundReceipt() && r.QueuePurpose == "optional" {
+		switch r.Profile {
+		case "dev", "commit", "integrate", "full":
+		default:
+			var ok bool
+			r, covered, ok = legacyNamedBinding(ctx, predecessors, r)
+			if !ok {
+				return out
+			}
+		}
 	}
 	lock, err := s.lock(false)
 	if err != nil || lock == nil {
@@ -129,6 +145,30 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 	out.ResolvedRequestID, out.ResolvedHead = r.ID, r.Head
 	out.EffectiveResult, out.Satisfied, out.Evidence = r.State, r.State == RequestPass, evidence
 	return out
+}
+
+func legacyNamedBinding(ctx context.Context, prior []QueueRequestRecord, last QueueRequestRecord) (QueueRequestRecord, []config.CIStep, bool) {
+	var proof replayEvidence
+	var steps []config.CIStep
+	for _, row := range append(prior, last) {
+		if row.QueuePurpose != "optional" || row.Profile != last.Profile || row.RequiredProfile != "" ||
+			row.RequiredContract != "" || row.Base != last.Base || row.ManualReplay || row.Coverage != nil {
+			return last, nil, false
+		}
+		// Empty policy predates latest-pending. This is evidence for
+		// an existing link only, never permission to publish a new one.
+		if row.QueuePolicy == "" {
+			row.QueuePolicy = "latest-pending"
+		}
+		p, current, ok := checkedProfile(row, queuedConfig(ctx, row))
+		if !ok || current.Contract != config.StandardCIContract || proof.Profile != "" && current != proof || !coversChecks(p, p) {
+			return last, nil, false
+		}
+		proof, steps = current, p.Steps
+	}
+	last.RequiredProfile, last.RequiredContract = proof.Profile, proof.Contract
+	last.QueuePolicy = "latest-pending"
+	return last, steps, true
 }
 
 // Standard satisfaction alone allows skipped steps. An inherited profile
