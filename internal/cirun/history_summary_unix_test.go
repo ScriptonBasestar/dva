@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -168,5 +169,42 @@ func TestSummaryRejectsSymlinkStateAndPinsDirectoryAcrossSwap(t *testing.T) {
 	reports, excluded, err := readSummaryFromOpenedDir(t.Context(), opened, nil)
 	if err != nil || len(reports) != 1 || len(excluded) != 0 {
 		t.Fatalf("pinned: %v %v %v", reports, excluded, err)
+	}
+}
+
+func TestHistoryQueryBatchParity(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 263 {
+		id := fmt.Sprintf("%032x", i)
+		if i%17 == 0 {
+			if err := os.WriteFile(filepath.Join(dir, id+".json"), []byte("{"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		r := Report{ID: id, Profile: "commit", StartedAt: time.Unix(int64(i/5), 0), Root: strings.Repeat("x", i%23+1)}
+		if i%3 != 0 {
+			r.Observability = &Observability{RepositoryLocalID: "repo"}
+		}
+		if err := writeReport(dir, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, excluded, err := ReadSummaryReceipts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := HistoryQuery{RepositoryID: "repo", Profile: "commit", Limit: 11}
+	got, err := q.Read(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Unassigned() != 82 || excluded["invalid_receipt"] != 16 ||
+		!reflect.DeepEqual(got.Excluded, excluded) || !reflect.DeepEqual(got.Runs, q.Filter(all)) {
+		t.Fatalf("batch mismatch: unassigned=%d exclusions=%v runs=%d", got.Unassigned(), got.Excluded, len(got.Runs))
 	}
 }

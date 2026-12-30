@@ -1,14 +1,17 @@
 package cirun
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -173,11 +176,78 @@ func readSummaryReceipts(ctx context.Context, dir string, selector *summarySelec
 	return reports, excluded, readErr
 }
 
+type receiptRead struct {
+	report      Report
+	size        int
+	reason      string
+	closeFailed bool
+}
+
+func readReceiptInto(dir *os.File, name string, buf *bytes.Buffer) receiptRead {
+	file, reason, err := openSummaryReceipt(dir, name)
+	if err != nil {
+		return receiptRead{reason: reason, closeFailed: errors.Is(err, errSummaryClose)}
+	}
+	buf.Reset()
+	_, err = buf.ReadFrom(io.LimitReader(file, (4<<20)+1))
+	closeErr := file.Close()
+	if err != nil || closeErr != nil {
+		return receiptRead{reason: "unreadable", closeFailed: closeErr != nil}
+	}
+	if buf.Len() > 4<<20 {
+		return receiptRead{reason: "oversized"}
+	}
+	var report Report
+	if json.Unmarshal(buf.Bytes(), &report) != nil || report.ID != strings.TrimSuffix(name, ".json") {
+		return receiptRead{reason: "invalid_receipt"}
+	}
+	return receiptRead{report: report, size: buf.Len()}
+}
+
+// readBatch drains every started read before returning, including on cancellation.
+// The caller owns the directory descriptor and reuses the buffers after the join.
+func readBatch(ctx context.Context, f *os.File, entries []os.DirEntry, prefix string, buffers []bytes.Buffer, results []receiptRead) ([]os.DirEntry, int) {
+	var wg sync.WaitGroup
+	n := 0
+	for n < len(buffers) && len(entries) > 0 && ctx.Err() == nil {
+		name := entries[0].Name()
+		entries = entries[1:]
+		if !strings.HasSuffix(name, ".json") || !safeID(strings.TrimSuffix(name, ".json")) {
+			continue
+		}
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		i := n
+		n++
+		if i == len(buffers)-1 || len(entries) == 0 {
+			results[i] = readReceiptInto(f, name, &buffers[i])
+		} else {
+			wg.Go(func() { results[i] = readReceiptInto(f, name, &buffers[i]) })
+		}
+	}
+	wg.Wait()
+
+	return entries, n
+}
+
 func readSummaryFromOpenedDir(ctx context.Context, f *os.File, selector *summarySelector) ([]Report, map[string]int, error) {
 	var reports []Report
 	excluded := map[string]int{}
 	totalBytes := 0
 	var recent recentReceipts
+	// Limit both open files and decoded reports in flight. Only history
+	// queries fan out. Fold results in directory order for selection limits.
+	width := 1
+	var prefix string
+	if selector != nil && selector.query != nil {
+		prefix = selector.query.ID
+		if prefix == "" {
+			width = min(4, runtime.GOMAXPROCS(0))
+		}
+	}
+	buffers := make([]bytes.Buffer, width)
+	results := make([]receiptRead, width)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -186,61 +256,41 @@ func readSummaryFromOpenedDir(ctx context.Context, f *os.File, selector *summary
 		if err != nil && err != io.EOF {
 			return nil, nil, err
 		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if !strings.HasSuffix(name, ".json") || !safeID(strings.TrimSuffix(name, ".json")) {
-				continue
+		for len(entries) > 0 {
+			var n int
+			entries, n = readBatch(ctx, f, entries, prefix, buffers, results)
+			if e := ctx.Err(); e != nil {
+				return nil, nil, e
 			}
-			if err := ctx.Err(); err != nil {
-				return nil, nil, err
-			}
-			if selector != nil && selector.query != nil && !strings.HasPrefix(name, selector.query.ID) {
-				continue
-			}
-			file, reason, e := openSummaryReceipt(f, name)
-			if e != nil {
-				excluded[reason]++
-				if errors.Is(e, errSummaryClose) {
-					excluded["close_failed"]++
+			for _, item := range results[:n] {
+				if item.reason != "" {
+					excluded[item.reason]++
+					if item.closeFailed {
+						excluded["close_failed"]++
+					}
+					continue
 				}
-				continue
-			}
-			data, e := io.ReadAll(io.LimitReader(file, (4<<20)+1))
-			closeErr := file.Close()
-			if e != nil || closeErr != nil {
-				excluded["unreadable"]++
-				if closeErr != nil {
-					excluded["close_failed"]++
+				report := item.report
+				if !selector.matches(&report) {
+					continue
 				}
-				continue
-			}
-			if len(data) > 4<<20 {
-				excluded["oversized"]++
-				continue
-			}
-			var report Report
-			if json.Unmarshal(data, &report) != nil || report.ID != strings.TrimSuffix(name, ".json") {
-				excluded["invalid_receipt"]++
-				continue
-			}
-			if !selector.matches(&report) {
-				continue
-			}
-			if selector != nil && selector.query != nil && selector.query.Limit > 0 && selector.query.Limit <= 10000 {
-				totalBytes += recent.retain(report, len(data), selector.query.Limit)
+				if selector != nil && selector.query != nil && selector.query.Limit > 0 && selector.query.Limit <= 10000 {
+					totalBytes += recent.retain(report, item.size, selector.query.Limit)
+					if totalBytes > 64<<20 {
+						return nil, nil, errors.New("CI history selection exceeds 64 MiB")
+					}
+					continue
+				}
+				if len(reports) >= 10000 {
+					return nil, nil, errors.New("CI history selection exceeds 10000 receipts")
+				}
+				totalBytes += item.size
 				if totalBytes > 64<<20 {
 					return nil, nil, errors.New("CI history selection exceeds 64 MiB")
 				}
-				continue
+				reports = append(reports, report)
 			}
-			if len(reports) >= 10000 {
-				return nil, nil, errors.New("CI history selection exceeds 10000 receipts")
-			}
-			totalBytes += len(data)
-			if totalBytes > 64<<20 {
-				return nil, nil, errors.New("CI history selection exceeds 64 MiB")
-			}
-			reports = append(reports, report)
+			clear(results[:n])
 		}
 		if err == io.EOF {
 			for _, item := range recent {
