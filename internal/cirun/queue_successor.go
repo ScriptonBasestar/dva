@@ -30,8 +30,14 @@ func successorScope(a, b QueueRequestRecord) bool {
 		a.Head == b.Head || !equalEnvStates(a.EnvFiles, b.EnvFiles) {
 		return false
 	}
+	return coveredScope(a, b)
+}
+
+// A branch request may stay in its original group when its successor is
+// promoted to the declared target. Accept only that exact target on replay.
+func coveredScope(a, b QueueRequestRecord) bool {
 	if a.PendingTarget != "" && a.PendingTarget == b.SupersedeBranch && b.targetGroup() &&
-		(a.QueuePolicy == "latest-pending" || a.QueuePolicy == "latest-only") && a.QueueSeries == "" {
+		(a.QueuePolicy == "latest-pending" || a.QueuePolicy == "latest-only") && a.QueueSeries == "" && a.QueuePurpose == "optional" && b.QueuePurpose == "optional" && (b.QueuePolicy == "latest-pending" || b.QueuePolicy == "latest-only") && a.Executor == "" && a.FederationScope == "" {
 		a.SupersedeBranch = a.PendingTarget
 	}
 	return a.sameReplacementScope(b)
@@ -118,7 +124,7 @@ func retainSuccessors(records []QueueRequestRecord, cutoff time.Time) map[string
 // request. A newer direct request always takes precedence.
 func (s RequestStore) completedSuccessor(ctx context.Context, rec QueueRequestRecord) *IntakeResult {
 	r, err := s.LastByKey(rec.Key)
-	if err != nil || r == nil || r.ReplacementID() == "" || r.Head != rec.Head || !r.sameReplacementScope(rec) || !equalEnvStates(r.EnvFiles, rec.EnvFiles) {
+	if err != nil || r == nil || r.ReplacementID() == "" || r.Head != rec.Head || !coveredScope(*r, rec) || !equalEnvStates(r.EnvFiles, rec.EnvFiles) {
 		return nil
 	}
 	resolved := s.ResolveSuccessor(ctx, r.ID)

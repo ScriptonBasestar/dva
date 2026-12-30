@@ -82,6 +82,37 @@ func TestSuccessorFeedback(t *testing.T) {
 	if got := f.submit(t, in); got.Resolution == nil || !got.Resolution.Satisfied || got.Record.ID != id || got.ExitCode != 0 {
 		t.Fatalf("replay: %+v", got)
 	}
+	// Simulate the last request moving to the target after the other
+	// two were superseded on the task branch.
+	rows, err := f.store.List(true)
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("chain: %d %v", len(rows), err)
+	}
+	for i, r := range rows {
+		r.QueueSeries = ""
+		r.QueuePolicy = "latest-pending"
+		r.SupersedeBranch = "refs/heads/task"
+		r.PendingTarget = developTracking
+		if i == 2 {
+			r.SupersedeBranch, r.PendingTarget = developTracking, ""
+		}
+		write(r)
+	}
+	replay := rows[0]
+	replay.QueueSeries = ""
+	replay.QueuePolicy = "latest-pending"
+	replay.SupersedeBranch = developTracking
+	replay.Top = filepath.Join(f.root, "other")
+	if got := f.store.completedSuccessor(t.Context(), replay); got == nil || !got.Resolution.Satisfied || got.Record.ID != id {
+		t.Fatalf("target replay: %+v", got)
+	}
+	replay.SupersedeBranch = "refs/remotes/origin/other"
+	if got := f.store.completedSuccessor(t.Context(), replay); got != nil {
+		t.Fatal("unrelated target accepted")
+	}
+	for _, r := range rows {
+		write(r)
+	}
 	if _, err := f.store.Result(id); err == nil {
 		t.Fatal("direct proof for cancelled SHA")
 	}
