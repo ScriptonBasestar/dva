@@ -5,6 +5,7 @@ package cirun
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,6 +39,7 @@ func TestQueueFollowupsBoundToLocalClone(t *testing.T) {
 		{RequestPass, "succeeded"},
 		{RequestFail, "failed"},
 		{RequestPass, "unavailable"},
+		{RequestFail, "unavailable"},
 		{RequestCancelled, "canceled"},
 		{RequestCancelled, "superseded"},
 		{RequestUnknown, "unavailable"},
@@ -59,7 +61,9 @@ func TestQueueFollowupsBoundToLocalClone(t *testing.T) {
 		if tc.outcome == "superseded" {
 			r.Reason, r.SupersededBy = "superseded", "20261205T010203Z-0123abcd"
 		}
-		if tc.state == RequestPass || tc.state == RequestFail {
+		if tc.state == RequestFail && tc.outcome == "unavailable" {
+			r.Attempts, r.Receipt = 1, filepath.Join(receipts, strings.Repeat("f", 32)+".json")
+		} else if tc.state == RequestPass || tc.state == RequestFail {
 			id := fmt.Sprintf("%032x", i+1)
 			r.Attempts, r.Receipt = 1, filepath.Join(receipts, id+".json")
 			report := Report{
@@ -105,6 +109,37 @@ func TestQueueFollowupsBoundToLocalClone(t *testing.T) {
 	rows, err := s.Followups(t.Context(), root)
 	if err != nil || !slices.Equal(rows, want) {
 		t.Fatalf("got %+v, err %v, want %+v", rows, err, want)
+	}
+}
+
+func TestQueueFollowupsRejectUnownedRecord(t *testing.T) {
+	common, head := gitRepo(t)
+	s := newTestStore(t)
+	r := testRecord("foreign-owner")
+	r.Head = head
+	var err error
+	r.CommonDir, err = canonicalPath(common)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := s.submit(r, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = sub.Record
+	r.UID++
+	lock, err := s.lock(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.writeRecord(r)
+	releaseStoreLock(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.Followups(t.Context(), filepath.Dir(common))
+	if !errors.Is(err, ErrResultUnavailable) || rows != nil {
+		t.Fatalf("unowned request: %+v, %v", rows, err)
 	}
 }
 

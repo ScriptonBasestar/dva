@@ -108,6 +108,8 @@ func (s RequestStore) ResultDiagnostics(id string) (QueueDiagnostics, error) {
 
 // Hold the shared store lock through receipt validation. Updates and retention
 // take the exclusive lock, so the request cannot change during the comparison.
+// Only an owned, bound record can accompany ErrResultUnavailable. Its state
+// remains observable even when there is no verified direct receipt.
 func (s RequestStore) bound(id string, binding *string, result *QueueDiagnostics) (QueueRequestRecord, error) {
 	if !ValidRequestID(id) {
 		return QueueRequestRecord{}, ErrUnknownRequest
@@ -125,13 +127,13 @@ func (s RequestStore) bound(id string, binding *string, result *QueueDiagnostics
 		return rec, err
 	}
 	if !eligibleResult(rec) {
-		return QueueRequestRecord{}, ErrResultUnavailable
+		return rec, ErrResultUnavailable
 	}
 	// HostRequestStore and stateDirectory are siblings under the same host root.
 	dir := filepath.Join(filepath.Dir(s.Dir), "ci")
 	report, err := readResultReceipt(dir, rec.Receipt)
 	if err != nil || !matchesResult(rec, report) {
-		return QueueRequestRecord{}, ErrResultUnavailable
+		return rec, ErrResultUnavailable
 	}
 	result.QueueResult = QueueResult{Version: 2, RequestID: id, Binding: *binding, Outcome: report.Status, Attempt: rec.Attempts, AttemptID: report.ID}
 	result.standard = standardEvidence(rec, report)
