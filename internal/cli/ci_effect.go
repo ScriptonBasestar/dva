@@ -103,7 +103,7 @@ func queueReadArgs(cmd *cobra.Command, args []string) bool {
 				return false
 			}
 		}
-		return (!filtered || seen["--sources"]) && !(seen["--sources"] && seen["--review"])
+		return (!filtered || seen["--sources"]) && (!seen["--sources"] || !seen["--review"])
 	default:
 		if len(args) < 1 || !queueEffectID.MatchString(args[0]) {
 			return false
@@ -157,5 +157,5 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 		}
 		args = args[1:]
 	}
-	return !(seen["--root"] && seen["--repository-local-id"])
+	return !seen["--root"] || !seen["--repository-local-id"]
 }
