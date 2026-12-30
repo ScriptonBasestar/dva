@@ -193,7 +193,9 @@ func TestAdmissionTimeoutRemainsSelectableAfterWorktreeRemoval(t *testing.T) {
 func TestAdmissionTimeoutReason(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		_, _, dir, p, digest := bridgeFixture(t)
-		held, err := resourceadmission.Acquire(t.Context(), dir, p, digest, "heavy", "normal")
+		acquireCtx, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		held, err := resourceadmission.Acquire(acquireCtx, dir, p, digest, "heavy", "normal")
 		if err != nil {
 			t.Fatal(err)
 		}
