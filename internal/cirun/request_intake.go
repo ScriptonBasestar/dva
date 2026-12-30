@@ -694,7 +694,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		if wantsSupersede {
 			target := c.CI.QueueTarget
 			if target == "" && latest && local {
-				target = primaryQueueTarget(ctx, rec.CommonDir)
+				target = inferredQueueTarget(ctx, rec, nil)
 			}
 			rec.SupersedeBranch, rec.ReplacementOff = replacementGroup(ctx, rec, target, branch)
 			if latest && target != "" && branch != "" && rec.SupersedeBranch == branch &&
