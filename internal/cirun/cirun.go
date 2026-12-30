@@ -231,8 +231,6 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				deviceWait := time.Since(deviceStart).String()
 				admissionAttempt.Admission.DeviceWaitDuration = &deviceWait
 				if err != nil {
-					// waitDevice returns only the context cause or its diagnostic wrapper.
-					opts.directWait.observeExpiry(waitCtx, err)
 					cancelWait()
 					return report, err
 				}

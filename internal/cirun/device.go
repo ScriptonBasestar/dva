@@ -268,9 +268,15 @@ func waitDevice(ctx context.Context, opts Options) (bool, error) {
 		if reason != "" {
 			blocked = true
 		}
+		// A deadline spent probing or logging is not a device wait.
+		if err := context.Cause(ctx); err != nil {
+			return false, fmt.Errorf("CI held (%s): %w", last, err)
+		}
 		select {
 		case <-ctx.Done():
-			return false, fmt.Errorf("CI held (%s): %w", last, context.Cause(ctx))
+			err := fmt.Errorf("CI held (%s): %w", last, context.Cause(ctx))
+			opts.directWait.observeExpiry(ctx, err)
+			return false, err
 		case <-time.After(devicePressurePoll):
 		}
 	}
