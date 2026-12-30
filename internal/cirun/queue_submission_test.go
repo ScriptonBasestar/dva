@@ -126,3 +126,19 @@ func TestQueueSubmissionBoundAndRepeat(t *testing.T) {
 		t.Fatal(history)
 	}
 }
+
+func TestNewAgentUserRequiresReference(t *testing.T) {
+	for _, key := range []string{"PIPECHAIN_BUILD_ID", "GITLAB_CI", "DVA_CI_PURPOSE_REF"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("DVA_CI_RUNTIME", "codex")
+	f := newIntakeFixture(t, nil)
+	in := IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "user"}}
+	if got := f.submit(t, in); got.State != RequestRejected || !strings.Contains(got.Detail, "DVA_CI_PURPOSE_REF") {
+		t.Fatal(got)
+	}
+	t.Setenv("DVA_CI_PURPOSE_REF", "user:instruction-42")
+	if got := f.submit(t, in); got.Intake != IntakeRecorded {
+		t.Fatal(got)
+	}
+}

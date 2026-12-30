@@ -33,7 +33,7 @@ func coversChecks(old, next config.CIProfile) bool {
 			return false
 		}
 		for _, dep := range want.DependsOn {
-			if !slices.Contains(got.DependsOn, dep) {
+			if !requiresStep(byName, got, dep) {
 				return false
 			}
 		}
@@ -43,6 +43,26 @@ func coversChecks(old, next config.CIProfile) bool {
 		}
 	}
 	return true
+}
+
+// An intermediate unconditional prerequisite preserves the original order.
+// This proves dependency reachability only. The matching step declarations
+// and the successful successor receipt remain mandatory.
+func requiresStep(steps map[string]config.CIStep, step config.CIStep, name string) bool {
+	todo := slices.Clone(step.DependsOn)
+	seen := map[string]bool{}
+	for len(todo) > 0 {
+		n := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if n == name {
+			return true
+		}
+		if !seen[n] {
+			seen[n] = true
+			todo = append(todo, steps[n].DependsOn...)
+		}
+	}
+	return false
 }
 
 func integratedScope(a, b QueueRequestRecord) bool {

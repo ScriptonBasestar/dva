@@ -8,7 +8,7 @@ import (
 )
 
 // A single drain may move one short light job before its first heavy job.
-// Only a saturated heavy lane is a reason to do so. The ordinary admission
+// A saturated lane or a long exclusive reservation can delay light work. The ordinary admission
 // provider still owns every grant, including its priority and aging rules.
 type backfillTurn struct {
 	id    string
@@ -68,6 +68,12 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 	var index int
 	var turn backfillTurn
 	switch {
+	case len(entries) == 0 && !parallelPoints(d.policy) && d.exclusiveLongHead(pending[0], now):
+		index, turn = d.shortTurn(pending, now, host)
+		decision.Reason = "exclusive_heavy"
+		if index > 0 {
+			decision.Reason = "selected_light"
+		}
 	case busyHeavyLane(d.policy, entries):
 		index, turn = d.shortTurn(pending, now, host)
 		decision.Reason = "heavy_lane_busy"

@@ -353,3 +353,33 @@ func TestLocalQueueContextLeavesPromisedConfigMissing(t *testing.T) {
 		t.Fatal("preview hydrated a partial clone")
 	}
 }
+
+func TestCoverageThroughStage(t *testing.T) {
+	old := config.CIProfile{Steps: []config.CIStep{{Name: "setup", Run: "setup"}, {Name: "unit", Run: "unit", DependsOn: []string{"setup"}}}}
+	next := config.CIProfile{Steps: []config.CIStep{old.Steps[0], {Name: "build", Run: "build", DependsOn: []string{"setup"}}, {Name: "unit", Run: "unit", DependsOn: []string{"build"}}}}
+	if !coversChecks(old, next) {
+		t.Fatal("missing transitive dependency")
+	}
+	next.Steps[1].DependsOn = nil
+	if coversChecks(old, next) {
+		t.Fatal("lost setup dependency")
+	}
+}
+
+func TestLightCoverageAtAdmission(t *testing.T) {
+	f := coverageFixture(t)
+	path := filepath.Join(f.dev, "dva.yml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTreeFile(t, path, strings.ReplaceAll(string(raw), "class: heavy", "class: light"))
+	commitIntakeFixture(t, f.dev, "light declarations")
+	a := f.commit(t, f.dev, "old")
+	f.integrate(t, a)
+	old := f.recorded(t, IntakeRequest{Head: a, Dir: f.dev, Profile: "narrow", QueueIntent: QueueIntent{QueuePurpose: "optional"}})
+	b := f.commit(t, f.dev, "new")
+	f.integrate(t, b)
+	next := f.recorded(t, coverageRequired(f.dev, b))
+	f.wantReplaced(t, old.ID, next.ID)
+}

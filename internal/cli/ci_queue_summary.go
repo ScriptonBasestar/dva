@@ -325,7 +325,8 @@ func runQueueSummary(cmd *cobra.Command) error {
 		fields := storeErrorFields(err)
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 	}
-	doc := queueSummary(records, time.Now().UTC())
+	now := time.Now().UTC()
+	doc := queueSummary(records, now)
 	ctx, cancel := context.WithTimeout(queueLookupContext(cmd), 3*time.Second)
 	defer cancel()
 	doc.Effective = make(map[string]int)
@@ -349,6 +350,13 @@ func runQueueSummary(cmd *cobra.Command) error {
 		doc.CurrentHostGate = observeQueueHost(cmd.Context(), records)
 		fmt.Fprintf(&b, "\npending priorities %v effective %v repositories %v", doc.PendingPriorities, doc.PendingEffective, doc.PendingRepositories)
 		g := doc.CurrentHostGate
+		if g.Mode != "focus" && g.Classes["heavy"].Status == "open" && g.Classes["light"].Status == "open" {
+			if path, err := resolveResourcePolicyPath(""); err == nil {
+				if p, _, err := resourceadmission.ReadPolicy(path); err == nil {
+					doc.Forecast = forecastWithPolicy(records, now, p)
+				}
+			}
+		}
 		fmt.Fprintf(&b, "\ncurrent host gate %s (before candidate checks)", g.Status)
 		if g.Mode != "" {
 			fmt.Fprintf(&b, " mode=%s", g.Mode)
@@ -373,7 +381,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 	day := doc.Flow.Day
 	fmt.Fprintf(&b, "\nretained 24h superseded %d expired %d owner cancelled %d joined %d repeated %d", day.Superseded, day.Expired, day.OwnerCancelled, day.Joined, day.Repeated)
 	fmt.Fprintf(&b, "\n24h hold events CPU %d device pressure %d swap %d", day.CPUHolds, day.PressureHolds, day.SwapHolds)
-	fmt.Fprintf(&b, "\nforecast at retained 24h pass/fail rates without arrivals: clear %s, tail wait heavy %s light %s (subject to host gates)", forecastDuration(doc.Forecast.ClearSeconds), forecastDuration(doc.Forecast.Classes["heavy"].WaitSeconds), forecastDuration(doc.Forecast.Classes["light"].WaitSeconds))
+	fmt.Fprintf(&b, "\nestimate using profile durations, subject to host gates: clear %s, last heavy finish %s light %s", forecastDuration(doc.Forecast.ClearSeconds), forecastDuration(doc.Forecast.Classes["heavy"].WaitSeconds), forecastDuration(doc.Forecast.Classes["light"].WaitSeconds))
 	fmt.Fprintf(&b, "\noptional heavy pending %d/%d, %s", doc.Forecast.OptionalHeavy, doc.Forecast.OptionalLimit, doc.Forecast.Action)
 	last := doc.Flow.Last
 	fmt.Fprintf(&b, "\nretained last hour requested %d first claims %d passed %d failed %d cancelled %d skipped %d unknown %d",

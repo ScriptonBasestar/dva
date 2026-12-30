@@ -159,7 +159,18 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 		}()
 		return nil
 	}
+	turn, _ := ctx.Value(stageKey{}).(stageTurn)
+	if turn != nil {
+		ctx = context.WithValue(ctx, stageKey{}, stageTurn(nil))
+	}
 	for complete < n {
+		if turn != nil && !failed && !fatal && running == 0 && complete > 0 && ctx.Err() == nil {
+			if err := turn(ctx); err != nil {
+				stepErr = errors.Join(stepErr, err)
+				fatal = true
+				cancel()
+			}
+		}
 		if ctx.Err() != nil {
 			fatal = true
 		}

@@ -68,6 +68,8 @@ literal CI arguments after `dva ci queue classify --`, for example
 `dva ci queue classify -- full --queue --head <full-sha> --queue-purpose optional`.
 Check `schema: dva-ci-classification/1` and `kind: queue-intake` in the JSON.
 The command checks syntax only. Actual submission validates the commit and profile.
+For a new AI `user` request, supply `DVA_CI_PURPOSE_REF=user:<instruction-id>`
+using the actual instruction reference. Never invent an ID or include message text.
 For asynchronous submissions, pass `--queue-purpose required` for mandatory
 checks, `user` for checks explicitly requested by the user, or `optional` for
 discretionary feedback. A required gate stays required on a low-priority

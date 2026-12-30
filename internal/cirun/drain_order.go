@@ -176,3 +176,15 @@ func queueDebounceUntil(r QueueRequestRecord) time.Time {
 	}
 	return until
 }
+
+// ForecastOrder returns a snapshot of base drain order without mutating the
+// caller's records. A running request occupies the queue before pending work.
+func ForecastOrder(rows []QueueRequestRecord, now time.Time) []QueueRequestRecord {
+	var ordered []QueueRequestRecord
+	for i := range rows {
+		if rows[i].State == RequestRunning {
+			ordered = append(ordered, rows[i])
+		}
+	}
+	return append(ordered, orderPendingAt(append([]QueueRequestRecord(nil), rows...), time.Time{}, now)...)
+}

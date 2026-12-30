@@ -77,7 +77,10 @@ func limitedHeavy(r QueueRequestRecord) bool {
 // Compute ancestry outside the lock. The admission decision consumes only
 // unchanged candidates in the locked snapshot, after joins and direct hits.
 func (s RequestStore) capacityAncestors(rec QueueRequestRecord) (map[string]QueueRequestRecord, map[string]coveredRequest, map[string]string) {
-	if !limitedHeavy(rec) || !rec.replacementEnabled() || rec.Fresh {
+	// Bound light successors can also discharge proven obligations. They
+	// never receive a heavy capacity credit or a declaration migration.
+	light := rec.EffectiveEstimate().Class == "light" && rec.needsBoundReceipt() && rec.Executor == "" && rec.FederationScope == ""
+	if (!limitedHeavy(rec) && !light) || !rec.replacementEnabled() || rec.Fresh {
 		return nil, nil, nil
 	}
 	rows, err := s.List(false)
@@ -86,6 +89,10 @@ func (s RequestStore) capacityAncestors(rec QueueRequestRecord) (map[string]Queu
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if light {
+		rec.State, rec.RequestedAt, rec.LiveJoins = RequestPending, time.Now().UTC(), new(uint64)
+		return nil, s.coveragePlan(ctx, rows, rec), nil
+	}
 	return s.proveCapacity(ctx, rows, rec)
 }
 

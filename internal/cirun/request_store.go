@@ -553,6 +553,10 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 			return submitResult{Record: *prior, Outcome: submitFinished}, nil
 		}
 	}
+	if source.Kind == "ai_agent" && rec.QueuePurpose == "user" && source.PurposeReference == "" {
+		reject := rejected(ReasonInvalidRequest, errors.New("new AI user requests require DVA_CI_PURPOSE_REF=user:<instruction-id>"))
+		return submitResult{NotCreated: &reject}, nil
+	}
 	if decision != nil {
 		return submitResult{NotCreated: decision}, nil
 	}

@@ -43,7 +43,7 @@
 AI 호출자는 `DVA_CI_PURPOSE_REF`에 `user:<지시 ID>` 또는 `required:<게이트 ID>`를
 전달할 수 있다. ID는 영숫자로 시작하는 1~96자 영숫자 및 점·밑줄·하이픈이다.
 원문과 비밀값은 넣지 않는다. 목적 불일치나 잘못된 형식은 접수 전에 거절한다.
-누락 시 `agent_queue_purpose_reference_missing`을 경고하고 보호는 유지한다.
+AI가 새 `user` 요청을 만들 때 지시 ID가 없으면 거절한다. 기존 실행 합류와 필수 검사에서는 누락 시 `agent_queue_purpose_reference_missing`을 경고하고 보호는 유지한다.
 기록에는 참조 해시만 남긴다. 외부 지시의 진위까지 인증하지 않는다.
 `pending_pressure.purpose_audit`는 최초 제출 기준으로 근거 누락과 목적 지정 여부를 집계한다.
 

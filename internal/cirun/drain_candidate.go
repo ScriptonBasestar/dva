@@ -290,6 +290,10 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 		note.Detail = inputErr.Error()
 		return d.skipTree(ctx, h, rec, ReasonConfigError, note, inputErr)
 	}
+	if d.side && inputs != nil {
+		d.removeTree(ctx, h)
+		return d.hold(rec, ReasonContended, note)
+	}
 	if inputs != nil {
 		note.inputs = inputs
 		if err := d.dirs.writePair(h, pairFile{CommonDir: rec.CommonDir, RequestID: rec.ID, Nested: true}); err != nil {
@@ -324,6 +328,10 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	note.Estimate = estimate
 	if skip != nil {
 		return d.skipTree(ctx, h, rec, skip.Reason, note, skip.Err)
+	}
+	if d.side && (dc.class != "light" || dc.cores > 2 || dc.limits.Timeout > shortLightLimit || len(dc.opts.Profile.Locks) > 0) {
+		d.removeTree(ctx, h)
+		return d.hold(rec, ReasonContended, note)
 	}
 	if rec.FederationScope != "" {
 		if out, done := d.observeFederation(ctx, h, rec, &dc, note); done {
@@ -492,6 +500,13 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		}
 		dc.limitedLight = d.warning != nil || (!critical && reason == memoryWarning)
 	}
+	if note.inputs == nil {
+		d.reserveLight(rec, &dc)
+	}
+	if d.side && dc.limitedLight {
+		d.removeTree(ctx, h)
+		return d.hold(rec, ReasonContended, note)
+	}
 	lease, state, err := d.admit(admissionCtx, heavy, dc, pick)
 	if short && ctx.Err() == nil && ((lease == nil && errors.Is(err, context.DeadlineExceeded)) || (lease != nil && !d.backfill.fits(queueNow(), dc.class, pick.Remaining))) {
 		if lease != nil {
@@ -569,6 +584,12 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		note.Detail = "short turn expired before execution"
 		return d.revert(rec, ReasonContended, note, DrainContended, errors.New(note.Detail))
 	}
+	if d.stageLease != nil {
+		if err := d.checkStage(ctx, dc); err != nil {
+			d.removeTree(ctx, h)
+			return d.revert(rec, ReasonContended, note, DrainContended, err)
+		}
+	}
 	if d.activeIdle != nil {
 		d.doc.IdleHeavyRequest = rec.ID
 	}
@@ -587,6 +608,9 @@ func (d *drainer) claim(h string, rec QueueRequestRecord, lease *resourceadmissi
 }
 
 func (d *drainer) completeLease(ctx context.Context, lease *resourceadmission.Lease) bool {
+	if d.stageLease != nil && lease == d.stageLease {
+		return true
+	}
 	cctx, cancel := d.cleanupContext(ctx)
 	defer cancel()
 	if err := lease.Complete(cctx); err != nil {
@@ -675,6 +699,9 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		}
 	}
 	opts.HeldLease = &HeldLease{Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
+	if d.stageLease != nil {
+		opts.HeldLease.WorkerCap = 1
+	}
 	if dc.limitedLight {
 		opts.HeldLease.limitedLight = true
 		opts.HeldLease.WorkerCap = 1
@@ -704,7 +731,13 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	if running.QueuePurpose == "optional" && running.replacementEnabled() && running.LiveJoins != nil && *running.LiveJoins == 0 {
 		runCtx, stopInterrupt = watchQueueInterrupt(runCtx, d.paths.Store, rec.ID, running.LeaseClaim)
 	}
-	report, runErr := dc.shared.run(runCtx, opts, func() (Report, error) { return drainRun(runCtx, opts) })
+	report, runErr := dc.shared.run(runCtx, opts, func() (Report, error) {
+		if note.inputs != nil {
+			return drainRun(runCtx, opts)
+		}
+		staged := d.stageContext(runCtx, rec, dc, lease)
+		return d.alongside(runCtx, rec, dc, func() (Report, error) { return drainRun(staged, opts) })
+	})
 	interruptCause := context.Cause(runCtx)
 	stopInterrupt()
 	watch.stop()
@@ -721,11 +754,13 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 		}
 	}
 	if quarantined {
-		if err := lease.Quarantine(); err != nil {
+		if d.stageLease != nil {
+			d.stageUncertain = true
+		} else if err := lease.Quarantine(); err != nil {
 			d.warnf("quarantine lease %s: %v", lease.ID(), err)
 		}
 	} else {
-		if d.completeLease(ctx, lease) && runErr == nil && report.Status == "succeeded" && interruptCause == nil && ctx.Err() == nil {
+		if d.completeLease(ctx, lease) && d.stageLease == nil && runErr == nil && report.Status == "succeeded" && interruptCause == nil && ctx.Err() == nil {
 			d.dirs.recycle(h, rec, running.LeaseClaim, slot)
 		}
 		d.removeTree(ctx, h)
@@ -937,6 +972,12 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 // the deadline. A heavy deadline is never past B − R, so Gate's boundary
 // check with the time left + R holds throughout.
 func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick drainDecision) (*resourceadmission.Lease, string, error) {
+	if d.stageLease != nil {
+		if err := d.checkStage(ctx, dc); err != nil {
+			return nil, DrainContended, err
+		}
+		return d.stageLease, "", nil
+	}
 	share := resourceadmission.Share{Pool: resourceadmission.QueuePool, Cores: dc.cores, RequireIdle: dc.limitedLight || d.activeIdle != nil}
 	acquire := func(limit time.Duration) (*resourceadmission.Lease, error) {
 		actx, cancel := context.WithTimeout(ctx, limit)

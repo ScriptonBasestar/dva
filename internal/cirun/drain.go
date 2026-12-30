@@ -305,6 +305,11 @@ func runDrain(ctx context.Context, opts DrainOptions, resolve func() (drainPaths
 
 // drainer is one drain's state after the lock is held.
 type drainer struct {
+	stageLease            *resourceadmission.Lease
+	stageUntil            time.Time
+	stageUncertain        bool
+	side                  bool
+	sideResult            candidateOutcome
 	scanTail              map[string]bool
 	resuming              bool
 	scanOmitted           bool
@@ -543,6 +548,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				d.doc.IdleCandidateReason = ""
 			}
 			out := d.candidate(ctx, rec)
+			if out.kind != outcomeStop && d.sideResult.kind == outcomeStop {
+				return d.stop(d.sideResult.state, d.sideResult.err)
+			}
 			if eligible && out.retryIdle && d.activeIdle != nil && queueNow().Before(d.activeIdle.until) {
 				// A candidate-specific hold has not used the proof to run work.
 				// The next candidate must still pass every fresh host recheck.
