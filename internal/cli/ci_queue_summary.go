@@ -283,7 +283,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 	}
 	doc := queueSummary(records, time.Now().UTC())
-	ctx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(queueLookupContext(cmd), 3*time.Second)
 	defer cancel()
 	doc.Effective = make(map[string]int)
 	for _, r := range records {
@@ -504,7 +504,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		text += fmt.Sprintf("\nidle base order eligible %t, %d eligible before; snapshot only", doc.IdleQueue.Eligible, doc.IdleQueue.EligibleBefore)
 	}
 	if r.Reason == "superseded" {
-		doc.Resolution = store.ResolveSuccessor(cmd.Context(), id)
+		doc.Resolution = store.ResolveSuccessor(queueLookupContext(cmd), id)
 		text += "\n" + resolutionText(doc.Resolution)
 	}
 	if doc.SupersededBy != "" {
@@ -549,4 +549,12 @@ Use queue show to inspect the complete record. Supports --json.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueExplain(cmd, args[0]) },
 	})
+}
+
+// Direct RunE callers can bypass cobra.ExecuteContext.
+func queueLookupContext(cmd *cobra.Command) context.Context {
+	if ctx := cmd.Context(); ctx != nil {
+		return ctx
+	}
+	return context.Background()
 }
