@@ -9,6 +9,7 @@ import (
 )
 
 func TestCICommandEffects(t *testing.T) {
+	const keep = "queue supersede --keep 20261229T024440Z-df814a1f"
 	for _, tc := range []struct{ input, want string }{
 		{"queue list --consolidation --json", "read-only"},
 		{"queue list --sources --all --runtime codex --json", "read-only"},
@@ -29,6 +30,17 @@ func TestCICommandEffects(t *testing.T) {
 		{"queue list --sources --host --queue", "unknown"},
 		{"queue list --consolidation -- drain", "unknown"},
 		{"history --fresh", "unknown"},
+		{keep, "queue-supersede-pending"},
+		{keep + " --json", "queue-supersede-pending"},
+		{keep + " --refresh-target", "queue-supersede-refresh"},
+		{keep + " --refresh-target --json", "queue-supersede-refresh"},
+		{keep + " --include-running", "queue-mutation"},
+		{keep + " --refresh-target --include-running=true", "queue-mutation"},
+		{keep + " --refresh-target --refresh-target", "queue-mutation"},
+		{keep + " --json --json", "queue-mutation"},
+		{keep + " --keep 20261229T024440Z-df814a1f", "queue-mutation"},
+		{keep + " --future", "queue-mutation"},
+		{"queue supersede --keep invalid --refresh-target", "queue-mutation"},
 		{"queue drain", "execution"},
 		{"queue cancel abc", "queue-mutation"},
 		{"queue prune --apply abc", "queue-mutation"},

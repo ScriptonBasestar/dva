@@ -14,3 +14,12 @@
 `queue-mutation`은 큐 변경 가능 경로다. 미지원 형식은 `unknown` 또는 보수적인
 실행·변경 분류를 받는다. 분류는 인자의 실행 성격만 나타내며 성공이나 권한을 보장하지 않는다.
 소비자는 종료 코드, 스키마, 인자 배열과 순서를 대조하고 확인되지 않은 응답으로 권한을 넓히지 않는다.
+
+대기 중인 선택 요청의 대체는 두 가지로 구분한다.
+
+- `queue-supersede-pending`은 `queue supersede --keep <요청 ID> [--json]`이다.
+- `queue-supersede-refresh`는 `queue supersede --keep <요청 ID> --refresh-target [--json]`이다.
+  대체 전에 origin을 확인하고 현재 복제본의 원격 추적 참조를 fast-forward할 수 있다.
+
+두 형식 모두 단독 변경 명령이다. 실행 중단 옵션, 중복 옵션, 잘못된 ID 등은 이 두 분류를
+받지 않는다. 기존 소비자는 인식하지 못하는 분류를 거부해야 한다.

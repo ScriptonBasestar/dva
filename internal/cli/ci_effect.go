@@ -41,7 +41,9 @@ func ciEffectKind(args []string) string {
 	// that read the environment, or ParseFlags on the live command.
 	if cmd.Parent() == ciQueueCmd && len(args) >= 2 && args[0] == "queue" && args[1] == cmd.Name() && slices.Equal(args[2:], tail) {
 		switch cmd.Name() {
-		case "cancel", "clear", "prune", "supersede":
+		case "supersede":
+			return supersedeEffect(cmd, tail)
+		case "cancel", "clear", "prune":
 			return "queue-mutation"
 		case "drain":
 			return "execution"
@@ -66,6 +68,23 @@ func ciEffectKind(args []string) string {
 var queueFilterValue = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}$`)
 var queueEffectID = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
 var positiveLimit = regexp.MustCompile(`^[1-9][0-9]*$`)
+
+// Only canonical pending-only requests receive a narrower effect. New flags
+// must be reviewed here before consumers can grant them the same permission.
+func supersedeEffect(cmd *cobra.Command, args []string) string {
+	if len(args) > 0 && args[len(args)-1] == "--json" {
+		args = args[:len(args)-1]
+	}
+	if len(args) >= 2 && args[0] == "--keep" && queueEffectID.MatchString(args[1]) && cmd.Flags().Lookup("keep") != nil {
+		if len(args) == 2 {
+			return "queue-supersede-pending"
+		}
+		if len(args) == 3 && args[2] == "--refresh-target" && cmd.Flags().Lookup("refresh-target") != nil {
+			return "queue-supersede-refresh"
+		}
+	}
+	return "queue-mutation"
+}
 
 func queueReadArgs(cmd *cobra.Command, args []string) bool {
 	json := len(args) > 0 && args[len(args)-1] == "--json"
