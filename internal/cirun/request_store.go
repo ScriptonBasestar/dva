@@ -554,6 +554,11 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 	if decision != nil {
 		return submitResult{NotCreated: decision}, nil
 	}
+	// A replacement can free a pending slot, but it still creates a request.
+	// Check the feedback budget after all joins and replays, before binding.
+	if refusal := sessionFeedbackLimit(records, rec, source, now); refusal != nil {
+		return submitResult{NotCreated: refusal}, nil
+	}
 	for {
 		id, err := newRequestID(now)
 		if err != nil {

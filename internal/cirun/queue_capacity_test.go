@@ -9,6 +9,112 @@ import (
 	"time"
 )
 
+func TestSessionFeedbackLimit(t *testing.T) {
+	t.Parallel()
+	store := newTestStore(t)
+	source := QueueSubmission{Kind: "ai_agent", SessionID: "session"}
+	request := func(i int) QueueRequestRecord {
+		r := testRecord(fmt.Sprint(i))
+		r.Head = fmt.Sprintf("%040x", i+1)
+		r.QueuePurpose = "optional"
+		r.Estimate.Class = "heavy"
+		return r
+	}
+	submit := func(r QueueRequestRecord, rerun bool, origin QueueSubmission) submitResult {
+		t.Helper()
+		origin.QueueIntent = r.QueueIntent
+		got, err := store.submitObserved(r, rerun, origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for i := range 9 {
+		source.TaskID = fmt.Sprintf("task-%d", i)
+		got := submit(request(i), false, source)
+		if got.Outcome != submitRecorded {
+			t.Fatalf("admission %d: %+v", i, got)
+		}
+		state := RequestFail
+		if i == 1 {
+			state = RequestPass
+		}
+		finishRequest(t, store, got.Record.ID, state)
+	}
+	// The last slot must be reserved atomically across distinct keys.
+	var wg sync.WaitGroup
+	for i := 9; i < 11; i++ {
+		wg.Go(func() {
+			r := request(i)
+			origin := source
+			origin.QueueIntent = r.QueueIntent
+			got, err := store.submitObserved(r, false, origin)
+			if err != nil || (got.Outcome != submitRecorded && (got.NotCreated == nil || got.NotCreated.Reason != "session_optional_full_limit")) {
+				t.Errorf("concurrent admission %d: %+v %v", i, got, err)
+			}
+		})
+	}
+	wg.Wait()
+	rows, err := store.List(true)
+	if err != nil || len(rows) != 10 {
+		t.Fatalf("retained requests: %d %v", len(rows), err)
+	}
+	live := rows[9]
+	if got := submit(live, false, source); got.Outcome != submitLive || got.Record.ID != live.ID {
+		t.Fatalf("join: %+v", got)
+	}
+	if got := submit(request(1), false, source); got.Outcome != submitFinished || got.Record.State != RequestPass {
+		t.Fatalf("finished result: %+v", got)
+	}
+	fresh := request(11)
+	fresh.Fresh = true
+	fresh.CommonDir = "/other/.git"
+	for _, got := range []submitResult{submit(fresh, false, source), submit(request(0), true, source)} {
+		if got.NotCreated == nil || got.NotCreated.Reason != "session_optional_full_limit" || got.NotCreated.ExitCode != 2 || got.Record.ID != "" {
+			t.Fatalf("expected refusal without ID: %+v", got)
+		}
+	}
+	for i, purpose := range []string{"required", "user"} {
+		r := request(12 + i)
+		r.QueuePurpose = purpose
+		if got := submit(r, false, source); got.Outcome != submitRecorded {
+			t.Fatalf("%s obligation: %+v", purpose, got)
+		}
+	}
+	source.SessionID = "other"
+	if got := submit(request(14), false, source); got.Outcome != submitRecorded {
+		t.Fatalf("other session: %+v", got)
+	}
+}
+
+func TestSessionFeedbackWindow(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	source := QueueSubmission{Kind: "ai_agent", SessionID: "session", Outcome: "recorded", At: now}
+	r := testRecord("full")
+	r.QueuePurpose = "optional"
+	r.State = RequestCancelled
+	r.Submissions = []QueueSubmission{source}
+	rows := make([]QueueRequestRecord, 10)
+	for i := range rows {
+		rows[i] = r
+	}
+	if sessionFeedbackLimit(rows, r, source, now) == nil {
+		t.Fatal("cancelled admissions must count")
+	}
+	rows[0].Submissions = []QueueSubmission{source}
+	rows[0].Submissions[0].At = now.Add(-24 * time.Hour)
+	rows[0].observeSubmission(QueueSubmission{Kind: "ai_agent", SessionID: "session", Outcome: "joined", At: now})
+	if sessionFeedbackLimit(rows, r, source, now) != nil {
+		t.Fatal("expired admission and later join must not count")
+	}
+	rows[0].Submissions[0].At = now
+	source.SessionID = ""
+	if sessionFeedbackLimit(rows, r, source, now) != nil {
+		t.Fatal("missing session must not share a quota")
+	}
+}
+
 func TestHeavyRepositoryCapacity(t *testing.T) {
 	t.Parallel()
 	store := newTestStore(t)

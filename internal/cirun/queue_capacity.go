@@ -9,6 +9,37 @@ import (
 
 const heavyBacklogThreshold = 10
 
+// Count retained admissions across tasks, repositories and input changes.
+// Session metadata is advisory and only limits new optional feedback.
+func sessionFeedbackLimit(rows []QueueRequestRecord, rec QueueRequestRecord, source QueueSubmission, now time.Time) *IntakeResult {
+	if !localOptionalFull(rec) || source.Kind != "ai_agent" || source.SessionID == "" {
+		return nil
+	}
+	count := 0
+	for i := range rows {
+		r := &rows[i]
+		if !localOptionalFull(*r) || r.UID != rec.UID || len(r.Submissions) == 0 {
+			continue
+		}
+		first := r.Submissions[0]
+		age := now.Sub(first.At)
+		if first.Outcome == "recorded" && first.Kind == "ai_agent" && first.SessionID == source.SessionID && age >= 0 && age < 24*time.Hour {
+			count++
+		}
+	}
+	if count < heavyBacklogThreshold {
+		return nil
+	}
+	return &IntakeResult{
+		State: RequestRejected, Reason: "session_optional_full_limit", ExitCode: 2,
+		Detail: fmt.Sprintf("AI session recorded %d optional full requests in the last 24 hours (limit %d). Do not retry automatically.", count, heavyBacklogThreshold),
+	}
+}
+
+func localOptionalFull(r QueueRequestRecord) bool {
+	return r.QueuePurpose == "optional" && r.Profile == "full" && r.Executor == "" && r.FederationScope == ""
+}
+
 type PendingConflict struct {
 	ID           string `json:"request_id"`
 	Profile      string `json:"profile"`
