@@ -601,11 +601,33 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	if in.Policy != "" {
 		policy = in.Policy
 	}
+	// Required intent is independent of the optional feedback policy.
+	transfer := in.QueuePurpose == "required" && (in.Policy == "latest-pending" ||
+		(in.Policy == "" && profile.QueueRequiredPolicy == "latest-pending"))
+	if transfer && (in.Head == "" || in.Rerun || rec.Fresh || in.IntakePath == IntakePathWaitHandoff ||
+		rec.Executor != "" || rec.FederationScope != "" || in.QueueSeries != "") {
+		if in.Policy != "" {
+			return fail(rejected(ReasonInvalidRequest, errors.New("required latest-pending needs a pinned local request without rerun, fresh, series or wait handoff")))
+		}
+		transfer = false
+	}
+	if transfer {
+		policy = "latest-pending"
+		rec.RequiredProfile, err = resolvedProfileDigest(Options{Profile: profile})
+		if err != nil {
+			return QueueRequestRecord{}, nil, err
+		}
+		rec.RequiredContract = c.CI.Contract
+	}
 	switch policy {
 	case "":
 	case "all":
 		wantsSupersede = false
 	case "latest-pending", "latest-only":
+		if transfer {
+			wantsSupersede = true
+			break
+		}
 		if in.protected() && in.Policy != "" {
 			return fail(rejected(ReasonInvalidRequest, errors.New("protected requests cannot be replaced")))
 		}
@@ -635,7 +657,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	implicit := in.CheckDirty && in.Head == ""
 	switch {
 	case in.QueueSeries != "":
-	case in.protected():
+	case in.protected() && !transfer:
 		rec.ReplacementOff = replacementOffProtected
 	case in.Rerun || rec.Fresh:
 		rec.ReplacementOff = replacementOffRerunFresh
@@ -656,7 +678,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 			}
 		}
 		// Expiry still follows the submitting checkout alone.
-		if wantsExpiry && implicit && branch != "" {
+		if wantsExpiry && !transfer && implicit && branch != "" {
 			rec.QueueExpireAfter = *profile.QueueExpireAfter
 		}
 	}

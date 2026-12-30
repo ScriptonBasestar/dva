@@ -87,10 +87,11 @@ func StandardCIEntrypointNames() []string {
 
 // CIProfile declares the ordered gates and shared budget for a CI invocation.
 type CIProfile struct {
-	QueuePolicy   string `yaml:"queue_policy,omitempty" json:"queue_policy,omitempty"`
-	QueuePriority string `yaml:"queue_priority,omitempty" json:"queue_priority,omitempty"`
-	QueueDebounce string `yaml:"queue_debounce,omitempty" json:"queue_debounce,omitempty"`
-	QueueMaxWait  string `yaml:"queue_max_wait,omitempty" json:"queue_max_wait,omitempty"`
+	QueueRequiredPolicy string `yaml:"queue_required_policy,omitempty" json:"queue_required_policy,omitempty"`
+	QueuePolicy         string `yaml:"queue_policy,omitempty" json:"queue_policy,omitempty"`
+	QueuePriority       string `yaml:"queue_priority,omitempty" json:"queue_priority,omitempty"`
+	QueueDebounce       string `yaml:"queue_debounce,omitempty" json:"queue_debounce,omitempty"`
+	QueueMaxWait        string `yaml:"queue_max_wait,omitempty" json:"queue_max_wait,omitempty"`
 
 	QueueJUnit            []string             `yaml:"queue_junit,omitempty" json:"queue_junit,omitempty"`
 	ExternalGitInputs     []CIExternalGitInput `yaml:"external_git_inputs,omitempty" json:"external_git_inputs,omitempty"`
@@ -724,6 +725,9 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	if other.QueueSupersedePending != nil {
 		base.QueueSupersedePending = other.QueueSupersedePending
 	}
+	if other.QueueRequiredPolicy != "" {
+		base.QueueRequiredPolicy = other.QueueRequiredPolicy
+	}
 	if other.QueuePolicy != "" {
 		base.QueuePolicy = other.QueuePolicy
 	}
@@ -773,6 +777,15 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 }
 
 func validateQueuePolicy(name string, p CIProfile) error {
+	switch p.QueueRequiredPolicy {
+	case "", "all":
+	case "latest-pending":
+		if p.Fresh {
+			return fmt.Errorf("ci profile %q: queue_required_policy latest-pending conflicts with fresh", name)
+		}
+	default:
+		return fmt.Errorf("ci profile %q: invalid queue_required_policy %q", name, p.QueueRequiredPolicy)
+	}
 	switch p.QueuePolicy {
 	case "", "all":
 	case "latest-pending", "latest-only":

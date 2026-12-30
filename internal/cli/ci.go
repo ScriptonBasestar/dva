@@ -551,7 +551,7 @@ func init() {
 // Both submission and classification use the same flag types and defaults.
 func bindQueueIntakeFlags(cmd *cobra.Command, queue *bool, head, base, purpose, series, priority *string, rerun *bool) {
 	cmd.Flags().BoolVar(queue, "queue", false, "Queue the run: alone, record an asynchronous request of the committed head and exit; with --wait, wait for the window gate, the root and an identical run instead of failing busy. Requires a profile with admission")
-	cmd.Flags().StringVar(purpose, "queue-purpose", "", "Asynchronous queue intent: required, user, or optional. Required and user disable automatic expiry and replacement")
+	cmd.Flags().StringVar(purpose, "queue-purpose", "", "Asynchronous queue intent: required, user, or optional. Required stays pinned unless latest-pending is explicitly selected for required checks. User stays pinned")
 	cmd.Flags().StringVar(priority, "priority", "", "Asynchronous queue priority: urgent, high, normal, low")
 	cmd.Flags().StringVar(series, "queue-series", "", "Explicit optional feedback series across worktrees; requires --head and profile opt-in")
 	cmd.Flags().StringVar(head, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")

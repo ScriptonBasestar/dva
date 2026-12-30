@@ -39,11 +39,22 @@ func (q QueueIntent) validate(pinned, retry, fresh, enabled bool) error {
 	return nil
 }
 
+// Required records predating explicit transfer consent remain pinned.
+func (r QueueRequestRecord) transferableRequired() bool {
+	return r.QueuePurpose == "required" && r.QueuePolicy == "latest-pending" &&
+		len(r.RequiredProfile) == 64 && r.QueueSeries == "" && !r.Fresh &&
+		r.Executor == "" && r.FederationScope == ""
+}
+
+func (r QueueRequestRecord) replaceablePurpose() bool {
+	return r.QueuePurpose == "optional" || r.transferableRequired()
+}
+
 func (r QueueRequestRecord) replacementEnabled() bool {
 	if r.QueueSeries != "" {
 		return r.QueuePurpose == "optional" && seriesName.MatchString(r.QueueSeries) && r.SupersedeBranch == ""
 	}
-	return !r.protected() && r.SupersedeBranch != ""
+	return (!r.protected() || r.transferableRequired()) && r.SupersedeBranch != ""
 }
 
 // ReplacementRetentionReason reports request-local facts only. A matching
@@ -52,7 +63,7 @@ func (r QueueRequestRecord) ReplacementRetentionReason() string {
 	if r.State != RequestPending {
 		return ""
 	}
-	if r.protected() {
+	if r.protected() && !r.transferableRequired() {
 		return "protected_purpose"
 	}
 	if r.LiveJoins == nil {
@@ -85,7 +96,7 @@ const (
 func (r QueueRequestRecord) replaceableHistory() bool {
 	latest := r.QueuePolicy == "latest-pending" || r.QueuePolicy == "latest-only"
 	series := r.QueuePolicy == "" && r.QueueSeries != "" && r.replacementEnabled()
-	if r.QueuePurpose == "optional" && (latest || series) {
+	if r.replaceablePurpose() && (latest || series) {
 		// This scheduler hold is before claiming. Keep all other history and
 		// run the usual ownership, claim and join checks on an isolated copy.
 		attempts := make([]DrainAttempt, 0, len(r.DrainAttempts))
@@ -135,7 +146,13 @@ func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 	if r.Executor != next.Executor || r.FederationScope != next.FederationScope || !r.replacementEnabled() || !next.replacementEnabled() || r.QueueSeries != next.QueueSeries {
 		return false
 	}
-	if len(r.DrainAttempts) != 0 && next.QueuePurpose != "optional" {
+	if r.transferableRequired() || next.transferableRequired() {
+		if !r.transferableRequired() || !next.transferableRequired() || r.RequiredProfile != next.RequiredProfile ||
+			r.RequiredContract != next.RequiredContract || r.PendingTarget != next.PendingTarget {
+			return false
+		}
+	}
+	if len(r.DrainAttempts) != 0 && !next.replaceablePurpose() {
 		return false
 	}
 	a, b := r.reviewScope(), next.reviewScope()
