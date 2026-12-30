@@ -37,17 +37,24 @@ type UsageTotal struct {
 }
 
 type HourUsage struct {
-	Steps          []StepExcess        `json:"step_excess,omitempty"`
-	Omitted        int                 `json:"ungrouped_excess,omitempty"`
-	Points         map[int64]CorePoint `json:"sampled_cores_by_unix_second,omitempty"`
-	OverlapSamples int                 `json:"overlap_samples"`
-	PeakCombined   float64             `json:"peak_combined_cores"`
-	Queue          UsageTotal          `json:"queue"`
-	Interactive    UsageTotal          `json:"interactive"`
-	Other          UsageTotal          `json:"other"`
+	Runners        map[string]*RunnerTotal `json:"node_runners,omitempty"`
+	Signals        []time.Time             `json:"sustained_detected_at,omitempty"`
+	Starts         []ShadowStart           `json:"queue_admissions,omitempty"`
+	OmittedSignals int                     `json:"omitted_sustained_events,omitempty"`
+	OmittedStarts  int                     `json:"omitted_queue_admissions,omitempty"`
+	Shadow         *ShadowSummary          `json:"c4_shadow,omitempty"`
+	Steps          []StepExcess            `json:"step_excess,omitempty"`
+	Omitted        int                     `json:"ungrouped_excess,omitempty"`
+	Points         map[int64]CorePoint     `json:"sampled_cores_by_unix_second,omitempty"`
+	OverlapSamples int                     `json:"overlap_samples"`
+	PeakCombined   float64                 `json:"peak_combined_cores"`
+	Queue          UsageTotal              `json:"queue"`
+	Interactive    UsageTotal              `json:"interactive"`
+	Other          UsageTotal              `json:"other"`
 }
 
 func (u *HourUsage) add(r HistoryEntry) {
+	u.addTelemetry(r)
 	u.Omitted += r.omittedSteps
 	for _, step := range r.steps {
 		if !addStep(&u.Steps, step, 512) {
@@ -80,6 +87,8 @@ type DrainEvent struct {
 }
 
 type IdleSample struct {
+	Memory   *int      `json:"memory_pressure_level,omitempty"`
+	Swap     *uint64   `json:"swap_used_bytes,omitempty"`
 	Eligible *int      `json:"eligible_light_estimate,omitempty"`
 	After30  *FollowUp `json:"after_30s,omitempty"`
 	After60  *FollowUp `json:"after_60s,omitempty"`
@@ -214,5 +223,6 @@ func Observations(ctx context.Context, dir string, now time.Time) ([]Hour, error
 		}
 	}
 	followUps(out)
+	simulateHolds(out)
 	return out, nil
 }

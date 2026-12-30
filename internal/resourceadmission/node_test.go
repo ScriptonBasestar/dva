@@ -32,3 +32,36 @@ func TestNodeWorkerEvidence(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestNodeSustainedAndUnknown(t *testing.T) {
+	at := time.Unix(100, 0)
+	s := intervalStats{leader: 10, workerDir: t.TempDir(), node: NodeObservation{Runner: "jest", Limit: 1}}
+	ids := []processKey{{1, 1}, {2, 2}}
+	for _, name := range []string{"1", "2"} {
+		if err := os.WriteFile(filepath.Join(s.workerDir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 7 {
+		now := at.Add(time.Duration(i) * 500 * time.Millisecond)
+		s.sampleNodes(now, nil, ids, 1)
+		s.add(now, nil, 1)
+	}
+	if !s.node.WorkerSustained || len(s.marks) != 1 || !s.marks[0].Equal(at.Add(2*time.Second)) {
+		t.Fatal(s)
+	}
+	var l Lease
+	l.recordCommand(time.Second, 3*time.Second, Origin{}, 1, "test", s)
+	s.node = NodeObservation{Runner: "jest"}
+	s.marks = nil
+	l.recordCommand(time.Second, 3*time.Second, Origin{}, 1, "test", s)
+	s.node = NodeObservation{Runner: "jest", WorkerCheck: "observed_within_limit", Samples: 5, PeakWorkers: 1}
+	l.recordCommand(time.Second, 3*time.Second, Origin{}, 1, "test", s)
+	u := &HourUsage{}
+	u.add(l.result())
+	simulateHolds([]Hour{{Usage: u}})
+	r := u.Runners["jest"]
+	if r.Commands != 3 || r.Observed != 2 || r.Unknown["no_live_node_sample"] != 1 || *r.WithinRate != 0.5 || *r.SustainedRate != 0.5 || r.CPU != 0 {
+		t.Fatal(r)
+	}
+}

@@ -12,6 +12,10 @@ type processKey struct {
 }
 
 type intervalStats struct {
+	leader                               int
+	marks                                []time.Time
+	dropped                              int
+	workerSince                          time.Time
 	node                                 NodeObservation
 	workerDir                            string
 	points                               map[int64]float64
@@ -56,6 +60,9 @@ func (s *intervalStats) add(now time.Time, current map[processKey]float64, limit
 		return
 	}
 	s.streak += gap
+	if s.streak >= 2*time.Second && s.streak-gap < 2*time.Second {
+		s.mark(now)
+	}
 	s.longest = max(s.streak, s.longest)
 }
 
@@ -87,6 +94,7 @@ func (l *Lease) WaitCommand(cmd *exec.Cmd, started time.Time, origin Origin, lim
 			}
 		}
 		pgid := cmd.Process.Pid
+		stats.leader = pgid
 		stop, done = make(chan struct{}), make(chan struct{})
 		go func() {
 			defer close(done)

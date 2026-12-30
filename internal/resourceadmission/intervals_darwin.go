@@ -4,6 +4,7 @@ package resourceadmission
 
 /*
 #include <libproc.h>
+#include <sys/proc_info.h>
 #include <sys/resource.h>
 #include <mach/mach_time.h>
 #include <unistd.h>
@@ -34,6 +35,31 @@ static int group_cpu(int group, cpu_point *out) {
  }
  return leader?count:0;
 }
+// Follow only a PID advertised by this step. Reject stale, inaccessible
+// or unrelated processes and stop after a bounded number of parents.
+static int marked_child(int pid, int root, uint64_t birth) {
+ struct proc_bsdinfo b;
+ struct rusage_info_v0 first, last, parent;
+ char path[PROC_PIDPATHINFO_MAXSIZE]={0};
+ if(pid<=1 || root<=1 || proc_pid_rusage(pid,RUSAGE_INFO_V0,(rusage_info_t *)&first)!=0 ||
+    proc_pidpath(pid,path,sizeof(path))<=0) return 0;
+ const char *base=strrchr(path,'/');
+ if(!base || strcmp(base,"/node")!=0) return 0;
+ int current=pid;
+ uint64_t child=first.ri_proc_start_abstime;
+ for(int depth=0;depth<32 && current>1;depth++) {
+  if(current==root) {
+   return child==birth && proc_pid_rusage(pid,RUSAGE_INFO_V0,(rusage_info_t *)&last)==0 &&
+          last.ri_proc_start_abstime==first.ri_proc_start_abstime;
+  }
+  if(proc_pidinfo(current,PROC_PIDTBSDINFO,0,&b,sizeof(b))!=sizeof(b) ||
+     b.pbi_ppid<=1 || proc_pid_rusage(b.pbi_ppid,RUSAGE_INFO_V0,(rusage_info_t *)&parent)!=0 ||
+     parent.ri_proc_start_abstime>child) return 0;
+  child=parent.ri_proc_start_abstime;
+  current=b.pbi_ppid;
+ }
+ return 0;
+}
 */
 import "C"
 
@@ -56,4 +82,8 @@ func groupCPU(pgid int, nodes *[]processKey) (map[processKey]float64, int) {
 		values[id] = float64(p.seconds)
 	}
 	return values, compilers
+}
+
+func markedChild(pid int, root processKey) bool {
+	return C.marked_child(C.int(pid), C.int(root.pid), C.uint64_t(root.birth)) != 0
 }

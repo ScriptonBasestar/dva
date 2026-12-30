@@ -121,6 +121,12 @@ func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
 			}
 			host.pressureReason = func() string { return reason }
 			sample := window.compare(s, p, host)
+			if err == nil {
+				sample.Memory = &raw.memoryLevel
+				if raw.swapKnown {
+					sample.Swap = &raw.swapUsed
+				}
+			}
 			if sample.Shadow == "would_start" {
 				sample.Eligible = o.shadowCount(ctx, p.at, host, s, dir)
 			}

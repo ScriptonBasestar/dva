@@ -46,6 +46,9 @@ type CommandUsage struct {
 	Excess      bool    `json:"observed_excess,omitempty"`
 }
 type HistoryEntry struct {
+	signals          []time.Time
+	droppedSignals   int
+	runners          map[string]*RunnerTotal
 	Nodes            []NodeObservation     `json:"node_processes,omitempty"`
 	OmittedNodes     int                   `json:"omitted_node_steps,omitempty"`
 	Compilers        []CompilerObservation `json:"go_compilers,omitempty"`
@@ -77,6 +80,9 @@ type HistoryEntry struct {
 }
 
 type leaseObservation struct {
+	signals                        []time.Time
+	droppedSignals                 int
+	runners                        map[string]*RunnerTotal
 	nodes                          []NodeObservation
 	omittedNodes                   int
 	compilers                      []CompilerObservation
@@ -135,7 +141,26 @@ func (l *Lease) recordCommand(cpu, elapsed time.Duration, origin Origin, limit i
 			o.details = append(o.details, ExcessDetail{Samples: stats.samples, Peak: stats.peak, Longest: stats.longest.Seconds(), Origin: origin, Step: name, Limit: limit, CPU: cpu.Seconds(), Elapsed: elapsed.Seconds(), Kind: kind})
 		}
 	}
-	if n := stats.node; n.Samples > 0 {
+	o.droppedSignals += stats.dropped
+	for _, at := range stats.marks {
+		if len(o.signals) < 256 {
+			o.signals = append(o.signals, at)
+		} else {
+			o.droppedSignals++
+		}
+	}
+	if n := stats.nodeResult(kind); n.Samples > 0 || n.Runner != "" {
+		if o.runners == nil {
+			o.runners = map[string]*RunnerTotal{}
+		}
+		key := n.Runner
+		if key == "" {
+			key = "unknown"
+		}
+		if o.runners[key] == nil {
+			o.runners[key] = &RunnerTotal{}
+		}
+		o.runners[key].count(n)
 		n.Step, n.Origin = name, origin
 		if len(o.nodes) < 16 {
 			o.nodes = append(o.nodes, n)
@@ -165,7 +190,7 @@ func (l *Lease) result() HistoryEntry {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	e := o.claim
-	r := HistoryEntry{Nodes: o.nodes, OmittedNodes: o.omittedNodes, Compilers: o.compilers, OmittedCompilers: o.omittedCompilers, points: o.points, steps: o.steps, omittedSteps: o.omittedSteps, IntervalSamples: o.samples, UnknownExcess: o.unknown, ExcessDetails: append([]ExcessDetail(nil), o.details...), ShortExcess: o.short, LongExcess: o.long, Usage: append([]CommandUsage(nil), o.usage...), Omitted: o.omitted, ID: e.ID, Class: e.Class, Priority: e.Priority, Pool: e.Pool, Origin: e.Origin, ReservedCores: e.Cores, WorkerLimit: e.WorkerLimit, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: time.Now().UTC(), WaitedCommands: o.waited, WorkerSignal: "unknown"}
+	r := HistoryEntry{signals: o.signals, droppedSignals: o.droppedSignals, runners: o.runners, Nodes: o.nodes, OmittedNodes: o.omittedNodes, Compilers: o.compilers, OmittedCompilers: o.omittedCompilers, points: o.points, steps: o.steps, omittedSteps: o.omittedSteps, IntervalSamples: o.samples, UnknownExcess: o.unknown, ExcessDetails: append([]ExcessDetail(nil), o.details...), ShortExcess: o.short, LongExcess: o.long, Usage: append([]CommandUsage(nil), o.usage...), Omitted: o.omitted, ID: e.ID, Class: e.Class, Priority: e.Priority, Pool: e.Pool, Origin: e.Origin, ReservedCores: e.Cores, WorkerLimit: e.WorkerLimit, QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: time.Now().UTC(), WaitedCommands: o.waited, WorkerSignal: "unknown"}
 	if elapsed := time.Since(o.start); o.waited > 0 && elapsed > 0 {
 		seconds := o.cpu.Seconds()
 		avg := seconds / elapsed.Seconds()
