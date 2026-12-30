@@ -105,6 +105,14 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 		return parsed
 	}
 	integrate, affected := resolve("integrate"), resolve("affected")
+	if !affected.QueueOnly || !affected.QueueBaseRequired || affected.Admission == nil {
+		t.Fatal("affected must use asynchronous admission with a comparison commit")
+	}
+	for _, name := range []string{"dev", "commit", "integrate", "full"} {
+		if resolve(name).QueueOnly {
+			t.Errorf("%s must remain available to its direct callers", name)
+		}
+	}
 	if !integrate.Fresh || integrate.Purpose != "integration" || len(integrate.Steps) != 1 ||
 		len(affected.Steps) != 1 || integrate.Steps[0].Name != "affected-test" ||
 		integrate.Steps[0].Run != affected.Steps[0].Run || !strings.Contains(integrate.Steps[0].Run, "DVA_BASE") {

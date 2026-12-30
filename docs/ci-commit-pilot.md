@@ -9,7 +9,7 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 |---|---|---|
 | 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | `dev`가 선언한 정적 검사에는 저장소 전체 형식·vet 검사도 포함된다. |
 | 로컬 커밋 | `commit`, T1 커밋 무결성과 [메시지 훅](../.githooks/commit-msg) | 메시지 검사는 훅이 설정된 곳에서 실행한다. `dva ci commit`은 staged 정적 검사만 수행한다. |
-| 작업 브랜치 push | T2 정적 피드백, `dva ci dev` | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. `dva ci affected`의 변경·역의존 테스트는 별도 실행 경로다. |
+| 작업 브랜치 push | T2 정적 피드백, `dva ci dev` | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. 변경·역의존 테스트는 아래 `affected` 큐로 요청한다. |
 | 원격 push·PR·merge queue | [개발 브랜치 검사](../.github/workflows/develop.yml)와 [호스팅 CI](../.github/workflows/ci.yml) | 불변 후보의 native 검사 결과를 발급한다. 필수 상태 검사 적용 여부는 원격 보호 규칙에서 확인한다. |
 | 작업 브랜치에서 `develop`로 통합 | `integrate`, CE `run-finish` → [대상 readiness](../.ce/readiness/check) | 대상 커밋이 선언한 게이트와 후보에 유효한 통합 증거를 사용한다. 전체 검사는 별도 실행 경로다. |
 | 릴리스 브랜치로 승격 | `promote`, CE 승격 경로 | 대상이 요구한 검사·승인 증거를 후보에 연결한다. |
@@ -25,7 +25,16 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 저장소는 `ci.contract: standard`를 채택한다. `dev`, `commit`, `integrate`, `full`을
 직접 선언하고 `core`, `audit`, `affected` 등은 선택 프로필로 유지한다.
 `dva ci integrate`와 `affected`는 `ci.checks.affected-test`를 공유한다.
-호출자는 `DVA_BASE`에 대상 커밋을 지정해야 한다. 통합 진입점은 해당 기준에서
+`affected`는 [비동기 큐 전용](ci-queue-standard-result.md)이다. 후보와 비교 기준의
+전체 SHA를 사용한다. 선택 피드백은 다음과 같이 요청한다.
+
+```sh
+dva ci affected --queue --head "$candidate" --base "$target" --queue-purpose optional
+```
+
+실행기가 기록된 `--base`를 `DVA_BASE`로 전달한다. 필수 검사에서 정확히 그 후보의
+결과가 필요하면 `--queue-purpose required --policy all`을 사용한다. 접수는 통과 증거가 아니다.
+직접 실행하는 `integrate`에는 호출자가 `DVA_BASE`를 지정한다. 통합 진입점은 해당 기준에서
 바뀐 Go 패키지와 역의존 패키지를 매번 새로 검사한다. 대상과 후보의 일치 여부,
 승인 및 실제 통합은 CE가 판단한다. 이 진입점을 추가해도 CE가 자동 호출하지 않는다.
 

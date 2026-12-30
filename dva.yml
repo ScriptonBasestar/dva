@@ -212,9 +212,11 @@ ci:
         - name: component-delivery
           run: make check-component-delivery
     affected:
+      queue_only: true
+      queue_base_required: true
       warn_after: 2m
       admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
-      description: Tests of changed Go packages and their reverse test dependencies (T2); needs DVA_BASE
+      description: Queued tests of changed Go packages and their reverse test dependencies (T2); requires --base
       timeout: 5m
       max_parallel: 1
       steps:
