@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 depends-on: ["672-queue-default-target.md"]
 created: 2026-12-30
 ---
@@ -16,4 +16,8 @@ Queue defaults step 3 of 3. Document explicit SHA pinning and default policy pre
 
 ## Completion Criteria
 
-- [ ] Document explicit SHA pinning and default policy precedence. Verify original ID feedback and preserve direct evidence semantics. | verify: human — inspect queue default regressions and CI evidence
+- [x] Document explicit SHA pinning and default policy precedence. Verify original ID feedback and preserve direct evidence semantics. | verify: human — inspect queue default regressions and CI evidence
+
+## Verification
+
+TestRequiredOriginalID in internal/cirun. Verify in CI before integration.

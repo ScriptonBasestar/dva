@@ -453,7 +453,7 @@ func init() {
 	bindQueueIntakeFlags(ciCmd, &ciQueue, &ciHead, &ciBase, &ciQueuePurpose, &ciQueueSeries, &ciQueuePriority, &ciRerun)
 	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m; when it ends first the request is queued asynchronously")
 	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue --wait, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
-	ciCmd.Flags().StringVar(&ciQueuePolicy, "policy", "", "Asynchronous queue policy: latest-pending, latest-only, all")
+	ciCmd.Flags().StringVar(&ciQueuePolicy, "policy", "", "Queue policy: latest-pending (default for eligible required and optional checks), latest-only (optional), all (pin exact SHA)")
 	ciCmd.Flags().BoolVar(&ciNoDebounce, "no-debounce", false, "Skip the configured quiet period for a new asynchronous request")
 	ciCmd.Flags().StringVar(&ciExecutor, "executor", "", "Direct an asynchronous shared queue request to a named worker")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
@@ -551,10 +551,10 @@ func init() {
 // Both submission and classification use the same flag types and defaults.
 func bindQueueIntakeFlags(cmd *cobra.Command, queue *bool, head, base, purpose, series, priority *string, rerun *bool) {
 	cmd.Flags().BoolVar(queue, "queue", false, "Queue the run: alone, record an asynchronous request of the committed head and exit; with --wait, wait for the window gate, the root and an identical run instead of failing busy. Requires a profile with admission")
-	cmd.Flags().StringVar(purpose, "queue-purpose", "", "Asynchronous queue intent: required, user, or optional. Required stays pinned unless latest-pending is explicitly selected for required checks. User stays pinned")
+	cmd.Flags().StringVar(purpose, "queue-purpose", "", "Asynchronous queue intent: required, user, or optional. Use --policy all for SHA-specific gates. User and release requests stay pinned")
 	cmd.Flags().StringVar(priority, "priority", "", "Asynchronous queue priority: urgent, high, normal, low")
 	cmd.Flags().StringVar(series, "queue-series", "", "Explicit optional feedback series across worktrees; requires --head and profile opt-in")
-	cmd.Flags().StringVar(head, "head", "", "With --queue (no --wait), the full object name of the commit to queue instead of HEAD")
+	cmd.Flags().StringVar(head, "head", "", "With --queue (no --wait), select a full commit ID instead of HEAD. Use --policy all to prevent replacement")
 	cmd.Flags().StringVar(base, "base", "", "With --queue (no --wait), the full object name of the comparison commit")
 	cmd.Flags().BoolVar(rerun, "rerun", false, "With --queue (no --wait), queue once more when the last identical request did not pass")
 }

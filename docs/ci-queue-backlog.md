@@ -1,17 +1,22 @@
-# 선택 검사 대기열 관리
+# 대기열 기본 정책과 기존 요청 관리
 
 ## 무엇을 대체하는가
 
-로컬 비동기 요청에 `--queue-purpose optional`을 지정하면 프로필 목적이 없거나
-`feedback`인 경우 기본값은 `latest-pending`이다. 프로필이나 제출에서 지정한
-`queue_policy`·`--policy`, 기존 `queue_supersede_pending` 설정과 명시한 시리즈가 우선한다.
-커밋마다 보존할 때는 `--policy all`을 쓴다. 목적 미지정은 기존 규칙을 유지한다.
+로컬 비동기 요청은 `--queue-purpose required`와 `--queue-purpose optional` 모두
+기본값이 `latest-pending`이다. 프로젝트 설정은 필요 없다. `--head`는 대상만 고른다.
+해당 SHA 자체의 결과가 필요하면 `--policy all`을 지정한다. `user`와 `purpose: release`는
+항상 고정한다. 목적을 생략하면 기존 프로필 규칙을 따른다.
+
+필수 검사는 제출의 `--policy`, 프로필의 `queue_required_policy`, 공통 보존 설정
+(`queue_policy: all` 또는 `queue_supersede_pending: false`) 순으로 적용한다.
+필수 검사는 실행 중단을 요청하지 않는다. 선택 검사는 기존 프로필 정책과 시리즈를 유지한다.
+[필수 검증 이전과 결과 조회](ci-queue-successor.md)를 참고한다.
 
 [통합 대상](ci-queue-target.md)을 선언하면 그 참조를 쓴다. 기본 정책에 대상이 없으면
 Git 공통 디렉터리의 HEAD가 가리키는 브랜치가 origin의 동명 브랜치를 추적하는지 확인한다.
 조회에 실패하면 작업 트리를 넘어서 묶지 않는다. 제출자가 보고한 브랜치 이름은 근거가 아니다.
 
-실제 drain과 `dva ci queue supersede --keep <요청 ID>`는 기존 대기도 다시 본다.
+선택 검사에 한해 실제 drain과 `dva ci queue supersede --keep <요청 ID>`는 기존 대기도 다시 본다.
 비활성 사유를 모르는 구형 요청은 보존한다. 대체 정책이 없었던 요청은 원래 커밋의
 설정과 모듈을 읽어 기본 정책 대상인지 확인한다. 작업 폴더가 없어져도 Git 공통 디렉터리를 쓴다.
 원격 추적 브랜치에 포함된 최신 대기 후보가 있고, 이전 커밋이 그 조상이며,

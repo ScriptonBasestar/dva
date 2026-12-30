@@ -38,12 +38,11 @@ reconcile the request before sending another.
   Reuse a result only when the consuming gate accepts its scope and evidence.
   Check `dva ci <profile> --lookup --json` for native step reuse eligibility.
 - For a newer candidate, submit only checks still due. `latest-pending`
-  replaces eligible pending optional requests. `latest-only` can also request
+  replaces eligible pending required and optional requests by default. `latest-only` can also request
   interruption of eligible running optional work. Use it only for checks safe
   to interrupt. Keep user and SHA-specific gates pinned. A replacement supplies no
-  direct evidence for the older candidate. For transferable required checks,
-  use `--queue-purpose required --policy latest-pending` with an explicit head
-  or configure `queue_required_policy: latest-pending`. Pin comparison bases.
+  direct evidence for the older candidate. Use `--policy all` if the exact SHA must pass.
+  A profile may pin required checks with `queue_required_policy: all`. Pin comparison bases.
   Resubmit the integrated candidate once with that same policy and profile.
 
 Check the existing request's state before retrying. The queue worker can
@@ -59,8 +58,8 @@ or equivalent commit does not reset the count.
 ## Queue controls
 
 - Run `dva ci queue list --consolidation --json` to preview target replacements.
-  For eligible optional profiles use `queue_policy: latest-pending` and set
-  `ci.queue_target` to the actual integration branch. Submit a consolidated
+  DVA detects the primary checkout's same-name origin tracking branch.
+  Set `ci.queue_target` if the integration branch differs. Submit a consolidated
   candidate after integration. A backlog refusal is not a request ID.
 - In `queue explain`, inspect `intake_observation` for the pinned head and
   base, original intake path, purpose source and pending retry reason. An

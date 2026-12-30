@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 created: 2026-12-30
 ---
 
@@ -15,4 +15,8 @@ Queue defaults step 1 of 3. Without queue settings, default local required and o
 
 ## Completion Criteria
 
-- [ ] Without queue settings, default local required and optional checks to latest-pending with or without a head. Preserve all, user, release, legacy and unsafe inputs. | verify: human — inspect queue default regressions and CI evidence
+- [x] Without queue settings, default local required and optional checks to latest-pending with or without a head. Preserve all, user, release, legacy and unsafe inputs. | verify: human — inspect queue default regressions and CI evidence
+
+## Verification
+
+TestQueueDefaultPolicy in internal/cirun. Verify in CI before integration.

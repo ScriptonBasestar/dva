@@ -63,9 +63,9 @@ When known, identify the trigger separately with
 An `agent_queue_purpose_omitted` warning applies to future submissions. Keep
 the returned ID and do not resubmit to change its purpose.
 On `repository_pending_limit`, inspect `capacity.conflicts` and stop automatic
-retries. Consolidate eligible work on the integrated candidate. For required
-change verification use `queue_required_policy: latest-pending` or explicit
-`--policy latest-pending` with a pinned head. Pin exact gates with `--policy all`. Follow the original ID through replacement with
+retries. Consolidate eligible work on the integrated candidate. Eligible local required and optional checks
+default to `latest-pending`. Use `--head` to select the commit and `--policy all`
+to pin an exact gate. User and release requests stay pinned. Follow the original ID with
 `dva ci queue result <id> --json`. Version 4 reports successor feedback only.
 Do not enqueue a second copy while waiting. Read `state`, `intake`, `warnings`,
 `reason` and `detail` from the submission. Exit 0 with `pending` or `running`

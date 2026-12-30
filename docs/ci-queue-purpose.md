@@ -1,7 +1,7 @@
 # 비동기 요청의 검증 목적과 대체 범위
 
 `--queue-purpose required`(필수)와 `--queue-purpose user`(사용자 지정)는
-자동 만료되지 않는다. [필수 검증 이전](ci-queue-successor.md)은 별도로 켠다. `optional`은 선택 검사다. 목적을 생략하면
+자동 만료되지 않는다. [필수 검증 이전](ci-queue-successor.md)은 기본이다. `optional`은 선택 검사다. 목적을 생략하면
 프로필 정책을 따른다. 과거 요청의 목적은 추정하지 않는다.
 접수와 목록·상세 JSON의 `queue_purpose`, `queue_series`는 최초 접수 값을 나타낸다.
 실행 키는 유지한다. 같은 키와 선택 시리즈의 반복 제출은

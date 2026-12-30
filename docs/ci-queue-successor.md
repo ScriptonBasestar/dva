@@ -25,11 +25,12 @@ A부터 순서대로 나열한다. `resolved_request_id`와 `resolved_head`는 �
 
 ## 필수 검증을 새 후보로 이전하기
 
-변경사항의 최종 검증이 필요한 프로필에 `queue_required_policy: latest-pending`을 설정한다.
-한 번만 선택하려면 `dva ci coverage --queue --head <SHA> --base <BASE> --queue-purpose required --policy latest-pending`처럼 제출한다.
+[기본 정책](ci-queue-backlog.md)은 별도 설정 없이 후속 후보를 허용한다.
+예를 들어 `dva ci coverage --queue --head <SHA> --base <BASE> --queue-purpose required`로 제출한다.
 특정 커밋 자체가 필수인 푸시·배포 검사는 `--policy all`로 고정한다.
+프로필의 필수 검사 전체를 고정하려면 `queue_required_policy: all`을 쓴다.
 기존 요청, 사용자 지정, 실행·재시도 이력이나 별도 합류 의무가 있는 요청은 그대로 둔다.
-필수 검증 이전은 로컬의 명시적 `--head` 요청끼리만 가능하다. 실행 중인 검사를 중단하지 않는다.
+현재 HEAD와 명시한 SHA 모두 로컬 요청끼리만 이전한다. 실행 중인 검사를 중단하지 않는다.
 이전 허용 요청은 자기 ID에 연결된 영수증이 필요해 동기 실행의 영수증으로 끝내지 않는다.
 
 같은 브랜치의 후속 후보를 제출하거나 `ci.queue_target`의 로컬 추적 참조를 갱신하고
