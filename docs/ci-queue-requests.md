@@ -136,7 +136,7 @@ dir, commit, 설정 경로, `env_file` 목록, 추정치(admission class, `wait_
 
 ## 조회: `dva ci queue list`·`show`
 
-[요청 조회와 대기시간](ci-queue-observations.md)에서 목록·상세 조회, 종료 코드, 합류 비율과 대기시간 해석을 확인한다.
+[목록과 대기시간](ci-queue-observations.md) · [저장소별 결과](ci-queue-followups.md)
 
 `queue`는 `dva ci`의 하위 명령이므로 `status`·`logs`처럼 프로필 이름으로 쓸 수 없다.
 

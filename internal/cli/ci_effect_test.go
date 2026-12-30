@@ -12,6 +12,11 @@ func TestCICommandEffects(t *testing.T) {
 	const keep = "queue supersede --keep 20261229T024440Z-df814a1f"
 	for _, tc := range []struct{ input, want string }{
 		{"queue list --consolidation --json", "read-only"},
+		{"queue list --followups --json", "read-only"},
+		{"queue list --followups", "unknown"},
+		{"queue list --followups --summary --json", "unknown"},
+		{"queue list --followups --all --json", "unknown"},
+		{"queue list --review --followups --json", "unknown"},
 		{"queue list --sources --all --runtime codex --json", "read-only"},
 		{"queue list --review --max-rows 2 --llm", "read-only"},
 		{"queue summary --json", "read-only"},

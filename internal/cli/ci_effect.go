@@ -175,6 +175,8 @@ func queueReadArgs(cmd *cobra.Command, args []string) bool {
 			}
 			seen[key] = true
 			switch key {
+			case "--followups":
+				return len(seen) == 1 && len(args) == 0 && json
 			case "--consolidation":
 				return len(seen) == 1 && len(args) == 0
 			case "--all", "--sources", "--review":

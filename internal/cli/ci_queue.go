@@ -432,12 +432,18 @@ var ciQueueCmd = &cobra.Command{
 }
 
 func init() {
-	var sources, consolidation bool
+	var sources, consolidation, followups bool
 	var filter queueSourcesFilter
 	listCmd := &cobra.Command{
 		Use: "list", Short: "List queued CI requests in request order", Args: cobra.NoArgs,
 		Long: "List live queued CI requests (pending or running) in request order with each request's last drain reason. --all also lists finished requests the store still keeps. Exit 0, or 5 when the request store cannot be read.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if followups {
+				if sources || consolidation || ciQueueAll || ciQueueReview || filter != (queueSourcesFilter{}) {
+					return fmt.Errorf("--followups cannot be combined with other list modes")
+				}
+				return runQueueFollowups(cmd)
+			}
 			if consolidation {
 				if sources || ciQueueAll || ciQueueReview || filter != (queueSourcesFilter{}) {
 					return fmt.Errorf("--consolidation cannot be combined with other list modes")
@@ -480,6 +486,7 @@ func init() {
 		},
 	}
 	listCmd.Flags().BoolVar(&consolidation, "consolidation", false, "Preview target replacements at drain without changing requests")
+	listCmd.Flags().BoolVar(&followups, "followups", false, "List retained requests and direct outcomes for the current Git clone as JSON")
 	listCmd.Flags().BoolVar(&sources, "sources", false, "Group retained submissions by origin and profile, with distinct request counts and unknown legacy origins")
 	listCmd.Flags().StringVar(&filter.Runtime, "runtime", "", "Filter --sources by exact runtime")
 	listCmd.Flags().StringVar(&filter.Host, "host", "", "Filter --sources by exact submitter host ID")
