@@ -3,6 +3,10 @@ package cirun
 import "github.com/ScriptonBasestar/dva/internal/config"
 
 func applyCIContractEvidence(report *Report, opts Options) {
+	// A direct wait can end before execution measures its inputs.
+	if w := opts.directWait; w != nil {
+		report.RequestedHead = w.head
+	}
 	if opts.Contract != config.StandardCIContract {
 		return
 	}

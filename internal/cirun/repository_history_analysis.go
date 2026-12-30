@@ -44,6 +44,7 @@ func localCloneID(dir string) string {
 
 type RepositoryHistoryRun struct {
 	Root          string         `json:"root"`
+	RequestedHead string         `json:"requested_head,omitempty"`
 	Commit        string         `json:"commit,omitempty"`
 	Observability *Observability `json:"observability,omitempty"`
 	HistoryRun
@@ -72,7 +73,10 @@ func AnalyzeRepositoryHistory(reports []Report, id, profile string) RepositoryHi
 		if r.Observability.RepositoryLocalID != id {
 			continue
 		}
-		a.Runs = append(a.Runs, RepositoryHistoryRun{Root: r.Root, Commit: r.Attestation.Commit, Observability: r.Observability, HistoryRun: projectHistoryRun(r)})
+		a.Runs = append(a.Runs, RepositoryHistoryRun{
+			Root: r.Root, RequestedHead: r.RequestedHead, Commit: r.Attestation.Commit,
+			Observability: r.Observability, HistoryRun: projectHistoryRun(r),
+		})
 		a.Observations = append(a.Observations, projectHistoryObservation(r, &remaining))
 	}
 	return a

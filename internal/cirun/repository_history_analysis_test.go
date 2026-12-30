@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,37 @@ func TestAnalyzeRepositoryHistoryDoesNotAttributeUnassigned(t *testing.T) {
 	a := AnalyzeRepositoryHistory(r, "a", "full")
 	if len(a.Runs) != 2 || a.ProfileUnassigned != 1 {
 		t.Fatalf("unexpected result: %+v", a)
+	}
+}
+
+func TestRepositoryHistorySeparatesRequestedHeadFromExecutionCommit(t *testing.T) {
+	observability := &Observability{RepositoryLocalID: "a"}
+	requested, executed := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	reports := []Report{
+		{Profile: "dev", Observability: observability, Status: "timed_out", RequestedHead: requested},
+		{Profile: "dev", Observability: observability, RequestedHead: requested, Attestation: Attestation{Commit: executed}},
+		{Profile: "dev", Observability: observability, Attestation: Attestation{Commit: executed}},
+	}
+	history := AnalyzeRepositoryHistory(reports, "a", "dev")
+	data, err := json.Marshal(history.Runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type identity struct {
+		RequestedHead string `json:"requested_head"`
+		Commit        string `json:"commit"`
+	}
+	var runs []identity
+	if err := json.Unmarshal(data, &runs); err != nil {
+		t.Fatal(err)
+	}
+	want := []identity{
+		{RequestedHead: requested},
+		{RequestedHead: requested, Commit: executed},
+		{Commit: executed},
+	}
+	if !slices.Equal(runs, want) {
+		t.Fatalf("repository history: %s", data)
 	}
 }
 

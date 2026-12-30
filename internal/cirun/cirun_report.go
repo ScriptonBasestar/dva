@@ -241,6 +241,8 @@ type Report struct {
 	CompositionDepth                   int
 	Fresh                              bool
 	ExternalDeadline                   *ExternalDeadline
+	// RequestedHead identifies the direct request only. Attestation records execution inputs.
+	RequestedHead string
 	// Queue is set only on the report `dva ci --queue` returns; Run never sets it,
 	// so receipts on disk never carry it.
 	Queue *QueueObservation
@@ -276,6 +278,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		FinishedAt       time.Time               `json:"finished_at"`
 		Duration         *string                 `json:"duration"`
 		Steps            []StepReport            `json:"steps"`
+		RequestedHead    string                  `json:"requested_head,omitempty"`
 		Attestation      Attestation             `json:"attestation"`
 		Conflict         *Conflict               `json:"conflict,omitempty"`
 		Parent           *CompositionParent      `json:"parent,omitempty"`
@@ -295,7 +298,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		ID: r.ID, Contract: r.Contract, ContractRevision: r.ContractRevision, Entrypoint: r.Entrypoint, Scope: r.Scope,
 		Satisfied: r.Satisfied, Root: r.Root, Profile: r.Profile, Subproject: r.Subproject, Status: r.Status,
 		LogPath: r.LogPath, Error: r.Error, SkipReason: r.SkipReason, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-		Duration: duration, Steps: r.Steps, Attestation: r.Attestation, Conflict: r.Conflict, Parent: r.Parent,
+		Duration: duration, Steps: r.Steps, RequestedHead: r.RequestedHead, Attestation: r.Attestation, Conflict: r.Conflict, Parent: r.Parent,
 		CompositionDepth: r.CompositionDepth, Fresh: r.Fresh, ExternalDeadline: r.ExternalDeadline, Queue: r.Queue, Request: r.Request,
 	})
 }
@@ -324,6 +327,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		FinishedAt       time.Time               `json:"finished_at"`
 		Duration         *string                 `json:"duration"`
 		Steps            []StepReport            `json:"steps"`
+		RequestedHead    string                  `json:"requested_head,omitempty"`
 		Attestation      Attestation             `json:"attestation"`
 		Conflict         *Conflict               `json:"conflict,omitempty"`
 		Parent           *CompositionParent      `json:"parent,omitempty"`
@@ -353,7 +357,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		Contract: in.Contract, ContractRevision: in.ContractRevision, Entrypoint: in.Entrypoint, Scope: in.Scope, Satisfied: in.Satisfied,
 		Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error,
 		SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps,
-		Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh,
+		RequestedHead: in.RequestedHead, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh,
 		ExternalDeadline: in.ExternalDeadline, Queue: in.Queue, Request: in.Request}
 	return nil
 }

@@ -54,9 +54,19 @@ func checkPressureExpiry(t *testing.T, profile string) {
 	opts := f.options("true")
 	opts.ProfileName = profile
 	opts.Profile.Admission.WaitTimeout = "200ms"
+	head := headOf(t, f.root)
 	r, err := RunDirect(t.Context(), opts, f.request(f.root, time.Second).Key)
 	if !errors.Is(err, ErrDirectWait) || r.Status != "timed_out" || r.Admission == nil || r.Admission.Outcome != "wait_timeout" || f.executions(t) != 0 {
 		t.Fatalf("%+v %v", r, err)
+	}
+	receipts, readErr := Status(f.state)
+	if readErr != nil || len(receipts) != 1 || receipts[0].ID != r.ID {
+		t.Fatalf("read admission receipt: %+v %v", receipts, readErr)
+	}
+	for _, report := range []Report{r, receipts[0]} {
+		if report.RequestedHead != head || report.Attestation.Available || report.Attestation.Commit != "" {
+			t.Fatalf("expected requested HEAD %s without execution evidence: %+v", head, report)
+		}
 	}
 	var signal strings.Builder
 	ReportCheckFailure(&signal, r, err)
