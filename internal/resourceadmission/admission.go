@@ -348,7 +348,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				entries = append(entries, request)
 			}
 			// A quarantine simulation must not replace the real wait diagnosis.
-			fit := p
+			limit := p.MaxRunning
 			pick := func(excluded map[string]bool) (string, error) {
 				var waiting []entry
 				used, running, heavy := 0, 0, 0
@@ -392,7 +392,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				now := time.Now()
 				orderWaiters(waiting, rank, now, age, running == 0)
 				if excluded == nil {
-					fit.MaxRunning = request.runningLimit(p.MaxRunning, running, lightPeer)
+					limit = request.runningLimit(p.MaxRunning, running, lightPeer)
 				}
 				selected := ""
 				for _, candidate := range waiting {
@@ -450,7 +450,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 				}
 				admitted = true
 			} else {
-				lastWaitReason = admissionWaitReason(entries, fit, request, coreShare, pointShare)
+				lastWaitReason = admissionWaitReason(entries, p, limit, request, coreShare, pointShare)
 			}
 			return nil
 		})
@@ -488,25 +488,38 @@ func waitForSlot(ctx context.Context, reason string) error {
 	if before != nil {
 		return timeout
 	}
-	return &slotDeadline{timeout}
+	return &slotDeadline{timeout, reason}
 }
 
 // A slot deadline comes only from the wait for capacity. Deadlines during
 // state access or cleanup cannot establish that the request waited cleanly.
-type slotDeadline struct{ error }
+type slotDeadline struct {
+	error
+	reason string
+}
 
 func (e *slotDeadline) Unwrap() error { return e.error }
 
 // SlotWaitExpired accepts only the original slot deadline and the singleton
 // joins produced by successful cleanup in AcquireShare.
-func SlotWaitExpired(err error) bool {
+func SlotWaitExpired(err error) bool { return slotTimeout(err) != nil }
+
+// SlotWaitReason reports the final scheduling constraint only for clean slot deadlines.
+func SlotWaitReason(err error) string {
+	if timeout := slotTimeout(err); timeout != nil {
+		return timeout.reason
+	}
+	return ""
+}
+
+func slotTimeout(err error) *slotDeadline {
 	for {
-		if _, ok := err.(*slotDeadline); ok {
-			return true
+		if timeout, ok := err.(*slotDeadline); ok {
+			return timeout
 		}
 		joined, ok := err.(interface{ Unwrap() []error })
 		if !ok || len(joined.Unwrap()) != 1 {
-			return false
+			return nil
 		}
 		err = joined.Unwrap()[0]
 	}
@@ -553,7 +566,7 @@ func orderWaiters(waiting []entry, rank map[string]int, now time.Time, age time.
 
 // admissionWaitReason describes the request's last observed obstacle. It does
 // not select a winner or change admission, and reports no claim identities.
-func admissionWaitReason(entries []entry, p Policy, request entry, coreShare, pointShare int) string {
+func admissionWaitReason(entries []entry, p Policy, limit int, request entry, coreShare, pointShare int) string {
 	used, running, heavy, queueCores, queuePoints := 0, 0, 0, 0, 0
 	var backgroundHeavy bool
 	for _, e := range entries {
@@ -584,6 +597,10 @@ func admissionWaitReason(entries []entry, p Policy, request entry, coreShare, po
 		return "resource capacity"
 	case running >= p.MaxRunning:
 		return "running task limit"
+	case running >= limit && request.InteractiveWarning:
+		return "memory warning light task limit"
+	case running >= limit:
+		return "idle host required"
 	case request.Class == "heavy" && heavy >= p.MaxHeavy:
 		return "heavy task limit"
 	default:

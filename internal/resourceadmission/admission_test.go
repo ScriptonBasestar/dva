@@ -18,7 +18,7 @@ func TestSlotDeadlineAlreadyExpiredBeforeWait(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || err.Error() != "resource admission timed out waiting for resource capacity: context deadline exceeded" {
 		t.Fatalf("unexpected deadline result: %v", err)
 	}
-	if SlotWaitExpired(err) {
+	if SlotWaitExpired(err) || SlotWaitReason(err) != "" {
 		t.Fatal("deadline before the wait was reported as a slot timeout")
 	}
 }
@@ -50,7 +50,7 @@ func testCapacityAndCanceledWait(t *testing.T) {
 	}
 	wait, cancelWait := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancelWait()
-	if _, err := Acquire(wait, dir, p, "fingerprint", "light", "normal"); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "resource capacity") || !SlotWaitExpired(err) {
+	if _, err := Acquire(wait, dir, p, "fingerprint", "light", "normal"); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "resource capacity") || !SlotWaitExpired(err) || SlotWaitReason(err) != "resource capacity" {
 		t.Fatalf("expected timeout, got %v", err)
 	}
 	if err = one.Complete(ctx); err != nil {
@@ -65,6 +65,17 @@ func testCapacityAndCanceledWait(t *testing.T) {
 	entries, err := readEntries(dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("left entries: %+v %v", entries, err)
+	}
+}
+
+func TestRestrictedWaitReason(t *testing.T) {
+	p := Policy{Capacity: 4, MaxRunning: 3, Weights: map[string]int{"light": 1}}
+	running := []entry{{State: "running", Class: "light"}}
+	for req, want := range map[bool]string{true: "memory warning light task limit", false: "idle host required"} {
+		request := entry{Class: "light", InteractiveWarning: req, IdleOnly: !req}
+		if got := admissionWaitReason(running, p, 1, request, 4, 4); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
 	}
 }
 
@@ -86,7 +97,7 @@ func TestAdmissionWaitReason(t *testing.T) {
 		{"fairness", nil, entry{Class: "light"}, 4, 4, "another waiting task or reserved capacity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := admissionWaitReason(tc.entries, p, tc.request, tc.cores, tc.points); got != tc.want {
+			if got := admissionWaitReason(tc.entries, p, p.MaxRunning, tc.request, tc.cores, tc.points); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})

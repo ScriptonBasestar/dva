@@ -3,10 +3,12 @@ package cirun
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -186,4 +188,21 @@ func TestAdmissionTimeoutRemainsSelectableAfterWorktreeRemoval(t *testing.T) {
 	if err != nil || len(selected.Runs) != 1 || selected.Runs[0].ID != r.ID || selected.Unassigned() != 0 {
 		t.Fatalf("selection after removal: %+v err=%v", selected, err)
 	}
+}
+
+func TestAdmissionTimeoutReason(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, _, dir, p, digest := bridgeFixture(t)
+		held, err := resourceadmission.Acquire(t.Context(), dir, p, digest, "heavy", "normal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = held.Complete(t.Context()) }()
+		ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+		defer cancel()
+		_, obs, err := admissionWait(ctx, dir, p, digest, "heavy", "normal", resourceadmission.Share{}, "profile", io.Discard)
+		if !resourceadmission.SlotWaitExpired(err) || obs.WaitReason != "heavy task limit" || obs.Outcome != "timed_out" {
+			t.Fatalf("observation=%+v err=%v", obs, err)
+		}
+	})
 }
