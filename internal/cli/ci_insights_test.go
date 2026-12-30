@@ -155,3 +155,23 @@ func TestReceiptTablesExposeUnverifiedWithoutChangingStatus(t *testing.T) {
 	check(printTimingStats(&out, cirun.DescribeTimings(selection)), counts)
 	check(printHistorySummary(&out, selection.Summary(time.Now())), counts)
 }
+
+func TestCIStatsDurationGoal(t *testing.T) {
+	for _, arg := range []string{"0s", "-1s", "invalid"} {
+		cmd := ciQueryCommand(true, func(string) ([]cirun.Report, error) { t.Fatal("read invalid goal"); return nil, nil })
+		cmd.SetArgs([]string{"--target-duration", arg})
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		if cmd.Execute() == nil {
+			t.Fatalf("accepted %s", arg)
+		}
+	}
+	var out bytes.Buffer
+	stats := cirun.TimingStats{Goal: &cirun.DurationGoal{Target: "30s", Samples: 3, Exceeded: 1},
+		Native: cirun.StageAnalysis{Ranking: []cirun.StageCost{{Name: "test", Parent: "compile\nchild", Total: "3s"}}}}
+	if err := printTimingStats(&out, stats); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "1 of 3") || !strings.Contains(out.String(), "compile?child") {
+		t.Fatal(out.String())
+	}
+}

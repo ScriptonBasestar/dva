@@ -22,9 +22,11 @@ func ciQueryCommand(stats bool, readStatus func(string) ([]cirun.Report, error))
 	var q cirun.HistoryQuery
 	var since string
 	var summary bool
+	var goal time.Duration
 	cmd := &cobra.Command{Use: "history", Short: "Inspect local CI receipts without running checks", Long: "Read local CI receipts for the current repository (current directory outside Git). Use --timing-summary for timing details. To execute a profile named history, use dva ci run history.", Args: cobra.NoArgs}
 	if stats {
 		cmd.Use = "stats"
+		cmd.Flags().DurationVar(&goal, "target-duration", 0, "Count successful timing samples exceeding a positive elapsed-time goal (report only)")
 		cmd.Short = "Describe observed CI durations by recorded configuration"
 		cmd.Long = "Show admission outcomes including timeouts across selected receipts. Repository selection excludes receipts without a repository ID. Use --root for an exact recorded path. Group successful local runs by host, executor, profile digest and step reuse. P50 requires 3 observations, P95 requires 20. Unknown tool caches preclude conclusions about regressions."
 	} else {
@@ -38,6 +40,9 @@ func ciQueryCommand(stats bool, readStatus func(string) ([]cirun.Report, error))
 	f.IntVar(&q.Limit, "limit", 0, "Maximum results, newest first")
 	f.StringVar(&since, "since", "", "Look back by a positive duration, e.g. 24h or 7d")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if stats && cmd.Flags().Changed("target-duration") && goal <= 0 {
+			return errors.New("--target-duration must be positive")
+		}
 		now := time.Now()
 		query, err := resolveHistoryQuery(cmd, q, since, now)
 		if err != nil {
@@ -58,7 +63,7 @@ func ciQueryCommand(stats bool, readStatus func(string) ([]cirun.Report, error))
 		}
 		table := !jsonOutput && isTerminal(os.Stdout)
 		if stats {
-			result := cirun.DescribeTimings(selection)
+			result := cirun.DescribeTimingsWithGoal(selection, goal)
 			if table {
 				return printTimingStats(cmd.OutOrStdout(), result)
 			}

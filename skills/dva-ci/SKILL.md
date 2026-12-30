@@ -25,6 +25,8 @@ entrypoints and machine-readable evidence. Discover available entrypoints with
 scope before execution. Preserve product-specific prerequisites and gates.
 Event names are not automatic hooks. A bare `dva ci` shows help. Name the
 entrypoint or profile explicitly in scripts and hooks.
+For slow CI, repeated setup or feedback-time targets, use the
+[performance workflow](references/performance.md) to inspect existing receipts and group related fixes.
 Use `dva ci history --timing-summary` for recorded timings and `dva ci stats` for descriptive distributions.
 Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. Detected agents receive compact JSON by default.
 For the full standard definition or an unabridged receipt, use `--json`.

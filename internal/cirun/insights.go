@@ -105,6 +105,7 @@ func distribution(values []time.Duration) TimingDistribution {
 }
 
 type TimingGroup struct {
+	StageMixes  []StageMix                    `json:"observed_stage_mixes"`
 	Resources   []ResourceDistribution        `json:"step_resources"`
 	LatestRunID string                        `json:"latest_run_id"`
 	Wait        TimingDistribution            `json:"admission_wait"`
@@ -149,6 +150,8 @@ func (p *WaitPeak) observe(id string, raw *string) {
 }
 
 type TimingStats struct {
+	Native            StageAnalysis      `json:"native_stage_costs"`
+	Goal              *DurationGoal      `json:"duration_goal,omitempty"`
 	Verification      VerificationCounts `json:"verification"`
 	ProfileUnassigned int                `json:"profile_unassigned_repository_id"`
 	Admission         []AdmissionSummary `json:"admission_outcomes"`
@@ -159,6 +162,13 @@ type TimingStats struct {
 	Excluded          map[string]int     `json:"excluded_by_reason"`
 	ReadExclusions    map[string]int     `json:"read_exclusions"`
 	Groups            []TimingGroup      `json:"observed_groups"`
+}
+
+// Only an explicit negative condition is a complete selection decision.
+// A failed prerequisite, missing observation or cancellation is not one.
+func notSelected(s StepReport) bool {
+	return s.Status == "skipped" && s.SkipReason == "condition-false" && s.Reuse == nil &&
+		s.Condition != nil && s.Condition.Outcome == "not-selected" && s.Condition.Selected != nil && !*s.Condition.Selected
 }
 
 // Descriptive samples share the recorded profile, executor, host and step dispositions.
@@ -182,17 +192,26 @@ func timingKey(r Report) (string, string) {
 		parts = append(parts, r.Admission.PolicyFingerprint)
 	}
 	dispositions := map[string]string{}
+	selected := false
 	for _, s := range r.Steps {
-		if s.Name == "" || s.Status != "succeeded" || s.FinishedAt.IsZero() || s.Duration < 0 {
+		if s.Name == "" || (s.Status != "succeeded" && !notSelected(s)) || s.FinishedAt.IsZero() || s.Duration < 0 {
 			return "", "incomplete_step"
 		}
 		if _, exists := dispositions[s.Name]; exists {
 			return "", "duplicate_step"
 		}
+		if notSelected(s) {
+			dispositions[s.Name] = "condition-false"
+			continue
+		}
+		selected = true
 		dispositions[s.Name] = "unknown"
 		if s.Reuse != nil {
 			dispositions[s.Name] = s.Reuse.Disposition
 		}
+	}
+	if !selected {
+		return "", "incomplete_run"
 	}
 	b, _ := json.Marshal([]any{parts, dispositions})
 	sum := sha256.Sum256(b)
@@ -200,7 +219,17 @@ func timingKey(r Report) (string, string) {
 }
 
 func DescribeTimings(s HistorySelection) TimingStats {
+	return DescribeTimingsWithGoal(s, 0)
+}
+
+// DescribeTimingsWithGoal also counts eligible runs exceeding a positive elapsed goal.
+func DescribeTimingsWithGoal(s HistorySelection, target time.Duration) TimingStats {
 	out := TimingStats{Schema: "dva-ci-stats/1", Selected: len(s.Runs), Status: map[string]int{}, Excluded: map[string]int{}, ReadExclusions: s.Excluded, Groups: []TimingGroup{}}
+	if target > 0 {
+		out.Goal = &DurationGoal{Target: target.String()}
+	}
+	totalsByStage := stageTotals{}
+	out.Native.Excluded = map[string]int{}
 	groups := map[string][]Report{}
 	var keys []string
 	out.ProfileUnassigned = s.Unassigned()
@@ -231,6 +260,12 @@ func DescribeTimings(s HistorySelection) TimingStats {
 			out.Excluded[reason]++
 			continue
 		}
+		if out.Goal != nil {
+			out.Goal.Samples++
+			if r.Duration > target {
+				out.Goal.Exceeded++
+			}
+		}
 		if len(groups[k]) == 0 {
 			keys = append(keys, k)
 		}
@@ -241,6 +276,7 @@ func DescribeTimings(s HistorySelection) TimingStats {
 		slices.SortStableFunc(runs, func(a, b Report) int { return b.StartedAt.Compare(a.StartedAt) })
 		g := TimingGroup{LatestRunID: runs[0].ID, Key: key, Cache: runs[0].Observability.CacheCondition, Steps: map[string]TimingDistribution{}}
 		g.Resources = describeStepResources(runs)
+		g.StageMixes = describeStages(runs, totalsByStage, out.Native.Excluded)
 		var totals, waits, executions []time.Duration
 		steps := map[string][]time.Duration{}
 		for _, r := range runs {
@@ -250,7 +286,9 @@ func DescribeTimings(s HistorySelection) TimingStats {
 				executions = appendObservedTime(executions, a.ExecutionDuration)
 			}
 			for _, step := range r.Steps {
-				steps[step.Name] = append(steps[step.Name], step.Duration)
+				if !notSelected(step) {
+					steps[step.Name] = append(steps[step.Name], step.Duration)
+				}
 			}
 		}
 		g.Total = distribution(totals)
@@ -261,6 +299,7 @@ func DescribeTimings(s HistorySelection) TimingStats {
 		}
 		out.Groups = append(out.Groups, g)
 	}
+	out.Native.Ranking = totalsByStage.ranked()
 	return out
 }
 

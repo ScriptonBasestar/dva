@@ -39,7 +39,7 @@ legacy receipt에는 host·설정·캐시와 repository ID가 없을 수 있다.
 | `dva ci history --since 7d --status failed --limit 20` | 지난 7일 이내 시작한 실패 기록 중 최신 20건 |
 | `dva ci show <id>` | 실행 시간, 자원 대기, 단계 및 하위 검사 시간, 의존 경로 |
 | `dva ci compare <before> <after>` | 단계 이름별 두 기록과 뒤 실행에서 앞 실행을 뺀 차이 |
-| `dva ci stats --profile full --since 24h` | 최근 24시간의 실행 상태와 구성별 관측 분포 |
+| `dva ci stats --profile full --since 24h` | 상태·분포와 [하위 비용](ci-history-recorded-ranking.md) |
 
 `history`와 `stats`는 시작 시각·상태로 거른 뒤 최신순으로 개수를 제한한다.
 `show`와 `compare`는 장비 내 고유한 8~32자리 소문자 16진수 실행 ID를 받는다.
@@ -49,7 +49,7 @@ legacy receipt에는 host·설정·캐시와 repository ID가 없을 수 있다.
 
 `dva-ci-stats/1`은 완료된 성공 기록을 프로필 해시, 호출 방식, 저장소, 호스트, OS와
 아키텍처, DVA 리비전, 캐시 관측값, fresh 여부, 자원 정책과 단계별 재사용 상태로 나눈다.
-최근접 순위 방식으로 3건부터 P50, 20건부터 P95를 표시한다. 작은 표본은 null이다.
+최근접 순위 P50은 3건, P95는 20건 미만이면 null이다.
 `step_resources`는 단계·worker 예산별 CPU 시간과 최대 RSS를 집계한다. 자식 포함 범위는 OS마다 다르다.
 캐시 unknown은 별도다. 소스·부하가 다를 수 있어 회귀 판정이나 검사 생략에 쓰지 않는다.
 원본 기록은 조회로 삭제하지 않는다. 필터 전 읽기 오류는 요약과 통계의 `read_exclusions`로 알린다.

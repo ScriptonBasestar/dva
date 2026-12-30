@@ -106,6 +106,16 @@ func printTimingStats(w io.Writer, s cirun.TimingStats) error {
 				a.Resource.Count, timingText(a.Resource.Max), receiptText(a.Resource.RunID))
 		}
 	}
+	if s.Goal != nil {
+		t.printf("Elapsed goal %s · %d of %d observed successful runs exceeded\n", s.Goal.Target, s.Goal.Exceeded, s.Goal.Samples)
+	}
+	t.printf("Native stage observations · excluded runs %v · cumulative time can overlap\n", receiptCounts(s.Native.Excluded))
+	if len(s.Native.Ranking) > 0 {
+		t.println("PARENT\tSTAGE\tRUNS\tCALLS\tCUMULATIVE\tMAX\tPEAK RUN")
+		for _, c := range s.Native.Ranking {
+			t.printf("%s\t%s\t%d\t%d\t%s\t%s\t%.12s\n", receiptText(c.Parent), receiptText(c.Name), c.Runs, c.Count, c.Total, c.Max, receiptText(c.PeakRun))
+		}
+	}
 	t.println("Observed timings only · minimum samples P50=3 P95=20")
 	for _, g := range s.Groups {
 		t.printf("Group %.12s · latest %.12s · cache %s\n", g.Key, g.LatestRunID, receiptText(g.Cache))
@@ -116,6 +126,9 @@ func printTimingStats(w io.Writer, s cirun.TimingStats) error {
 		row("[elapsed]", g.Total)
 		row("[admission wait]", g.Wait)
 		row("[execution]", g.Execution)
+		for _, mix := range g.StageMixes {
+			row(fmt.Sprintf("[observed mix %.12s · %d distinct stages]", receiptText(mix.LatestRunID), len(mix.Stages)), mix.Elapsed)
+		}
 		names := make([]string, 0, len(g.Steps))
 		for n := range g.Steps {
 			names = append(names, n)
