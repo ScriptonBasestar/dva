@@ -27,3 +27,17 @@ func TestReceiptSummaryBoundsNestedDetails(t *testing.T) {
 		t.Fatalf("%s %v", raw, err)
 	}
 }
+
+func TestTimingRankDoesNotClaimCompleteStepCounts(t *testing.T) {
+	// The sixth, shorter, unverified failure is outside the source top five.
+	ranking := make([]any, 5)
+	for i := range ranking {
+		ranking[i] = map[string]any{"status": "succeeded"}
+	}
+	row := map[string]any{"run_id": "a", "status": "failed", "steps": ranking}
+	doc := map[string]any{"verification": map[string]int{"unverified_steps": 1}, "current_longest_steps": []any{row}}
+	compactReceipts(doc, 2)
+	if row["unverified_steps"] != nil || row["step_status_counts"] != nil || row["display_omitted_steps"] != 3 || len(row["steps"].([]any)) != 2 || doc["verification"].(map[string]int)["unverified_steps"] != 1 {
+		t.Fatal(doc)
+	}
+}

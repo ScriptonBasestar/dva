@@ -41,7 +41,13 @@ func compactReceipts(doc map[string]any, limit int) {
 		if key != "changes" {
 			for _, row := range visible {
 				if run, ok := row.(map[string]any); ok {
-					compactReceipt(run, limit)
+					// A longest-step ranking already excludes short steps.
+					// Only the source verification totals cover the full selection.
+					if key == "current_longest_steps" {
+						boundReceiptRows(run, "steps", limit)
+					} else {
+						compactReceipt(run, limit)
+					}
 				}
 			}
 		}
