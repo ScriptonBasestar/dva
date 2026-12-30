@@ -12,7 +12,10 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
-func init() { ciQueueCmd.AddCommand(queueClassifyCommand()) }
+func init() {
+	ciQueueCmd.Long += "\nCI command effects: dva-ci-effect/1"
+	ciQueueCmd.AddCommand(queueClassifyCommand())
+}
 
 type queueClassification struct {
 	Schema  string `json:"schema"`
@@ -26,11 +29,14 @@ func queueClassifyCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:                "classify -- <profile> --queue --head <commit> --queue-purpose <purpose>",
 		Short:              "Classify a pinned asynchronous CI request as JSON without submitting it",
-		Long:               "Parse the CI arguments after -- without loading project settings, checking Git or opening the queue. A successful classification describes the command shape only.",
+		Long:               "Parse the CI arguments after -- without loading project settings, checking Git or opening the queue. A successful classification describes the command shape only. Use classify --effect -- <ci arguments> for a dva-ci-effect/1 declaration.",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 				return cmd.Help()
+			}
+			if len(args) >= 3 && args[0] == "--effect" && args[1] == "--" {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(classifyCIEffect(args[2:]))
 			}
 			if len(args) < 2 || args[0] != "--" {
 				return errors.New("expected -- followed by CI arguments")

@@ -4,8 +4,8 @@
 
 ## 같은 장비에서 실행 방식 선택
 
-같은 장비와 사용자 계정의 세션은 자원 한도와 실행 잠금을 공유한다. 먼저
-`dva ci <profile> --plan --json`의 `dispatch`를 확인한다. 조회는 자원을 예약하지 않는다.
+같은 장비·계정은 자원 한도와 실행 잠금을 공유한다.
+`dva ci <profile> --plan --json`의 `dispatch`를 확인한다. [명령 분류](ci-command-effects.md)도 자원을 예약하지 않는다.
 
 `dispatch.queue_owner`는 일반 셸에서 `dva`다. 서버 주소나 연결 상태로 자동 전환하지 않는다.
 Pipechain 에이전트와 로컬 `pipechain run`이 제공하는 `PIPECHAIN_BUILD_ID`가 비어 있지 않으면
