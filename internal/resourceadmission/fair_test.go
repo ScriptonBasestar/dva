@@ -26,11 +26,26 @@ func TestLightTurnOrdering(t *testing.T) {
 		{"idle", []entry{i, idle}, 2, i.ID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			lightOrder(tc.rows, now, time.Minute, tc.turns)
+			lightOrder(tc.rows, now, time.Minute, tc.turns, false, func(entry) bool { return true })
 			if tc.rows[0].ID != tc.first {
 				t.Fatalf("%+v", tc.rows)
 			}
 		})
+	}
+}
+
+func TestIdleTurnAndUnavailableHeavy(t *testing.T) {
+	now := time.Now()
+	direct := entry{Class: "light", Priority: "interactive", QueuedAt: now}
+	q := entry{Class: "light", Priority: "background", Pool: QueuePool, QueueSince: now, QueuedAt: now}
+	h := entry{Class: "heavy", QueuedAt: now.Add(-time.Hour)}
+	for _, idle := range []bool{true, false} {
+		q.IdleOnly = idle
+		rows := []entry{direct, h, q}
+		lightOrder(rows, now, time.Minute, 2, idle, func(e entry) bool { return e.Class != "heavy" })
+		if !rows[0].queuedLight() {
+			t.Fatal(rows)
+		}
 	}
 }
 

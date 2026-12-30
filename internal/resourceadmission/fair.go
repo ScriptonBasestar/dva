@@ -44,15 +44,24 @@ func recordTurn(dir string, e entry) {
 }
 
 // Move only ready queued lights ahead of fresh interactive lights. Never
-// move an idle-only waiter or cross an aged reservation. The ordinary
+// move an ineligible waiter or cross an aged reservation. The ordinary
 // admission loop still checks every capacity and live sponsor constraint.
-func lightOrder(waiting []entry, now time.Time, age time.Duration, turns int) {
+func lightOrder(waiting []entry, now time.Time, age time.Duration, turns int, idle bool, fits func(entry) bool) {
 	if turns < interactiveBurst {
 		return
 	}
 	first := -1
 	for i, e := range waiting {
-		if e.IdleOnly || (!e.queuedLight() && now.Sub(e.QueuedAt) >= age) {
+		if !fits(e) {
+			continue
+		}
+		if e.IdleOnly && !idle {
+			if now.Sub(e.QueuedAt) >= age {
+				first = -1
+			}
+			continue
+		}
+		if !e.queuedLight() && now.Sub(e.QueuedAt) >= age {
 			first = -1
 			continue
 		}

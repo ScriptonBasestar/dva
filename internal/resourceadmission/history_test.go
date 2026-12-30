@@ -22,8 +22,8 @@ func TestLeaseHistory(t *testing.T) {
 	if err != nil || len(active) != 1 || active[0].Origin != origin || active[0].ReservedCores != 2 {
 		t.Fatalf("%+v %v", active, err)
 	}
-	l.observeCPU(2*time.Second, time.Second)
-	l.observeCPU(time.Second, 2*time.Second)
+	l.observeCPU(2*time.Second, time.Second, Origin{}, 0)
+	l.observeCPU(time.Second, 2*time.Second, Origin{}, 0)
 	if err = l.Complete(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -73,5 +73,18 @@ func TestUnsafeHistoryCannotBlockCleanup(t *testing.T) {
 	}
 	if (Origin{Profile: "/private/path"}).safe().Profile != "" {
 		t.Fatal("unsafe label")
+	}
+}
+
+func TestBorrowedAndParallelCommandLimits(t *testing.T) {
+	heavy := Origin{Repository: "one", Profile: "full", Route: "queue"}
+	light := Origin{Repository: "two", Profile: "dev", Route: "queue"}
+	l := &Lease{observation: leaseObservation{start: time.Now().Add(-10 * time.Second), claim: entry{Origin: heavy, WorkerLimit: 4}}}
+	l.observeCPU(2*time.Second, time.Second, light, 1)
+	l.observeCPU(3*time.Second, time.Second, heavy, 2)
+	l.observeCPU(time.Second, time.Second, heavy, 2)
+	r := l.result()
+	if len(r.Usage) != 2 || r.Usage[0].Origin != light || r.Usage[0].WorkerLimit != 1 || !r.Usage[0].Excess || r.Usage[1].Origin != heavy || r.Usage[1].Commands != 2 || !r.Usage[1].Excess || *r.CPUSeconds != 6 || r.WorkerSignal != "observed_excess" {
+		t.Fatalf("%+v", r)
 	}
 }

@@ -730,7 +730,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 			return note.inputs.materialize(ctx, rec.CommonDir, d.dirs.treePath(h))
 		}
 	}
-	opts.HeldLease = &HeldLease{Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
+	opts.HeldLease = &HeldLease{origin: ResourceOrigin(rec.Top, rec.Profile, "queue"), Lease: lease, Class: dc.class, Cores: dc.cores, Policy: d.policy}
 	if d.stageLease != nil || d.companionOf != "" {
 		opts.HeldLease.WorkerCap = 1
 	}
@@ -1056,11 +1056,7 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 		if d.activeIdle != nil {
 			left = min(left, time.Second)
 		}
-		attempt := min(d.sched.TryWaitPeriod(), left)
-		if d.companionOf != "" && d.activeIdle == nil {
-			attempt = left
-		}
-		lease, err := acquire(attempt)
+		lease, err := acquire(min(d.sched.TryWaitPeriod(), left))
 		if err == nil {
 			return lease, "", nil
 		}

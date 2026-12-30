@@ -140,7 +140,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		if err != nil {
 			return report, err
 		}
-		cleanupTracker = &resourceCleanupTracker{lease: held.Lease}
+		cleanupTracker = &resourceCleanupTracker{lease: held.Lease, origin: held.origin, workerCap: held.WorkerCap}
 	} else if admission := opts.Profile.Admission; admission != nil {
 		policyPath, present := lookupCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY")
 		if !present && admission.Mode == "when-policy-configured" {

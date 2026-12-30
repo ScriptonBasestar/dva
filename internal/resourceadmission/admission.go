@@ -419,9 +419,21 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 					}
 				}
 				now := time.Now()
+				// Inherit the queue age for an idle-only light only when it
+				// can actually run. While busy, exclusive reservation aging
+				// still uses this attempt's own start.
+				if running == 0 {
+					for i, e := range waiting {
+						if e.IdleOnly && e.queuedLight() {
+							waiting[i].QueuedAt = e.QueueSince
+						}
+					}
+				}
 				orderWaiters(waiting, rank, now, age, running == 0)
 				if len(waiting) > 1 {
-					lightOrder(waiting, now, age, lightTurns(dir))
+					lightOrder(waiting, now, age, lightTurns(dir), running == 0, func(e entry) bool {
+						return (e.Class != "heavy" || heavy < p.MaxHeavy) && queue.fits(p, e, coreShare, pointShare)
+					})
 				}
 				if excluded == nil {
 					limit = request.runningLimit(p.MaxRunning, running, lightPeer)

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 type resourceCleanupKey struct{}
 type resourceCleanupProbeKey struct{}
 type resourceCleanupTracker struct {
+	origin    resourceadmission.Origin
+	workerCap int
 	mu        sync.Mutex
 	uncertain bool
 	// lease receives each started process group so a quarantined claim can
@@ -113,7 +116,11 @@ func ResourceOrigin(root, profile, route string) resourceadmission.Origin {
 func waitResourceProcess(ctx context.Context, cmd *exec.Cmd, started time.Time) error {
 	err := cmd.Wait()
 	if tracker, ok := ctx.Value(resourceCleanupKey{}).(*resourceCleanupTracker); ok && tracker != nil {
-		tracker.lease.ObserveWait(cmd.ProcessState, time.Since(started))
+		limit, _ := strconv.Atoi(environmentValue(cmd.Env, "DVA_RESOURCE_WORKER_LIMIT"))
+		if tracker.workerCap > 0 && (limit < 1 || tracker.workerCap < limit) {
+			limit = tracker.workerCap
+		}
+		tracker.lease.ObserveCommand(cmd.ProcessState, time.Since(started), tracker.origin, limit)
 	}
 	return err
 }

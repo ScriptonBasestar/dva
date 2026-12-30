@@ -32,3 +32,8 @@ heavy와 병행할 후보는 한 번에 최대 15초까지 자리를 기다린�
 - worker_signal은 명령별 또는 lease 전체 평균 코어 사용량이 예산을 초과하면
   observed_excess, 초과가 관측되지 않으면 no_observed_excess, 비교할 수 없으면
   unknown이다. 짧은 피크, 분리된 자식, 실제 스레드 수까지 검증하지는 못한다.
+
+한 lease를 여러 단계가 공유하면 최상위 CPU 시간은 전체 합계다.
+command_usage는 명령의 실제 실행 출처와 단계별 worker 한도에 따라 최대 8개 그룹으로
+나눈다. 추가 그룹은 ungrouped_commands에 명령 수를 남기며 전체 합계와 초과 판정에는
+포함한다. 병행 후보도 load 시간 창의 try_wait와 retry_interval을 지킨다.
