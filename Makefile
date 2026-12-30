@@ -33,7 +33,8 @@ WF_PUBLIC_FLOWS := agent-mesh-flows/dva-diagnose.yaml \
 build: generate
 	$(eval VERSION := $(shell grep -E '^[[:space:]]+Version = ' internal/config/version.go | cut -d'"' -f2))
 	$(eval COMMIT  := $(shell git rev-parse HEAD 2>/dev/null || echo "none"))
-	$(eval BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ))
+	# Use the source timestamp so reinstalling the same revision preserves the CI engine identity.
+	$(eval BUILD_DATE := $(shell TZ=UTC git --no-replace-objects -c log.showSignature=false log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd $(COMMIT) 2>/dev/null || echo unknown))
 	go build $(BUILD_FLAGS) -ldflags '-s -w -X $(MODULE)/internal/config.Version=$(VERSION) -X $(MODULE)/internal/config.Commit=$(COMMIT) -X $(MODULE)/internal/config.BuildDate=$(BUILD_DATE)' -o $(BUILD_DIR)/$(BINARY) ./cmd/dva
 
 ## build-ci-executor: Build the optional stdio queue adapter without installing it

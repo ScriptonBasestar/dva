@@ -2,6 +2,7 @@ package cirun
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ type LookupStep struct {
 	Key           string    `json:"key,omitempty"`
 	OriginalRunID string    `json:"original_run_id,omitempty"`
 	FinishedAt    time.Time `json:"finished_at,omitzero"`
+	EngineChanged *bool     `json:"engine_changed,omitempty"`
 }
 
 // Lookup inspects cached evidence without running checks or writing CI state.
@@ -173,6 +175,7 @@ func lookupStep(ctx context.Context, root string, step config.CIStep, env []stri
 			if previous.StepName == step.Name && previous.FinishedAt.After(s.FinishedAt) {
 				s.State, s.Reason = "stale", "changed key"
 				s.OriginalRunID, s.FinishedAt = previous.RunID, previous.FinishedAt
+				s.EngineChanged = compareLookupEngine(previous, entry.Name(), plan)
 			}
 		}
 	}
@@ -182,8 +185,27 @@ func lookupStep(ctx context.Context, root string, step config.CIStep, env []stri
 	}
 	if again.key != plan.key {
 		s.State, s.Reason = "stale", "inputs changed during lookup"
+		s.EngineChanged = nil
 	}
 	return s, nil
+}
+
+// Compare only the selected prior record. Never borrow a diagnostic from
+// an older run when the latest one predates engine metadata.
+func compareLookupEngine(previous reuseRecord, name string, plan reusePlan) *bool {
+	if previous.Key+".json" != name || previous.Key == plan.key || previous.FinishedAt.After(time.Now()) {
+		return nil
+	}
+	for _, digest := range []string{previous.Key, previous.EngineSHA256, plan.engineSHA256} {
+		if len(digest) != 64 {
+			return nil
+		}
+		if _, err := hex.DecodeString(digest); err != nil {
+			return nil
+		}
+	}
+	changed := !strings.EqualFold(previous.EngineSHA256, plan.engineSHA256)
+	return &changed
 }
 
 func readLookupRecord(path string) (reuseRecord, error) {

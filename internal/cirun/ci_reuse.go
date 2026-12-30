@@ -36,12 +36,13 @@ type reuseRuntime struct {
 }
 
 type reuseRecord struct {
-	Schema      int               `json:"schema"`
-	StepName    string            `json:"step_name,omitempty"`
-	Key         string            `json:"key"`
-	RunID       string            `json:"run_id"`
-	FinishedAt  time.Time         `json:"finished_at"`
-	OutputState map[string]string `json:"output_state,omitempty"`
+	Schema       int               `json:"schema"`
+	StepName     string            `json:"step_name,omitempty"`
+	Key          string            `json:"key"`
+	RunID        string            `json:"run_id"`
+	FinishedAt   time.Time         `json:"finished_at"`
+	OutputState  map[string]string `json:"output_state,omitempty"`
+	EngineSHA256 string            `json:"engine_sha256,omitempty"`
 }
 
 // reusePlan is deliberately computed before and after a command.  The second
@@ -688,6 +689,9 @@ func saveReuse(plan reusePlan, root, runID string, now time.Time) (retErr error)
 		return err
 	}
 	record := reuseRecord{Schema: reuseSchema, StepName: plan.stepName, Key: plan.key, RunID: runID, FinishedAt: now, OutputState: outputs}
+	if plan.oci == nil {
+		record.EngineSHA256 = plan.engineSHA256
+	}
 	b, err := json.Marshal(record)
 	if err != nil {
 		return err

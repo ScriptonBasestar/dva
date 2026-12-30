@@ -101,6 +101,44 @@ func TestRepositoryReuseAndLookupWorktrees(t *testing.T) {
 	_ = root
 }
 
+func TestLookupEngineComparison(t *testing.T) {
+	t.Parallel()
+	root, _, step, opts := repositoryFixture(t)
+	ctx := context.Background()
+	plan, err := reuseFor(ctx, root, step, ciEnv(opts.Env, step.Environment, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := plan.engineSHA256
+	// Simulate different previous keys without replacing the process-wide engine.
+	plan.outputs = nil
+	now := time.Now().Add(-time.Minute)
+	for i, tc := range []struct {
+		engine string
+		want   string
+	}{
+		{current, "same"},
+		{strings.Repeat("0", 64), "changed"},
+		{"", "unknown"},
+		{strings.Repeat("z", 64), "unknown"},
+	} {
+		plan.engineSHA256 = tc.engine
+		plan.key = strings.Repeat(string("abcd"[i]), 64)
+		plan.cache = filepath.Join(filepath.Dir(plan.cache), plan.key+".json")
+		if err := saveReuse(plan, root, plan.key, now.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		r, err := Lookup(ctx, opts)
+		if err != nil || r.Covered || len(r.Steps) != 1 || r.Steps[0].Reason != "changed key" || r.Steps[0].OriginalRunID != plan.key {
+			t.Fatalf("unexpected lookup: %+v %v", r, err)
+		}
+		got := r.Steps[0].EngineChanged
+		if (got == nil) != (tc.want == "unknown") || (got != nil && *got != (tc.want == "changed")) {
+			t.Fatalf("engine comparison %d: want %s, got %v", i, tc.want, got)
+		}
+	}
+}
+
 func writeTestFile(t *testing.T, path, value string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(value), 0o644); err != nil {
