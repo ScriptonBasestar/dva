@@ -12,7 +12,7 @@ import (
 
 func TestStatsSummaryIsBoundedAndCountsWholeSelection(t *testing.T) {
 	var selection cirun.HistorySelection
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		id := fmt.Sprintf("%032x", i)
 		start := time.Unix(int64(i), 0)
 		end := start.Add(time.Second)

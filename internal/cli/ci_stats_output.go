@@ -13,10 +13,10 @@ const statsFieldNames = "selected,status_counts,duration_goal,verification,exclu
 
 func validStatsFields(value string) bool {
 	allowed := make(map[string]bool)
-	for _, key := range strings.Split(statsFieldNames, ",") {
+	for key := range strings.SplitSeq(statsFieldNames, ",") {
 		allowed[key] = true
 	}
-	for _, key := range strings.Split(value, ",") {
+	for key := range strings.SplitSeq(value, ",") {
 		if !allowed[key] {
 			return false
 		}
@@ -46,7 +46,7 @@ func statsView(selection cirun.HistorySelection, goal time.Duration, fields stri
 	if fields != "" {
 		view["duration_goal"] = s.Goal
 		result := map[string]any{}
-		for _, key := range strings.Split(fields, ",") {
+		for key := range strings.SplitSeq(fields, ",") {
 			result[key] = view[key]
 		}
 		return result
