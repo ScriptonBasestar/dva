@@ -40,8 +40,11 @@ reconcile the request before sending another.
 - For a newer candidate, submit only checks still due. `latest-pending`
   replaces eligible pending optional requests. `latest-only` can also request
   interruption of eligible running optional work. Use it only for checks safe
-  to interrupt. Keep required and user requests. A replacement supplies no
-  evidence for the older candidate.
+  to interrupt. Keep user and SHA-specific gates pinned. A replacement supplies no
+  direct evidence for the older candidate. For transferable required checks,
+  use `--queue-purpose required --policy latest-pending` with an explicit head
+  or configure `queue_required_policy: latest-pending`. Pin comparison bases.
+  Resubmit the integrated candidate once with that same policy and profile.
 
 Check the existing request's state before retrying. The queue worker can
 retry under its schedule and `max_attempts` using the same request ID.

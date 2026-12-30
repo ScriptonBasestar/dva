@@ -110,7 +110,7 @@ macOS·Linux에서 소유자 전용 디렉터리의 일반 영수증 하나와 �
 있는 이전 요청 중 조상 관계가 확인된 건만 `cancelled`로 바꾼다. 양쪽 모두 접수 시점부터
 대체를 허용해야 한다. `queue show`의 `replacement`를 본다.
 취소된 요청은 `reason: superseded`와 `cancel_detail`에 후속 요청 ID를 남기며 통과 증거가
-되지 않는다. 이전 커밋의 검사가 필요하면 `--queue-purpose required`로 제출한다.
+되지 않는다. 이전 SHA 고정은 `--queue-purpose required --policy all`로 제출한다.
 
 target 묶음 밖의 분리된 HEAD와 `--head`, 기존 기록, `--fresh`, `--rerun`, 동기 대기 후 넘긴 요청,
 합류·처리 이력은 보존한다. 양쪽 모두 optional이면 실행 전 집중 시간대 보류만 예외다. Git 조회는 잠금 밖에서 하고

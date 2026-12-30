@@ -15,7 +15,7 @@ ci:
 
 ## 묶음 선택
 
-`required`·`user`, `--fresh`, `--rerun`, 동기 대기 후 넘긴 요청은 묶지 않는다.
+[이전 허용](ci-queue-successor.md)이 없는 `required`와 `user`, `--fresh`, `--rerun`, 동기 대기 후 넘긴 요청은 묶지 않는다.
 `--head`로 고정한 커밋은 `latest-pending`이나 `latest-only` 정책일 때만 묶는다.
 나머지 요청은 접수할 때 다음 순서로 첫 묶음을 고른다.
 
@@ -69,7 +69,7 @@ ci:
 
 | `reason` | 뜻 |
 |---|---|
-| `protected_purpose` | `required`나 `user` 요청 |
+| `protected_purpose` | 고정된 `required`나 `user` 요청 |
 | `policy_not_enabled` | 프로필과 제출 모두 대체를 켜지 않음 |
 | `rerun_or_fresh` | `--rerun`이나 fresh 요청 |
 | `wait_handoff` | 동기 대기 후 넘긴 요청 |

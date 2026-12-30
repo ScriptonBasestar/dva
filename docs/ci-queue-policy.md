@@ -15,7 +15,7 @@ queue_max_wait: 1h
 - `all`은 서로 다른 커밋을 보존한다. 동일 실행 키는 항상 기존 요청과 결과를 공유한다.
 
 새 정책과 기존 `queue_supersede_pending`은 함께 지정하지 않는다. 교체 정책의 기본 목적은
-optional이다. required와 user는 교체하지 않는다. [`ci.queue_target`](ci-queue-target.md)을 선언하면
+optional이다. required는 [필수 검증 이전](ci-queue-successor.md)을 따로 선택해야 교체한다. user는 유지한다. [`ci.queue_target`](ci-queue-target.md)을 선언하면
 통합 브랜치에 든 커밋을 모든 작업 트리에서 한 묶음으로 본다. 그 밖에는 요청한 커밋이 현재 브랜치
 끝일 때 같은 작업 트리에서 같은 브랜치의 조상끼리 묶는다. 통합 전 커밋을 여러 작업 트리에서
 묶으려면 명시적 선택 시리즈를 지정한다. 비교 기준, 환경, 프로필, 검사 범위가 다르거나 다른 의무가 합류한 요청은 보존한다.

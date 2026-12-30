@@ -26,7 +26,7 @@ type QueueCapacity struct {
 }
 
 func limitedHeavy(r QueueRequestRecord) bool {
-	return r.QueuePurpose == "optional" && r.CommonDir != "" && r.EffectiveEstimate().Class == "heavy" && r.FederationScope == "" && r.Executor == ""
+	return r.replaceablePurpose() && r.CommonDir != "" && r.EffectiveEstimate().Class == "heavy" && r.FederationScope == "" && r.Executor == ""
 }
 
 // Compute ancestry outside the lock. The admission decision consumes only
@@ -94,5 +94,5 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 	if len(retire) > 0 || len(c.Conflicts) < c.Limit {
 		return nil, retire
 	}
-	return &IntakeResult{Capacity: &c, State: RequestRejected, Reason: "repository_pending_limit", ExitCode: 2, Detail: fmt.Sprintf("optional heavy pending limit %d (host heavy pending %d). Integrate changes and submit one consolidated verification. Do not retry automatically.", c.Limit, c.HostPending)}, nil
+	return &IntakeResult{Capacity: &c, State: RequestRejected, Reason: "repository_pending_limit", ExitCode: 2, Detail: fmt.Sprintf("replaceable heavy pending limit %d (host heavy pending %d). Integrate changes and submit one consolidated verification. Do not retry automatically.", c.Limit, c.HostPending)}, nil
 }

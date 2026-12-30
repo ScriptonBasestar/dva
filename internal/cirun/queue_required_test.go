@@ -4,11 +4,12 @@ package cirun
 
 import (
 	"encoding/json"
-	"github.com/ScriptonBasestar/dva/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 func requiredCandidate(dir, head string) IntakeRequest {
@@ -176,4 +177,26 @@ func TestRequiredNamedStandard(t *testing.T) {
 	if successorPass(r, report) {
 		t.Fatal("partial success")
 	}
+}
+
+func TestRequiredCapacity(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	a := f.commit(t, f.dev, "a")
+	first := f.recorded(t, requiredCandidate(f.dev, a))
+	bdir := f.worktree(t, "independent", a)
+	b := f.commit(t, bdir, "b")
+	f.recorded(t, IntakeRequest{Dir: bdir, Head: b})
+	cdir := f.worktree(t, "another", a)
+	c := f.commit(t, cdir, "c")
+	denied := f.submit(t, requiredCandidate(cdir, c))
+	if denied.Reason != "repository_pending_limit" || denied.Capacity == nil || len(denied.Capacity.Conflicts) != 2 || denied.Capacity.AutomaticRetry {
+		t.Fatalf("limit: %+v", denied)
+	}
+	d := f.commit(t, f.dev, "d")
+	next := f.recorded(t, requiredCandidate(f.dev, d))
+	f.wantReplaced(t, first.ID, next.ID)
+	pinned := requiredCandidate(cdir, c)
+	pinned.Policy = "all"
+	f.recorded(t, pinned)
 }
