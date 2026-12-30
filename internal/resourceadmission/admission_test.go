@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -23,6 +24,11 @@ func TestSlotDeadlineAlreadyExpiredBeforeWait(t *testing.T) {
 }
 
 func TestCapacityAndCanceledWait(t *testing.T) {
+	// Real state I/O must not consume the deadline intended for slot waiting.
+	synctest.Test(t, testCapacityAndCanceledWait)
+}
+
+func testCapacityAndCanceledWait(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -213,7 +219,7 @@ func TestIdleReservationAndLightPeerOrder(t *testing.T) {
 		{name: "aged exclusive reserves next turn", idleOnly: true, aged: true},
 		{name: "earlier peer has the second slot"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		run := func(t *testing.T) {
 			dir, p := shareDir(t), sharePolicy()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -250,7 +256,8 @@ func TestIdleReservationAndLightPeerOrder(t *testing.T) {
 			if err := writeEntry(dir, earlier); err != nil {
 				t.Fatal(err)
 			}
-			wait, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+			// Expire between 100 ms polls, never at a state-lock boundary.
+			wait, stop := context.WithTimeout(ctx, 250*time.Millisecond)
 			defer stop()
 			next, err := AcquireShare(wait, dir, p, "same", "light", "interactive", direct)
 			if next != nil {
@@ -265,7 +272,8 @@ func TestIdleReservationAndLightPeerOrder(t *testing.T) {
 			} else if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "another waiting task or reserved capacity") {
 				t.Fatalf("expected order or reservation wait, got %v", err)
 			}
-		})
+		}
+		t.Run(tc.name, func(t *testing.T) { synctest.Test(t, run) })
 	}
 }
 
