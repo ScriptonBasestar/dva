@@ -336,7 +336,8 @@ func runQueueSummary(cmd *cobra.Command) error {
 	return printRequestDocument(cmd.OutOrStdout(), doc, b.String(), 0)
 }
 
-type requiredObservation struct {
+type intakeObservation struct {
+	Purpose       string `json:"purpose"`
 	Head          string `json:"head"`
 	Base          string `json:"base,omitempty"`
 	Intake        string `json:"intake_path"`
@@ -345,11 +346,8 @@ type requiredObservation struct {
 	Action        string `json:"action"`
 }
 
-func requiredDetails(r cirun.QueueRequestRecord) *requiredObservation {
-	if r.QueuePurpose != "required" {
-		return nil
-	}
-	o := &requiredObservation{Head: r.Head, Base: r.Base, Intake: "unknown", PurposeSource: "unknown", Action: "verify_exact_candidate"}
+func intakeDetails(r cirun.QueueRequestRecord) *intakeObservation {
+	o := &intakeObservation{Purpose: r.QueuePurpose, Head: r.Head, Base: r.Base, Intake: "unknown", PurposeSource: "unknown", Action: "inspect_result"}
 	for _, s := range r.Submissions {
 		if s.Outcome != "recorded" {
 			continue
@@ -364,6 +362,9 @@ func requiredDetails(r cirun.QueueRequestRecord) *requiredObservation {
 		}
 		break
 	}
+	if r.QueuePurpose == "required" {
+		o.Action = "verify_exact_candidate"
+	}
 	if r.Live() {
 		o.Action = "keep_request_id"
 	}
@@ -374,7 +375,7 @@ func requiredDetails(r cirun.QueueRequestRecord) *requiredObservation {
 }
 
 type queueExplainDocument struct {
-	Required                   *requiredObservation      `json:"required_obligation,omitempty"`
+	Origin                     *intakeObservation        `json:"intake_observation,omitempty"`
 	EnvDifferences             map[string][]string       `json:"retained_env_differences,omitempty"`
 	Resolution                 *cirun.QueueResolution    `json:"resolution,omitempty"`
 	DrainHistory               []drainObservation        `json:"drain_history,omitempty"`
@@ -501,7 +502,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 		fields := storeErrorFields(err)
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 	}
-	doc := queueExplainDocument{Required: requiredDetails(r), RequestID: r.ID, State: r.State, Reason: r.Reason, Profile: r.Profile, RequestedAt: r.RequestedAt, Attempts: r.Attempts, Estimated: r.EffectiveEstimate(), CurrentEligibility: "not evaluated"}
+	doc := queueExplainDocument{Origin: intakeDetails(r), RequestID: r.ID, State: r.State, Reason: r.Reason, Profile: r.Profile, RequestedAt: r.RequestedAt, Attempts: r.Attempts, Estimated: r.EffectiveEstimate(), CurrentEligibility: "not evaluated"}
 	if r.State == cirun.RequestPending {
 		doc.EnvDifferences, err = store.DifferingEnvFiles(r)
 		if err != nil {
@@ -535,8 +536,8 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	}
 	text := fmt.Sprintf("request %s: %s profile %s attempts %d estimated class %s", r.ID, r.State, r.Profile, r.Attempts, doc.Estimated.Class)
 	text += priorityText(doc.Priority)
-	if o := doc.Required; o != nil {
-		text += fmt.Sprintf("\nrequired head=%s base=%s intake=%s purpose_source=%s action=%s", o.Head, o.Base, o.Intake, o.PurposeSource, o.Action)
+	if o := doc.Origin; o != nil {
+		text += fmt.Sprintf("\npurpose=%q head=%s base=%s intake=%s purpose_source=%s action=%s", o.Purpose, o.Head, o.Base, o.Intake, o.PurposeSource, o.Action)
 		if o.RetryReason != "" {
 			text += " retry_reason=" + o.RetryReason
 		}

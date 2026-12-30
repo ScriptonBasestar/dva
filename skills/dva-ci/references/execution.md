@@ -59,7 +59,7 @@ or equivalent commit does not reset the count.
   For eligible optional profiles use `queue_policy: latest-pending` and set
   `ci.queue_target` to the actual integration branch. Submit a consolidated
   candidate after integration. A backlog refusal is not a request ID.
-- In `queue explain`, inspect `required_obligation` for the pinned head and
+- In `queue explain`, inspect `intake_observation` for the pinned head and
   base, original intake path, purpose source and pending retry reason. An
   explicit head is distinct from a synchronous wait handoff. For a live retry
   keep the existing ID. Do not downgrade a mandatory gate to avoid waiting.

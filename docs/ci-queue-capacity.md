@@ -17,9 +17,9 @@
 
 ## 필수 요청 진단
 
-`dva ci queue explain <ID> --json`의 `required_obligation`은 최초 접수 경로와 목적의 출처를
+`dva ci queue explain <ID> --json`의 `intake_observation`은 최초 접수 경로와 목적의 출처를
 표시한다. `explicit_head`는 호출자가 커밋을 지정했고 `wait_handoff`는 동기 대기 종료 후
-인계됐다는 뜻이다. `purpose_source: explicit`이면 호출자가 의무를 지정했다. 기록이 부족하면
+인계됐다는 뜻이다. 인계만으로 목적을 필수로 추정하지 않는다. `purpose_source: explicit`이면 호출자가 의무를 지정했다. 기록이 부족하면
 `unknown`으로 둔다. `retry_reason`이 있는 대기 요청은 같은 ID에서 재시도하므로 다시 제출하지 않는다.
 작업 종료만으로 해당 커밋의 의무는 사라지지 않는다. 필수 여부가 잘못됐다면 호출자의 검사 정책과
 대조한다. 새 후보를 검사할 때는 원래 요청의 head와 base에 대한 직접 증거를 별도로 확인한다.
