@@ -38,7 +38,7 @@ func pinnedBaseCheck(ctx context.Context, r QueueRequestRecord, migrations map[s
 	proof := "pinned"
 	if p.QueueBaseIndependent == nil {
 		if r.Profile != "full" || r.QueuePolicy != "latest-pending" || r.QueueSeries != "" ||
-			r.RequiredProfile == "" || len(p.ExternalGitInputs) != 0 || !declarationOnly(ctx, r, c, p) {
+			!r.FirstQueuedAt.IsZero() || r.CoverageBaseBound || r.RequiredProfile == "" || len(p.ExternalGitInputs) != 0 || !declarationOnly(ctx, r, c, p) {
 			return "undeclared"
 		}
 		proof = "migrated"

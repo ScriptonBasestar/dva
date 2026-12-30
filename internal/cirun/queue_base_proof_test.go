@@ -64,7 +64,7 @@ func TestPinnedOptionalBaseProof(t *testing.T) {
 }
 
 func TestHistoricalDeclarationOnly(t *testing.T) {
-	for _, mode := range []string{"only", "script", "other-config", "unintegrated", "digest"} {
+	for _, mode := range []string{"only", "script", "other-config", "unintegrated", "digest", "inherited"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newTargetFixture(t)
 			spec := strings.Replace(intakeConfig, "ci:\n", "ci:\n  queue_target: develop\n", 1)
@@ -75,6 +75,12 @@ func TestHistoricalDeclarationOnly(t *testing.T) {
 			f.integrate(t, head)
 			in := IntakeRequest{Dir: f.dev, Head: head, Base: base, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
 			old := f.recorded(t, in)
+			if mode == "inherited" {
+				old.FirstQueuedAt = old.RequestedAt
+				if err := f.store.writeRecord(old); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if mode == "digest" {
 				old.RequiredProfile = strings.Repeat("a", 64)
 				if err := f.store.writeRecord(old); err != nil {

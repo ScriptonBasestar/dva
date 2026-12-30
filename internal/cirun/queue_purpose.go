@@ -163,11 +163,20 @@ func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 		}
 	}
 	// Older optional records without a fingerprint retain their existing scope.
-	if r.QueuePurpose == "optional" && r.RequiredProfile != "" &&
-		(r.RequiredProfile != next.RequiredProfile || r.RequiredContract != next.RequiredContract) &&
-		!(independentBases(r, next) && r.RequiredContract == next.RequiredContract &&
-			len(r.MigratedProfile) == 64 && r.MigratedProfile == next.RequiredProfile) {
-		return false
+	// A replay can bind both the original base and the exact profile. Even
+	// previously migrated records must keep that binding after inheritance.
+	if r.QueuePurpose == "optional" && r.RequiredProfile != "" {
+		if r.RequiredContract != next.RequiredContract {
+			return false
+		}
+		if r.MigratedProfile != "" && !r.FirstQueuedAt.IsZero() && r.Base != next.Base {
+			return false
+		}
+		if r.RequiredProfile != next.RequiredProfile &&
+			(!r.FirstQueuedAt.IsZero() || !independentBases(r, next) ||
+				len(r.MigratedProfile) != 64 || r.MigratedProfile != next.RequiredProfile) {
+			return false
+		}
 	}
 	if r.transferableRequired() || next.transferableRequired() {
 		if !r.transferableRequired() || !next.transferableRequired() || r.RequiredProfile != next.RequiredProfile ||
