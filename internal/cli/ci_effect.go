@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -250,6 +251,14 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 		}
 		seen[key] = true
 		if key == "--timing-summary" && cmd.Name() == "history" {
+			continue
+		}
+		if key == "--target-duration" && cmd.Name() == "stats" && len(args) > 0 {
+			d, err := time.ParseDuration(args[0])
+			if err != nil || d <= 0 {
+				return false
+			}
+			args = args[1:]
 			continue
 		}
 		pattern := receiptValues[key]
