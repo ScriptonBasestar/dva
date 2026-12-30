@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
 
 func TestCargoTerminalAndHeld(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("secure CI receipt reading is supported only on macOS and Linux")
+	}
 	t.Parallel()
 	f := newIntakeFixture(t, nil)
 	r := f.recorded(t, IntakeRequest{Dir: f.root, Head: headOf(t, f.root), Profile: "full"})
