@@ -120,6 +120,10 @@
           "type": "boolean",
           "description": "Allow a newer implicit branch head to cancel unclaimed, unshared pending ancestors of this profile (default false)"
         },
+        "queue_base_independent": {
+          "type": "boolean",
+          "description": "Declare that optional feedback and all invoked tools are independent of DVA_BASE. Both commits must opt in."
+        },
         "queue_allow_series": {
           "type": "boolean",
           "description": "Permit explicitly optional pinned queue series without enabling implicit branch replacement. Requires fresh false and unset or feedback purpose."

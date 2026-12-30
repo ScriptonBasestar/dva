@@ -95,6 +95,36 @@ func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []Queue
 		return a.ID < b.ID
 	})
 	turns.order(records, now)
+	// Reserve the first heavy turn for the oldest overdue request. Leave
+	// light positions intact. Admission, debounce and exclusions still apply.
+	var oldestAt time.Time
+	first, oldest := -1, -1
+	for i := range records {
+		r := &records[i]
+		if r.EffectiveEstimate().Class != "heavy" {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		start := r.WaitStart()
+		if !r.RetryQueuedAt.IsZero() {
+			start = r.RetryQueuedAt
+		}
+		if start.IsZero() || now.Sub(start) < 24*time.Hour {
+			continue
+		}
+		if oldest < 0 || start.Before(oldestAt) {
+			oldest, oldestAt = i, start
+		}
+	}
+	if oldest > first {
+		for i := first; i < oldest; i++ {
+			if records[i].EffectiveEstimate().Class == "heavy" {
+				records[i], records[oldest] = records[oldest], records[i]
+			}
+		}
+	}
 	return records
 }
 

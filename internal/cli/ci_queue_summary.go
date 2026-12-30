@@ -87,6 +87,7 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 }
 
 type queueSummaryDocument struct {
+	OptionalRetention    map[string]int                 `json:"optional_retention"`
 	Trend                *cirun.QueuePressure           `json:"queue_pressure"`
 	Effective            map[string]int                 `json:"superseded_effective_results,omitempty"`
 	PendingPriorities    map[string]int                 `json:"pending_priorities"`
@@ -182,6 +183,7 @@ func replacementStates(records []cirun.QueueRequestRecord) map[string]int {
 func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummaryDocument {
 	doc := queueSummaryDocument{AsOf: now, PendingClasses: map[string]int{}, PendingProfiles: map[string]int{}, PendingLastReasons: map[string]int{}, PendingAgeBuckets: map[string]int{"under_1h": 0, "1h_to_under_24h": 0, "24h_or_more": 0, "unknown": 0}, DelayedProfiles: map[string]queueDelayedProfile{}, Warnings: []string{}}
 	doc.Trend = cirun.ObserveQueuePressure(records, now)
+	doc.OptionalRetention = cirun.OptionalRetention(records)
 	doc.Pressure = pendingPressure(records)
 	doc.PendingPriorities = map[string]int{}
 	doc.PendingEffective = map[string]int{}
@@ -226,11 +228,12 @@ func queueSummary(records []cirun.QueueRequestRecord, now time.Time) queueSummar
 			doc.PendingClasses[class]++
 			doc.PendingProfiles[r.Profile]++
 			doc.PendingLastReasons[cirun.QueueReasonGroup(r.LastDrainReason())]++
-			if r.RequestedAt.IsZero() || r.RequestedAt.After(now) {
+			start := r.WaitStart()
+			if start.IsZero() || start.After(now) {
 				doc.PendingAgeUnknown++
 				doc.PendingAgeBuckets["unknown"]++
 			} else {
-				age := now.Sub(r.RequestedAt)
+				age := now.Sub(start)
 				ages = append(ages, int64(age.Seconds()))
 				switch {
 				case age < time.Hour:
@@ -328,6 +331,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 	fmt.Fprintf(&b, "\npending retries %d (timed out %d)\nretained superseded requests by final replacement state %v; effective results %v", doc.PendingRetries.Total, doc.PendingRetries.TimedOut, doc.ReplacementStates, doc.Effective)
 	fmt.Fprintf(&b, "\npending estimated classes %v\npending profiles %v\npending last drain reasons %v", doc.PendingClasses, doc.PendingProfiles, doc.PendingLastReasons)
 	fmt.Fprintf(&b, "\npending age buckets %v\npending 24h or more by profile %v\nretained 24h activity %s", doc.PendingAgeBuckets, doc.DelayedProfiles, doc.RecentActivity)
+	fmt.Fprintf(&b, "\noptional retention %v", doc.OptionalRetention)
 	if doc.OldestAgeSeconds != nil {
 		fmt.Fprintf(&b, "\npending age seconds p50 %d p95 %d oldest %d (samples %d, unknown %d)", *doc.PendingAgeP50Seconds, *doc.PendingAgeP95Seconds, *doc.OldestAgeSeconds, doc.PendingAgeSamples, doc.PendingAgeUnknown)
 	}

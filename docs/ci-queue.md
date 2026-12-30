@@ -1,8 +1,8 @@
 # CI 대기열 (`dva ci --queue --wait`)
 
-[장비 간 검증 공유](ci-federation.md)
+[장비 간 검증 공유](ci-federation.md) · [장기 대기](ci-queue-aging.md)
 
-## 같은 장비에서 실행 방식 선택
+## 실행 방식 선택
 
 같은 장비·계정은 자원 한도와 실행 잠금을 공유한다.
 `dva ci <profile> --plan --json`의 `dispatch`를 확인한다. [명령 분류](ci-command-effects.md)도 자원을 예약하지 않는다.
@@ -11,8 +11,7 @@
 Pipechain 에이전트와 로컬 `pipechain run`이 제공하는 `PIPECHAIN_BUILD_ID`가 비어 있지 않으면
 `pipechain`이다. 이때 `--queue`, `--queue --wait`, 실제 `queue drain`은 거절한다.
 단계에서 `dva ci <profile>`로 직접 실행하면 호스트 자원 보호를 유지하면서 결과를 반환한다.
-조회와 `queue drain --dry-run`은 허용한다. 원격 접수 응답이 끊기면 호출자는 같은 검사를
-로컬에 다시 맡기기 전에 원격 상태를 확인해야 한다.
+조회와 `queue drain --dry-run`은 허용한다. 원격 접수 응답이 끊기면 로컬 재시도 전 원격 상태를 확인한다.
 
 | 필요 | 명령 | 확인할 결과 |
 |---|---|---|

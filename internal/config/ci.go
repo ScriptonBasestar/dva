@@ -104,6 +104,7 @@ type CIProfile struct {
 	QueuePrepare          *string              `yaml:"queue_prepare,omitempty" json:"queue_prepare,omitempty"`
 	QueueRequiresDocker   bool                 `yaml:"queue_requires_docker,omitempty" json:"queue_requires_docker,omitempty"`
 	QueueSupersedePending *bool                `yaml:"queue_supersede_pending,omitempty" json:"queue_supersede_pending,omitempty"`
+	QueueBaseIndependent  *bool                `yaml:"queue_base_independent,omitempty" json:"queue_base_independent,omitempty"`
 	QueueAllowSeries      *bool                `yaml:"queue_allow_series,omitempty" json:"queue_allow_series,omitempty"`
 	QueueExpireAfter      *string              `yaml:"queue_expire_after,omitempty" json:"queue_expire_after,omitempty"`
 	Description           string               `yaml:"description" json:"description"`
@@ -474,6 +475,17 @@ func validateCIProfile(name string, profile CIProfile) error {
 	if err := validateQueuePolicy(name, profile); err != nil {
 		return err
 	}
+	if profile.QueueBaseIndependent != nil && *profile.QueueBaseIndependent {
+		if profile.Fresh || (profile.Purpose != "" && profile.Purpose != "feedback") {
+			return fmt.Errorf("ci profile %q: queue_base_independent requires non-fresh feedback", name)
+		}
+		for _, step := range profile.Steps {
+			_, overrides := step.Environment["DVA_BASE"]
+			if strings.Contains(step.Run, "DVA_BASE") || overrides || (step.Reuse != nil && slices.Contains(step.Reuse.Environment, "DVA_BASE")) {
+				return fmt.Errorf("ci profile %q: queue_base_independent conflicts with DVA_BASE", name)
+			}
+		}
+	}
 	if profile.QueueAllowSeries != nil && *profile.QueueAllowSeries &&
 		(profile.Fresh || (profile.Purpose != "" && profile.Purpose != "feedback")) {
 		return fmt.Errorf("ci profile %q: queue_allow_series requires an unset or feedback purpose and fresh false", name)
@@ -739,6 +751,9 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 	}
 	if other.QueueMaxWait != "" {
 		base.QueueMaxWait = other.QueueMaxWait
+	}
+	if other.QueueBaseIndependent != nil {
+		base.QueueBaseIndependent = other.QueueBaseIndependent
 	}
 	if other.QueueAllowSeries != nil {
 		base.QueueAllowSeries = other.QueueAllowSeries

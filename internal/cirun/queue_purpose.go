@@ -166,6 +166,9 @@ func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 		return false
 	}
 	a, b := r.reviewScope(), next.reviewScope()
+	if independentBases(r, next) {
+		a.base, b.base = "", ""
+	}
 	if r.QueueSeries != "" || r.targetGroup() {
 		// A series and a target branch span worktrees in one Git common directory.
 		a.top, b.top = "", ""

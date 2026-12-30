@@ -664,6 +664,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		return fail(rejected(ReasonInvalidRequest, errors.New("invalid queue policy")))
 	}
 	rec.QueuePolicy = policy
+	rec.BaseIndependent = in.QueuePurpose == "optional" && policy == "latest-pending" && rec.Executor == "" && rec.FederationScope == "" && profile.QueueBaseIndependent != nil && *profile.QueueBaseIndependent
 	latest := policy == "latest-pending" || policy == "latest-only"
 	allowSeries := policy != "all" && (latest || (profile.QueueAllowSeries != nil && *profile.QueueAllowSeries) ||
 		(wantsSupersede && profile.Purpose == "feedback"))

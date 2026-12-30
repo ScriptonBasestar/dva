@@ -69,6 +69,7 @@ type QueueRequestRecord struct {
 	// Evidence required for successor success, including optional latest-pending.
 	RequiredProfile    string              `json:"required_profile_sha256,omitempty"`
 	RequiredContract   string              `json:"required_contract,omitempty"`
+	BaseIndependent    bool                `json:"queue_base_independent,omitempty"`
 	QueuePolicy        string              `json:"queue_policy,omitempty"`
 	PrioritySource     string              `json:"queue_priority_source,omitempty"`
 	QueuePriority      string              `json:"queue_priority,omitempty"`

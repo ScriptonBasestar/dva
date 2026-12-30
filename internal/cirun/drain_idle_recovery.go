@@ -36,13 +36,10 @@ func idleRefreshDeadline(now, originalDeadline time.Time) (time.Time, bool) {
 
 func idleEligible(r QueueRequestRecord, now time.Time) bool {
 	e := r.EffectiveEstimate()
-	// Limit optional recovery to opt-in branch and target groups with known
-	// ownership and no claims or joins. A pinned commit qualifies when the
-	// ci.queue_target branch contains it, like a submission from a checkout of
-	// that branch. A series or any other pinned SHA is not enough.
+	// Before 24h only opted-in branches and targets qualify.
 	purpose := r.QueuePurpose == "user" || r.QueuePurpose == "required"
 	if r.QueuePurpose == "optional" {
-		purpose = r.QueuePolicy == "latest-pending" && r.SupersedeBranch != "" && r.QueueSeries == "" &&
+		purpose = overdueIdle(r, now) || r.QueuePolicy == "latest-pending" && r.SupersedeBranch != "" && r.QueueSeries == "" &&
 			!r.Fresh && r.FirstClaimedAt.IsZero() && now.Sub(r.RequestedAt) >= time.Hour &&
 			r.ReplacementRetentionReason() == "requires_pair_verification"
 	}
