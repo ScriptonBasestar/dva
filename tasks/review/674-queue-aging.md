@@ -1,5 +1,5 @@
 ---
-id: TASK-671
+id: TASK-674
 title: "Prioritize overdue heavy work and explain optional retention"
 type: feature
 priority: P0
