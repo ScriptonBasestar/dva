@@ -2,7 +2,10 @@
 
 package cirun
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestIntegrationDeclaration(t *testing.T) {
 	t.Parallel()
@@ -61,11 +64,6 @@ func TestQueueIntegrationRefLegacyBacklog(t *testing.T) {
 	}
 	a := legacy("first")
 	b := legacy("second")
-	// Old DVA inferred master at intake before reading integrationBranch.
-	b.QueuePolicy, b.SupersedeBranch, b.PendingTarget, b.ReplacementOff = "latest-pending", "refs/heads/develop", "refs/remotes/origin/master", ""
-	if err := f.store.writeRecord(b); err != nil {
-		t.Fatal(err)
-	}
 	f.integrate(t, a.Head)
 	plan, err := f.store.PreviewConsolidation(t.Context())
 	if err != nil || plan.Saved != 0 {
@@ -104,5 +102,47 @@ func TestQueueIntegrationRefAtIntake(t *testing.T) {
 	f.git(t, f.root, "update-ref", "refs/remotes/origin/next", in.Head)
 	if got := f.recorded(t, in).SupersedeBranch; got != "refs/remotes/origin/next" {
 		t.Fatalf("selected %q after integration", got)
+	}
+}
+
+func TestQueueIntegrationPreservesRecordedTargetAndOverride(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	spec := strings.Replace(intakeConfig, "    full:\n", "    full:\n      queue_policy: all\n", 1)
+	writeTreeFile(t, f.dev+"/dva.yml", spec)
+	writeTreeFile(t, f.dev+"/.gz-git.yaml", "branch: {integrationBranch: develop}\n")
+	submit := func(dir, label string) QueueRequestRecord {
+		t.Helper()
+		return f.recorded(t, IntakeRequest{Dir: dir, Head: f.commit(t, dir, label),
+			Policy: "latest-pending", QueueIntent: QueueIntent{QueuePurpose: "optional"}})
+	}
+	a := submit(f.dev, "first")
+	b := submit(f.dev, "second")
+	f.wantReplaced(t, a.ID, b.ID)
+	c := submit(f.worktree(t, "topic", b.Head), "third")
+	// Reconstruct the target recorded by an older submitter, before it
+	// understood integrationBranch. The incoming A -> B link relies on it.
+	for _, id := range []string{a.ID, b.ID, c.ID} {
+		r := f.record(t, id)
+		r.PendingTarget = "refs/remotes/origin/master"
+		if err := f.store.writeRecord(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.integrate(t, c.Head)
+	if err := f.store.recheckTargets(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f.record(t, b.ID).State != RequestPending {
+		t.Fatal("reinterpreted the recorded target")
+	}
+	f.git(t, f.root, "update-ref", "refs/remotes/origin/master", c.Head)
+	if err := f.store.recheckTargets(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.wantReplaced(t, b.ID, c.ID)
+	got := f.store.ResolveSuccessor(t.Context(), a.ID)
+	if got == nil || got.EffectiveResult != RequestPending || got.ResolvedRequestID != c.ID || len(got.Chain) != 3 {
+		t.Fatalf("lost original link: %+v", got)
 	}
 }

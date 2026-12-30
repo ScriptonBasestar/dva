@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
-	"strings"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"gopkg.in/yaml.v3"
@@ -35,16 +34,6 @@ func inferredQueueTarget(ctx context.Context, r QueueRequestRecord, primary map[
 		if name, declared := integrationDeclaration(data); declared {
 			return name
 		}
-	}
-	// A branch-local request may have captured the primary before DVA
-	// understood integration declarations. With no declaration, keep that
-	// original choice even if the primary checkout has since moved.
-	if r.PendingTarget != "" {
-		name, ok := strings.CutPrefix(r.PendingTarget, queueTargetRemote)
-		if !ok || !config.PlainBranchName(name) {
-			return ""
-		}
-		return name
 	}
 	if name, known := primary[r.CommonDir]; known {
 		return name

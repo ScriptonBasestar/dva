@@ -109,7 +109,8 @@ func backlogCandidate(ctx context.Context, r QueueRequestRecord, primary map[str
 	if r.State != RequestPending || r.QueuePurpose != "optional" || r.Fresh || r.UID != os.Getuid() || r.QueueSeries != "" || r.Executor != "" || r.FederationScope != "" || r.QueuePolicy == "all" || r.Attempts != 0 || r.LiveJoins == nil || *r.LiveJoins != 0 {
 		return r, false
 	}
-	if r.targetGroup() {
+	// Recorded targets bind existing successor links and submission overrides.
+	if r.targetGroup() || r.PendingTarget != "" {
 		return targetCandidate(ctx, r)
 	}
 	switch r.ReplacementOff {
