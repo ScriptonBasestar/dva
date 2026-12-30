@@ -10,8 +10,8 @@ func init() {
 	var keep string
 	var running, refresh bool
 	c := &cobra.Command{
-		Use: "supersede --keep REQUEST_ID [--include-running]", Short: "Replace eligible older optional ancestors, optionally requesting cooperative interruption", Args: cobra.NoArgs,
-		Long: "Keep the named pending optional request. Replace only unshared older ancestors in the same verification scope. With --include-running, ask the owning drain to interrupt eligible runs and wait for their cleanup before recording cancellation. Protected checks remain intact.",
+		Use: "supersede --keep REQUEST_ID [--include-running]", Short: "Replace optional ancestors or explicitly link verified legacy replays", Args: cobra.NoArgs,
+		Long: "Keep a pending request. Without --include-running, link matching legacy required or optional replays in the same scope, including verified inconclusive retries. Otherwise optional ancestor rules apply. --include-running only requests cooperative interruption for eligible optional work. Explicit pins stay protected. Verify old IDs with queue result.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if dryRun {
 				return fmt.Errorf("supersede does not support dry-run; inspect queue list --review first")
@@ -43,7 +43,7 @@ func init() {
 			return printRequestDocument(cmd.OutOrStdout(), doc, text, 0)
 		},
 	}
-	c.Flags().StringVar(&keep, "keep", "", "Pending optional request to keep")
+	c.Flags().StringVar(&keep, "keep", "", "Pending successor request to keep")
 	c.Flags().BoolVar(&running, "include-running", false, "Request cooperative interruption of unshared running ancestors")
 	c.Flags().BoolVar(&refresh, "refresh-target", false, "Check origin and fast-forward the optional request's tracking ref in the current clone before replacement")
 	if err := c.MarkFlagRequired("keep"); err != nil {

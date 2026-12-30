@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 created: 2026-12-30
 ---
 
@@ -15,4 +15,8 @@ Step 1 of 3. Check committed profiles, input scope, exact Git deltas and retried
 
 ## Completion Criteria
 
-- [ ] Check committed profiles, input scope, exact Git deltas and retried receipts before linking legacy pending work. | verify: human — inspect replay tests and queue evidence
+- [x] Check committed profiles, input scope, exact Git deltas and retried receipts before linking legacy pending work. | verify: human — inspect replay tests and queue evidence
+
+## Verification
+
+TestLegacyReplayScope and TestLegacyReplayRetries.

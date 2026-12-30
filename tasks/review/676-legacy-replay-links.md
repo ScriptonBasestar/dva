@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 depends-on: ["675-legacy-replay-proof.md"]
 created: 2026-12-30
 ---
@@ -16,4 +16,8 @@ Step 2 of 3. Recheck locked snapshots, keep retries and verify old-key feedback 
 
 ## Completion Criteria
 
-- [ ] Recheck locked snapshots, keep retries and verify old-key feedback through exact replays and existing successors. | verify: human — inspect replay tests and queue evidence
+- [x] Recheck locked snapshots, keep retries and verify old-key feedback through exact replays and existing successors. | verify: human — inspect replay tests and queue evidence
+
+## Verification
+
+TestLegacyReplayViaIntegratedRecord and TestLegacyReplayRetries.
