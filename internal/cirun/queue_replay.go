@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 type replayEvidence struct {
@@ -31,24 +33,25 @@ func replayIntent(r QueueRequestRecord) bool {
 }
 
 func replayProfile(ctx context.Context, r QueueRequestRecord) (replayEvidence, bool) {
-	if !replayIntent(r) {
-		return replayEvidence{}, false
-	}
-	c := queuedConfig(ctx, r)
-	if c == nil {
-		return replayEvidence{}, false
+	_, proof, ok := checkedProfile(r, queuedConfig(ctx, r))
+	return proof, ok
+}
+
+func checkedProfile(r QueueRequestRecord, c *config.Config) (config.CIProfile, replayEvidence, bool) {
+	if !replayIntent(r) || c == nil {
+		return config.CIProfile{}, replayEvidence{}, false
 	}
 	p, err := c.ResolveCIProfile(r.Profile)
 	if err != nil || p.Purpose == "release" || p.Fresh || p.QueuePolicy == "all" || p.QueueSupersedePending != nil && !*p.QueueSupersedePending ||
 		r.QueuePurpose == "required" && p.QueueRequiredPolicy == "all" || len(p.ExternalGitInputs) > 0 || p.QueueBaseRequired && r.Base == "" ||
 		r.Base != "" && bindComparisonBase(p) != nil {
-		return replayEvidence{}, false
+		return config.CIProfile{}, replayEvidence{}, false
 	}
 	digest, err := resolvedProfileDigest(Options{Profile: p})
 	if err != nil || r.RequiredProfile != "" && (r.RequiredProfile != digest || r.RequiredContract != c.CI.Contract) {
-		return replayEvidence{}, false
+		return config.CIProfile{}, replayEvidence{}, false
 	}
-	return replayEvidence{digest, c.CI.Contract}, true
+	return p, replayEvidence{digest, c.CI.Contract}, true
 }
 
 func replayScope(a, b QueueRequestRecord) bool {
@@ -201,6 +204,7 @@ func (s RequestStore) publishReplays(keep QueueRequestRecord, links []replayLink
 		}
 	}
 	for _, l := range links {
+		keep.CoverageBaseBound = keep.CoverageBaseBound || l.prior.CoverageBaseBound
 		if first := l.prior.WaitStart(); first.Before(keep.WaitStart()) {
 			keep.FirstQueuedAt = first
 		}

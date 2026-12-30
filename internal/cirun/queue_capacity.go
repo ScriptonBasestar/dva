@@ -33,13 +33,13 @@ func limitedHeavy(r QueueRequestRecord) bool {
 
 // Compute ancestry outside the lock. The admission decision consumes only
 // unchanged candidates in the locked snapshot, after joins and direct hits.
-func (s RequestStore) capacityAncestors(rec QueueRequestRecord) map[string]QueueRequestRecord {
+func (s RequestStore) capacityAncestors(rec QueueRequestRecord) (map[string]QueueRequestRecord, map[string]coveredRequest) {
 	if !limitedHeavy(rec) || !rec.replacementEnabled() || rec.Fresh {
-		return nil
+		return nil, nil
 	}
 	rows, err := s.List(false)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -61,7 +61,11 @@ func (s RequestStore) capacityAncestors(rec QueueRequestRecord) map[string]Queue
 			candidates[r.ID] = *r
 		}
 	}
-	return candidates
+	covered := s.coveragePlan(ctx, rows, next)
+	for id := range candidates {
+		delete(covered, id)
+	}
+	return candidates, covered
 }
 
 func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source QueueSubmission, proof map[string]QueueRequestRecord) (*IntakeResult, []QueueRequestRecord) {

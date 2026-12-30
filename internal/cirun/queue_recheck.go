@@ -84,6 +84,9 @@ func (s RequestStore) PreviewConsolidation(ctx context.Context) (ConsolidationPr
 }
 
 func (s RequestStore) walkTargets(ctx context.Context, records []QueueRequestRecord, preview *ConsolidationPreview) error {
+	if err := s.recheckCoverage(ctx, records, preview); err != nil {
+		return err
+	}
 	if err := s.reconcileOptional(ctx, records, "", preview); err != nil {
 		return err
 	}

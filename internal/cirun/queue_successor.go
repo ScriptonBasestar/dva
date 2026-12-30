@@ -63,6 +63,7 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 	defer cancel()
 	bindings := map[string]string{id: binding}
 	var manual replayEvidence
+	var covered []config.CIStep
 	for r.State == RequestCancelled {
 		nextID := r.ReplacementID()
 		if nextID == "" || nextID != r.SupersededBy || bindings[nextID] != "" || ctx.Err() != nil {
@@ -72,7 +73,13 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 		if err != nil {
 			return out
 		}
-		if r.ManualReplay {
+		if r.Coverage != nil {
+			dst, ok := r.Coverage.verify(ctx, r, next)
+			if !ok || manual.Profile != "" && r.Coverage.From != manual {
+				return out
+			}
+			manual, covered = r.Coverage.To, dst.Steps
+		} else if r.ManualReplay {
 			proof, ok := replayProfile(ctx, r)
 			if !ok || r.RequiredProfile == "" || !replayScope(r, next) || !exactReplay(ctx, r, next) {
 				return out
@@ -81,7 +88,7 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 		} else if !successorScope(r, next) || !replacementCovers(ctx, r, next) {
 			return out
 		}
-		if manual.Profile != "" {
+		if manual.Profile != "" && r.Coverage == nil {
 			p, ok := replayProfile(ctx, next)
 			if !ok || p != manual || next.Base != r.Base || next.QueuePurpose != r.QueuePurpose {
 				return out
@@ -114,7 +121,7 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 		if err != nil || !matchesResult(r, report) {
 			return out
 		}
-		if r.State == RequestPass && !successorPass(r, report) {
+		if r.State == RequestPass && (!successorPass(r, report) || len(covered) > 0 && !coveredStepsPassed(covered, report)) {
 			return out
 		}
 		evidence = &QueueResult{Version: 1, RequestID: r.ID, Binding: bindings[r.ID], Outcome: report.Status, Attempt: r.Attempts, AttemptID: report.ID}
@@ -122,6 +129,25 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 	out.ResolvedRequestID, out.ResolvedHead = r.ID, r.Head
 	out.EffectiveResult, out.Satisfied, out.Evidence = r.State, r.State == RequestPass, evidence
 	return out
+}
+
+// Standard satisfaction alone allows skipped steps. An inherited profile
+// needs a complete, unambiguous result for every unconditional check.
+func coveredStepsPassed(steps []config.CIStep, report Report) bool {
+	if len(steps) == 0 || len(steps) != len(report.Steps) {
+		return false
+	}
+	names := make(map[string]bool, len(steps))
+	for _, step := range steps {
+		names[step.Name] = true
+	}
+	for _, step := range report.Steps {
+		if !names[step.Name] || step.Status != "succeeded" || step.UnverifiedExitCode != 0 || step.SkipReason != "" || step.LaunchFailed {
+			return false
+		}
+		delete(names, step.Name)
+	}
+	return len(names) == 0
 }
 
 func successorPass(r QueueRequestRecord, report Report) bool {

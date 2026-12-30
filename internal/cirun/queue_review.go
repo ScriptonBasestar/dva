@@ -235,6 +235,10 @@ func (s RequestStore) cancelAncestors(next QueueRequestRecord, proven []QueueReq
 }
 
 func (s RequestStore) cancelAncestorsLocked(next QueueRequestRecord, proven []QueueRequestRecord) error {
+	return s.cancelProvenLocked(next, proven, nil)
+}
+
+func (s RequestStore) cancelProvenLocked(next QueueRequestRecord, proven []QueueRequestRecord, covered map[string]coveredRequest) error {
 	current, err := s.readRecord(next.ID)
 	if err != nil {
 		return err
@@ -247,9 +251,16 @@ func (s RequestStore) cancelAncestorsLocked(next QueueRequestRecord, proven []Qu
 		if err != nil {
 			return err
 		}
-		if !reflect.DeepEqual(prior, r) {
+		if !reflect.DeepEqual(prior, r) || !r.RequestedAt.Before(current.RequestedAt) {
 			continue
 		}
+		// Bind the successor before publishing the edge. Later branch-only
+		// submissions and base changes must not take over inherited checks.
+		_, inclusion := covered[r.ID]
+		if inclusion && !current.targetGroup() {
+			current.promoteGroup(current.PendingTarget)
+		}
+		current.CoverageBaseBound = current.CoverageBaseBound || inclusion || r.CoverageBaseBound
 		// The successor must inherit the oldest wait before its predecessor disappears.
 		first := r.FirstQueuedAt
 		if first.IsZero() {
@@ -257,13 +268,19 @@ func (s RequestStore) cancelAncestorsLocked(next QueueRequestRecord, proven []Qu
 		}
 		if current.FirstQueuedAt.IsZero() || first.Before(current.FirstQueuedAt) {
 			current.FirstQueuedAt = first
+		}
+		if !reflect.DeepEqual(current, next) {
 			if err := s.writeRecord(current); err != nil {
 				return err
 			}
 		}
+		next = current
 		// Preserve target replay without ever publishing an intermediate
 		// pending record in a different group.
-		if r.SupersedeBranch != next.SupersedeBranch {
+		if c, ok := covered[r.ID]; ok {
+			// Preserve the original group for incoming same-profile and manual links.
+			r.Coverage = &c.edge
+		} else if r.SupersedeBranch != next.SupersedeBranch {
 			r.promoteGroup(next.SupersedeBranch)
 		}
 		r.State, r.Reason = RequestCancelled, "superseded"

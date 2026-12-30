@@ -132,6 +132,9 @@ type QueueRequestRecord struct {
 	// TimeoutSteps pins the last counted optional deadline across drains.
 	TimeoutSteps string `json:"timeout_steps_sha256,omitempty"`
 	CancelDetail string `json:"cancel_detail,omitempty"`
+	// CoverageBaseBound preserves the comparison base of inherited checks.
+	CoverageBaseBound bool          `json:"coverage_base_bound,omitempty"`
+	Coverage          *coverageEdge `json:"coverage,omitempty"`
 	// ManualReplay requires an exact Git replay proof on every result lookup.
 	ManualReplay bool `json:"manual_replay,omitempty"`
 	// SupersededBy identifies the direct replacement, not evidence for this head.
@@ -434,7 +437,7 @@ type submitResult struct {
 // are decided here, immediately before the rename, so a request another
 // process created since the caller's checks is returned instead of duplicated.
 func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult) (submitResult, error) {
-	proof := s.capacityAncestors(rec)
+	proof, covered := s.capacityAncestors(rec)
 	lock, err := s.lock(true)
 	if err != nil {
 		return submitResult{}, err
@@ -451,6 +454,14 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 	var retire []QueueRequestRecord
 	if decision == nil {
 		decision, retire = capacityDecision(records, rec, source, proof)
+		for _, prior := range s.coveredRows(records, covered) {
+			if prior.EffectiveEstimate().Class == "heavy" && prior.RequestedAt.Before(time.Now()) {
+				// capacityDecision is the only source of this refusal. A durable
+				// replacement of a heavy request does not increase host load.
+				decision = nil
+			}
+			retire = append(retire, prior)
+		}
 	}
 	result, err := s.submitLocked(records, rec, rerun, source, decision, func(string) error { return nil })
 	if err != nil || result.Outcome != submitRecorded || len(retire) == 0 {
@@ -458,7 +469,7 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 	}
 	current, err := s.readRecord(result.Record.ID)
 	if err == nil {
-		err = s.cancelAncestorsLocked(current, retire)
+		err = s.cancelProvenLocked(current, retire, covered)
 	}
 	if err == nil {
 		current, err = s.readRecord(current.ID)
