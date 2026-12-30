@@ -549,3 +549,31 @@ func TestDrainLoadHigh(t *testing.T) {
 		t.Fatalf("document = %+v", doc)
 	}
 }
+
+func TestDrainLiveLoadRefusalFiltersRemainingHeavyRequests(t *testing.T) {
+	d := newDrainFixture(t)
+	d.stubRun(t, "succeeded", false)
+	other := newIntakeFixture(t, nil)
+	second := d.recorded(t, IntakeRequest{Dir: other.root})
+	now := kst(t, "16:30")
+	queueNow = func() time.Time { return now }
+	samples := 0
+	sampleHost = func() HostSample {
+		samples++
+		if samples == 1 {
+			return idleHost
+		}
+		// No pressure probe, so recovery cannot start a new turn.
+		return HostSample{CPUs: 8, Load5: 8}
+	}
+	doc := d.drain(t, t.Context())
+	if doc.State != DrainDeferred || doc.HoldReasons["load"] != 2 || samples != 2 || d.runCalls != 0 {
+		t.Fatalf("want one turn sample and one checkout recheck, got %d samples: %+v", samples, doc)
+	}
+	for _, id := range []string{d.rec.ID, second.ID} {
+		r, err := d.store.Get(id)
+		if err != nil || r.State != RequestPending || r.Attempts != 0 || r.LeaseClaim != "" {
+			t.Fatalf("expected unclaimed pending request %s: %+v, %v", id, r, err)
+		}
+	}
+}

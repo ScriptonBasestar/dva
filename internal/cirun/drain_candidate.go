@@ -294,6 +294,12 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 		return d.skipTree(ctx, h, rec, ReasonConfigError, note, err)
 	}
 	if !pick.Start {
+		// A live refusal supersedes the turn's earlier clearance. Let the
+		// remaining estimates use this sample before paying for more trees,
+		// and let recovery see the hold. Never share a candidate's idle proof.
+		if d.activeIdle == nil && resourcePreclaimHold(pick.preclaimHold) {
+			d.host = fresh
+		}
 		d.removeTree(ctx, h)
 		note.Detail, note.preclaimHold = pick.Detail, pick.preclaimHold
 		return d.hold(rec, pick.Reason, note)
