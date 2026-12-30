@@ -41,11 +41,54 @@ func (s RequestStore) recheckTargets(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return s.walkTargets(ctx, records, nil)
+}
+
+type ConsolidationPreview struct {
+	Before       int               `json:"pending_before"`
+	After        int               `json:"pending_after"`
+	Saved        int               `json:"estimated_runs_saved"`
+	Replacements map[string]string `json:"replacements"`
+	Retained     map[string]string `json:"retained"`
+	Incomplete   bool              `json:"incomplete"`
+}
+
+func (s RequestStore) PreviewConsolidation(ctx context.Context) (ConsolidationPreview, error) {
+	rows, err := s.List(false)
+	doc := ConsolidationPreview{Replacements: map[string]string{}, Retained: map[string]string{}}
+	if err != nil {
+		return doc, err
+	}
+	for _, r := range rows {
+		if r.State != RequestPending {
+			doc.Retained[r.ID] = "running"
+			continue
+		}
+		doc.Before++
+		reason := r.ReplacementRetentionReason()
+		if reason == "requires_pair_verification" {
+			reason = "no_proven_target_successor"
+		}
+		doc.Retained[r.ID] = reason
+	}
+	err = s.walkTargets(ctx, rows, &doc)
+	doc.Saved = len(doc.Replacements)
+	doc.After = doc.Before - doc.Saved
+	return doc, err
+}
+
+func (s RequestStore) walkTargets(ctx context.Context, records []QueueRequestRecord, preview *ConsolidationPreview) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, r := range slices.Backward(records) {
 		if ctx.Err() != nil {
+			if preview != nil {
+				preview.Incomplete = true
+			}
 			break
+		}
+		if preview != nil && preview.Replacements[r.ID] != "" {
+			continue
 		}
 		if r.PendingTarget == "" && !r.targetGroup() {
 			continue
@@ -67,10 +110,22 @@ func (s RequestStore) recheckTargets(ctx context.Context) error {
 			}
 		}
 		if len(proven) > 0 && successorInputsAvailable(ctx, next) {
+			if preview != nil {
+				for _, prior := range proven {
+					if preview.Replacements[prior.ID] == "" {
+						preview.Replacements[prior.ID] = next.ID
+						delete(preview.Retained, prior.ID)
+					}
+				}
+				continue
+			}
 			if err := s.commitTargetRecheck(r, next, proven); err != nil {
 				return err
 			}
 		}
+	}
+	if preview != nil && ctx.Err() != nil {
+		preview.Incomplete = true
 	}
 	return nil
 }

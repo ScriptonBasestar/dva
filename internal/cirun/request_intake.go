@@ -88,6 +88,7 @@ const (
 )
 
 type IntakeResult struct {
+	Capacity       *QueueCapacity
 	EnvDifferences map[string][]string
 	Resolution     *QueueResolution
 	Warnings       []string
@@ -164,7 +165,10 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	if source.Kind == "ai_agent" && in.QueuePurpose == "" && in.IntakePath != IntakePathWaitHandoff {
 		out.Warnings = append(out.Warnings, IntakeWarningPurposeOmitted)
 	}
-	if submitted.reviewsAncestors() {
+	if submitted.ReviewIncomplete {
+		out.Warnings = append(out.Warnings, IntakeWarningPendingReviewIncomplete)
+		out.Detail = "request recorded; pending review incomplete"
+	} else if submitted.reviewsAncestors() {
 		// The request is durable. Never report it as rejected on cleanup failure.
 		stored := "request recorded"
 		if submitted.Outcome == submitLive {

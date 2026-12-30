@@ -414,10 +414,11 @@ const (
 )
 
 type submitResult struct {
-	NotCreated *IntakeResult
-	Record     QueueRequestRecord
-	Outcome    submitOutcome
-	RerunLimit bool
+	ReviewIncomplete bool
+	NotCreated       *IntakeResult
+	Record           QueueRequestRecord
+	Outcome          submitOutcome
+	RerunLimit       bool
 }
 
 // submitWithDecision applies the dedup and --rerun rules to rec.Key under the exclusive
@@ -425,6 +426,7 @@ type submitResult struct {
 // are decided here, immediately before the rename, so a request another
 // process created since the caller's checks is returned instead of duplicated.
 func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult) (submitResult, error) {
+	proof := s.capacityAncestors(rec)
 	lock, err := s.lock(true)
 	if err != nil {
 		return submitResult{}, err
@@ -438,7 +440,27 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 	if !rerun && !rec.Fresh && rec.QueuePurpose == "optional" && rec.Executor == "" && rec.FederationScope == "" {
 		rec.CancelSession = localCancelSession(rec.Key)
 	}
-	return s.submitLocked(records, rec, rerun, source, decision, func(string) error { return nil })
+	var retire []QueueRequestRecord
+	if decision == nil {
+		decision, retire = capacityDecision(records, rec, source, proof)
+	}
+	result, err := s.submitLocked(records, rec, rerun, source, decision, func(string) error { return nil })
+	if err != nil || result.Outcome != submitRecorded || len(retire) == 0 {
+		return result, err
+	}
+	current, err := s.readRecord(result.Record.ID)
+	if err == nil {
+		err = s.cancelAncestorsLocked(current, retire)
+	}
+	if err == nil {
+		current, err = s.readRecord(current.ID)
+	}
+	if err != nil {
+		result.ReviewIncomplete = true
+	} else {
+		result.Record = current
+	}
+	return result, nil
 }
 
 // submitLocked selects the exact request under the store lock. A durable caller

@@ -64,6 +64,7 @@ func (e *requestExit) Unwrap() error { return e.cause }
 // requestFields is what an intake reports about one request: the request ID
 // and receipt only when a record exists, the input paths of ignored_input.
 type requestFields struct {
+	Capacity       *cirun.QueueCapacity   `json:"capacity,omitempty"`
 	EnvDifferences map[string][]string    `json:"retained_env_differences,omitempty"`
 	Resolution     *cirun.QueueResolution `json:"resolution,omitempty"`
 	Warnings       []string               `json:"warnings,omitempty"`
@@ -91,7 +92,7 @@ type handoffDocument struct {
 }
 
 func requestFieldsFor(r cirun.IntakeResult) requestFields {
-	f := requestFields{EnvDifferences: r.EnvDifferences, Resolution: r.Resolution, Warnings: r.Warnings, Intake: r.Intake, State: r.State, Reason: r.Reason, Paths: r.Paths, Detail: r.Detail}
+	f := requestFields{Capacity: r.Capacity, EnvDifferences: r.EnvDifferences, Resolution: r.Resolution, Warnings: r.Warnings, Intake: r.Intake, State: r.State, Reason: r.Reason, Paths: r.Paths, Detail: r.Detail}
 	if r.Record != nil {
 		f.QueueIntent = r.Record.QueueIntent
 		f.RequestID, f.Receipt = r.Record.ID, r.Record.Receipt
@@ -131,6 +132,11 @@ func requestLine(f requestFields) string {
 	}
 	if f.Replacement != nil {
 		fmt.Fprintf(&b, " (%s)", replacementText(*f.Replacement))
+	}
+	if f.Capacity != nil {
+		for _, item := range f.Capacity.Conflicts {
+			fmt.Fprintf(&b, "\n  %s %s %s task=%s other_session=%t", item.ID, item.Profile, item.Head, item.Task, item.OtherSession)
+		}
 	}
 	if len(f.EnvDifferences) > 0 {
 		fmt.Fprintf(&b, "\nretained requests with different env files: %v", f.EnvDifferences)
@@ -421,12 +427,27 @@ var ciQueueCmd = &cobra.Command{
 }
 
 func init() {
-	var sources bool
+	var sources, consolidation bool
 	var filter queueSourcesFilter
 	listCmd := &cobra.Command{
 		Use: "list", Short: "List queued CI requests in request order", Args: cobra.NoArgs,
 		Long: "List live queued CI requests (pending or running) in request order with each request's last drain reason. --all also lists finished requests the store still keeps. Exit 0, or 5 when the request store cannot be read.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if consolidation {
+				if sources || ciQueueAll || ciQueueReview || filter != (queueSourcesFilter{}) {
+					return fmt.Errorf("--consolidation cannot be combined with other list modes")
+				}
+				store, err := requestStore()
+				if err != nil {
+					return err
+				}
+				doc, err := store.PreviewConsolidation(queueLookupContext(cmd))
+				if err != nil {
+					return err
+				}
+				text := fmt.Sprintf("pending %d -> %d, estimated runs saved %d, incomplete %t\nreplacements %v\nretained %v", doc.Before, doc.After, doc.Saved, doc.Incomplete, doc.Replacements, doc.Retained)
+				return printRequestDocument(cmd.OutOrStdout(), doc, text, 0)
+			}
 			if !sources {
 				if filter != (queueSourcesFilter{}) {
 					return fmt.Errorf("source filters require --sources")
@@ -447,6 +468,7 @@ func init() {
 			return printRequestDocument(cmd.OutOrStdout(), requestDocument{storeErrorFields(err), 5}, "queue store unavailable", 5)
 		},
 	}
+	listCmd.Flags().BoolVar(&consolidation, "consolidation", false, "Preview target replacements at drain without changing requests")
 	listCmd.Flags().BoolVar(&sources, "sources", false, "Group retained submissions by origin and profile, with distinct request counts and unknown legacy origins")
 	listCmd.Flags().StringVar(&filter.Runtime, "runtime", "", "Filter --sources by exact runtime")
 	listCmd.Flags().StringVar(&filter.Host, "host", "", "Filter --sources by exact submitter host ID")
