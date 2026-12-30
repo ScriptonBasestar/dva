@@ -223,11 +223,20 @@ var devicePressurePoll = 2 * time.Second
 
 func (opts Options) canShareLightWarning() bool {
 	if !opts.deviceManaged || opts.QueueShare || opts.Profile.Admission == nil ||
-		opts.Profile.Admission.Class != "light" || opts.Profile.Admission.Priority != "interactive" ||
-		(opts.Entrypoint != "" && opts.Entrypoint != opts.ProfileName) {
+		opts.Profile.Admission.Class != "light" || opts.Profile.Admission.Priority != "interactive" {
 		return false
 	}
-	switch opts.ProfileName {
+	name := selectionBaseName(opts.ProfileName)
+	// A user-defined profile can have a selection-shaped name. Require
+	// the CLI's partial scope and matching entrypoint for a selected run.
+	if name != opts.ProfileName {
+		if opts.Scope != "partial" || opts.Entrypoint != name {
+			return false
+		}
+	} else if opts.Entrypoint != "" && opts.Entrypoint != name {
+		return false
+	}
+	switch name {
 	case "dev":
 		return opts.Profile.Purpose == "" || opts.Profile.Purpose == "feedback"
 	case "commit":

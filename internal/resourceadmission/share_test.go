@@ -122,11 +122,19 @@ func TestQueueWorkerLimit(t *testing.T) {
 
 func TestLightWarningCoexistence(t *testing.T) {
 	withCPUs(t, 8)
+	direct := Share{RequireIdle: true, InteractiveWarning: true}
 	for _, tc := range []struct {
 		name, class, priority               string
 		cores, maxRunning                   int
+		ordinary, limited, tight            bool
 		second, quarantine, launching, want bool
 	}{
+		{name: "limited interactive", class: "light", priority: "interactive", limited: true, want: true},
+		{name: "ordinary interactive", class: "light", priority: "interactive", ordinary: true},
+		{name: "limited launching", class: "light", priority: "interactive", limited: true, launching: true},
+		{name: "limited quarantined", class: "light", priority: "interactive", limited: true, quarantine: true},
+		{name: "limited capacity", class: "light", priority: "interactive", limited: true, tight: true},
+		{name: "limited max running", class: "light", priority: "interactive", limited: true, maxRunning: 1},
 		{name: "one background worker", class: "light", priority: "background", cores: 1, want: true},
 		{name: "global limit", class: "light", priority: "background", cores: 1, maxRunning: 1},
 		{name: "two workers", class: "light", priority: "background", cores: 1, second: true},
@@ -138,6 +146,9 @@ func TestLightWarningCoexistence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, p := shareDir(t), sharePolicy()
+			if tc.tight {
+				p.Weights["light"] = 3
+			}
 			if tc.maxRunning != 0 {
 				p.MaxRunning = tc.maxRunning
 			}
@@ -145,7 +156,13 @@ func TestLightWarningCoexistence(t *testing.T) {
 			defer cancel()
 			acquire := func() *Lease {
 				t.Helper()
-				lease, err := AcquireShare(ctx, dir, p, "same", tc.class, tc.priority, Share{Pool: QueuePool, Cores: tc.cores})
+				share := Share{Pool: QueuePool, Cores: tc.cores}
+				if tc.limited {
+					share = direct
+				} else if tc.ordinary {
+					share = Share{}
+				}
+				lease, err := AcquireShare(ctx, dir, p, "same", tc.class, tc.priority, share)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -178,7 +195,7 @@ func TestLightWarningCoexistence(t *testing.T) {
 			}
 			wait, stop := context.WithTimeout(ctx, 150*time.Millisecond)
 			defer stop()
-			lease, err := AcquireShare(wait, dir, p, "same", "light", "interactive", Share{RequireIdle: true, AllowBackgroundLight: true})
+			lease, err := AcquireShare(wait, dir, p, "same", "light", "interactive", direct)
 			if lease != nil {
 				if closeErr := lease.Complete(ctx); closeErr != nil {
 					t.Fatal(closeErr)

@@ -186,9 +186,11 @@ func MachineEvidence(id, digest, policy, explanation string) ([]byte, error) {
 
 // A live supervisor and a held lease are both required. A legacy claim,
 // an unconfirmed launch or a missing lock cannot qualify for coexistence.
-func (e entry) liveBackgroundLight() bool {
-	return e.leaseHeld && e.Pool == QueuePool && e.Class == "light" && e.Priority == "background" &&
-		e.Cores == 1 && e.WorkerLimits != nil && e.Launching == 0 && e.SupervisorPID > 0 &&
+func (e entry) liveLightPeer() bool {
+	background := e.Pool == QueuePool && e.Priority == "background" && e.Cores == 1
+	direct := e.InteractiveWarning && e.Pool == "" && e.Priority == "interactive" && e.Cores == 0
+	return (background || direct) && e.leaseHeld && e.Class == "light" &&
+		e.WorkerLimits != nil && e.Launching == 0 && e.SupervisorPID > 0 &&
 		stableBoot(e.Boot) && e.Boot == bootID() && processAlive(e.SupervisorPID)
 }
 

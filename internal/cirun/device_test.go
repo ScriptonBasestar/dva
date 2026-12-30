@@ -62,10 +62,16 @@ func TestMemoryWarningAdmitsOnlyOneLightWorker(t *testing.T) {
 }
 
 func TestInteractiveLightWarningWithBackgroundQueue(t *testing.T) {
+	const suffix = ".selection.0123456789abcdef0123456789abcdef"
 	for _, tc := range []struct {
 		name, profile, priority, purpose string
+		entrypoint, scope                string
 		want                             bool
 	}{
+		{name: "selected dev", profile: "dev" + suffix, entrypoint: "dev", scope: "partial", priority: "interactive", want: true},
+		{name: "selected commit", profile: "commit" + suffix, entrypoint: "commit", scope: "partial", priority: "interactive", want: true},
+		{name: "named like a selection", profile: "dev" + suffix, entrypoint: "dev" + suffix, scope: "full", priority: "interactive"},
+		{name: "wrong entrypoint", profile: "commit" + suffix, entrypoint: "dev", scope: "partial", priority: "interactive"},
 		{name: "dev", profile: "dev", priority: "interactive", want: true},
 		{name: "commit", profile: "commit", priority: "interactive", want: true},
 		{name: "other profile", profile: "full", priority: "interactive"},
@@ -93,6 +99,7 @@ func TestInteractiveLightWarningWithBackgroundQueue(t *testing.T) {
 			pressureProbe = func(context.Context) (string, bool) { return memoryWarning, false }
 			opts := f.options(`test "$DVA_RESOURCE_WORKER_LIMIT" = 1`)
 			opts.ProfileName, opts.Profile.Purpose = tc.profile, tc.purpose
+			opts.Entrypoint, opts.Scope = tc.entrypoint, tc.scope
 			opts.Profile.Admission.Class, opts.Profile.Admission.Priority = "light", tc.priority
 			opts.Profile.Admission.WaitTimeout = "200ms"
 			r, err := RunDirect(ctx, opts, f.request(f.root, time.Second).Key)

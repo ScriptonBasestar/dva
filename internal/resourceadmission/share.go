@@ -103,9 +103,9 @@ type Share struct {
 	// RequireIdle restricts this acquisition to an idle host. It does not
 	// change the host policy or the fingerprint shared with other processes.
 	RequireIdle bool
-	// AllowBackgroundLight narrows the idle requirement to allow one
-	// confirmed, single-core background queue lease alongside this request.
-	AllowBackgroundLight bool
+	// InteractiveWarning marks a direct dev/commit restricted to one worker
+	// by the caller. It may run alongside one confirmed light peer.
+	InteractiveWarning bool
 }
 
 func (s Share) check(p Policy, class string) error {

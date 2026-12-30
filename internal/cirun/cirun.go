@@ -235,7 +235,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 					return report, err
 				}
 				share.RequireIdle = limitedLight
-				share.AllowBackgroundLight = limitedLight && opts.canShareLightWarning()
+				share.InteractiveWarning = limitedLight && opts.canShareLightWarning()
 			}
 			opts.directWait.phase("admission")
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))

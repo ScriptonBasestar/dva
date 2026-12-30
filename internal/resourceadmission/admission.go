@@ -30,6 +30,9 @@ type entry struct {
 	// Shared so all contenders choose the same winner when the host empties.
 	// Older claims have no preference. This never grants extra capacity.
 	PreferIdle bool `json:",omitempty"`
+	// Unlike PreferIdle, this remains on the running lease. Older direct
+	// claims have no evidence of a single-worker warning restriction.
+	InteractiveWarning bool `json:",omitempty"`
 	// Process evidence recorded at admission and child start; absent on
 	// claims written by older dva versions.
 	SupervisorPID int    `json:",omitempty"`
@@ -222,8 +225,8 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 	if err := share.check(p, class); err != nil {
 		return nil, err
 	}
-	if share.AllowBackgroundLight && (!share.RequireIdle || share.Pool != "" || class != "light" || priority != "interactive") {
-		return nil, errors.New("background coexistence requires an idle-limited interactive light request outside the queue")
+	if share.InteractiveWarning && (!share.RequireIdle || share.Pool != "" || class != "light" || priority != "interactive") {
+		return nil, errors.New("light coexistence requires an idle-limited interactive light request outside the queue")
 	}
 	coreShare, pointShare := QueueCoreShare(), QueuePointShare(p)
 	// Compatibility checks reconstruct other workers' fingerprints from p.
@@ -283,7 +286,8 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		limits = map[string]int{}
 	}
 	request := entry{ID: id, Policy: digest, WorkerLimits: &limits, Class: class, Priority: priority, State: "waiting", QueuedAt: time.Now().UTC(), Pool: share.Pool, Cores: share.Cores}
-	request.PreferIdle = share.AllowBackgroundLight
+	request.PreferIdle = share.InteractiveWarning
+	request.InteractiveWarning = share.InteractiveWarning
 	lastWaitReason := "resource state lock"
 	for {
 		admitted := false
@@ -348,7 +352,7 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 			pick := func(excluded map[string]bool) (string, error) {
 				var waiting []entry
 				used, running, heavy := 0, 0, 0
-				var backgroundLight bool
+				var lightPeer bool
 				// The queue pool's running cores and points (Share).
 				queueCores, queuePoints := 0, 0
 				for _, e := range entries {
@@ -366,8 +370,8 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 						}
 						used += w
 						running++
-						if share.AllowBackgroundLight && running == 1 {
-							backgroundLight = e.liveBackgroundLight()
+						if share.InteractiveWarning && running == 1 {
+							lightPeer = e.liveLightPeer()
 						}
 						if e.Class == "heavy" {
 							heavy++
@@ -406,7 +410,9 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 						break
 					}
 					maxRunning := fit.MaxRunning
-					if candidate.ID == id && running == 1 && backgroundLight {
+					// Respect ordering between eligible peers even when a
+					// later caller wins the state lock first.
+					if running == 1 && lightPeer && candidate.InteractiveWarning {
 						maxRunning = min(2, p.MaxRunning)
 					}
 					if used+w <= p.Capacity && running < maxRunning && (candidate.Class != "heavy" || heavy < p.MaxHeavy) {
