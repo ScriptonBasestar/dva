@@ -110,9 +110,9 @@ func (d *drainer) observeHeavyWarning(now time.Time, host HostSample, records []
 }
 
 // A light request can leave debounce or retry backoff while we wait for
-// heavy capacity. Only track future transitions in this snapshot: ready
-// light work already had its turn. Selection revalidates the live queue.
-func (d *drainer) nextLightReady(now time.Time, records []QueueRequestRecord) time.Time {
+// heavy capacity. Ready work from the initial snapshot already had its
+// turn. New arrivals can be eligible immediately. Selection revalidates.
+func (d *drainer) nextLightReady(now time.Time, records []QueueRequestRecord, initial map[string]bool) time.Time {
 	var next time.Time
 	for i := range records {
 		r := &records[i]
@@ -122,6 +122,9 @@ func (d *drainer) nextLightReady(now time.Time, records []QueueRequestRecord) ti
 		at := queueDebounceUntil(*r)
 		if retry := r.timeoutRetryAt(now); retry.After(at) {
 			at = retry
+		}
+		if !at.After(now) && !initial[r.ID] {
+			return now
 		}
 		if at.After(now) && (next.IsZero() || at.Before(next)) {
 			next = at
@@ -162,9 +165,16 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	ticks, stopTicks := recoveryTicks(period)
 	defer stopTicks()
 	var lightAt time.Time
+	var watch arrivalWatch
 	// In focus, ready light work has no CPU threshold.
-	if heavy && ((mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil) || d.sched.focusAdmission(mode)) {
-		lightAt = d.nextLightReady(now, records)
+	watchLight := heavy && ((mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil) || d.sched.focusAdmission(mode))
+	var seen map[string]bool
+	if watchLight {
+		seen = make(map[string]bool, len(records))
+		for i := range records {
+			seen[records[i].ID] = true
+		}
+		lightAt = d.nextLightReady(now, records, seen)
 	}
 	idleCtx, stopIdle := context.WithDeadline(parent, started.Add(available))
 	defer stopIdle()
@@ -232,6 +242,17 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			now := queueNow()
 			if d.sched.ModeAt(now) != mode || d.yieldDue() {
 				return false
+			}
+			// New requests were absent from the initial pressure sample. A
+			// ready light only changes the observation threshold. The outer
+			// loop re-reads the queue and applies normal eligibility checks.
+			if heavy && watchLight && (lightAt.IsZero() || now.Before(lightAt)) && d.paths.Store.Dir != "" && watch.due(d.paths.Store.Dir, time.Now()) {
+				live, err := d.paths.Store.List(false)
+				if err != nil {
+					d.warnf("refresh light arrivals: %v", err)
+					return false
+				}
+				lightAt = d.nextLightReady(now, live, seen)
 			}
 			if heavy && !lightAt.IsZero() && !now.Before(lightAt) {
 				heavy = false

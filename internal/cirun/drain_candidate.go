@@ -239,6 +239,9 @@ func (d *drainer) filterPick(now time.Time, heavy bool, limits ProfileLimits, ho
 
 // candidate is «drain 한 번» 4.0–4.4 for one pending request.
 func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candidateOutcome {
+	if why := d.yieldReason(); why != nil {
+		return stopWith(DrainDeferred, why)
+	}
 	h := drainTreeHash(rec.CommonDir)
 	tree := d.dirs.treePath(h)
 	note := drainNote{Env: d.env}
@@ -489,9 +492,9 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		d.excluded[rec.ID] = true
 		return d.hold(rec, reasonDockerUnavailable, note)
 	}
-	if d.yieldDue() {
+	if why := d.yieldReason(); why != nil {
 		d.removeTree(ctx, h)
-		return stopWith(DrainDeferred, errDrainYield)
+		return stopWith(DrainDeferred, why)
 	}
 	if !d.runFits(pick.Remaining) {
 		d.removeTree(ctx, h)
@@ -562,10 +565,10 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		}
 		return unclaimedAdmission(state, err)
 	}
-	if d.yieldDue() {
+	if why := d.yieldReason(); why != nil {
 		d.completeLease(ctx, lease)
 		d.removeTree(ctx, h)
-		return stopWith(DrainDeferred, errDrainYield)
+		return stopWith(DrainDeferred, why)
 	}
 	if d.companionStopped() {
 		d.completeLease(ctx, lease)
@@ -601,11 +604,15 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		note.Detail = reason
 		return d.revert(rec, admissionReason(state), note, state, fmt.Errorf("re-check after admission: %s", reason))
 	}
-	if d.yieldDue() {
+	if why := d.yieldReason(); why != nil {
 		d.completeLease(ctx, lease)
 		d.removeTree(ctx, h)
-		note.Detail = errDrainYield.Error()
-		return d.revert(rec, "yield_at", note, DrainDeferred, errDrainYield)
+		note.Detail = why.Error()
+		reason := "yield_at"
+		if errors.Is(why, errWorkerChanged) {
+			reason = "worker_changed"
+		}
+		return d.revert(rec, reason, note, DrainDeferred, why)
 	}
 	if !d.runFits(pick.Remaining) {
 		d.completeLease(ctx, lease)

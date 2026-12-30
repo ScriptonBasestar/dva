@@ -1,8 +1,8 @@
 # 비동기 CI 요청 drain (`dva ci queue drain`)
 
-`dva ci queue drain`은 [비동기 CI 요청](ci-queue-requests.md)으로 맡긴 `pending` 요청을 한 번
-처리하고 멈춘다. 호스트의 예약 실행기(cron, systemd timer 등)가 주기적으로 부르는 명령이다.
-요청 ID로 기다리는 명령은 따로 없다. 결과는 `dva ci queue show <요청 ID>`로 본다.
+예약 실행기가 주기적으로 [대기 요청](ci-queue-requests.md)을 처리한다. 실행 파일 교체·유실 시
+진행 중인 검사는 마치고 새 요청은 다음 실행에 넘긴다(`deferred`, `worker_changed`).
+결과는 `dva ci queue show <요청 ID>`로 본다.
 
 ```text
 dva ci queue drain [--schedule <절대 경로>] [--policy <절대 경로>] [--yield-at <RFC3339> [--fit-before-yield]] [--dry-run] [--json]

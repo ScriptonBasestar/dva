@@ -233,14 +233,14 @@ func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, 
 		defer timer.Stop()
 		// A held candidate must not monopolize the light lane or be retried
 		// in a tight loop. Keep these exclusions local to this heavy run.
-		held := map[string]bool{}
-		resetHolds := func() {
+		held := map[string]time.Time{}
+		defer func() {
 			for id := range held {
 				delete(child.excluded, id)
 			}
-			clear(held)
-		}
-		defer resetHolds()
+		}()
+		var watch arrivalWatch
+		scan := true
 		for {
 			select {
 			case <-selection.Done():
@@ -249,18 +249,31 @@ func (d *drainer) alongside(ctx, hostCtx context.Context, r QueueRequestRecord, 
 				if child.companionStopped() || hostCtx.Err() != nil || child.yieldDue() {
 					return
 				}
+				now := time.Now()
+				for id, until := range held {
+					if !now.Before(until) {
+						delete(held, id)
+						delete(child.excluded, id)
+						scan = true
+					}
+				}
+				// A store write wakes new candidates, never an early retry of
+				// a contended one. After real work, inspect the next row now.
+				if !watch.due(child.paths.Store.Dir, now) && !scan {
+					timer.Reset(time.Second)
+					continue
+				}
 				child.backfill = backfillTurn{}
-				if !child.tryLight(hostCtx, r, spare) {
-					// Reconsider temporary contention after the next poll.
-					resetHolds()
-					timer.Reset(15 * time.Second)
+				scan = child.tryLight(hostCtx, r, spare)
+				if !scan {
+					timer.Reset(time.Second)
 					continue
 				}
 				if child.sideResult.kind == outcomeStop || child.backfill.id == "" {
 					return
 				}
 				if child.sideResult.kind == outcomeHeld && !child.excluded[child.backfill.id] {
-					held[child.backfill.id] = true
+					held[child.backfill.id] = time.Now().Add(queueRescan)
 					child.excluded[child.backfill.id] = true
 				}
 				timer.Reset(0)

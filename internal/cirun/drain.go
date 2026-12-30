@@ -74,6 +74,7 @@ const drainCleanupTimeout = 30 * time.Second
 
 // DrainOptions is one `dva ci queue drain`.
 type DrainOptions struct {
+	worker  *workerImage
 	observe bool
 	// YieldAt stops new admissions at a cooperative boundary; running work keeps its own deadline.
 	YieldAt time.Time
@@ -178,6 +179,13 @@ func hostDrainPaths() (drainPaths, error) {
 // including a refusal before anything changed, is a document; its ExitCode
 // is the command's exit code.
 func DrainQueue(ctx context.Context, opts DrainOptions) DrainDocument {
+	if !opts.DryRun {
+		path, err := os.Executable()
+		if err != nil {
+			return DrainDocument{State: DrainConfigError, ExitCode: DrainStateExit(DrainConfigError), Detail: err.Error()}
+		}
+		opts.worker = watchWorker(path)
+	}
 	opts.observe = !opts.DryRun
 	return runDrain(ctx, opts, hostDrainPaths)
 }
@@ -421,7 +429,7 @@ func (d *drainer) runFits(remaining time.Duration) bool {
 }
 
 func (d *drainer) yieldDue() bool {
-	return !d.opts.YieldAt.IsZero() && !queueNow().Before(d.opts.YieldAt)
+	return d.yieldReason() != nil
 }
 
 var errDrainYield = errors.New("yield_at reached; no further requests admitted")
@@ -453,8 +461,8 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 	if _, err := d.paths.Store.purgeFinished(d.sched.RetentionPeriod(), now, apply); err != nil {
 		return d.stop(DrainStoreError, err)
 	}
-	if d.yieldDue() {
-		return d.stop(DrainDeferred, errDrainYield)
+	if why := d.yieldReason(); why != nil {
+		return d.stop(DrainDeferred, why)
 	}
 	if !apply {
 		return d.dryRun(ctx, lost, now)
@@ -479,8 +487,8 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if ctx.Err() != nil {
 			return d.stop(DrainSignaled, context.Cause(ctx))
 		}
-		if d.yieldDue() {
-			return d.stop(DrainDeferred, errDrainYield)
+		if why := d.yieldReason(); why != nil {
+			return d.stop(DrainDeferred, why)
 		}
 		if !queueNow().Before(turnEnd) {
 			// A settled last job is idle, not deferred. Inspect the live
@@ -511,8 +519,8 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				if ctx.Err() != nil {
 					return d.stop(DrainSignaled, context.Cause(ctx))
 				}
-				if d.yieldDue() {
-					return d.stop(DrainDeferred, errDrainYield)
+				if why := d.yieldReason(); why != nil {
+					return d.stop(DrainDeferred, why)
 				}
 			}
 			return d.stop(DrainLoadHigh, errors.New(gate.Reason))
@@ -534,8 +542,8 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				waiting++
 				continue
 			}
-			if d.yieldDue() {
-				return d.stop(DrainDeferred, errDrainYield)
+			if why := d.yieldReason(); why != nil {
+				return d.stop(DrainDeferred, why)
 			}
 			if !queueNow().Before(scanEnd) {
 				if i == 0 {
@@ -649,6 +657,9 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 				}
 				if ctx.Err() != nil {
 					return d.stop(DrainSignaled, context.Cause(ctx))
+				}
+				if why := d.yieldReason(); why != nil {
+					return d.stop(DrainDeferred, why)
 				}
 			}
 			return d.stop(DrainDeferred, nil)

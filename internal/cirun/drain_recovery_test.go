@@ -606,3 +606,29 @@ func TestHeavyWarningObservationDoesNotAdmit(t *testing.T) {
 		t.Fatal("two clear samples required")
 	}
 }
+
+func TestHeavyRecoveryNoticesNewLightRequest(t *testing.T) {
+	f := newDrainFixture(t)
+	if _, err := f.store.update(f.rec.ID, func(r *QueueRequestRecord) error {
+		r.Estimate.Class = "light"
+		r.QueueDebounce = 0
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		start, window := time.Now(), kst(t, "16:30")
+		oldNow, oldHost := queueNow, sampleHost
+		defer func() { queueNow, sampleHost = oldNow, oldHost }()
+		queueNow = func() time.Time { return window.Add(time.Since(start)) }
+		sampleHost = func() HostSample { return HostSample{CPUs: 4, Load5: 2, pressureReason: func() string { return "" }} }
+		d := drainer{paths: f.paths, sched: mustSchedule(t, adrSchedule)}
+		limit := 0.6
+		d.sched.Load.MaxLightLoad5PerCPU = &limit
+		// The initial snapshot predates the light request now in the store.
+		records := []QueueRequestRecord{{ID: "old", State: RequestPending, Estimate: RequestEstimate{Class: "heavy"}}}
+		if ok := d.recoverPressure(t.Context(), modeLoad, records, true); !ok || time.Since(start) != 20*time.Second {
+			t.Fatalf("restart=%t after %v", ok, time.Since(start))
+		}
+	})
+}
