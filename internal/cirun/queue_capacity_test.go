@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestHeavyRepositoryCapacity(t *testing.T) {
@@ -81,5 +82,64 @@ func TestConsolidationPreviewAndIntake(t *testing.T) {
 	plan, err = f.store.PreviewConsolidation(t.Context())
 	if err != nil || plan.Before != 1 || plan.Saved != 0 {
 		t.Fatalf("repeat %+v %v", plan, err)
+	}
+}
+
+func TestPressureAllowsNonGrowingReplacement(t *testing.T) {
+	t.Parallel()
+	// A retained backlog can predate the limit. Two full ancestors, two
+	// independent profiles, shared and attempted full, another independent
+	// check, and six required requests share this checkout.
+	rows := make([]QueueRequestRecord, 155)
+	for i := range rows {
+		r := testRecord(fmt.Sprint(i))
+		r.ID = fmt.Sprintf("20261229T083353Z-%08x", i)
+		r.RequestedAt = time.Unix(1000+int64(i), 0)
+		r.State = RequestPending
+		r.QueuePurpose = "optional"
+		r.Estimate.Class = "heavy"
+		r.LiveJoins = new(uint64)
+		r.QueuePolicy = "latest-pending"
+		r.SupersedeBranch = developTracking
+		switch {
+		case i >= 13:
+			r.CommonDir = "/other/.git"
+		case i >= 7:
+			r.QueuePurpose = "required"
+		case i == 6:
+			r.Profile = "other"
+		case i == 5:
+			r.Attempts = 1
+		case i == 4:
+			*r.LiveJoins = 1
+		case i >= 2:
+			r.Profile = "provenance"
+		}
+		rows[i] = r
+	}
+	next := rows[0]
+	next.ID = ""
+	next.Head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	for n := 0; n <= 2; n++ {
+		proof := map[string]QueueRequestRecord{}
+		for _, r := range rows[:n] {
+			proof[r.ID] = r
+		}
+		refusal, retire := capacityDecision(rows, next, QueueSubmission{}, proof)
+		if (refusal == nil) != (n > 0) || len(retire) != n {
+			t.Fatalf("ancestors %d: refusal %+v retire %d", n, refusal, len(retire))
+		}
+		for i, r := range retire {
+			if r.ID != rows[i].ID || r.ReplacementRetentionReason() != "requires_pair_verification" {
+				t.Fatalf("retired protected request %s", r.ID)
+			}
+		}
+	}
+	// A join after the ancestry check invalidates the snapshot.
+	prior := rows[0]
+	rows[0].LiveJoins = new(uint64)
+	*rows[0].LiveJoins = 1
+	if refusal, retire := capacityDecision(rows, next, QueueSubmission{}, map[string]QueueRequestRecord{prior.ID: prior}); refusal == nil || len(retire) > 0 {
+		t.Fatal("joined request reclaimed")
 	}
 }

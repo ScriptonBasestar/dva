@@ -43,6 +43,7 @@ func (s RequestStore) capacityAncestors(rec QueueRequestRecord) map[string]Queue
 	defer cancel()
 	next := rec
 	next.State = RequestPending
+	next.RequestedAt = time.Now().UTC()
 	next.LiveJoins = new(uint64)
 	candidates := map[string]QueueRequestRecord{}
 	for i := range rows {
@@ -90,7 +91,7 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 	if c.HostPending >= heavyBacklogThreshold {
 		c.Limit = 1
 	}
-	if len(c.Conflicts) < c.Limit {
+	if len(retire) > 0 || len(c.Conflicts) < c.Limit {
 		return nil, retire
 	}
 	return &IntakeResult{Capacity: &c, State: RequestRejected, Reason: "repository_pending_limit", ExitCode: 2, Detail: fmt.Sprintf("optional heavy pending limit %d (host heavy pending %d). Integrate changes and submit one consolidated verification. Do not retry automatically.", c.Limit, c.HostPending)}, nil

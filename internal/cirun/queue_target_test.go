@@ -186,7 +186,10 @@ func TestTargetGroupOffReasons(t *testing.T) {
 	a := f.commit(t, task, "a")
 	check := func(want string, in IntakeRequest) {
 		t.Helper()
-		rec := f.recorded(t, in)
+		// Each reason describes a separate intake, independent of repository capacity.
+		isolated := f
+		isolated.store = newTestStore(t)
+		rec := isolated.recorded(t, in)
 		got := rec.Replacement()
 		if got.Enabled || rec.SupersedeBranch != "" || got.Reason != want || got.Message == "" {
 			t.Fatalf("replacement = %+v, want off with %s", got, want)
