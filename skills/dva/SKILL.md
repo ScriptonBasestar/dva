@@ -207,9 +207,15 @@ with a plan and use the lifecycle verbs above.
 | `--debug` | Enable debug logging |
 | `--dry-run` | Preview flag; verify non-mutation for the installed version before lifecycle use. |
 | `--json` | Full JSON only when all fields or rows are needed |
+| `-o`, `--output` | Choose a format supported by the command. Check Output in its help. |
 | `--compact` / `--pretty` | Change JSON whitespace without losing fields |
 | `--summary` / `--full` | Select detail on supported JSON commands |
+| `--max-rows N` | Bound displayed summary rows. Use `--limit N` for history and stats query size. |
 | `--llm` | One-line JSON summary |
+| `-q`, `--quiet`, `--verbose` | Adjust diagnostics on stderr. Do not combine quiet with verbose or debug. |
+
+Use `dva ci history --timing-summary` for timing aggregates. Keep child options
+after the forwarding boundary. In `dva kubectl get pods -o yaml`, kubectl owns `-o yaml`.
 
 ## LLM Integration
 

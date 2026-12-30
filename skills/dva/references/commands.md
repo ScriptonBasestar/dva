@@ -16,6 +16,12 @@ Use output options on DVA-owned JSON documents. External commands own their argu
 | `--summary` / `--full` | | Summary / complete JSON. Use `ci history --timing-summary` for aggregated timings. |
 | `--max-rows N` | | Limit displayed summary rows. History and stats use `--limit N` for the query. |
 | `--llm` | | One-line JSON summary |
+| `--quiet` | `-q` | Keep warnings and errors. Do not combine with `--verbose` or `--debug`. |
+| `--verbose` | | Enable diagnostic logging on stderr. |
+
+Check the command's Output section before selecting a format. Conflicting
+selectors such as `--json -f yaml` fail in either order. Child arguments after
+`--` in `dva run app -- --summary` belong to the application.
 
 ## Core Commands
 

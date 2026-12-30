@@ -30,6 +30,8 @@ Use `dva ci show <id>` or `dva ci compare <before> <after>` for local detail. De
 For the full standard definition or an unabridged receipt, use `--json`.
 Where host policy supports it, `--json --compact` preserves all fields on one line.
 Use `--summary` for output detail and `--max-rows` for displayed rows. History and stats use `--limit` for query size.
+For example, `dva ci queue list --review --summary --compact --max-rows 5` bounds the displayed review groups.
+Use `dva ci history --profile dev --timing-summary --json --compact` for a complete timing document on one line.
 Keep current required
 gates until the project's acceptance contract adopts a split.
 
