@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -73,6 +75,33 @@ func TestJSONOutputMatrix(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOutputOnMissingQueueID(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		flags string
+		line  bool
+	}{
+		{"--json", false},
+		{"-o json", false},
+		{"--json --compact", true},
+		{"--output=json --summary --compact", true},
+		{"--llm --pretty", false},
+	} {
+		args := strings.Fields("ci queue show " + tc.flags)
+		out, stderr, err := agentContractStreams(t, "TestAgentContractProcess", dir, nil, args...)
+		var envelope struct {
+			Error struct {
+				ExitCode int `json:"exit_code"`
+			} `json:"error"`
+		}
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		if !ok || exit.ExitCode() != 1 || stderr == "" || json.Unmarshal(out, &envelope) != nil ||
+			envelope.Error.ExitCode != 1 || (bytes.Count(out, []byte("\n")) == 1) != tc.line {
+			t.Fatalf("%v: err=%v stderr=%q stdout=%q", args, err, stderr, out)
+		}
 	}
 }
 

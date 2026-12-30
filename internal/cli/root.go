@@ -286,7 +286,7 @@ func Execute() {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 		os.Exit(1)
 	}
-	if err := rootCmd.Execute(); err != nil {
+	if selected, err := rootCmd.ExecuteC(); err != nil {
 		if childExit, ok := errors.AsType[*resourceChildExit](err); ok {
 			os.Exit(childExit.code)
 		}
@@ -302,7 +302,7 @@ func Execute() {
 		}
 		errMsg := err.Error()
 		if runningCommand == "" {
-			prepareAgentOutput(os.Args[1:])
+			prepareCommandErrorOutput(selected, os.Args[1:])
 		}
 		emitFailureJSONFor(err)
 		fmt.Fprintf(os.Stderr, "\nERROR: %s\n", errMsg)

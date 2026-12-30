@@ -98,6 +98,23 @@ func defaultOutputMode() string {
 	return ""
 }
 
+// Cobra validates positional arguments after parsing flags but before
+// PersistentPreRunE. Use the selected command's flags on that path too.
+// Keep the original error if the output selection itself is invalid.
+func prepareCommandErrorOutput(cmd *cobra.Command, args []string) {
+	if cmd != nil && !cmd.DisableFlagParsing {
+		for _, name := range []string{"output", "summary", "full", "compact", "pretty"} {
+			if cmd.Flags().Changed(name) {
+				if configureAgentOutput(cmd) == nil {
+					return
+				}
+				break
+			}
+		}
+	}
+	prepareAgentOutput(args)
+}
+
 // Before command selection only format errors. Once Cobra resolves the
 // command, use parsed flags so option values aren't mistaken for switches.
 func prepareAgentOutput(args []string) {
