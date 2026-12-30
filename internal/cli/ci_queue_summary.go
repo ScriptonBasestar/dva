@@ -87,6 +87,7 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 }
 
 type queueSummaryDocument struct {
+	Effective            map[string]int                 `json:"superseded_effective_results,omitempty"`
 	PendingPriorities    map[string]int                 `json:"pending_priorities"`
 	PendingEffective     map[string]int                 `json:"pending_effective_priorities"`
 	PendingRepositories  map[string]int                 `json:"pending_repositories"`
@@ -282,6 +283,23 @@ func runQueueSummary(cmd *cobra.Command) error {
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, 5}, requestLine(fields), 5)
 	}
 	doc := queueSummary(records, time.Now().UTC())
+	ctx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
+	defer cancel()
+	doc.Effective = make(map[string]int)
+	for _, r := range records {
+		if r.State != cirun.RequestCancelled || r.Reason != "superseded" {
+			continue
+		}
+		state := "unresolved"
+		if ctx.Err() == nil {
+			if res := store.ResolveSuccessor(ctx, r.ID); res != nil {
+				state = res.EffectiveResult
+			}
+		} else {
+			state = "not_evaluated"
+		}
+		doc.Effective[state]++
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "pending %d running %d; retained last 24h requested %d finished %d", doc.Pending, doc.Running, doc.RetainedRequested24h, doc.RetainedFinished24h)
 	if doc.Pending > 0 {
@@ -305,7 +323,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 		}
 		fmt.Fprintf(&b, "\npending purposes %v", doc.PendingPurposes)
 	}
-	fmt.Fprintf(&b, "\npending retries %d (timed out %d)\nretained superseded requests by final replacement state %v", doc.PendingRetries.Total, doc.PendingRetries.TimedOut, doc.ReplacementStates)
+	fmt.Fprintf(&b, "\npending retries %d (timed out %d)\nretained superseded requests by final replacement state %v; effective results %v", doc.PendingRetries.Total, doc.PendingRetries.TimedOut, doc.ReplacementStates, doc.Effective)
 	fmt.Fprintf(&b, "\npending estimated classes %v\npending profiles %v\npending last drain reasons %v", doc.PendingClasses, doc.PendingProfiles, doc.PendingLastReasons)
 	fmt.Fprintf(&b, "\npending age buckets %v\npending 24h or more by profile %v\nretained 24h activity %s", doc.PendingAgeBuckets, doc.DelayedProfiles, doc.RecentActivity)
 	if doc.OldestAgeSeconds != nil {
@@ -319,6 +337,7 @@ func runQueueSummary(cmd *cobra.Command) error {
 }
 
 type queueExplainDocument struct {
+	Resolution                 *cirun.QueueResolution    `json:"resolution,omitempty"`
 	DrainHistory               []drainObservation        `json:"drain_history,omitempty"`
 	Priority                   cirun.PriorityObservation `json:"priority"`
 	IdleQueue                  *queueIdleObservation     `json:"idle_queue,omitempty"`
@@ -483,6 +502,10 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	text += history.String()
 	if doc.IdleQueue != nil {
 		text += fmt.Sprintf("\nidle base order eligible %t, %d eligible before; snapshot only", doc.IdleQueue.Eligible, doc.IdleQueue.EligibleBefore)
+	}
+	if r.Reason == "superseded" {
+		doc.Resolution = store.ResolveSuccessor(cmd.Context(), id)
+		text += "\n" + resolutionText(doc.Resolution)
 	}
 	if doc.SupersededBy != "" {
 		text += "\nreplaced by " + doc.SupersededBy

@@ -317,16 +317,10 @@ func (s RequestStore) purgeFinished(retention time.Duration, now time.Time, appl
 	if err != nil {
 		return 0, err
 	}
+	keep := retainSuccessors(records, now.Add(-retention))
 	purged := 0
 	for _, r := range records {
-		if r.Live() {
-			continue
-		}
-		finished := r.FinishedAt
-		if finished.IsZero() {
-			finished = r.RequestedAt
-		}
-		if now.Sub(finished) <= retention {
+		if keep[r.ID] {
 			continue
 		}
 		if apply {

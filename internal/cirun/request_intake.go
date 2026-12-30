@@ -88,14 +88,15 @@ const (
 )
 
 type IntakeResult struct {
-	Warnings []string
-	Intake   string
-	Record   *QueueRequestRecord
-	State    string
-	Reason   string
-	Paths    []string
-	Detail   string
-	ExitCode int
+	Resolution *QueueResolution
+	Warnings   []string
+	Intake     string
+	Record     *QueueRequestRecord
+	State      string
+	Reason     string
+	Paths      []string
+	Detail     string
+	ExitCode   int
 }
 
 func rejected(reason string, err error) IntakeResult {
@@ -141,6 +142,11 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		source.PurposeSource = "policy"
 	default:
 		source.PurposeSource = "unspecified"
+	}
+	if !in.Rerun && rec.QueuePurpose == "optional" && !rec.Fresh && rec.replacementEnabled() {
+		if previous := store.completedSuccessor(ctx, rec); previous != nil {
+			return *previous, nil
+		}
 	}
 	decision := optionalLoadDecision(in, rec, time.Now(), SampleHost)
 	submitted, err := store.submitWithDecision(rec, in.Rerun, source, decision)

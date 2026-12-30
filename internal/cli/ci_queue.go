@@ -64,7 +64,8 @@ func (e *requestExit) Unwrap() error { return e.cause }
 // requestFields is what an intake reports about one request: the request ID
 // and receipt only when a record exists, the input paths of ignored_input.
 type requestFields struct {
-	Warnings []string `json:"warnings,omitempty"`
+	Resolution *cirun.QueueResolution `json:"resolution,omitempty"`
+	Warnings   []string               `json:"warnings,omitempty"`
 	cirun.QueueIntent
 	RequestID   string                  `json:"request_id,omitempty"`
 	Intake      string                  `json:"intake,omitempty"`
@@ -89,7 +90,7 @@ type handoffDocument struct {
 }
 
 func requestFieldsFor(r cirun.IntakeResult) requestFields {
-	f := requestFields{Warnings: r.Warnings, Intake: r.Intake, State: r.State, Reason: r.Reason, Paths: r.Paths, Detail: r.Detail}
+	f := requestFields{Resolution: r.Resolution, Warnings: r.Warnings, Intake: r.Intake, State: r.State, Reason: r.Reason, Paths: r.Paths, Detail: r.Detail}
 	if r.Record != nil {
 		f.QueueIntent = r.Record.QueueIntent
 		f.RequestID, f.Receipt = r.Record.ID, r.Record.Receipt
@@ -129,6 +130,9 @@ func requestLine(f requestFields) string {
 	}
 	if f.Replacement != nil {
 		fmt.Fprintf(&b, " (%s)", replacementText(*f.Replacement))
+	}
+	if f.Resolution != nil {
+		fmt.Fprintf(&b, "\n%s", resolutionText(f.Resolution))
 	}
 	return b.String()
 }
@@ -262,6 +266,7 @@ type queueListDocument struct {
 }
 
 type queueShowDocument struct {
+	Resolution  *cirun.QueueResolution    `json:"resolution,omitempty"`
 	Priority    cirun.PriorityObservation `json:"priority"`
 	Binding     string                    `json:"binding,omitempty"`
 	Replacement cirun.QueueReplacement    `json:"replacement"`
@@ -361,7 +366,12 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 				fmt.Fprintf(&text, ": %s", a.Detail)
 			}
 		}
-		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{Priority: priority, Replacement: replacement, queueSource: source, QueueRequestRecord: rec, Binding: binding}, text.String(), 0)
+		var resolution *cirun.QueueResolution
+		if rec.Reason == "superseded" {
+			resolution = store.ResolveSuccessor(cmd.Context(), id)
+			fmt.Fprintf(&text, "\n%s", resolutionText(resolution))
+		}
+		return printRequestDocument(cmd.OutOrStdout(), queueShowDocument{Resolution: resolution, Priority: priority, Replacement: replacement, queueSource: source, QueueRequestRecord: rec, Binding: binding}, text.String(), 0)
 	case errors.Is(err, cirun.ErrResultUnavailable):
 		return printRequestDocument(cmd.OutOrStdout(), requestDocument{requestFields{State: cirun.RequestRejected, Reason: "result_unavailable"}, 2}, "result_unavailable", 2)
 	case errors.Is(err, cirun.ErrUnknownRequest):

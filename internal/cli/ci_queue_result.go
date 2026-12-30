@@ -9,10 +9,17 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 )
 
+func resolutionText(r *cirun.QueueResolution) string {
+	if r == nil {
+		return ""
+	}
+	return fmt.Sprintf("request %s: %s via replacement %s (head %s, satisfied %t)", r.RequestID, r.EffectiveResult, r.ResolvedRequestID, r.ResolvedHead, r.Satisfied)
+}
+
 func queueResultCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "result <request-id>", Short: "Verify the terminal receipt for one queued request", Args: cobra.ExactArgs(1),
-		Long: "Read one verified pass or fail result. Exit 0 for a verified outcome, 2 for an unknown request or unavailable proof, 5 for a store error. Compare binding with show --with-binding --json.",
+		Long: "Read a verified outcome or follow an optional supersession chain (version 4). --standard and --diagnostics require direct evidence. Exit 0 for a verified outcome, 2 for an unknown request or unavailable proof, 5 for a store error. Compare binding with show --with-binding --json.",
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueResult(cmd, args[0]) },
 	}
 	cmd.Flags().Bool("diagnostics", false, "Include unverified and other failed step counts plus available JUnit diagnostics (version 2)")
@@ -62,6 +69,15 @@ func runQueueResult(cmd *cobra.Command, id string) error {
 			return printRequestDocument(cmd.OutOrStdout(), standard, text, 0)
 		}
 		return printRequestDocument(cmd.OutOrStdout(), result, text, 0)
+	}
+	if errors.Is(err, cirun.ErrResultUnavailable) && !diagnostics && !withStandard {
+		if resolved := store.ResolveSuccessor(cmd.Context(), id); resolved != nil {
+			code := 2
+			if resolved.Evidence != nil {
+				code = 0
+			}
+			return printRequestDocument(cmd.OutOrStdout(), resolved, resolutionText(resolved), code)
+		}
 	}
 	// Store errors can include private paths. Never print the wrapped error.
 	code, reason := 5, "store_error"

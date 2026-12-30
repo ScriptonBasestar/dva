@@ -132,7 +132,7 @@ func legacySwapCeiling(reason string) bool {
 }
 
 func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
-	if !r.replacementEnabled() || !next.replacementEnabled() || r.QueueSeries != next.QueueSeries {
+	if r.Executor != next.Executor || r.FederationScope != next.FederationScope || !r.replacementEnabled() || !next.replacementEnabled() || r.QueueSeries != next.QueueSeries {
 		return false
 	}
 	if len(r.DrainAttempts) != 0 && next.QueuePurpose != "optional" {
