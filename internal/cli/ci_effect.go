@@ -119,7 +119,7 @@ func (d readDisplay) take(args []string) (int, bool) {
 func readSuffix(args []string, queue bool) ([]string, readDisplay, bool) {
 	d := readDisplay{}
 	for i, flag := range args {
-		if displayAxis[flag] == "" && !(queue && flag == "--limit") {
+		if displayAxis[flag] == "" && (!queue || flag != "--limit") {
 			continue
 		}
 		for rest := args[i:]; len(rest) > 0; {
@@ -231,7 +231,7 @@ func receiptReadArgs(cmd *cobra.Command, args []string) bool {
 	display := readDisplay{}
 	for len(args) > 0 {
 		key := args[0]
-		if displayAxis[key] != "" && !(key == "--summary" && cmd.Name() == "history") {
+		if displayAxis[key] != "" && (key != "--summary" || cmd.Name() != "history") {
 			n, ok := display.take(args)
 			if !ok {
 				return false
