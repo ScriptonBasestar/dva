@@ -18,6 +18,8 @@ func init() {
 }
 
 type queueClassification struct {
+	Staged  bool   `json:"staged,omitempty"`
+	Base    string `json:"base,omitempty"`
 	Schema  string `json:"schema"`
 	Kind    string `json:"kind"`
 	Profile string `json:"profile"`
@@ -27,7 +29,7 @@ type queueClassification struct {
 
 func queueClassifyCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:                "classify -- <profile> --queue --head <commit> --queue-purpose <purpose>",
+		Use:                "classify -- <profile> --queue (--head <commit> | --staged) --queue-purpose <purpose>",
 		Short:              "Classify a pinned asynchronous CI request as JSON without submitting it",
 		Long:               "Parse the CI arguments after -- without loading project settings, checking Git or opening the queue. A successful classification describes the command shape only. Use classify --effect -- <ci arguments> for a dva-ci-effect/1 declaration.",
 		DisableFlagParsing: true,
@@ -62,6 +64,8 @@ func classifyQueueIntake(args []string) (queueClassification, error) {
 	var queue, jsonOutput bool
 	parser := &cobra.Command{Use: "ci", SilenceErrors: true}
 	bindQueueIntakeFlags(parser, &queue, &in.Head, &in.Base, &in.QueuePurpose, &in.QueueSeries, &in.Priority, &in.Rerun)
+	parser.Flags().BoolVar(&in.Staged, "staged", false, "Pin staged input")
+	parser.Flags().StringVar(&in.Policy, "policy", "", "Staged retention")
 	parser.Flags().BoolVar(&jsonOutput, "json", false, "Full JSON output")
 	seen := make(map[string]bool)
 	for _, arg := range args {
@@ -87,6 +91,18 @@ func classifyQueueIntake(args []string) (queueClassification, error) {
 		if flags.Changed(name) && flags.Lookup(name).Value.String() == "" {
 			return result, fmt.Errorf("--%s requires a value", name)
 		}
+	}
+	if in.Staged {
+		if flags.Changed("head") || (flags.Changed("policy") && in.Policy != "all") {
+			return result, errors.New("invalid staged queue flags")
+		}
+		if err := in.ValidateStagedSyntax(); err != nil {
+			return result, err
+		}
+		return queueClassification{Schema: "dva-ci-classification/1", Kind: "queue-intake", Profile: flags.Arg(0), Staged: true, Base: in.Base, Purpose: in.QueuePurpose}, nil
+	}
+	if flags.Changed("policy") || flags.Changed("staged") {
+		return result, errors.New("unexpected staged queue flags")
 	}
 	if err := in.ValidatePinnedIntakeSyntax(); err != nil {
 		return result, err

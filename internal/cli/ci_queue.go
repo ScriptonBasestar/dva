@@ -27,6 +27,7 @@ var (
 	ciQueuePolicy, ciQueuePriority string
 	ciNoDebounce                   bool
 	ciExecutor                     string
+	ciStaged                       bool
 	ciHead                         string
 	ciBase                         string
 	ciRerun                        bool
@@ -64,6 +65,9 @@ func (e *requestExit) Unwrap() error { return e.cause }
 // requestFields is what an intake reports about one request: the request ID
 // and receipt only when a record exists, the input paths of ignored_input.
 type requestFields struct {
+	Head           string                 `json:"head,omitempty"`
+	StagedTree     string                 `json:"staged_tree,omitempty"`
+	StagedParent   string                 `json:"staged_parent,omitempty"`
 	Capacity       *cirun.QueueCapacity   `json:"capacity,omitempty"`
 	EnvDifferences map[string][]string    `json:"retained_env_differences,omitempty"`
 	Resolution     *cirun.QueueResolution `json:"resolution,omitempty"`
@@ -94,6 +98,9 @@ type handoffDocument struct {
 func requestFieldsFor(r cirun.IntakeResult) requestFields {
 	f := requestFields{Capacity: r.Capacity, EnvDifferences: r.EnvDifferences, Resolution: r.Resolution, Warnings: r.Warnings, Intake: r.Intake, State: r.State, Reason: r.Reason, Paths: r.Paths, Detail: r.Detail}
 	if r.Record != nil {
+		if r.Record.StagedTree != "" {
+			f.Head, f.StagedTree, f.StagedParent = r.Record.Head, r.Record.StagedTree, r.Record.StagedParent
+		}
 		f.QueueIntent = r.Record.QueueIntent
 		f.RequestID, f.Receipt = r.Record.ID, r.Record.Receipt
 		replacement := r.Record.Replacement()
@@ -107,6 +114,9 @@ func requestLine(f requestFields) string {
 	var b strings.Builder
 	if f.RequestID != "" {
 		fmt.Fprintf(&b, "request %s: %s", f.RequestID, f.State)
+		if f.Head != "" {
+			fmt.Fprintf(&b, " staged snapshot %s tree %s parent %s", f.Head, f.StagedTree, f.StagedParent)
+		}
 		if f.Intake != "" {
 			fmt.Fprintf(&b, " (%s)", f.Intake)
 		}
@@ -211,7 +221,7 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
 		IntakePath: path, Policy: ciQueuePolicy, Priority: ciQueuePriority, NoDebounce: ciNoDebounce,
 		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
-		Executor:    ciExecutor, Head: ciHead, Base: ciBase, CheckDirty: !cmd.Flags().Changed("head"), Rerun: ciRerun,
+		Staged:      ciStaged, Executor: ciExecutor, Head: ciHead, Base: ciBase, CheckDirty: !ciStaged && !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})
 	if err != nil {
 		return err

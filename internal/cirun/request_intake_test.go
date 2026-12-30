@@ -581,3 +581,53 @@ func TestSubmitQueueRequestReadsTheRequestedCommitConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestStagedQueueSnapshot(t *testing.T) {
+	f := newIntakeFixture(t, nil)
+	parent := headOf(t, f.root)
+	in := IntakeRequest{Staged: true, Base: parent, QueueIntent: QueueIntent{QueuePurpose: "required"}}
+	wantRefusal(t, f.submit(t, in), ReasonInvalidRequest)
+	input := filepath.Join(f.root, "src/input")
+	writeIntakeFile(t, input, "staged\n")
+	if err := runGit(f.root, "add", "src/input"); err != nil {
+		t.Fatal(err)
+	}
+	writeIntakeFile(t, input, "unstaged\n")
+	writeIntakeFile(t, filepath.Join(f.root, "untracked"), "excluded\n")
+	got := f.submit(t, in)
+	if got.Record == nil || got.State != RequestPending {
+		t.Fatalf("staged intake: %+v", got)
+	}
+	r := got.Record
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := requestGitOutput(t.Context(), f.root, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	ref := "refs/dva/ci/staged/" + r.ID
+	if r.QueuePolicy != "all" || r.StagedParent != parent || r.Base != parent || r.Head == parent || git("rev-parse", r.Head+"^") != parent || git("rev-parse", ref) != r.Head || git("write-tree") != r.StagedTree || git("rev-parse", r.Head+"^{tree}") != r.StagedTree || headOf(t, f.root) != parent {
+		t.Fatalf("snapshot binding: %+v", r)
+	}
+	if git("show", r.Head+":src/input") != "staged" || git("show", ":src/input") != "staged" || git("ls-tree", r.Head, "untracked") != "" {
+		t.Fatal("wrong snapshot contents")
+	}
+	if again := f.submit(t, in); again.Intake != IntakeLive || again.Record.ID != r.ID {
+		t.Fatalf("did not join: %+v", again)
+	}
+	if err := runGit(f.root, "add", "src/input"); err != nil {
+		t.Fatal(err)
+	}
+	next := f.submit(t, in)
+	if next.Record == nil || next.Record.Head == r.Head || git("show", ref+":src/input") != "staged" {
+		t.Fatalf("changed snapshot: %+v", next)
+	}
+	if _, err := f.store.Cancel(r.ID, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if git("for-each-ref", "--format=%(refname)", ref) != "" {
+		t.Fatal("terminal snapshot ref retained")
+	}
+}

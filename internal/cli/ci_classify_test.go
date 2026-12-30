@@ -27,7 +27,7 @@ func TestQueueClassifyCommand(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	want := queueClassification{"dva-ci-classification/1", "queue-intake", "full", head, "optional"}
+	want := queueClassification{Schema: "dva-ci-classification/1", Kind: "queue-intake", Profile: "full", Head: head, Purpose: "optional"}
 	if got != want {
 		t.Fatalf("classification = %+v, want %+v", got, want)
 	}
@@ -57,5 +57,22 @@ func TestClassifyQueueIntakeNeverAcceptsExecution(t *testing.T) {
 		if _, err := classifyQueueIntake(args); err == nil {
 			t.Errorf("accepted %q", args)
 		}
+	}
+}
+
+func TestClassifyStagedQueue(t *testing.T) {
+	base := strings.Repeat("a", 40)
+	args := []string{"check", "--queue", "--staged", "--queue-purpose", "required", "--base", base}
+	got, err := classifyQueueIntake(args)
+	if err != nil || !got.Staged || got.Head != "" || got.Base != base || ciEffectKind(args) != "queue-intake" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, extra := range [][]string{{"--head", base}, {"--executor", "worker"}, {"--wait", "1m"}, {"--queue-series", "x"}, {"--policy", "latest-pending"}, {"--staged"}} {
+		if _, err := classifyQueueIntake(append(args, extra...)); err == nil {
+			t.Errorf("accepted %q", extra)
+		}
+	}
+	if _, err := classifyQueueIntake([]string{"full", "--queue", "--staged", "--queue-purpose", "optional"}); err == nil {
+		t.Error("accepted optional")
 	}
 }

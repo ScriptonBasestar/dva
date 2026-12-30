@@ -190,6 +190,10 @@ CI 실행은 단계별 상태 집계와 실패 정보를 표시한다. 실패한
 목적을 명시한다. `--base`, `--queue-series`, `--priority`, `--rerun`, `--json`도
 검사한다. `--wait`, 실행 명령, 중복 옵션과 지원 범위 밖의 플래그는 오류로 끝난다.
 
+커밋 전에는 `dva ci queue classify -- full --queue --staged --queue-purpose required`로
+[스테이징한 변경 예약](docs/ci-queue-staged.md)의 구문을 확인한다.
+이 경우 `staged`는 `true`이고 `head`는 빈 문자열이다. 실제 검사용 커밋은 접수할 때 만든다.
+
 종료 코드 0이면 표준 출력에 JSON 한 건을 쓴다. `schema`는
 `dva-ci-classification/1`, `kind`는 `queue-intake`이며 `profile`, `head`,
 `purpose`는 해석한 값이다. 요청 저장소나 프로젝트 설정을 열지 않고 검사도 실행하지 않는다.

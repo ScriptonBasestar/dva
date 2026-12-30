@@ -4,7 +4,7 @@
 
 ## 실행 방식 선택
 
-같은 장비·계정은 자원 한도와 실행 잠금을 공유한다.
+같은 장비·계정은 한도와 잠금을 공유한다.
 `dva ci <profile> --plan --json`의 `dispatch`를 확인한다. [명령 분류](ci-command-effects.md)도 자원을 예약하지 않는다.
 
 `dispatch.queue_owner`는 일반 셸에서 `dva`다. 서버 주소나 연결 상태로 자동 전환하지 않는다.
@@ -16,7 +16,7 @@ Pipechain 에이전트와 로컬 `pipechain run`이 제공하는 `PIPECHAIN_BUIL
 | 필요 | 명령 | 확인할 결과 |
 |---|---|---|
 | 현재 작업본의 빠른 검사 | `dva ci dev`, `dva ci commit` | 직접 실행의 종료 코드와 후보 |
-| 고정 커밋 예약 | `dva ci <profile> --queue --head <SHA>` | 요청 ID로 [결과 조회](ci-queue-requests.md) |
+| 고정 커밋·[인덱스](ci-queue-staged.md) | `dva ci <profile> --queue --head <SHA>` | 요청 ID로 [결과 조회](ci-queue-requests.md) |
 | 예약 시간대를 지키며 현재 작업본에서 대기 | `dva ci <profile> --queue --wait 30s` | 실행 결과 또는 예약 인계 ID |
 
 직접 요청의 합류 조건, 목적 선언, 전체 시간 예산, 압력 감시는 [장비 공용 실행](ci-device.md)을 따른다.

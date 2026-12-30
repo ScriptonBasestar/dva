@@ -74,6 +74,7 @@ type IntakeRequest struct {
 	Base string
 	// CheckDirty refuses a root worktree whose tracked files differ from Head.
 	// The bare intake sets it when --head is absent; the handoff always does.
+	Staged     bool
 	CheckDirty bool
 	Rerun      bool
 }
@@ -132,6 +133,10 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 	rec, result, err := prepareQueueRequest(ctx, in, nil)
 	if err != nil || result != nil {
 		return derefResult(result), err
+	}
+	if in.Staged {
+		in.IntakePath = IntakePathStaged
+		in.Policy = "all"
 	}
 	source := queueSubmission(ctx, rec)
 	source.IntakePath = validIntakePath(in.IntakePath)
@@ -256,6 +261,26 @@ func prepareQueueRequest(ctx context.Context, in IntakeRequest, contract *string
 		if err := validateQueueBase(ctx, loc.root, loc.objectFormat, in.Base); err != nil {
 			return refuse(rejected(ReasonInvalidRequest, err))
 		}
+	}
+	if in.Staged {
+		if err := in.ValidateStagedSyntax(); err != nil {
+			return refuse(rejected(ReasonInvalidRequest, err))
+		}
+		parent := loc.head
+		head, tree, err := stagedCommit(ctx, loc)
+		if err != nil {
+			return refuse(rejected(ReasonInvalidRequest, err))
+		}
+		in.Head, loc.head, in.Policy, in.CheckDirty = head, head, "all", false
+		rec, refusal, err := inspectRequestInputs(ctx, loc, configFile, in, contract)
+		if err != nil || refusal != nil {
+			return rec, refusal, err
+		}
+		if rec.FederationScope != "" {
+			return refuse(rejected(ReasonInvalidRequest, errors.New("--staged requires local execution")))
+		}
+		rec.StagedParent, rec.StagedTree = parent, tree
+		return rec, nil, nil
 	}
 	if in.CheckDirty {
 		dirty, err := worktreeDiffers(ctx, loc.top, loc.head)

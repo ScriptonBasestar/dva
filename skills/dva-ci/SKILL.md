@@ -67,7 +67,10 @@ To classify a pinned asynchronous request without submitting it, pass the
 literal CI arguments after `dva ci queue classify --`, for example
 `dva ci queue classify -- full --queue --head <full-sha> --queue-purpose optional`.
 Check `schema: dva-ci-classification/1` and `kind: queue-intake` in the JSON.
-The command checks syntax only. Actual submission validates the commit and profile.
+The command checks syntax only. Actual submission validates the candidate and profile.
+For a pre-commit gate, use `dva ci <profile> --queue --staged --queue-purpose required`.
+Check the [staged input and evidence rules](references/execution.md#staged-requests)
+before submitting or reporting a result.
 For a new AI `user` request, supply `DVA_CI_PURPOSE_REF=user:<instruction-id>`
 using the actual instruction reference. Never invent an ID or include message text.
 For asynchronous submissions, pass `--queue-purpose required` for mandatory

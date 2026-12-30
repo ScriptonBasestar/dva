@@ -82,7 +82,7 @@ var ciCmd = &cobra.Command{
 			if len(args) != 0 {
 				return errors.New("--list cannot be combined with a profile name")
 			}
-			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "max-rows"} {
+			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "staged", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "max-rows"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--list cannot be combined with --%s", name)
 				}
@@ -451,6 +451,7 @@ func init() {
 	ciCmd.Flags().StringVar(&ciTarget, "target", "", "Target accepted by the selected step's target_pattern")
 	ciCmd.Flags().BoolVar(&ciStaticOnly, "static-only", false, "Run the registered host static provider independently of project CI commands")
 	ciCmd.Flags().BoolVar(&ciFresh, "fresh", false, "Execute all steps without result reuse; exports DVA_CI_FRESH=1 for project-owned test caches")
+	ciCmd.Flags().BoolVar(&ciStaged, "staged", false, "With --queue, pin the staged Git tree locally (required or user)")
 	bindQueueIntakeFlags(ciCmd, &ciQueue, &ciHead, &ciBase, &ciQueuePurpose, &ciQueueSeries, &ciQueuePriority, &ciRerun)
 	ciCmd.Flags().DurationVar(&ciWait, "wait", 0, "With --queue, the longest time to stay queued, such as 30m; when it ends first the request is queued asynchronously")
 	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue --wait, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
@@ -564,6 +565,14 @@ func bindQueueIntakeFlags(cmd *cobra.Command, queue *bool, head, base, purpose, 
 // --rerun. --schedule only configures the wait, so it needs --wait.
 func checkQueueFlags(cmd *cobra.Command) error {
 	changed := func(name string) bool { return cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) }
+	if changed("staged") {
+		if !ciStaged || !ciQueue || changed("wait") || changed("head") || changed("executor") || changed("queue-series") || (changed("policy") && ciQueuePolicy != "all") {
+			return errors.New("--staged requires asynchronous --queue without --head, --wait, --executor or --queue-series; only --policy all is supported")
+		}
+		if ciQueuePurpose != "required" && ciQueuePurpose != "user" {
+			return errors.New("--staged requires --queue-purpose required or user")
+		}
+	}
 	if changed("queue") && !ciQueue {
 		return errors.New("--queue=false is not supported")
 	}

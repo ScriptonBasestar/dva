@@ -93,6 +93,23 @@ or equivalent commit does not reset the count.
   Running work keeps its resources. Execution windows, CPU and memory checks,
   and concurrency limits still apply.
 
+## Staged requests
+
+Use `dva ci <profile> --queue --staged --queue-purpose required` to queue the
+Git index before committing. Supply `--base <full-sha>` when the profile requires
+a comparison commit. Use `user` for an explicitly requested check. DVA pins
+this local request with `--policy all`. Omit `--head`, `--wait`, `--queue-series`
+and `--executor`. See the [asynchronous request contract](https://github.com/ScriptonBasestar/dva/blob/master/docs/ci-queue-requests.md).
+
+The snapshot contains the indexed version of each file, including partial
+staging. Unstaged edits and untracked files are excluded. DVA rejects an index
+tree identical to HEAD. The branch stays at its original commit.
+Use `dva ci queue show <id> --json` to check `staged_tree`, `staged_parent` and
+the snapshot commit `head`. Match the tree and parent to the intended inputs.
+Use `dva ci queue result <id>` to verify the outcome. Pending and running
+requests have no test result yet. Apply the project's evidence rules before
+using a result for a later commit.
+
 ## Contention
 
 Supervised CI currently requires a supported Unix host (macOS, Linux, or BSD).

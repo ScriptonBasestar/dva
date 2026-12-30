@@ -61,6 +61,8 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
+	StagedTree         string `json:"staged_tree,omitempty"`
+	StagedParent       string `json:"staged_parent,omitempty"`
 	CancelSession      string `json:"cancel_session,omitempty"`
 	ExpectedGeneration int64  `json:"expected_generation,omitempty"`
 	Executor           string `json:"executor,omitempty"`
@@ -596,7 +598,18 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 	if rec.DrainAttempts == nil {
 		rec.DrainAttempts = []DrainAttempt{}
 	}
+	if rec.StagedTree != "" {
+		if err := rec.stagedRef(true); err != nil {
+			return submitResult{}, storeError(fmt.Errorf("pin staged snapshot: %w", err))
+		}
+	}
 	if err := s.writeRecord(rec); err != nil {
+		// A directory sync can fail after rename. Retain the pin if the record exists.
+		if rec.StagedTree != "" {
+			if _, statErr := os.Lstat(filepath.Join(s.Dir, rec.ID+".json")); errors.Is(statErr, fs.ErrNotExist) {
+				err = errors.Join(err, rec.stagedRef(false))
+			}
+		}
 		return submitResult{}, err
 	}
 	return submitResult{Record: rec, Outcome: submitRecorded}, nil
@@ -815,7 +828,15 @@ func (s RequestStore) writeRecord(rec QueueRequestRecord) (retErr error) {
 	if len(data) > maxRequestRecordBytes {
 		return storeError(fmt.Errorf("request record exceeds %d bytes", maxRequestRecordBytes))
 	}
-	return s.writePrivate(rec.ID+".json", data)
+	if err := s.writePrivate(rec.ID+".json", data); err != nil {
+		return err
+	}
+	if rec.StagedTree != "" && !rec.Live() {
+		if err := rec.stagedRef(false); err != nil {
+			return storeError(fmt.Errorf("record saved but staged ref cleanup failed: %w", err))
+		}
+	}
+	return nil
 }
 
 func (s RequestStore) writePrivate(name string, data []byte) (retErr error) {

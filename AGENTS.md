@@ -89,6 +89,8 @@ No destination is hardcoded here; installation or a catalog relationship alone i
 
 검사 전에 [장비 공용 큐](docs/ci-queue.md)에서 직접 실행과 예약의 차이, 기존 실행 합류 조건을 확인한다.
 대기 중에는 중복 실행하지 않는다. 대체된 후보와 예약 등록은 통과 증거가 아니다.
+커밋 전 필수 검사를 예약할 때는 [스테이징한 변경 예약](docs/ci-queue-staged.md)에 따라
+`dva ci <profile> --queue --staged --queue-purpose required`를 사용한다.
 
 검사 선택과 증거 판정은 `quality:verification-workflow`를 사용한다.
 [DVA의 이벤트별 검사와 staged 입력 계약](docs/ci-commit-pilot.md) 및 [프로필 선언](dva.yml)을 확인한다.

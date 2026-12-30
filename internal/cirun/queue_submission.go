@@ -45,6 +45,7 @@ const maxQueueSubmissions = 32
 // Intake paths describe how the CLI submitted work. They are advisory and
 // do not identify the user's reason for requesting a check.
 const (
+	IntakePathStaged       = "staged"
 	IntakePathExplicitHead = "explicit_head"
 	IntakePathCheckout     = "checkout"
 	IntakePathWaitHandoff  = "wait_handoff"
@@ -52,7 +53,7 @@ const (
 
 func validIntakePath(path string) string {
 	switch path {
-	case IntakePathExplicitHead, IntakePathCheckout, IntakePathWaitHandoff:
+	case IntakePathStaged, IntakePathExplicitHead, IntakePathCheckout, IntakePathWaitHandoff:
 		return path
 	default:
 		return ""

@@ -1,6 +1,6 @@
 # 비동기 CI 요청 (`dva ci --queue`)
 
-`dva ci [profile] --queue [--subproject <이름>] [--fresh] [--head <commit>] [--base <commit>] [--rerun]`은 CI
+`dva ci [profile] --queue [--subproject <이름>] [--fresh] [--head <commit> | --staged] [--base <commit>] [--rerun]`은 CI
 요청만 저장한다. `DVA_CI_SUPERVISOR`·`DVA_DEADLINE` 없이 [drain](ci-queue-drain.md)까지
 `pending`이다. 동기 대기는 [`--queue --wait`](ci-queue.md)를 쓴다.
 
@@ -17,16 +17,16 @@ Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 
 기존 결과에 합류하지 못한 경우 자원 확보 전에 호스트 환경의 `docker info`를 최대 5초간 확인한다.
 실패하면 해당 drain에서 Docker 요청을 `docker_unavailable`로 보류하고 다른 후보를 계속 본다.
 실행 횟수는 차감하지 않으며 다음 drain에서 다시 확인한다. 직접 실행·동기 대기·dry-run에는 적용하지 않는다.
-단계별 환경 설정, 이미지나 컨테이너 기동까지 검증하지는 않는다.
+단계 환경과 컨테이너 기동은 검사하지 않는다.
 
 ## root와 commit
 
 - root는 실제 현재 경로에서 위로 찾은 `dva.yml`의 디렉터리다. `DVA_FILE`은
   쓰지 않는다. 실행할 drain이 요청자의 환경을 보지 못하기 때문이다.
-- commit은 root가 든 Git 작업 트리의 `HEAD`, 또는 `--head`로 준 전체 객체 이름(sha1 40자,
+- commit은 root가 든 Git 작업 트리의 `HEAD`나 `--head`로 준 전체 객체 이름(sha1 40자,
   sha256 64자)이다. 짧은 이름이나 `HEAD` 같은 이름은 받지 않는다.
-- `--head`가 없으면 작업 트리의 추적 파일이 그 commit과 같아야 한다. 다르면 `dirty_worktree`다.
-  커밋하거나 `--head`로 commit을 정한다.
+- `--head`와 `--staged`를 모두 생략하면 추적 파일이 HEAD와 달라선 안 된다. 다르면 `dirty_worktree`다.
+  [인덱스 예약](ci-queue-staged.md)도 가능하다.
 - `--base`는 같은 Git 저장소의 전체 비교 기준 커밋 SHA를 받는다. 작업자는 이 값을
   `DVA_BASE`에 주입하고 영수증의 `request.base`에 기록한다. `queue_base_required: true`인
   프로필은 비동기 요청에 이 옵션이 필요하다.
@@ -35,7 +35,7 @@ Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 
 
 앞의 검사에 걸리면 거기서 끝난다. 거절은 레코드를 남기지 않는다.
 
-1. 플래그 모양: `--queue=false`, `--queue` 없는 `--wait`·`--head`·`--rerun`, `--queue`와
+1. 플래그 모양: `--queue=false`, `--queue` 없는 `--wait`·`--head`·`--staged`·`--rerun`, `--queue`와
    `--lookup`·`--dry-run`·`--plan`·`--static-only`·`--project`, `--wait`와 `--head`·`--rerun`,
    `--wait` 없는 `--schedule`, 빈 `--head`. 문서 없는 오류이고 종료 코드 1이다.
 2. 환경: `DVA_FILE`, `DVA_CI_PARENT_RUN`(다른 `dva ci` 안), `DVA_RESOURCE_SUPERVISED` 중 하나라도
@@ -44,7 +44,7 @@ Docker가 필요한 프로필은 `queue_requires_docker: true`로 선언한다. 
 4. `dva.yml`을 찾지 못하면 `config_error`(2).
 5. root·commit 검증(작업 트리가 아님, commit 형식·존재)에 걸리면 `invalid_request`(2). root가
    그 commit의 디렉터리가 아니면 `ignored_input`(1, 상태 `skipped`).
-6. `--head`가 없을 때 더러운 작업 트리는 `dirty_worktree`(2).
+6. `--head`와 `--staged`가 모두 없을 때 더러운 작업 트리는 `dirty_worktree`(2).
 7. 요청한 commit의 설정을 읽은 뒤 차례로: 설정 오류(읽기 실패, 모르는 subproject, 프로필 풀이 실패, 풀리지 않거나
    읽을 수 없는 `env_file`)는 `config_error`(2), `admission` 블록이 없는 프로필은
    `admission_required`(2), 꼭대기 밖 설정은 `config_outside_head`(2), commit에 없는 입력은
