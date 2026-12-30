@@ -316,6 +316,14 @@ func tryFlight(state, key string) (*os.File, error) {
 	return f, nil
 }
 
+// A synchronous receipt has no binding to this queue ID. A transferable
+// required request can inherit predecessors until claim, even after the
+// drain snapshot. Decide from immutable intent, never from a stale list of
+// predecessors. Isolated siblings also need a dedicated execution.
+func (r QueueRequestRecord) canJoinFlight(note drainNote) bool {
+	return r.FederationScope == "" && note.inputs == nil && !r.transferableRequired()
+}
+
 // flight is 4.4: the flight lock, the join decision, admission, the claim,
 // the run and its result.
 func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, dc drainConfig, note drainNote, pick drainDecision) candidateOutcome {
@@ -343,8 +351,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	}
 	var joined Report
 	var ok bool
-	// Direct receipts cannot prove that isolated siblings were prepared.
-	if rec.FederationScope == "" && note.inputs == nil {
+	if rec.canJoinFlight(note) {
 		joined, ok, err = joinFlight(ctx, flight, root, dc.opts, profileDigest, rec.RequestedAt, drainRekey(rec, dc.envFiles), rec.Key)
 	}
 	if err != nil {

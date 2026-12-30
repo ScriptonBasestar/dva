@@ -122,6 +122,14 @@ func TestRequiredOriginalID(t *testing.T) {
 			t.Fatalf("want %s: %+v", state, got)
 		}
 	}
+	if last.canJoinFlight(drainNote{}) {
+		t.Fatal("a synchronous receipt cannot prove an inherited obligation")
+	}
+	pinned := last
+	pinned.QueuePolicy = "all"
+	if !pinned.canJoinFlight(drainNote{}) {
+		t.Fatal("unrelated pinned requests must retain normal receipt sharing")
+	}
 	check(RequestPending)
 	last.State = RequestPass
 	last.Attempts = 1
