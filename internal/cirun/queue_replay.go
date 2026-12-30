@@ -17,10 +17,17 @@ type replayEvidence struct {
 
 // Manual replays are a separate proof. Do not reinterpret a legacy record as
 // consenting to ordinary ancestor replacement or use submission diagnostics.
-func replayIntent(r QueueRequestRecord) bool {
+func localReplayInputs(r QueueRequestRecord) bool {
 	if r.UID != os.Getuid() || r.Fresh || r.Executor != "" || r.FederationScope != "" || r.QueueSeries != "" ||
 		r.QueueExpireAfter != "" || r.RequestedAt.IsZero() || r.InterruptBy != "" || !filepath.IsAbs(r.Top) ||
 		!filepath.IsLocal(r.RelPath) || filepath.Join(r.Top, r.RelPath) != r.Root {
+		return false
+	}
+	return true
+}
+
+func replayIntent(r QueueRequestRecord) bool {
+	if !localReplayInputs(r) {
 		return false
 	}
 	switch r.QueuePurpose {
@@ -38,7 +45,14 @@ func replayProfile(ctx context.Context, r QueueRequestRecord) (replayEvidence, b
 }
 
 func checkedProfile(r QueueRequestRecord, c *config.Config) (config.CIProfile, replayEvidence, bool) {
-	if !replayIntent(r) || c == nil {
+	if !replayIntent(r) {
+		return config.CIProfile{}, replayEvidence{}, false
+	}
+	return evidenceProfile(r, c)
+}
+
+func evidenceProfile(r QueueRequestRecord, c *config.Config) (config.CIProfile, replayEvidence, bool) {
+	if c == nil {
 		return config.CIProfile{}, replayEvidence{}, false
 	}
 	p, err := c.ResolveCIProfile(r.Profile)

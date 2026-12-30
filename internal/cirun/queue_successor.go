@@ -20,6 +20,7 @@ type QueueResolution struct {
 	Satisfied         bool         `json:"satisfied"`
 	ResolvedRequestID string       `json:"resolved_request_id,omitempty"`
 	ResolvedHead      string       `json:"resolved_head,omitempty"`
+	ReconnectedFrom   string       `json:"reconnected_from,omitempty"`
 	Chain             []string     `json:"replacement_chain"`
 	Evidence          *QueueResult `json:"evidence,omitempty"`
 }
@@ -50,12 +51,12 @@ func coveredScope(a, b QueueRequestRecord) bool {
 	return a.sameReplacementScope(b)
 }
 
-// ResolveSuccessor follows durable links only. Git runs outside the store lock.
+// ResolveSuccessor verifies durable links and can recover a cancelled endpoint. Git runs outside the store lock.
 // Recheck every record binding after Git, then verify the receipt under that same lock. A changed
 // snapshot cannot establish coverage. A nil result denotes a direct request.
 func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueResolution {
 	r, binding, err := s.GetBound(id)
-	if err != nil || r.State != RequestCancelled || r.Reason != "superseded" {
+	if err != nil || !r.HasSuccessorLookup() {
 		return nil
 	}
 	out := &QueueResolution{Version: 4, RequestID: id, State: r.State, EffectiveResult: "unresolved", Chain: []string{id}}
@@ -65,7 +66,19 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 	var predecessors []QueueRequestRecord
 	var manual replayEvidence
 	var covered []config.CIStep
+	var recovered reconnectMatch
 	for r.State == RequestCancelled {
+		if r.cancelledTarget() {
+			var ok bool
+			recovered, ok = s.reconnect(ctx, r, manual)
+			if !ok || bindings[recovered.record.ID] != "" {
+				return out
+			}
+			r, covered = recovered.record, recovered.steps
+			bindings[r.ID] = recovered.binding
+			out.Chain = append(out.Chain, r.ID)
+			break
+		}
 		nextID := r.ReplacementID()
 		if nextID == "" || nextID != r.SupersededBy || bindings[nextID] != "" || ctx.Err() != nil {
 			return out
@@ -100,13 +113,13 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 		out.Chain = append(out.Chain, nextID)
 		r = next
 	}
-	if manual.Profile != "" && !r.needsBoundReceipt() {
+	if recovered.binding == "" && manual.Profile != "" && !r.needsBoundReceipt() {
 		return out
 	}
 	// Old custom profiles have neither a recorded fingerprint nor a
 	// built-in standard entrypoint. Recover the binding only for this
 	// lookup, before taking the lock. Keep every on-disk record intact.
-	if r.State == RequestPass && !r.needsBoundReceipt() && r.QueuePurpose == "optional" {
+	if recovered.binding == "" && r.State == RequestPass && !r.needsBoundReceipt() && r.QueuePurpose == "optional" {
 		switch r.Profile {
 		case "dev", "commit", "integrate", "full":
 		default:
@@ -137,10 +150,22 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 		if err != nil || !matchesResult(r, report) {
 			return out
 		}
-		if r.State == RequestPass && (!successorPass(r, report) || len(covered) > 0 && !coveredStepsPassed(covered, report)) {
+		if recovered.binding != "" && (report.Provenance == nil || report.Provenance.ProfileSHA256 != recovered.proof.Profile || report.Contract != recovered.proof.Contract) {
 			return out
 		}
+		if r.State == RequestPass {
+			valid := successorPass(r, report)
+			if recovered.binding != "" {
+				valid = boundSuccessorPass(r.Profile, report, recovered.proof)
+			}
+			if !valid || len(covered) > 0 && !coveredStepsPassed(covered, report) {
+				return out
+			}
+		}
 		evidence = &QueueResult{Version: 1, RequestID: r.ID, Binding: bindings[r.ID], Outcome: report.Status, Attempt: r.Attempts, AttemptID: report.ID}
+	}
+	if recovered.binding != "" {
+		out.ReconnectedFrom = out.Chain[len(out.Chain)-2]
 	}
 	out.ResolvedRequestID, out.ResolvedHead = r.ID, r.Head
 	out.EffectiveResult, out.Satisfied, out.Evidence = r.State, r.State == RequestPass, evidence
@@ -192,28 +217,32 @@ func coveredStepsPassed(steps []config.CIStep, report Report) bool {
 
 func successorPass(r QueueRequestRecord, report Report) bool {
 	if r.needsBoundReceipt() {
-		if len(r.RequiredProfile) != 64 || report.Provenance == nil || report.Provenance.ProfileSHA256 != r.RequiredProfile || report.Contract != r.RequiredContract || len(report.Steps) == 0 {
-			return false
-		}
-		if report.Contract == "" {
-			if report.Satisfied != nil || report.Scope != "" || report.Entrypoint != "" || report.ContractRevision != "" {
-				return false
-			}
-			for _, step := range report.Steps {
-				if step.Status != "succeeded" {
-					return false
-				}
-			}
-			return true
-		}
-		if !matchesCIContractEvidence(report, Options{Contract: config.StandardCIContract, Entrypoint: r.Profile, Scope: "full"}) || !*report.Satisfied {
-			return false
-		}
-		completeCIContractEvidence(&report)
-		return *report.Satisfied
+		return boundSuccessorPass(r.Profile, report, replayEvidence{r.RequiredProfile, r.RequiredContract})
 	}
 	standard := standardEvidence(r, report)
 	return standard != nil && standard.Satisfied && standard.Scope == "full" && standard.ContractRevision == config.StandardCIContractRevision
+}
+
+func boundSuccessorPass(profile string, report Report, proof replayEvidence) bool {
+	if len(proof.Profile) != 64 || report.Provenance == nil || report.Provenance.ProfileSHA256 != proof.Profile || report.Contract != proof.Contract || len(report.Steps) == 0 {
+		return false
+	}
+	if report.Contract == "" {
+		if report.Satisfied != nil || report.Scope != "" || report.Entrypoint != "" || report.ContractRevision != "" {
+			return false
+		}
+		for _, step := range report.Steps {
+			if step.Status != "succeeded" {
+				return false
+			}
+		}
+		return true
+	}
+	if !matchesCIContractEvidence(report, Options{Contract: config.StandardCIContract, Entrypoint: profile, Scope: "full"}) || !*report.Satisfied {
+		return false
+	}
+	completeCIContractEvidence(&report)
+	return *report.Satisfied
 }
 
 // Keep the complete chain until the final record ages out. A broken chain
@@ -243,7 +272,7 @@ func (s RequestStore) completedSuccessor(ctx context.Context, rec QueueRequestRe
 		return nil
 	}
 	resolved := s.ResolveSuccessor(ctx, r.ID)
-	if resolved == nil || resolved.Evidence == nil {
+	if resolved == nil || resolved.Evidence == nil || resolved.ReconnectedFrom != "" {
 		return nil
 	}
 	return &IntakeResult{Record: r, Resolution: resolved, Intake: IntakeFinished, State: r.State, Reason: r.Reason, ExitCode: RequestStateExit(resolved.EffectiveResult)}

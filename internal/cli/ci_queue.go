@@ -382,7 +382,7 @@ func runQueueShow(cmd *cobra.Command, id string) error {
 			}
 		}
 		var resolution *cirun.QueueResolution
-		if rec.Reason == "superseded" {
+		if rec.HasSuccessorLookup() {
 			resolution = store.ResolveSuccessor(queueLookupContext(cmd), id)
 			fmt.Fprintf(&text, "\n%s", resolutionText(resolution))
 		}

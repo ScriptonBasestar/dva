@@ -5,7 +5,7 @@ type: feature
 priority: P1
 effort: M
 exec-tier: strong
-status: todo
+status: review
 depends-on: []
 created: 2026-12-30
 ---
@@ -16,7 +16,7 @@ Resolve an interrupted supersession chain against the latest qualifying integrat
 
 ## Completion Criteria
 
-- [ ] Require matching pinned scope, environment, integration history and complete receipt evidence. | verify: human — inspect resolution logic and immutable queue records
+- [x] Require matching pinned scope, environment, integration history and complete receipt evidence. | verify: human — inspect resolution logic and immutable queue records
 
 ## Verification
 

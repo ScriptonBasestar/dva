@@ -614,7 +614,7 @@ func runQueueExplain(cmd *cobra.Command, id string) error {
 	if doc.IdleQueue != nil {
 		text += fmt.Sprintf("\nidle base order eligible %t, %d eligible before; snapshot only", doc.IdleQueue.Eligible, doc.IdleQueue.EligibleBefore)
 	}
-	if r.Reason == "superseded" {
+	if r.HasSuccessorLookup() {
 		doc.Resolution = store.ResolveSuccessor(queueLookupContext(cmd), id)
 		text += "\n" + resolutionText(doc.Resolution)
 	}
