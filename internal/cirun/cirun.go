@@ -25,6 +25,9 @@ import (
 var errDeviceHeld = errors.New("CI held after admission")
 
 func Run(parent context.Context, opts Options) (report Report, retErr error) {
+	if w := opts.directWait; w != nil {
+		w.attempts++
+	}
 	defer func() {
 		if retErr != nil {
 			if report.Status == "" || report.Status == "running" || report.Status == "succeeded" || report.Status == "skipped" {
@@ -81,9 +84,13 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	defer func() {
 		if waitingLock != nil {
 			path := waitingLock.Name()
-			_ = unlock(waitingLock)
-			_ = waitingLock.Close()
+			if errors.Join(unlock(waitingLock), waitingLock.Close()) != nil && opts.directWait != nil {
+				opts.directWait.expired = nil
+			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				if opts.directWait != nil {
+					opts.directWait.expired = nil
+				}
 				_, _ = fmt.Fprintf(queueWarnings(opts), "ci warning: remove waiting receipt lock: %v\n", err)
 			}
 		}
@@ -224,6 +231,8 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				deviceWait := time.Since(deviceStart).String()
 				admissionAttempt.Admission.DeviceWaitDuration = &deviceWait
 				if err != nil {
+					// waitDevice returns only the context cause or its diagnostic wrapper.
+					opts.directWait.observeExpiry(waitCtx, err)
 					cancelWait()
 					return report, err
 				}
@@ -232,6 +241,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			}
 			opts.directWait.phase("admission")
 			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
+			if err != nil {
+				opts.directWait.observeExpiry(waitCtx, err)
+			}
 			cancelWait()
 			observation.WaitingLock = true
 			observation.DeviceWaitDuration = admissionAttempt.Admission.DeviceWaitDuration

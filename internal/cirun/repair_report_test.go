@@ -48,3 +48,23 @@ func TestRepairEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectWaitProofRejectsOtherDeadlinesAndMixedErrors(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(ErrDirectWait)
+	for _, cause := range []error{
+		errDirectTotal, context.DeadlineExceeded, errors.Join(ErrDirectWait, context.Canceled),
+		errors.Join(ErrDirectWait, errors.New("cleanup")),
+	} {
+		w := directWait{attempts: 1}
+		w.observeExpiry(ctx, cause)
+		if _, ok := w.certify(errors.Join(ErrDirectWait, cause)).(*admissionExpiry); ok {
+			t.Errorf("certified unrelated or mixed cause %v", cause)
+		}
+	}
+	w := directWait{attempts: 1}
+	w.observeExpiry(ctx, ErrDirectWait)
+	if _, ok := w.certify(errors.Join(ErrDirectWait, context.Canceled)).(*admissionExpiry); ok {
+		t.Fatal("certified cancellation after observing a deadline")
+	}
+}

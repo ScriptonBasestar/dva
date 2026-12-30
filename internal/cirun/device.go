@@ -203,6 +203,9 @@ func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, err
 	report, runErr := runFlight(ctx, opts, QueueRequest{Key: source, Wait: wait}, false, 0)
 	if runErr != nil && opts.directWait != nil {
 		opts.directWait.classify(ctx, &report, &runErr)
+		if ctx.Err() == nil && report.Queue != nil && report.Queue.Role == "leader" && opts.ProfileName == "dev" {
+			runErr = opts.directWait.certify(runErr)
+		}
 	}
 	return report, runErr
 }

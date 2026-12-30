@@ -5,6 +5,10 @@ package cirun
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,15 +41,89 @@ func TestDirectBudgetPlan(t *testing.T) {
 }
 
 func TestDirectWaitPressureExpiry(t *testing.T) {
+	for _, profile := range []string{"commit", "dev"} {
+		t.Run(profile, func(t *testing.T) { checkPressureExpiry(t, profile) })
+	}
+}
+
+func checkPressureExpiry(t *testing.T, profile string) {
+	t.Helper()
 	f := newQueueFixture(t)
 	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
 	pressureProbe = func(context.Context) (string, bool) { return "low disk", false }
 	opts := f.options("true")
-	opts.ProfileName = "commit"
+	opts.ProfileName = profile
 	opts.Profile.Admission.WaitTimeout = "200ms"
 	r, err := RunDirect(t.Context(), opts, f.request(f.root, time.Second).Key)
 	if !errors.Is(err, ErrDirectWait) || r.Status != "timed_out" || r.Admission == nil || r.Admission.Outcome != "wait_timeout" || f.executions(t) != 0 {
 		t.Fatalf("%+v %v", r, err)
+	}
+	var signal strings.Builder
+	ReportCheckFailure(&signal, r, err)
+	if profile == "commit" {
+		if signal.Len() != 0 {
+			t.Fatalf("commit signaled %q", signal.String())
+		}
+		return
+	}
+	if signal.String() != "dev-admission-timeout-v1\n" {
+		t.Fatalf("device wait signal %q", signal.String())
+	}
+	for _, mixed := range []error{errors.Join(err, context.Canceled), errors.Join(err, errors.New("cleanup")), errDirectTotal} {
+		signal.Reset()
+		ReportCheckFailure(&signal, r, mixed)
+		if signal.Len() != 0 {
+			t.Fatalf("unexpected signal for %v: %q", mixed, signal.String())
+		}
+	}
+}
+
+func TestDirectWaitAfterBusyDoesNotProveAdmissionExpiry(t *testing.T) {
+	f := newQueueFixture(t)
+	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+	owner := strings.Repeat("a", 32)
+	held, err := acquire(f.state, f.root, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.release()
+	// Move the first lease's lock after admission. Release then reports an
+	// error alongside the busy root. The next attempt waits for pressure.
+	var probes atomic.Int32
+	var moved bool
+	pressureProbe = func(context.Context) (string, bool) {
+		switch probes.Add(1) {
+		case 1:
+			return "", false
+		case 2:
+			locks, err := filepath.Glob(filepath.Join(f.resource, "*.lock"))
+			if err != nil {
+				t.Error(err)
+			}
+			for _, path := range locks {
+				if safeID(strings.TrimSuffix(filepath.Base(path), ".lock")) {
+					if err := os.Rename(path, path+".moved"); err != nil {
+						t.Error(err)
+					} else {
+						moved = true
+					}
+				}
+			}
+			return "", false
+		}
+		return "low disk", false
+	}
+	opts := f.options("true")
+	opts.ProfileName = "dev"
+	opts.Profile.Admission.WaitTimeout = "2s"
+	r, err := RunDirect(t.Context(), opts, f.request(f.root, time.Second).Key)
+	if !moved || !errors.Is(err, ErrDirectWait) || r.Status != "timed_out" || r.ID == owner || probes.Load() < 3 || f.executions(t) != 0 {
+		t.Fatalf("unexpected retry result: %+v %v", r, err)
+	}
+	var signal strings.Builder
+	ReportCheckFailure(&signal, r, err)
+	if signal.Len() != 0 {
+		t.Fatalf("retry signaled %q", signal.String())
 	}
 }
 

@@ -456,11 +456,32 @@ func AcquireShare(ctx context.Context, dir string, p Policy, digest, class, prio
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return nil, fmt.Errorf("resource admission timed out waiting for %s: %w", lastWaitReason, ctx.Err())
+				return nil, &slotDeadline{fmt.Errorf("resource admission timed out waiting for %s: %w", lastWaitReason, ctx.Err())}
 			}
 			return nil, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
+	}
+}
+
+// A slot deadline comes only from the wait for capacity. Deadlines during
+// state access or cleanup cannot establish that the request waited cleanly.
+type slotDeadline struct{ error }
+
+func (e *slotDeadline) Unwrap() error { return e.error }
+
+// SlotWaitExpired accepts only the original slot deadline and the singleton
+// joins produced by successful cleanup in AcquireShare.
+func SlotWaitExpired(err error) bool {
+	for {
+		if _, ok := err.(*slotDeadline); ok {
+			return true
+		}
+		joined, ok := err.(interface{ Unwrap() []error })
+		if !ok || len(joined.Unwrap()) != 1 {
+			return false
+		}
+		err = joined.Unwrap()[0]
 	}
 }
 

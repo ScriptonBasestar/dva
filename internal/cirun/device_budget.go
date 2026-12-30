@@ -34,6 +34,8 @@ func directTotal(wait, execution string) string {
 // The flight owns one clock across lock retries, pressure and admission.
 // Its context is never the parent of an executing step.
 type directWait struct {
+	attempts    int
+	expired     error
 	root, head  string
 	moved       error
 	cancelMoved context.CancelCauseFunc
@@ -43,6 +45,41 @@ type directWait struct {
 	elapsed     time.Duration
 	done        chan struct{}
 	reason      atomic.Value
+}
+
+// Only the first admission can prove an uninterrupted wait. A later attempt
+// may follow a busy result that also carried a lease release failure.
+func (w *directWait) observeExpiry(ctx context.Context, cause error) {
+	if w == nil || w.attempts != 1 || context.Cause(ctx) != ErrDirectWait {
+		return
+	}
+	if cause == ErrDirectWait || errors.Unwrap(cause) == ErrDirectWait || resourceadmission.SlotWaitExpired(cause) {
+		w.expired = cause
+	}
+}
+
+// The final error itself carries the proof. Wrapping it with another error,
+// reloading a receipt or joining a flight cannot reproduce this observation.
+type admissionExpiry struct{ error }
+
+func (e *admissionExpiry) Unwrap() error { return e.error }
+
+func (w *directWait) certify(err error) error {
+	if w.expired == nil || w.attempts != 1 {
+		return err
+	}
+	// classify either retained the original error or added the direct wait
+	// cause before the exact resource error observed at admission.
+	if err == w.expired {
+		return &admissionExpiry{err}
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes := joined.Unwrap()
+		if len(causes) == 2 && causes[0] == ErrDirectWait && causes[1] == w.expired {
+			return &admissionExpiry{err}
+		}
+	}
+	return err
 }
 
 type directObserverKey struct{}

@@ -139,12 +139,17 @@ func checkMemoryWarning(t *testing.T, changeWorkers bool) {
 	opts.Profile.Admission.Class = "light"
 	opts.Profile.Admission.WaitTimeout = "200ms"
 	source := f.request(f.root, time.Second).Key
-	_, blocked := RunDirect(ctx, opts, source)
+	waiting, blocked := RunDirect(ctx, opts, source)
 	if err := lease.Complete(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !errors.Is(blocked, context.DeadlineExceeded) || f.executions(t) != 0 {
 		t.Fatalf("second light request must wait: %v", blocked)
+	}
+	var signal strings.Builder
+	ReportCheckFailure(&signal, waiting, blocked)
+	if signal.String() != "dev-admission-timeout-v1\n" {
+		t.Fatalf("resource wait signal %q", signal.String())
 	}
 	opts.Profile.Admission.WaitTimeout = "3s"
 	r, err := RunDirect(ctx, opts, source)
