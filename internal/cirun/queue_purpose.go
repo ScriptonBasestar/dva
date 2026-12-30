@@ -164,7 +164,9 @@ func (r QueueRequestRecord) sameReplacementScope(next QueueRequestRecord) bool {
 	}
 	// Older optional records without a fingerprint retain their existing scope.
 	if r.QueuePurpose == "optional" && r.RequiredProfile != "" &&
-		(r.RequiredProfile != next.RequiredProfile || r.RequiredContract != next.RequiredContract) {
+		(r.RequiredProfile != next.RequiredProfile || r.RequiredContract != next.RequiredContract) &&
+		!(independentBases(r, next) && r.RequiredContract == next.RequiredContract &&
+			len(r.MigratedProfile) == 64 && r.MigratedProfile == next.RequiredProfile) {
 		return false
 	}
 	if r.transferableRequired() || next.transferableRequired() {

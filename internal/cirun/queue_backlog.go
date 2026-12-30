@@ -165,6 +165,7 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 	primary := map[string]string{}
 	type item struct{ before, after QueueRequestRecord }
 	var candidates []item
+	migrations := map[string]string{}
 	groups := baseProofGroups(rows)
 	for i := len(rows) - 1; i >= 0 && ctx.Err() == nil; i-- {
 		r := rows[i]
@@ -183,7 +184,7 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 		check := ""
 		if groups[scope] && r.State == RequestPending && r.QueuePurpose == "optional" && r.UID == os.Getuid() &&
 			r.Executor == "" && r.FederationScope == "" && (preview != nil || r.QueuePolicy == "latest-pending" && r.QueueSeries == "") {
-			check = pinnedBaseCheck(ctx, r)
+			check = pinnedBaseCheck(ctx, r, migrations)
 			if preview != nil {
 				policy := preview.Stored[r.ID]
 				policy.BaseCheck = check
@@ -192,8 +193,9 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 		}
 		next, ok := backlogCandidate(ctx, r, primary)
 		if ok {
-			if check == "pinned" {
+			if check == "pinned" || check == "migrated" {
 				next.BaseIndependent = true
+				next.MigratedProfile = migrations[r.ID]
 			}
 			candidates = append(candidates, item{r, next})
 		} else if r.ID == keep {
@@ -221,7 +223,7 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 			}
 			if queueAncestry(ctx, &prev, next.Head) == "ancestor" {
 				old = append(old, a.before)
-				if prev.Base != next.Base && (!a.before.BaseIndependent || !v.before.BaseIndependent) {
+				if (prev.Base != next.Base || prev.RequiredProfile != next.RequiredProfile && prev.MigratedProfile != "") && (!a.before.BaseIndependent || !v.before.BaseIndependent) {
 					needProof = true
 				}
 			}
@@ -231,7 +233,7 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 		}
 		if preview == nil {
 			if needProof {
-				ok, err := s.restoreBaseProof(&v.before, old)
+				ok, err := s.restoreBaseProof(&v.before, old, migrations)
 				if err != nil {
 					return err
 				}
@@ -240,6 +242,7 @@ func (s RequestStore) reconcileOptional(ctx context.Context, rows []QueueRequest
 				}
 			} else {
 				next.BaseIndependent = v.before.BaseIndependent
+				next.MigratedProfile = v.before.MigratedProfile
 			}
 			if err := s.commitTargetRecheck(v.before, next, old); err != nil {
 				return err

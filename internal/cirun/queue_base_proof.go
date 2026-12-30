@@ -6,14 +6,17 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/ScriptonBasestar/dva/internal/config"
 )
 
 // A profile name or an apparently harmless wrapper cannot prove what nested
-// tools consume. Only restore an explicit declaration at the request's SHA.
-func pinnedBaseCheck(ctx context.Context, r QueueRequestRecord) string {
+// tools consume. Require an explicit declaration or a declaration-only diff.
+func pinnedBaseCheck(ctx context.Context, r QueueRequestRecord, migrations map[string]string) string {
 	if r.BaseIndependent {
 		return "recorded"
 	}
+	ctx = localQueueContext(ctx)
 	c := queuedConfig(ctx, r)
 	if c == nil {
 		return "unavailable"
@@ -32,10 +35,17 @@ func pinnedBaseCheck(ctx context.Context, r QueueRequestRecord) string {
 			return "base_input"
 		}
 	}
+	proof := "pinned"
 	if p.QueueBaseIndependent == nil {
-		return "undeclared"
+		if r.Profile != "full" || r.QueuePolicy != "latest-pending" || r.QueueSeries != "" ||
+			r.RequiredProfile == "" || len(p.ExternalGitInputs) != 0 || !declarationOnly(ctx, r, c, p) {
+			return "undeclared"
+		}
+		proof = "migrated"
+	} else if !*p.QueueBaseIndependent {
+		return "policy"
 	}
-	if !*p.QueueBaseIndependent || p.Fresh || p.Purpose != "" && p.Purpose != "feedback" || p.QueuePolicy == "all" ||
+	if p.Fresh || p.Purpose != "" && p.Purpose != "feedback" || p.QueuePolicy == "all" ||
 		p.QueueSupersedePending != nil && !*p.QueueSupersedePending || r.QueuePolicy != "latest-pending" || r.QueueSeries != "" {
 		return "policy"
 	}
@@ -48,7 +58,83 @@ func pinnedBaseCheck(ctx context.Context, r QueueRequestRecord) string {
 			return "profile_mismatch"
 		}
 	}
-	return "pinned"
+	if proof == "migrated" {
+		declared := true
+		p.QueueBaseIndependent = &declared
+		digest, err := resolvedProfileDigest(Options{Profile: p})
+		if err != nil {
+			return "unavailable"
+		}
+		migrations[r.ID] = digest
+	}
+	return proof
+}
+
+// Look at the most recent config change on the verified integration ref.
+// Compare the entire tree, including modes and gitlinks: a matching command
+// alone does not cover scripts, tools, or indirect configuration inputs.
+func declarationOnly(ctx context.Context, r QueueRequestRecord, c *config.Config, p config.CIProfile) bool {
+	target := c.CI.QueueTarget
+	if target == "" {
+		target = inferredQueueTarget(ctx, r, nil)
+	}
+	if !config.PlainBranchName(target) || target == "HEAD" {
+		return false
+	}
+	ref := queueTargetRemote + target
+	if r.targetGroup() && r.SupersedeBranch != ref || r.PendingTarget != "" && r.PendingTarget != ref {
+		return false
+	}
+	git := func(args ...string) string {
+		cmd := requestGit(ctx, "", append([]string{"--git-dir=" + r.CommonDir, "--literal-pathspecs"}, args...)...)
+		out, err := boundedOutput(cmd, 1<<20)
+		if err != nil {
+			return ""
+		}
+		return string(out)
+	}
+	tip := strings.TrimSpace(git("show-ref", "--verify", "--hash", ref))
+	if queueAncestry(ctx, &r, tip) != "ancestor" {
+		return false
+	}
+	later := r
+	later.Head = strings.TrimSpace(git("log", "-1", "--format=%H", tip, "--", r.ConfigPath))
+	if later.Head == r.Head || queueAncestry(ctx, &r, later.Head) != "ancestor" {
+		return false
+	}
+	raw := git("diff-tree", "-r", "-z", "--no-renames", "--ignore-submodules=none", "--raw", r.Head, later.Head, "--")
+	meta, path, ok := strings.Cut(raw, "\x00")
+	if !ok || path != r.ConfigPath+"\x00" || !strings.HasPrefix(meta, ":100644 100644 ") || !strings.HasSuffix(meta, " M") {
+		return false
+	}
+	old := git("cat-file", "blob", r.Head+":"+r.ConfigPath)
+	updated := git("cat-file", "blob", later.Head+":"+r.ConfigPath)
+	if old == "" || !onlyBaseDeclaration(old, updated) {
+		return false
+	}
+	next := queuedConfig(ctx, later)
+	if next == nil || next.CI.Contract != c.CI.Contract {
+		return false
+	}
+	q, err := next.ResolveCIProfile(r.Profile)
+	if err != nil || q.QueueBaseIndependent == nil || !*q.QueueBaseIndependent {
+		return false
+	}
+	q.QueueBaseIndependent = nil
+	return reflect.DeepEqual(p, q)
+}
+
+func onlyBaseDeclaration(old, updated string) bool {
+	for line := range strings.Lines(updated) {
+		if strings.TrimSpace(line) == "queue_base_independent: true" && strings.TrimPrefix(updated, line) == old {
+			return true
+		}
+		if !strings.HasPrefix(old, line) {
+			return false
+		}
+		old, updated = old[len(line):], updated[len(line):]
+	}
+	return false
 }
 
 // Read each relevant revision at most once per backlog scan. Only consider
@@ -73,7 +159,7 @@ func baseProofGroups(rows []QueueRequestRecord) map[reviewScope]bool {
 
 // Persist only the independently verified bits for an already proven pair.
 // Existing cancellation and result lookup recheck the durable records.
-func (s RequestStore) restoreBaseProof(before *QueueRequestRecord, old []QueueRequestRecord) (bool, error) {
+func (s RequestStore) restoreBaseProof(before *QueueRequestRecord, old []QueueRequestRecord, migrations map[string]string) (bool, error) {
 	lock, err := s.lock(true)
 	if err != nil {
 		return false, err
@@ -81,7 +167,7 @@ func (s RequestStore) restoreBaseProof(before *QueueRequestRecord, old []QueueRe
 	defer releaseStoreLock(lock)
 	records := []*QueueRequestRecord{before}
 	for i := range old {
-		if old[i].Base != before.Base {
+		if old[i].Base != before.Base || old[i].RequiredProfile != before.RequiredProfile && migrations[old[i].ID] != "" {
 			records = append(records, &old[i])
 		}
 	}
@@ -94,6 +180,7 @@ func (s RequestStore) restoreBaseProof(before *QueueRequestRecord, old []QueueRe
 	for _, snapshot := range records {
 		if !snapshot.BaseIndependent {
 			snapshot.BaseIndependent = true
+			snapshot.MigratedProfile = migrations[snapshot.ID]
 			if err := s.writeRecord(*snapshot); err != nil {
 				return false, err
 			}

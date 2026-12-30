@@ -45,6 +45,7 @@ func (s RequestStore) recheckTargets(ctx context.Context) error {
 }
 
 type ConsolidationPreview struct {
+	ExpiresAt       map[string]time.Time        `json:"expires_at,omitempty"`
 	Integrated      []batchPreview              `json:"integrated_candidates,omitempty"`
 	BatchIncomplete bool                        `json:"integrated_scan_incomplete,omitempty"`
 	Before          int                         `json:"pending_before"`
@@ -68,6 +69,16 @@ func (s RequestStore) PreviewConsolidation(ctx context.Context) (ConsolidationPr
 		if r.State != RequestPending {
 			doc.Retained[r.ID] = "running"
 			continue
+		}
+		deadline, err := r.expirationDeadline()
+		if err != nil {
+			return doc, err
+		}
+		if !deadline.IsZero() {
+			if doc.ExpiresAt == nil {
+				doc.ExpiresAt = make(map[string]time.Time)
+			}
+			doc.ExpiresAt[r.ID] = deadline.UTC()
 		}
 		doc.Before++
 		doc.Stored[r.ID] = r.Replacement()

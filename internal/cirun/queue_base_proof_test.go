@@ -62,3 +62,57 @@ func TestPinnedOptionalBaseProof(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoricalDeclarationOnly(t *testing.T) {
+	for _, mode := range []string{"only", "script", "other-config", "unintegrated", "digest"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newTargetFixture(t)
+			spec := strings.Replace(intakeConfig, "ci:\n", "ci:\n  queue_target: develop\n", 1)
+			writeTreeFile(t, f.dev+"/dva.yml", spec)
+			commitIntakeFixture(t, f.dev, "original profile")
+			base := f.commit(t, f.dev, "base")
+			head := f.commit(t, f.dev, "old")
+			f.integrate(t, head)
+			in := IntakeRequest{Dir: f.dev, Head: head, Base: base, QueueIntent: QueueIntent{QueuePurpose: "optional"}}
+			old := f.recorded(t, in)
+			if mode == "digest" {
+				old.RequiredProfile = strings.Repeat("a", 64)
+				if err := f.store.writeRecord(old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "script" {
+				writeTreeFile(t, f.dev+"/nested.sh", "echo changed\n")
+			}
+			if mode == "other-config" {
+				spec += "\n# unrelated\n"
+			}
+			writeTreeFile(t, f.dev+"/dva.yml", strings.Replace(spec, "    full:\n", "    full:\n      queue_base_independent: true\n", 1))
+			commitIntakeFixture(t, f.dev, "declare")
+			in.Head, in.Base = headOf(t, f.dev), head
+			next := f.recorded(t, in)
+			if mode != "unintegrated" {
+				f.integrate(t, in.Head)
+			}
+			ctx := t.Context()
+			doc, err := f.store.PreviewConsolidation(ctx)
+			if err != nil || doc.Incomplete || (doc.Replacements[old.ID] == next.ID) != (mode == "only") || f.record(t, old.ID).BaseIndependent {
+				t.Fatalf("preview %+v %v", doc, err)
+			}
+			if err := f.store.recheckTargets(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := f.record(t, old.ID)
+			if mode != "only" {
+				if got.State != RequestPending || got.MigratedProfile != "" {
+					t.Fatal(got)
+				}
+				return
+			}
+			f.wantReplaced(t, old.ID, next.ID)
+			if doc.Stored[old.ID].BaseCheck != "migrated" || got.Key != old.Key || got.Base != old.Base || got.RequiredProfile != old.RequiredProfile || got.MigratedProfile != next.RequiredProfile || f.store.ResolveSuccessor(ctx, old.ID) == nil {
+				t.Fatal(got)
+			}
+		})
+	}
+}

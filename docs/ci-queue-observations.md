@@ -89,14 +89,14 @@ macOS·Linux에서 소유자 전용 디렉터리의 일반 영수증 하나와 �
 
 ### 대기 시간 만료
 
-`ci.profiles.<이름>.queue_expire_after`는 기본값이 없다. fresh가 아닌
+[기본 유효기간](ci-queue-aging.md#선택-검사-유효기간)보다 접수 기록의 `ci.profiles.<이름>.queue_expire_after`가 우선한다. fresh가 아닌
 `purpose: feedback`에 양수 Go duration(최대 `720h`)을 지정한다. 이 저장소는
 `dev`에만 `24h`를 쓴다. 접수 때 고정한 기간이 지나면 부하로 실행이 어려워도
 `dva ci queue drain`이 만료 처리한다. 실행 제한·`DVA_DEADLINE`과 독립적이다.
 
-같은 소유자의 암묵적 로컬 브랜치 HEAD 중 합류·클레임·실행 이력이 없는 건만 대상이다.
+명시한 기간은 같은 소유자의 암묵적 로컬 브랜치 HEAD 중 합류·클레임·실행 이력이 없는 건만 대상이다.
 집중 시간대·경계·묶음 대기와 로컬 `optional`의 [실행 전 자원 보류](ci-queue-prune.md)를 허용한다.
-`--head`, `--fresh`, `--rerun`, release와 만료 기간 없는 요청은 유지한다.
+명시한 기간은 `--head`, `--fresh`, `--rerun`, release에 적용하지 않는다.
 취소 기록의 `reason: expired`와 종료 시각은 성공 증거가 아니다.
 
 `ci.profiles.<이름>.queue_supersede_pending`의 기본값은 `false`다. 이 저장소에서는

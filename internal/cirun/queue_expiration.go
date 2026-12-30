@@ -85,6 +85,27 @@ func (r QueueRequestRecord) unjoinedBeforeClaim() bool {
 	return r.historyBlocker(false) == ""
 }
 
+// Keep the default derived: replay and coverage distinguish an explicit
+// expiry from a successor that acquires an obligation under the store lock.
+func (r QueueRequestRecord) expirationDeadline() (time.Time, error) {
+	if r.protected() || r.UID != os.Getuid() || r.retentionReason() != "" {
+		return time.Time{}, nil
+	}
+	if r.QueueExpireAfter != "" {
+		duration, err := time.ParseDuration(r.QueueExpireAfter)
+		if err != nil || duration <= 0 || duration > 30*24*time.Hour {
+			return time.Time{}, storeError(fmt.Errorf("request %s: invalid queue_expire_after", r.ID))
+		}
+		return r.RequestedAt.Add(duration), nil
+	}
+	if r.QueuePurpose != "optional" || r.QueuePolicy != "latest-pending" || !r.replacementEnabled() ||
+		r.QueueSeries != "" || r.Executor != "" || r.FederationScope != "" || r.InterruptBy != "" ||
+		r.CoverageBaseBound || !r.FirstQueuedAt.IsZero() {
+		return time.Time{}, nil
+	}
+	return r.RequestedAt.Add(48 * time.Hour), nil
+}
+
 // drainSnapshot expires eligible requests and returns the resulting records
 // from one locked read. Include terminal records for repository turn ordering.
 // Claims still recheck state under the store lock before starting work.
@@ -99,18 +120,18 @@ func (s RequestStore) drainSnapshot(now time.Time) ([]QueueRequestRecord, error)
 		return nil, err
 	}
 	for i, r := range records {
-		if r.protected() || r.QueueExpireAfter == "" || r.UID != os.Getuid() || r.retentionReason() != "" {
-			continue
+		deadline, err := r.expirationDeadline()
+		if err != nil {
+			return nil, err
 		}
-		duration, err := time.ParseDuration(r.QueueExpireAfter)
-		if err != nil || duration <= 0 || duration > 30*24*time.Hour {
-			return nil, storeError(fmt.Errorf("request %s: invalid queue_expire_after", r.ID))
-		}
-		if now.Before(r.RequestedAt.Add(duration)) {
+		if deadline.IsZero() || now.Before(deadline) {
 			continue
 		}
 		r.State, r.Reason = RequestCancelled, "expired"
 		r.CancelDetail = "pending feedback request exceeded queue_expire_after"
+		if r.QueueExpireAfter == "" {
+			r.CancelDetail = "optional pending request exceeded default lifetime (48h)"
+		}
 		r.FinishedAt = now.UTC()
 		if err := s.writeRecord(r); err != nil {
 			return nil, err

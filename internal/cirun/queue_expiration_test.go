@@ -95,3 +95,46 @@ func TestQueueExpirationPreservesProtectedRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestOptionalDefaultLifetime(t *testing.T) {
+	f := newIntakeFixture(t, map[string]string{"dva.yml": intakeConfig})
+	res := f.submit(t, IntakeRequest{Head: headOf(t, f.root), QueueIntent: QueueIntent{QueuePurpose: "optional"}})
+	if res.Record == nil {
+		t.Fatal(res)
+	}
+	r := *res.Record
+	at := r.RequestedAt.Add(48 * time.Hour)
+	doc, err := f.store.PreviewConsolidation(t.Context())
+	if err != nil || !doc.ExpiresAt[r.ID].Equal(at) {
+		t.Fatal(doc, err)
+	}
+	for name, change := range map[string]func(*QueueRequestRecord){
+		"required":        func(q *QueueRequestRecord) { q.QueuePurpose = "required" },
+		"user":            func(q *QueueRequestRecord) { q.QueuePurpose = "user" },
+		"unknown":         func(q *QueueRequestRecord) { q.QueuePurpose = "" },
+		"all":             func(q *QueueRequestRecord) { q.QueuePolicy = "all" },
+		"series":          func(q *QueueRequestRecord) { q.QueueSeries = "keep" },
+		"coverage":        func(q *QueueRequestRecord) { q.CoverageBaseBound = true },
+		"successor":       func(q *QueueRequestRecord) { q.FirstQueuedAt = q.RequestedAt },
+		"remote":          func(q *QueueRequestRecord) { q.Executor = "remote" },
+		"join":            func(q *QueueRequestRecord) { n := uint64(1); q.LiveJoins = &n },
+		"unknown-history": func(q *QueueRequestRecord) { q.LiveJoins = nil },
+		"retry":           func(q *QueueRequestRecord) { q.Attempts = 1 },
+		"fresh":           func(q *QueueRequestRecord) { q.Fresh = true },
+	} {
+		q := r
+		change(&q)
+		if d, err := q.expirationDeadline(); err != nil || !d.IsZero() {
+			t.Errorf("%s: %v %v", name, d, err)
+		}
+	}
+	if rows, err := f.store.drainSnapshot(at.Add(-time.Nanosecond)); err != nil || rows[0].State != RequestPending {
+		t.Fatal(rows, err)
+	}
+	if rows, err := f.store.drainSnapshot(at); err != nil || rows[0].State != RequestCancelled || rows[0].Reason != "expired" {
+		t.Fatal(rows, err)
+	}
+	if _, err := f.store.Result(r.ID); !errors.Is(err, ErrResultUnavailable) {
+		t.Fatal(err)
+	}
+}

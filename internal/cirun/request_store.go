@@ -67,8 +67,10 @@ type QueueRequestRecord struct {
 	ExpectedKey        string `json:"expected_verification_key,omitempty"`
 	FederationScope    string `json:"federation_scope,omitempty"`
 	// Evidence required for successor success, including optional latest-pending.
-	RequiredProfile    string              `json:"required_profile_sha256,omitempty"`
-	RequiredContract   string              `json:"required_contract,omitempty"`
+	RequiredProfile  string `json:"required_profile_sha256,omitempty"`
+	RequiredContract string `json:"required_contract,omitempty"`
+	// MigratedProfile identifies the same profile with only the independence declaration added.
+	MigratedProfile    string              `json:"migrated_profile,omitempty"`
 	BaseIndependent    bool                `json:"queue_base_independent,omitempty"`
 	QueuePolicy        string              `json:"queue_policy,omitempty"`
 	PrioritySource     string              `json:"queue_priority_source,omitempty"`
