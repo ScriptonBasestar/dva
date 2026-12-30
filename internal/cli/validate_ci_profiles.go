@@ -24,6 +24,9 @@ func detectCIProfileWarnings(c *config.Config) []string {
 		if p.Admission == nil {
 			warnings = append(warnings, fmt.Sprintf("review missing explicit admission\nProfile: %s", name))
 		}
+		if c.CI.Contract == config.StandardCIContract && name == "dev" && p.Admission != nil && p.Admission.Class == "heavy" {
+			warnings = append(warnings, "review heavy admission for edit feedback. Consider keeping quick checks in dev and moving costly checks to integrate or full\nProfile: dev")
+		}
 		if len(p.Steps) == 0 {
 			continue
 		}
