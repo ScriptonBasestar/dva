@@ -613,7 +613,11 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		}
 		executionCtx = context.WithValue(executionCtx, compositionRuntimeKey{}, runtime)
 		report.Observability.HostBefore = captureExecutionHost()
-		report.Steps, retErr = execute(executionCtx, root, executionProfile(opts), env, writer, checkpoint, snapshot)
+		profile := executionProfile(opts)
+		if cleanRetryInput(report) && profile.MaxParallel <= 1 {
+			executionCtx = context.WithValue(executionCtx, retryStepsKey{}, retryPlan{report.Attestation.Before, resumeSteps(opts.previousAttempt, report, profile)})
+		}
+		report.Steps, retErr = execute(executionCtx, root, profile, env, writer, checkpoint, snapshot)
 		report.Observability.HostAfter = captureExecutionHost()
 	}
 	// Capture a terminal snapshot even when execute returned an error or context
@@ -630,7 +634,15 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		report.CleanupUncertain = true
 		heldObservation.Outcome = "quarantined"
 	}
-	after, _, attestErr := fingerprintInputs(ctx, root)
+	attestCtx := ctx
+	if ctx.Err() != nil && opts.Request != nil && opts.Request.RetryKey != "" && !report.CleanupUncertain {
+		// Cancellation ends execution, but a bounded read still has to confirm
+		// that the completed checks used unchanged Git inputs.
+		var stop context.CancelFunc
+		attestCtx, stop = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer stop()
+	}
+	after, _, attestErr := fingerprintInputs(attestCtx, root)
 	retErr = errors.Join(retErr, attestErr)
 	if opts.deviceCheck != nil && retErr == nil {
 		// An index-only change or a moved comparison ref can leave file bytes intact.

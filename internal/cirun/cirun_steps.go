@@ -129,7 +129,16 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 		}
 		return nil
 	}
+	resume, _ := ctx.Value(retryStepsKey{}).(retryPlan)
 	start := func(i int) error {
+		inputs := resume.inputs(ctx, root, p.Steps[i], inherited, workers)
+		if proof, ok := resume.hits[p.Steps[i].Name]; ok && inputs != "" && inputs == proof.Key {
+			now := time.Now()
+			reports[i] = StepReport{Name: p.Steps[i].Name, Status: "succeeded", StartedAt: now, FinishedAt: now, Reuse: &proof}
+			complete++
+			_, _ = fmt.Fprintf(out, "ci step %s resumed from request attempt %s\n", p.Steps[i].Name, proof.OriginalRunID)
+			return checkpoint(reports)
+		}
 		stepEnv, stepWorkers, stepSource := inherited, workers, source
 		if bridge, ok := ctx.Value(hostSlotBridgeKey{}).(*hostSlotBridge); ok && p.Steps[i].HostSlot {
 			stepEnv = setCIEnvironment(stepEnv, "DVA_RESOURCE_SUPERVISED", "1")
@@ -155,6 +164,9 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 		startedAt := reports[i].StartedAt
 		go func() {
 			r, e := runConditionedStep(ctx, root, p.Steps[i], stepEnv, stepWorkers, stepSource, out, startedAt)
+			if e == nil && inputs != "" && inputs == resume.inputs(ctx, root, p.Steps[i], stepEnv, stepWorkers) {
+				r.RetryInputs = inputs
+			}
 			done <- result{i, r, e}
 		}()
 		return nil

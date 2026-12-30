@@ -442,6 +442,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 	if apply {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainCleanupTimeout)
 		left = d.dirs.applyCleanup(cctx, items)
+		d.sweepCargoSlots()
 		cancel()
 	} else {
 		left = d.dirs.plannedRetained(items)

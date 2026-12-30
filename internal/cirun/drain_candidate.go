@@ -287,6 +287,10 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	} else if lockContended(err) {
 		return d.hold(rec, ReasonFlightBusy, note)
 	}
+	if reason := d.diskHold(rec); reason != "" {
+		note.Detail, note.preclaimHold = reason, holdPressure
+		return d.hold(rec, reason, note)
+	}
 	// 4.1: the work tree.
 	if err := d.dirs.writePair(h, pairFile{CommonDir: rec.CommonDir, RequestID: rec.ID}); err != nil {
 		return stopWith(DrainStoreError, err)
@@ -755,10 +759,46 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	// A step's own admission `dva ci` finds the policy this drain used, even
 	// when the drain had it only from --policy («그 밖»).
 	opts.Env = setCIEnvironment(opts.Env, "DVA_RESOURCE_POLICY", d.opts.PolicyPath)
+	if rec.FederationScope == "" && rec.Executor == "" && note.inputs == nil && !opts.Fresh {
+		opts.Request.RetryKey = retryKey(rec, opts, profileDigest)
+		if interruptedAttempt(rec) {
+			if prior, err := readResultReceipt(d.receipts, rec.Receipt); err == nil {
+				opts.previousAttempt = &prior
+			}
+		}
+	}
 	var slot *checkoutSlot
 	if !rec.Fresh && note.inputs == nil {
 		slot = d.dirs.slot(ctx, rec)
 		slot.snapshot(d.dirs.treePath(h))
+	}
+	restored := false
+	cache := d.dirs.cargoSlot(h, rec, opts, running.LeaseClaim)
+	if cache != nil && opts.previousAttempt != nil && opts.previousAttempt.Request != nil && opts.previousAttempt.Request.RetryKey == opts.Request.RetryKey && opts.previousAttempt.Request.ID == rec.ID && opts.previousAttempt.Request.Attempt == rec.Attempts {
+		restored = cache.restore()
+	}
+	if !restored && opts.previousAttempt != nil {
+		d.dropRetryCache(rec, *opts.previousAttempt)
+	}
+	if pressureSupported() {
+		free, err := queueSpace(d.dirs.Worktrees)
+		opts.Request.DiskFreeBefore = free
+		var prior Report
+		if opts.previousAttempt != nil {
+			prior = *opts.previousAttempt
+		}
+		if need := retrySpace(rec, prior, restored); err != nil || free < need {
+			if d.completeLease(ctx, lease) && restored && d.stageLease == nil {
+				cache.park(d.dirs, h, running)
+				defer d.sweepCargoSlots()
+			}
+			d.removeTree(ctx, h)
+			note.Detail = fmt.Sprintf("queue disk space recheck: %d MiB available, %d MiB required", free>>20, need>>20)
+			if err != nil {
+				note.Detail = err.Error()
+			}
+			return d.revert(rec, DrainLoadHigh, note, DrainLoadHigh, errDeviceHeld)
+		}
 	}
 	capture := prepareJUnit(opts.Root, opts.Profile.QueueJUnit)
 	// Share host shutdown and window boundaries, never the independent
@@ -798,8 +838,16 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 			d.warnf("quarantine lease %s: %v", lease.ID(), err)
 		}
 	} else {
-		if d.completeLease(ctx, lease) && d.stageLease == nil && runErr == nil && report.Status == "succeeded" && interruptCause == nil && ctx.Err() == nil {
-			d.dirs.recycle(h, rec, running.LeaseClaim, slot)
+		if d.completeLease(ctx, lease) && d.stageLease == nil {
+			if runErr == nil && report.Status == "succeeded" && interruptCause == nil && ctx.Err() == nil {
+				d.dirs.recycle(h, rec, running.LeaseClaim, slot)
+			} else if cache != nil && provisionalCargo(report, restored) {
+				// The store decides whether this interruption retries. Preserve
+				// the target through checkout removal, then reconcile after
+				// finish/revert, including watchdog and supersession races.
+				cache.park(d.dirs, h, running)
+				defer d.sweepCargoSlots()
+			}
 		}
 		d.removeTree(ctx, h)
 		if d.stageLease == nil && d.stageTree != "" {
@@ -1116,7 +1164,7 @@ func QueueReasonGroup(reason string) string {
 	switch {
 	case strings.HasPrefix(reason, "swap used "):
 		return "swap_limit"
-	case strings.HasPrefix(reason, "swap at or above limit:"), strings.HasPrefix(reason, "heavy device pressure:"):
+	case strings.HasPrefix(reason, "swap at or above limit:"), strings.HasPrefix(reason, "heavy device pressure:"), strings.HasPrefix(reason, "queue disk "):
 		return "device_pressure"
 	case strings.HasPrefix(reason, "now + effective limit "):
 		return ReasonWindowBoundary

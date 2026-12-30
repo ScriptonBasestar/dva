@@ -39,7 +39,8 @@ func (e *BusyError) Error() string {
 func (e *BusyError) Unwrap() error { return ErrBusy }
 
 type Options struct {
-	shared *federationRun
+	previousAttempt *Report
+	shared          *federationRun
 	// Only the drain supplies this after recording the lease and workspace.
 	prepareSiblings             func(context.Context) error
 	deviceManaged               bool
@@ -94,6 +95,8 @@ type HeldLease struct {
 
 // RequestObservation ties a drain receipt to its queued request record.
 type RequestObservation struct {
+	DiskFreeBefore uint64 `json:"disk_free_before,omitempty"`
+	RetryKey       string `json:"retry_key,omitempty"`
 	// DetachedExecution marks a drain using a separate checkout and no
 	// requester-owned DVA inputs. Missing means independence is unconfirmed.
 	DetachedExecution bool   `json:"detached_execution,omitempty"`
@@ -105,6 +108,7 @@ type RequestObservation struct {
 }
 
 type StepReport struct {
+	RetryInputs        string                `json:"retry_inputs,omitempty"`
 	UnverifiedExitCode int                   `json:"unverified_exit_code,omitempty"`
 	OutputObservation  *OutputObservation    `json:"output_observation,omitempty"`
 	Admission          *AdmissionObservation `json:"admission,omitempty"`
