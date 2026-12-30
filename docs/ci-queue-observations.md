@@ -89,21 +89,15 @@ macOS·Linux에서 소유자 전용 디렉터리의 일반 영수증 하나와 �
 
 ### 대기 시간 만료
 
-`ci.profiles.<이름>.queue_expire_after`는 기본적으로 설정하지 않는다.
-`purpose: feedback`이고 fresh가 아닌 프로필에 양수 Go duration을 최대
-`720h`까지 지정하면 접수 시점에 값을 요청에 고정한다. 만료는 별도의
-`dva ci queue drain`이 실행될 때 처리하며 호스트 부하로 작업을 시작할 수 없는
-경우에도 처리한다. 요청의 접수 시간과 고정된 기간을 비교한다.
+`ci.profiles.<이름>.queue_expire_after`는 기본값이 없다. fresh가 아닌
+`purpose: feedback`에 양수 Go duration(최대 `720h`)을 지정한다. 이 저장소는
+`dev`에만 `24h`를 쓴다. 접수 때 고정한 기간이 지나면 부하로 실행이 어려워도
+`dva ci queue drain`이 만료 처리한다. 실행 제한·`DVA_DEADLINE`과 독립적이다.
 
-작업 트리의 로컬 브랜치 HEAD를 암묵적으로 요청한 건 중 소유자가 같고,
-합류·클레임·실행 이력이 없고 drain 판단이 없거나 집중 시간대·경계·묶음 대기만 기록된 건에 적용한다.
-명시적 로컬 `optional` 요청은 [정리 기준](ci-queue-prune.md)의 실행 전 자원 보류도 허용한다.
-별도 만료 기간을 선언하지 않은 요청은 자동으로 취소하지 않는다.
-이 저장소에서는 편집용 `dev`에만 `24h`를 설정한다. 명시적인
-`--head`, `--fresh`, `--rerun`, release 프로필과 과거 기록은 유지한다.
-취소된 건은 `reason: expired`와 종료 시각을 남기며 성공 증거가 아니다.
-만료는 검사 실행 시간 제한이 아니고 `DVA_DEADLINE`과 독립적이다.
-설정을 바꿔도 이미 접수된 요청의 기간은 바뀌지 않는다.
+같은 소유자의 암묵적 로컬 브랜치 HEAD 중 합류·클레임·실행 이력이 없는 건만 대상이다.
+집중 시간대·경계·묶음 대기와 로컬 `optional`의 [실행 전 자원 보류](ci-queue-prune.md)를 허용한다.
+`--head`, `--fresh`, `--rerun`, release와 만료 기간 없는 요청은 유지한다.
+취소 기록의 `reason: expired`와 종료 시각은 성공 증거가 아니다.
 
 `ci.profiles.<이름>.queue_supersede_pending`의 기본값은 `false`다. 이 저장소에서는
 편집 중 정적 검사인 `dev`에만 켠다. 각 커밋의 검증 결과가 필요한 프로필은 끈 채로 둔다.
