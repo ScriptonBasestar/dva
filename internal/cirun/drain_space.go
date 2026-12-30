@@ -40,17 +40,20 @@ func retrySpace(r QueueRequestRecord, prior Report, warm bool) uint64 {
 	return max(floor+growth, 2*floor)
 }
 
-func (d *drainer) diskHold(r QueueRequestRecord) string {
+func (n drainNote) priorReport() Report {
+	if n.prior != nil {
+		return *n.prior
+	}
+	return Report{}
+}
+
+func (d *drainer) diskHold(r QueueRequestRecord, prior Report) string {
 	if !pressureSupported() {
 		return ""
 	}
 	free, err := queueSpace(d.dirs.Worktrees)
 	if err != nil {
 		return fmt.Sprintf("queue disk probe failed: %v", err)
-	}
-	var prior Report
-	if r.Attempts > 0 && r.Receipt != "" {
-		prior, _ = readResultReceipt(d.receipts, r.Receipt)
 	}
 	warm := false
 	if req := prior.Request; req != nil && req.RetryKey != "" && !r.Fresh {

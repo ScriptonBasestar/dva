@@ -17,6 +17,11 @@ func TestQueueRetrySpace(t *testing.T) {
 	if got := retrySpace(r, prior, false); got != 10*queueGiB {
 		t.Fatalf("legacy: %d", got)
 	}
+	r.Fresh = true
+	note := drainNote{prior: &prior}
+	if need := retrySpace(r, note.priorReport(), false); need > 11*queueGiB || need <= 9*queueGiB {
+		t.Fatalf("fresh retry lost pressure threshold: %d", need)
+	}
 	prior.Request.ID = "other"
 	if got := retrySpace(r, prior, false); got != 5*queueGiB {
 		t.Fatalf("unrelated: %d", got)

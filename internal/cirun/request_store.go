@@ -126,9 +126,11 @@ type QueueRequestRecord struct {
 	// RetryQueuedAt records when a counted unknown result returned to pending.
 	// Older records and requests without a retry use RequestedAt for ordering.
 	RetryQueuedAt time.Time `json:"retry_queued_at,omitzero"`
-	UID           int       `json:"uid"`
-	State         string    `json:"state"`
-	Attempts      int       `json:"attempts"`
+	// Retain the counted retry cause across claims and diagnostic log rotation.
+	RetryReason string `json:"retry_reason,omitempty"`
+	UID         int    `json:"uid"`
+	State       string `json:"state"`
+	Attempts    int    `json:"attempts"`
 	// Reason starts empty and markRunning clears it. A pre-step rollback
 	// records its reason only in DrainAttempts. A counted retry retains
 	// the last outcome (for example timed_out or drain_lost).

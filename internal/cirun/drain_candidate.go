@@ -287,7 +287,12 @@ func (d *drainer) candidate(ctx context.Context, rec QueueRequestRecord) candida
 	} else if lockContended(err) {
 		return d.hold(rec, ReasonFlightBusy, note)
 	}
-	if reason := d.diskHold(rec); reason != "" {
+	if rec.Attempts > 0 && rec.Receipt != "" {
+		if prior, err := readResultReceipt(d.receipts, rec.Receipt); err == nil {
+			note.prior = &prior
+		}
+	}
+	if reason := d.diskHold(rec, note.priorReport()); reason != "" {
 		note.Detail, note.preclaimHold = reason, holdPressure
 		return d.hold(rec, reason, note)
 	}
@@ -762,9 +767,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	if rec.FederationScope == "" && rec.Executor == "" && note.inputs == nil && !opts.Fresh {
 		opts.Request.RetryKey = retryKey(rec, opts, profileDigest)
 		if interruptedAttempt(rec) {
-			if prior, err := readResultReceipt(d.receipts, rec.Receipt); err == nil {
-				opts.previousAttempt = &prior
-			}
+			opts.previousAttempt = note.prior
 		}
 	}
 	var slot *checkoutSlot
@@ -783,11 +786,7 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	if pressureSupported() {
 		free, err := queueSpace(d.dirs.Worktrees)
 		opts.Request.DiskFreeBefore = free
-		var prior Report
-		if opts.previousAttempt != nil {
-			prior = *opts.previousAttempt
-		}
-		if need := retrySpace(rec, prior, restored); err != nil || free < need {
+		if need := retrySpace(rec, note.priorReport(), restored); err != nil || free < need {
 			if d.completeLease(ctx, lease) && restored && d.stageLease == nil {
 				cache.park(d.dirs, h, running)
 				defer d.sweepCargoSlots()

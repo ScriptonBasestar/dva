@@ -119,6 +119,7 @@ func (s RequestStore) update(id string, change func(*QueueRequestRecord) error) 
 // 레코드에 남긴다») and HOME, PATH and XDG_CONFIG_HOME of the drain that read
 // them. Both are empty before the candidate's config was read.
 type drainNote struct {
+	prior        *Report // same receipt snapshot for both disk checks, independent of reuse
 	inputs       *QueueInputs
 	preclaimHold string
 	Estimate     *RequestEstimate
@@ -254,6 +255,7 @@ func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at tim
 	if res.State == RequestCancelled && res.Reason == "superseded" {
 		r.SupersededBy = r.InterruptBy
 	}
+	r.RetryReason = ""
 	r.LeaseClaim, r.Reason, r.Receipt = "", res.Reason, res.Receipt
 	r.JUnit = res.JUnit
 	r.State = res.State
@@ -266,7 +268,7 @@ func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at tim
 	if r.State == RequestUnknown && r.Attempts < maxAttempts && !repeated && !drift && r.InterruptBy == "" {
 		r.State = RequestPending
 		if res.Counted {
-			r.RetryQueuedAt = at
+			r.RetryQueuedAt, r.RetryReason = at, res.Reason
 		}
 	}
 	if !r.Live() {

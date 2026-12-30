@@ -17,12 +17,7 @@ func interruptedAttempt(r QueueRequestRecord) bool {
 	if r.Attempts < 1 || r.Receipt == "" || r.RetryQueuedAt.IsZero() {
 		return false
 	}
-	for _, a := range r.DrainAttempts {
-		if a.At.Equal(r.RetryQueuedAt) && (a.Reason == "canceled" || a.Reason == "timed_out" || a.Reason == ReasonWindowBoundary) {
-			return true
-		}
-	}
-	return false
+	return r.RetryReason == "canceled" || r.RetryReason == "timed_out" || r.RetryReason == ReasonWindowBoundary
 }
 
 // Bind only attempts of the same local request. Hash the resolved environment

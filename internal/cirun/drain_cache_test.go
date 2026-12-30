@@ -17,8 +17,13 @@ func TestCargoTerminalAndHeld(t *testing.T) {
 	at := time.Now().UTC()
 	receipts := t.TempDir()
 	id := "abc0123456789defabc0123456789def"
-	r.Attempts, r.Receipt, r.RetryQueuedAt = 1, filepath.Join(receipts, id+".json"), at
-	r.DrainAttempts = []DrainAttempt{{Reason: ReasonWindowBoundary, At: at}}
+	applyResult(&r, drainResult{State: RequestUnknown, Reason: ReasonWindowBoundary, Counted: true, Receipt: filepath.Join(receipts, id+".json")}, 3, at)
+	for i := range maxDrainAttemptLines + 1 {
+		r.recordDecision(at.Add(time.Duration(i+1)*time.Millisecond), []string{"cpu", "memory"}[i%2], "", nil, holdPressure)
+	}
+	if len(r.DrainAttempts) != maxDrainAttemptLines || !r.DrainAttempts[0].At.After(at) {
+		t.Fatal("expected interrupt line to rotate out")
+	}
 	clean := false
 	prev := Report{ID: id, Status: "canceled", Steps: []StepReport{{StartedAt: at, Status: "canceled"}},
 		Request:     &RequestObservation{ID: r.ID, Attempt: 1, Head: r.Head, Base: r.Base, RetryKey: "prior key"},
@@ -47,7 +52,7 @@ func TestCargoTerminalAndHeld(t *testing.T) {
 	if err != nil || !interruptedAttempt(pending) {
 		t.Fatalf("lost retry after rollback: %v", err)
 	}
-	pending.RetryQueuedAt = at.Add(-time.Minute)
+	applyResult(&pending, drainResult{State: RequestUnknown, Reason: "stale", Counted: true, Receipt: "other.json"}, 3, at.Add(time.Minute))
 	if interruptedAttempt(pending) {
 		t.Fatal("accepted older attempt")
 	}
