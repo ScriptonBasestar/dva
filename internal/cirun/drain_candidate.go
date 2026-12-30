@@ -602,7 +602,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	if d.companionOf != "" {
 		reason, critical := pressureProbe(ctx)
 		now := queueNow()
-		if critical || reason != "" || d.sched.ModeAt(now) == modeFocus || !d.sched.Gate(now, true, 0, host).Start {
+		if critical || reason != "" || !d.sched.permitsCompanion(now, host) {
 			d.completeLease(ctx, lease)
 			d.removeTree(ctx, h)
 			return d.revert(rec, DrainLoadHigh, note, DrainLoadHigh, errDeviceHeld)

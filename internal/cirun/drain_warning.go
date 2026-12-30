@@ -71,11 +71,7 @@ func (s *Schedule) warningCandidate(h HostSample) bool {
 		h.CPUs < 1 || h.Load5 < 0 || math.IsNaN(h.Load5) || math.IsInf(h.Load5, 0) {
 		return false
 	}
-	limit := l.MaxLoad5PerCPU
-	if l.MaxLightLoad5PerCPU != nil {
-		limit = *l.MaxLightLoad5PerCPU
-	}
-	return h.Load5/float64(h.CPUs) < limit && h.pressureReason != nil && h.pressureReason() == memoryWarning
+	return h.Load5/float64(h.CPUs) < l.lightLimit() && h.pressureReason != nil && h.pressureReason() == memoryWarning
 }
 
 func (w *warningWindow) observe(ctx context.Context, s *Schedule, now time.Time, h HostSample) bool {

@@ -150,3 +150,36 @@ func TestPendingCPUHoldRequiresExplicitEvidence(t *testing.T) {
 		t.Fatalf("unexpected preclaim history: %+v", h)
 	}
 }
+
+func TestCompanionLoadWindow(t *testing.T) {
+	s := mustSchedule(t, adrSchedule).ForAsyncDrain()
+	now := kst(t, "17:00")
+	h := HostSample{CPUs: 20, Load5: 11, pressureReason: func() string { return "" }}
+	s.Load.MaxLoad5PerCPU = 0.5
+	if s.permitsCompanion(now, h) || ProjectQueue(s, now, h, nil, nil).MaxLightLoad != 0.5 {
+		t.Fatal("missing light override must inherit the default")
+	}
+	light := 0.6
+	s.Load.MaxLightLoad5PerCPU = &light
+	p := ProjectQueue(s, now, h, nil, nil)
+	if p.MaxLoad != 0.5 || p.MaxLightLoad != light || !s.permitsCompanion(now, h) || s.Gate(now, true, 0, h).Start {
+		t.Fatalf("only light should fit between the reported limits: %+v", p)
+	}
+	if s.permitsCompanion(kst(t, "10:00"), h) {
+		t.Fatal("companion in focus")
+	}
+	s.Load.AllowLightPressureRecovery = true
+	for name, change := range map[string]func(*HostSample){
+		"at light limit": func(h *HostSample) { h.Load5 = 12 },
+		"unknown load":   func(h *HostSample) { h.Load5 = math.NaN() },
+		"unreadable":     func(h *HostSample) { h.Err = os.ErrInvalid },
+		"swap recovery":  func(h *HostSample) { h.SwapUsed = s.Load.MaxSwapUsedBytes },
+		"warning":        func(h *HostSample) { h.pressureReason = func() string { return memoryWarning } },
+	} {
+		sample := h
+		change(&sample)
+		if s.permitsCompanion(now, sample) {
+			t.Errorf("unexpected companion on %s", name)
+		}
+	}
+}

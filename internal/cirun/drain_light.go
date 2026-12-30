@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"maps"
+	"math"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
@@ -71,6 +72,19 @@ func (d *drainer) lightWorker() *drainer {
 	return &drainer{side: true, opts: opts, paths: d.paths, dirs: d.dirs, policy: d.policy, digest: d.digest, sched: d.sched, state: d.state, receipts: d.receipts, env: maps.Clone(d.env), excluded: maps.Clone(d.excluded), retainedAt: map[string]int{}}
 }
 
+// A companion starts only light work. Keep strict pressure and swap checks
+// even when ordinary light requests qualify for recovery.
+func (s *Schedule) permitsCompanion(now time.Time, host HostSample) bool {
+	if host.Err != nil || host.CPUs < 1 || host.Load5 < 0 || math.IsNaN(host.Load5) || math.IsInf(host.Load5, 0) ||
+		host.SwapUsed < 0 || host.SwapUsed >= s.Load.MaxSwapUsedBytes || s.ModeAt(now) == modeFocus {
+		return false
+	}
+	if host.pressureReason != nil && host.pressureReason() != "" {
+		return false
+	}
+	return HostGate(s, now, host).Start
+}
+
 func (d *drainer) tryLight(ctx context.Context, parent QueueRequestRecord, cores int) bool {
 	if ctx.Err() != nil || d.yieldDue() || d.companionStopped() {
 		return true
@@ -86,7 +100,7 @@ func (d *drainer) tryLight(ctx context.Context, parent QueueRequestRecord, cores
 		return false
 	}
 	host := d.liveSample(ctx)
-	if host.Err != nil || !HostGate(d.sched, now, host).Start || !d.sched.Gate(now, true, 0, host).Start {
+	if !d.sched.permitsCompanion(now, host) {
 		return false
 	}
 	if reason, critical := pressureProbe(ctx); critical || reason != "" {

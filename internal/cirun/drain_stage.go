@@ -61,7 +61,7 @@ func (d *drainer) stageContext(ctx, hostCtx context.Context, r QueueRequestRecor
 }
 
 func (d *drainer) checkStage(ctx context.Context, dc drainConfig) error {
-	if dc.class != "light" || dc.limitedLight || d.sched.ModeAt(queueNow()) == modeFocus || !d.sched.Gate(queueNow(), true, 0, d.liveSample(ctx)).Start {
+	if dc.class != "light" || dc.limitedLight || !d.sched.permitsCompanion(queueNow(), d.liveSample(ctx)) {
 		return errors.New("light stage unavailable")
 	}
 	if reason, critical := pressureProbe(ctx); reason != "" || critical {

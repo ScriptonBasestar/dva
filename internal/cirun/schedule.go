@@ -306,6 +306,13 @@ type GateDecision struct {
 	Reason       string `json:"reason,omitempty"`
 }
 
+func (l ScheduleLoad) lightLimit() float64 {
+	if l.MaxLightLoad5PerCPU != nil {
+		return *l.MaxLightLoad5PerCPU
+	}
+	return l.MaxLoad5PerCPU
+}
+
 // Gate is the one window decision both queue paths use (ADR-0013 §1–§3). A
 // heavy request never starts in a focus window, and starts elsewhere only when
 // now + limit does not reach the next focus window. Load windows require the
@@ -358,8 +365,8 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 		}
 		perCPU := host.Load5 / float64(host.CPUs)
 		limit := s.Load.MaxLoad5PerCPU
-		if !heavy && s.Load.MaxLightLoad5PerCPU != nil {
-			limit = *s.Load.MaxLightLoad5PerCPU
+		if !heavy {
+			limit = s.Load.lightLimit()
 		}
 		cappedIdle := heavy && s.asyncDrain && host.idleMode == mode && s.FocusHeavyWorkers > 0 && s.FocusHeavyWorkers <= 2
 		if perCPU >= limit && !cappedIdle {

@@ -16,6 +16,7 @@ type QueueProjection struct {
 	SwapUsed      int64                       `json:"swap_used_bytes"`
 	CoreShare     int                         `json:"queue_core_share"`
 	MaxLoad       float64                     `json:"max_load5_per_cpu"`
+	MaxLightLoad  float64                     `json:"max_light_load5_per_cpu"`
 	Pressure      string                      `json:"pressure"`
 	Classes       map[string]*ClassProjection `json:"classes"`
 }
@@ -36,6 +37,7 @@ func ProjectQueue(s *Schedule, now time.Time, host HostSample, records []QueueRe
 		return nil
 	}
 	p := &QueueProjection{ReservedCores: reserved, Load5: host.Load5, CPUs: host.CPUs, SwapUsed: host.SwapUsed, CoreShare: resourceadmission.QueueCoreShare(), MaxLoad: s.Load.MaxLoad5PerCPU, Pressure: "unavailable", Classes: map[string]*ClassProjection{}}
+	p.MaxLightLoad = s.Load.lightLimit()
 	if pressureSupported() && host.pressureReason != nil {
 		p.Pressure = "clear"
 		if host.pressureReason() != "" {
