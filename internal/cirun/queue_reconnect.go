@@ -12,7 +12,7 @@ import (
 // Only an inherited obligation can make a direct cancellation discoverable.
 // A verified incoming link also suffices when following an older key.
 func (r QueueRequestRecord) HasSuccessorLookup() bool {
-	return r.State == RequestCancelled && (r.Reason == "superseded" || r.CoverageBaseBound && r.cancelledTarget())
+	return (r.State == RequestFail && isUserPin(r)) || r.State == RequestCancelled && (r.Reason == "superseded" || r.CoverageBaseBound && r.cancelledTarget())
 }
 
 func (r QueueRequestRecord) cancelledTarget() bool {

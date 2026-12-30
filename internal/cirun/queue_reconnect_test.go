@@ -10,6 +10,33 @@ import (
 	"testing"
 )
 
+func TestReconnectThroughPrivateCancellation(t *testing.T) {
+	t.Parallel()
+	f := coverageFixture(t)
+	add := func(label string) QueueRequestRecord {
+		head := f.commit(t, f.dev, label)
+		f.integrate(t, head)
+		return f.recorded(t, coverageRequired(f.dev, head))
+	}
+	a, b := add("original"), add("ordinary replacement")
+	f.wantReplaced(t, a.ID, b.ID)
+	middle, err := f.store.Cancel(b.ID, "consolidate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !middle.cancelledTarget() || middle.CoverageBaseBound {
+		t.Fatal("expected ordinary cancellation without inherited comparison base")
+	}
+	c := add("latest descendant")
+	if got := f.store.ResolveSuccessor(t.Context(), b.ID); got != nil {
+		t.Fatalf("private cancellation exposed: %+v", got)
+	}
+	got := f.store.ResolveSuccessor(t.Context(), a.ID)
+	if got == nil || got.ResolvedRequestID != c.ID || got.EffectiveResult != RequestPending || got.Satisfied || !slices.Equal(got.Chain, []string{a.ID, b.ID, c.ID}) {
+		t.Fatalf("lost inherited chain: %+v", got)
+	}
+}
+
 func TestReconnectInheritedCancellation(t *testing.T) {
 	t.Parallel()
 	f := coverageFixture(t)

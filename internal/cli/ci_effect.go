@@ -84,6 +84,9 @@ func supersedeEffect(cmd *cobra.Command, args []string) string {
 		if len(args) == 2 {
 			return "queue-supersede-pending"
 		}
+		if len(args) == 4 && args[2] == "--link-user" && queueEffectID.MatchString(args[3]) && args[1] != args[3] && cmd.Flags().Lookup("link-user") != nil {
+			return "queue-supersede-pending"
+		}
 		if len(args) == 3 && args[2] == "--refresh-target" && cmd.Flags().Lookup("refresh-target") != nil {
 			return "queue-supersede-refresh"
 		}

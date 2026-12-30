@@ -67,7 +67,9 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 	var manual replayEvidence
 	var covered []config.CIStep
 	var recovered reconnectMatch
-	for r.State == RequestCancelled {
+	// Direct lookup eligibility applies only at entry. A verified incoming
+	// edge also authorizes recovery through an otherwise private cancellation.
+	for r.State == RequestCancelled && r.UserRetryTo == "" {
 		if r.cancelledTarget() {
 			var ok bool
 			recovered, ok = s.reconnect(ctx, r, manual)
@@ -112,6 +114,20 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 		bindings[nextID] = key
 		out.Chain = append(out.Chain, nextID)
 		r = next
+	}
+	// Explicit pins are a separate suffix. Never use their eligibility to
+	// decide whether the preceding automatic chain can be traversed.
+	if isUserPin(r) && (r.State == RequestFail || r.UserRetryTo != "") {
+		last, valid := s.followUserRetries(ctx, r, out, bindings)
+		if !valid {
+			return out
+		}
+		if last.binding != "" {
+			recovered = last
+			r, covered = last.record, last.steps
+		} else if r.ID == id {
+			return nil
+		}
 	}
 	if recovered.binding == "" && manual.Profile != "" && !r.needsBoundReceipt() {
 		return out
@@ -254,7 +270,10 @@ func retainSuccessors(records []QueueRequestRecord, cutoff time.Time) map[string
 		if finished.IsZero() {
 			finished = r.RequestedAt
 		}
-		keep[r.ID] = r.Live() || !finished.Before(cutoff) || (r.SupersededBy != "" && keep[r.ReplacementID()])
+		keep[r.ID] = keep[r.ID] || r.Live() || !finished.Before(cutoff) || (r.SupersededBy != "" && keep[r.ReplacementID()])
+		if keep[r.ID] && r.ContinuesFailure != "" {
+			keep[r.ContinuesFailure] = true
+		}
 	}
 	for _, r := range records {
 		if keep[r.ID] && r.SupersededBy != "" && r.ReplacementID() != "" {

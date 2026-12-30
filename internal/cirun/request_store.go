@@ -141,6 +141,10 @@ type QueueRequestRecord struct {
 	// CoverageBaseBound preserves the comparison base of inherited checks.
 	CoverageBaseBound bool          `json:"coverage_base_bound,omitempty"`
 	Coverage          *coverageEdge `json:"coverage,omitempty"`
+	// A user retry changes only a pending record. A prior failure and its
+	// original evidence stay immutable, so that link lives on the new request.
+	UserRetryTo      string `json:"user_retry_to,omitempty"`
+	ContinuesFailure string `json:"continues_failure,omitempty"`
 	// ManualReplay requires an exact Git replay proof on every result lookup.
 	ManualReplay bool `json:"manual_replay,omitempty"`
 	// SupersededBy identifies the direct replacement, not evidence for this head.

@@ -62,6 +62,15 @@ func runQueueResult(cmd *cobra.Command, id string) error {
 		result = standard.QueueResult
 	} else if err == nil {
 		result, err = store.Result(id)
+		if err == nil && result.Outcome == "failed" {
+			if resolved := store.ResolveSuccessor(queueLookupContext(cmd), id); resolved != nil {
+				code := 2
+				if resolved.Evidence != nil {
+					code = 0
+				}
+				return printRequestDocument(cmd.OutOrStdout(), resolved, resolutionText(resolved), code)
+			}
+		}
 	}
 	if err == nil && gate {
 		proof := standard.Standard
