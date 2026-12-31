@@ -33,7 +33,7 @@ var allowedImports = map[string][]string{
 	"internal/cli": {
 		"internal/agentdeny", "internal/cientrymonitor", "internal/ciretry", "internal/cirun", "internal/compare", "internal/config", "internal/deadline", "internal/exec",
 		"internal/jobrun", "internal/lifecycle", "internal/logger", "internal/output", "internal/outrelay",
-		"internal/remotetarget", "internal/resourceadmission", "internal/runner", "internal/secretpush", "internal/skillinstall", "internal/statedir",
+		"internal/remotetarget", "internal/resourceadmission", "internal/runner", "internal/secretpush", "internal/skillinstall", "internal/statedir", "internal/tracker",
 	},
 	"internal/compare":           {"internal/config", "internal/lifecycle", "internal/worktarget"},
 	"internal/config":            {},
@@ -53,6 +53,7 @@ var allowedImports = map[string][]string{
 	"internal/secretpush":        {"internal/remotetarget", "internal/statedir"},
 	"internal/skillclaim":        {},
 	"internal/statedir":          {},
+	"internal/tracker":           {},
 	"internal/worktarget":        {},
 	"internal/skillinstall":      {"internal/skillclaim", "internal/statedir", "skills"},
 }
