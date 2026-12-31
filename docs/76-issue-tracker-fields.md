@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 필드 형식과 근거
 
-상태: **채택(2026-12-07), 미구현**. 무엇이 나가는지는 [텍스트 처리 계약](76-issue-tracker-redaction.md)이,
+상태: **채택(2026-12-07)**. 설정·검증·`preview`만 구현했고 전송은 미구현이다. 무엇이 나가는지는 [텍스트 처리 계약](76-issue-tracker-redaction.md)이,
 fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)가 소유한다. 이 문서는 그
 필드들의 형식과 계약의 근거를 소유한다.
 

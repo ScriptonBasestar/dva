@@ -927,6 +927,50 @@ dva compare down layout                        # 전부 내림, 마지막에 sha
   `compare_down_failed` 정리 미완료)와 같은 형태의 `error.result`가 붙습니다. 비교안 결과는
   `started`/`skipped`/`failed`/`not_attempted`/`stopped`/`observed`/`planned` 중 하나이고, `shared`는 `down`에서 `kept`도 될 수 있습니다.
 
+### 문제를 트래커 항목으로 미리 보기 (`dva tracker preview`)
+
+실패한 CI 실행, `dva validate`의 문제, `dva doctor`의 실패한 검사를 이슈 트래커 항목으로 만들면 어떤
+제목·라벨·본문이 되는지 보여 줍니다. **아직 전송 기능은 없습니다.** 트래커에 접속하지 않으며 토큰이 없어도 됩니다.
+
+```yaml
+tracker:
+  project_key: payments-api          # 필수. 같은 문제를 알아보는 이름 공간
+  provider: gitlab                   # github | gitlab | jira | command
+  gitlab:
+    base_url: https://gitlab.example.com
+    project: platform/payments-api
+    token_env: DVA_TRACKER_TOKEN     # 환경 변수 이름. 값은 dva.yml에 적지 않습니다
+  labels: [dva]
+  events:
+    ci_failure:
+      enabled: true
+      profiles: [full]
+      include_message: false         # 단계 오류의 첫 줄 (기본 끔)
+      log_excerpt: { max_lines: 0 }  # 실행 로그의 마지막 N줄, 0~200 (기본 0)
+    validate: { enabled: true, include_warnings: false, include_message: false }
+    doctor: { enabled: true, include_message: false }
+```
+
+```bash
+dva tracker preview ci <run-id>      # 이 머신에 기록된 실패 실행. ID는 앞 8자부터 줄여 쓸 수 있음
+dva tracker preview validate         # 현재 검증 문제
+dva tracker preview doctor           # 현재 실패한 doctor 검사
+dva tracker preview validate --json  # {redaction, notes[], items[]}
+```
+
+- 메시지와 로그는 켠 경우에만 나옵니다. 알려진 비밀값은 `[redacted]`로, 알려진 로컬 경로는 `<home>` 같은
+  표시로 바꿉니다. 그 뒤에도 비밀값이나 로컬 경로·사용자 이름이 발견되면 발췌 전체가 `excerpt withheld`가 됩니다.
+- 비밀값 목록은 **현재** 설정과 환경에서 만듭니다(첫 줄의 `redaction uses current values`). 실행 당시에만 있던
+  값은 알 수 없습니다. env 입력을 읽지 못했거나 다른 체크아웃의 실행이면 발췌를 모두 뺍니다.
+- 8바이트보다 짧은 비밀값은 가리지 않고 `note:`로 경고합니다.
+- `limits.max_items_per_run`(기본 5)을 넘는 항목은 `skipped: limit`로 표시합니다.
+- `dva ci --project`로 실행한 기록은 그 서브프로젝트의 `tracker` 블록을 씁니다. 블록이 없으면 루트 값을 물려받지 않고 실패합니다.
+- `preview doctor`는 네트워크를 쓸 수 있는 터널 검사를 뺍니다. Docker 검사와 `checks:`에 선언한 명령은 `dva doctor`와
+  똑같이 실행하므로, 선언한 명령이 네트워크를 쓰면 여기서도 씁니다. env 입력을 푸는 sops가 원격 KMS를 쓰는 경우도 같습니다.
+
+provider별 필드와 검증 규칙은 [설정 문서](docs/76-issue-tracker-config.md)에, 가림 규칙과 보장하지 않는 범위는
+[텍스트 처리 계약](docs/76-issue-tracker-redaction.md)에 있습니다.
+
 ### Integration Tools
 
 | Command | Description |
@@ -957,6 +1001,7 @@ dva ssh up -v /workspace          # --volume: 마운트할 볼륨 (기본값 $HO
 | `dva provision [PROFILE]` | 프로비저닝 스크립트 실행 |
 | `dva validate` | dva.yml 스키마 + 시맨틱 검증 (`dva config validate`도 지원) |
 | `dva doctor` | 환경 사전조건 및 설정 문제 진단 (`--fix` 자동 수정) |
+| `dva tracker preview ci <run-id>\|validate\|doctor` | 실패를 이슈 트래커 항목으로 미리 보기 (전송 없음) |
 | `dva completion [bash\|zsh\|fish\|powershell]` | 셸 자동완성 스크립트 생성 |
 
 #### provision
@@ -1263,6 +1308,7 @@ interaction:
 | `stack` | 재사용 가능한 실행 대상 선언 |
 | `plans` | 실제 실행 가능한 이름 |
 | `default_plan` | 플랜 이름 미지정 시 적용할 기본 `plans` 엔트리 (여러 plan 중 기본 선택) |
+| `tracker` | 이슈 트래커 연동 선언 — [문제를 트래커 항목으로 미리 보기](#문제를-트래커-항목으로-미리-보기-dva-tracker-preview) 참조 |
 | `environments` | 환경 프리셋 (`dev/stg/prd`) |
 | `sites` | 실행 host 프리셋 (`local/remote/cloud`) |
 | `checks` | `dva doctor` 환경 사전조건 체크 |

@@ -1,6 +1,6 @@
 # 이슈 트래커 연동 설계
 
-상태: **채택(2026-12-07), 미구현**. 실행 카드와 순서는 [ROADMAP.md](../ROADMAP.md)가 소유한다.
+상태: **채택(2026-12-07)**. 설정·검증·`preview`만 구현했고 전송은 미구현이다. 실행 카드와 순서는 [ROADMAP.md](../ROADMAP.md)가 소유한다.
 설정 계약은 [설정과 dedupe](76-issue-tracker-config.md), 어댑터 계약은
 [어댑터와 command 프로토콜](76-issue-tracker-adapters.md), redaction은
 [텍스트 처리 계약](76-issue-tracker-redaction.md)([필드 형식](76-issue-tracker-fields.md))이 소유한다. 지원 표시는 구현과

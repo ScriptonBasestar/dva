@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 설정과 dedupe
 
-상태: **채택(2026-12-07), 미구현**. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
+상태: **채택(2026-12-07)**. 설정·검증·`preview`만 구현했고 전송은 미구현이다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
 어댑터 계약은 [어댑터와 command 프로토콜](76-issue-tracker-adapters.md)이 소유한다.
 
 ## 선언
@@ -75,7 +75,8 @@ tracker:
 - `token_env`·`email_env`·`command.env`·`command.secret_env` 항목이 환경 변수 이름 형식
   (`^[A-Za-z_][A-Za-z0-9_]*$`)이 아니다.
   토큰 값을 받을 필드는 스키마에 없으므로 `token:` 같은 키는 알 수 없는 필드로 거부된다.
-- `base_url`이 `https`가 아니고 loopback도 아닌데 `insecure_http: true`가 없다.
+- `base_url`이 `https`가 아니고 loopback(`localhost`·`127.0.0.0/8`·`::1`)도 아닌데 `insecure_http: true`가
+  없다. `base_url`에 userinfo·query·fragment가 있다.
 - `events.ci_failure.enabled: true`인데 `profiles`가 비었거나 선언되지 않은 프로필을 가리킨다.
 - `log_excerpt.max_lines`가 0~200 밖이다. `max_items_per_run`이 1~50 밖이다.
 - `dedupe.on_closed: reopen`인데 command provider에 `reopen` 작업이 없거나 Jira에
