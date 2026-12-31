@@ -80,6 +80,7 @@ func runQueueDrain(cmd *cobra.Command) error {
 	policyPath, policyErr := resolveResourcePolicyPath(queueDrainPolicy)
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	surviveClosedConsole()
 	// As in dva ci, step output must not wait for the console.
 	console := outrelay.New(cmd.ErrOrStderr())
 	doc := queueDrain(ctx, cirun.DrainOptions{

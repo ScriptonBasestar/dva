@@ -33,6 +33,8 @@ All notable changes to DVA are documented here.
   [설정 입력](docs/ci-queue-requests.md#설정-입력)
 - 콘솔이 출력을 읽지 않아도 통과한 CI 단계가 `WaitDelay expired`로 실패하지 않습니다.
   [판독](docs/ci-failure-analysis.md#waitdelay-expired로-실패한-단계)
+- `dva ci full | head`처럼 콘솔 파이프가 닫혀도 `dva ci`와 `dva ci queue drain`이 SIGPIPE로 중단되지 않고 결과를 기록합니다.
+  [판독](docs/ci-failure-analysis.md#waitdelay-expired로-실패한-단계)
 
 ## [0.6.0] - 2026-12-22
 

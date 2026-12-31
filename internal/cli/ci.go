@@ -313,6 +313,7 @@ var ciCmd = &cobra.Command{
 				return nil
 			}
 		}
+		surviveClosedConsole()
 		writer := cmd.OutOrStdout()
 		if jsonOutput {
 			writer = cmd.ErrOrStderr()
@@ -394,7 +395,7 @@ var ciCmd = &cobra.Command{
 		}
 		if jsonOutput {
 			if err := output.PrintJSON(report); err != nil {
-				return err
+				return errors.Join(runErr, err)
 			}
 		} else if report.ID != "" {
 			line := fmt.Sprintf("CI %s: %s (%s)", report.ID, report.Status, report.Duration)

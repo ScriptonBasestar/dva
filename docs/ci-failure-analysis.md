@@ -109,6 +109,7 @@ DVA 자체 CI에서 출력한 `ci-metrics: measurement=…`의 ID로
 
 느리거나 멈춘 콘솔은 원인이 아니다. 실행은 콘솔을 기다리지 않고, `dva ci`는 실행 결과가 정해진 뒤에만
 남은 출력을 콘솔에 마저 쓴다. 콘솔 쓰기가 오류를 반환하면 실행 상태는 그대로 두고 `dva ci`만 0이 아닌 코드로 끝난다.
-`dva ci full | head`처럼 읽는 쪽이 파이프를 닫으면 다르다. 이때는 SIGPIPE가 실행 중인 DVA를 끝내므로
-최종 결과가 남지 않는다.
+`dva ci full | head`처럼 읽는 쪽이 파이프를 닫아도 같다. 실행은 끝까지 진행해 결과를 기록하고, `dva ci`는
+콘솔에 쓰지 못했다고 stderr에 알린 뒤 0이 아닌 코드로 끝난다.
+`dva ci queue drain`은 stderr가 닫히면 종료 코드를 유지하고 오류를 결과 문서의 `detail`에 남긴다.
 전체 출력은 `dva ci logs <run-id>`로 확인한다.
