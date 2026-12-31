@@ -38,6 +38,22 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
 - 벗어나면(키에 공백·`/`·`.`이 아닌 다른 문자, 길이 초과) 상수 `schema:(other)`를 쓴다. 이때는
   메시지 signature만으로 구분한다. `.`이 든 키는 요소 둘로 읽히지만 같은 설정이면 결과가 같다.
 
+## 비밀 이름 규칙
+
+변수 이름을 대문자로 바꿔 비교한다. 다음 중 하나면 그 값을 알려진 비밀값으로 다룬다.
+
+- 이름에 `TOKEN`·`SECRET`·`PASS`·`PWD`·`KEY`·`CREDENTIAL`·`AUTH`·`DSN`·`WEBHOOK`이 들어 있다.
+  `PASS`는 `PASSWORD`·`PASSPHRASE`를 포함한다. 작업 디렉터리인 `PWD`·`OLDPWD`는 제외한다.
+- 이름에 `PAT`이 한 단어로 들어 있다(`GITHUB_PAT`). `PATH`는 아니다.
+- 이름이 `tracker.secret_env`에 있다. 규칙에 맞지 않는 이름을 provider와 관계없이 더하는 목록이며,
+  `command.secret_env`와 달리 자식에 전달하지 않는다.
+- 이름과 관계없이 값에 userinfo가 있는 URL이 있다(`postgres://app:…@db/app`). 값 전체와 비밀번호
+  부분을 모두 가린다. 비밀번호의 이스케이프 안 된 `/`·`#`를 놓치지 않으려고 마지막 `@`까지 보므로,
+  경로에 `@`가 있는 URL도 비밀값이 된다.
+
+`AUTH`는 `GIT_AUTHOR_NAME`에도, `KEY`는 `KEYBOARD`에도 맞는다. 비밀을 드러내는 쪽이 아니라 정보를
+덜 보내는 쪽의 실패이므로 예외 목록을 두지 않는다.
+
 ## 방식과 이유
 
 - **허용 목록과 fail closed**: 인코딩 변형을 열거해 "비밀값이 나타나지 않는다"를 약속하면 입력

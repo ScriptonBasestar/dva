@@ -104,11 +104,19 @@ func init() {
 }
 
 // runDoctorChecks runs built-in checks plus user-defined checks from dva.yml.
-func runDoctorChecks(c *config.Config) []DoctorResult {
+func runDoctorChecks(c *config.Config) []DoctorResult { return doctorChecks(c, false) }
+
+// runOfflineDoctorChecks leaves out the checks that can use the network or run what the user
+// configured: docker, compose config, tunnels and declared commands. They are not started.
+func runOfflineDoctorChecks(c *config.Config) []DoctorResult { return doctorChecks(c, true) }
+
+func doctorChecks(c *config.Config, offline bool) []DoctorResult {
 	var results []DoctorResult
 
 	// Built-in: portable daemon check, with a Linux-only socket diagnostic on failure.
-	results = append(results, runDockerDoctorChecks(checkDocker, checkDockerSocketPermissions, runtime.GOOS)...)
+	if !offline {
+		results = append(results, runDockerDoctorChecks(checkDocker, checkDockerSocketPermissions, runtime.GOOS)...)
+	}
 
 	// Built-in: Compose project name alignment
 	results = append(results, checkComposeProjectNameAlignment(c))
@@ -131,7 +139,9 @@ func runDoctorChecks(c *config.Config) []DoctorResult {
 	results = append(results, checkStackFiles(c)...)
 
 	// Built-in: tunnel access prerequisites declared on remote entries (docs/68)
-	results = append(results, runTunnelDoctorChecks(c)...)
+	if !offline {
+		results = append(results, runTunnelDoctorChecks(c)...)
+	}
 
 	if envReport.Incomplete() {
 		// Both compose checks below interpolate their paths with env-file-derived
@@ -165,10 +175,16 @@ func runDoctorChecks(c *config.Config) []DoctorResult {
 		// per-file existence check above misses — e.g. compose.yaml includes a file
 		// that was renamed/removed). Runs the configured compose command's `config`,
 		// which needs no daemon (TASK-119 made the check binary match the config).
-		results = append(results, checkComposeConfigResolves(c)...)
+		// An include: can name a remote file, so it is not an offline check.
+		if !offline {
+			results = append(results, checkComposeConfigResolves(c)...)
+		}
 	}
 
 	for _, check := range c.DoctorChecks {
+		if offline && (check.Type == "command" || check.Type == "docker_socket") {
+			continue
+		}
 		r := runSingleCheck(check, c.FileDir())
 		r.UserDefined = true
 		results = append(results, r)

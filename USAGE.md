@@ -962,11 +962,13 @@ dva tracker preview validate --json  # {redaction, notes[], items[]}
   표시로 바꿉니다. 그 뒤에도 비밀값이나 로컬 경로·사용자 이름이 발견되면 발췌 전체가 `excerpt withheld`가 됩니다.
 - 비밀값 목록은 **현재** 설정과 환경에서 만듭니다(첫 줄의 `redaction uses current values`). 실행 당시에만 있던
   값은 알 수 없습니다. env 입력을 읽지 못했거나 다른 체크아웃의 실행이면 발췌를 모두 뺍니다.
+- `TOKEN`·`SECRET`·`PASS`·`KEY` 등이 든 이름의 변수와 계정 정보가 든 URL은 자동으로 가립니다
+  ([이름 규칙](docs/76-issue-tracker-fields.md#비밀-이름-규칙)). 다른 이름은 `tracker.secret_env: [NAME]`에 적습니다.
 - 8바이트보다 짧은 비밀값은 가리지 않고 `note:`로 경고합니다.
 - `limits.max_items_per_run`(기본 5)을 넘는 항목은 `skipped: limit`로 표시합니다.
 - `dva ci --project`로 실행한 기록은 그 서브프로젝트의 `tracker` 블록을 씁니다. 블록이 없으면 루트 값을 물려받지 않고 실패합니다.
-- `preview doctor`는 네트워크를 쓸 수 있는 터널 검사를 뺍니다. Docker 검사와 `checks:`에 선언한 명령은 `dva doctor`와
-  똑같이 실행하므로, 선언한 명령이 네트워크를 쓰면 여기서도 씁니다. env 입력을 푸는 sops가 원격 KMS를 쓰는 경우도 같습니다.
+- `preview doctor`는 네트워크를 쓸 수 있는 검사를 실행하지 않습니다: Docker, `compose config`, 터널, 그리고 `checks:`에
+  선언한 `command`·`docker_socket` 검사. 결과에 `note:`로 알립니다. 다만 env 입력을 푸는 sops는 원격 KMS를 호출할 수 있습니다.
 
 provider별 필드와 검증 규칙은 [설정 문서](docs/76-issue-tracker-config.md)에, 가림 규칙과 보장하지 않는 범위는
 [텍스트 처리 계약](docs/76-issue-tracker-redaction.md)에 있습니다.

@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -52,7 +50,7 @@ contacted and no token is needed.
 
 The list of secret values comes from the current config and environment, which the first line
 says. A value that only the original run had is not known here. When an environment input cannot
-be read, every excerpt is withheld. Items over tracker.limits.max_items_per_run are shown as
+be read, every excerpt is withheld. Name further secret variables in tracker.secret_env. Items over tracker.limits.max_items_per_run are shown as
 "skipped: limit".`,
 }
 
@@ -86,9 +84,9 @@ tracker.events.validate.include_warnings is true.`,
 var trackerPreviewDoctorCmd = &cobra.Command{
 	Use:   "doctor",
 	Short: "Preview the items of the current failing doctor checks",
-	Long: `Run the checks of dva doctor and render one item per failing check. Tunnel checks are left out
-because they can use the network. The docker check and the commands declared under checks: run as
-they do in dva doctor, so a declared command that uses the network still does.`,
+	Long: `Run the checks of dva doctor and render one item per failing check. The checks that can use the
+network are left out: docker, compose config, tunnels, and the command and docker_socket checks
+declared under checks:. Decrypting a sops env input can still call a remote KMS.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return previewTrackerDoctor(cmd, mustLoadConfig())
@@ -139,64 +137,6 @@ func trackerConfigured(c *config.Config) error {
 		return errors.New("tracker not configured: dva.yml has no tracker block")
 	}
 	return errors.Join(c.ValidateTracker()...)
-}
-
-// trackerSecrets collects the values that must not leave the host. problem says why the list is
-// incomplete. It never holds a value.
-type trackerSecrets struct {
-	values  []string
-	problem string
-}
-
-var sensitiveEnvName = regexp.MustCompile(`TOKEN|SECRET|PASSWORD|KEY`)
-
-func (s *trackerSecrets) addVar(name, value string) {
-	if value != "" && sensitiveEnvName.MatchString(strings.ToUpper(name)) {
-		s.values = append(s.values, value)
-	}
-}
-
-// addConfig adds what c itself passes to a child: its env inputs, its declared variables and the
-// environment of its CI steps.
-func (s *trackerSecrets) addConfig(c *config.Config) {
-	load := newOwnedConfigEnvironment(c)
-	for name, value := range load.env.Vars {
-		s.addVar(name, value)
-	}
-	for _, name := range c.Tracker.SecretEnvNames() {
-		s.values = append(s.values, load.env.Vars[name], os.Getenv(name))
-	}
-	s.values = append(s.values, c.SopsEnvValues(load.report, load.env)...)
-	if c.CI != nil {
-		for _, profile := range c.CI.Profiles {
-			for _, step := range profile.Steps {
-				for name, value := range step.Environment {
-					s.addVar(name, value)
-				}
-				if step.OCI != nil {
-					for name, value := range step.OCI.Environment {
-						s.addVar(name, value)
-					}
-				}
-			}
-		}
-	}
-	if load.report.Incomplete() || len(c.UnsealedEnvTargets(load.report)) > 0 {
-		s.problem = "an environment input could not be read"
-	}
-}
-
-func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
-	s := &trackerSecrets{}
-	for _, entry := range os.Environ() {
-		name, value, _ := strings.Cut(entry, "=")
-		s.addVar(name, value)
-	}
-	for _, c := range configs {
-		s.addConfig(c)
-	}
-	s.values = slices.DeleteFunc(s.values, func(v string) bool { return v == "" })
-	return s
 }
 
 // render fills the report with one item per distinct problem.
@@ -279,6 +219,10 @@ func previewTrackerCI(cmd *cobra.Command, root *config.Config, id string) error 
 	}
 
 	configs := []*config.Config{c}
+	if c != root {
+		// The root's values can reach a child's run through the process environment.
+		configs = append(configs, root)
+	}
 	unreadable := ""
 	if !known {
 		unreadable = "the run was recorded in another checkout, whose environment is not known here"
@@ -478,13 +422,10 @@ func previewTrackerDoctor(cmd *cobra.Command, c *config.Config) error {
 	report := newTrackerPreview()
 	report.noteDisabled("doctor", event.Enabled)
 
-	offline, skipped := withoutTunnels(c)
-	if skipped {
-		report.note("tunnel checks are left out: they can use the network")
-	}
+	report.note("checks that can use the network are left out: docker, compose config, tunnels and declared commands")
 	now := time.Now()
 	var problems []tracker.Problem
-	for _, result := range runDoctorChecks(offline) {
+	for _, result := range runOfflineDoctorChecks(c) {
 		if !result.Passed {
 			problems = append(problems, tracker.Problem{
 				Source: tracker.SourceDoctor, Status: "failed",
@@ -495,21 +436,4 @@ func previewTrackerDoctor(cmd *cobra.Command, c *config.Config) error {
 	report.render(c, tracker.Options{IncludeMessage: enabled(event.IncludeMessage)},
 		collectTrackerSecrets(c), []string{c.FileDir()}, problems)
 	return report.write(cmd)
-}
-
-// withoutTunnels returns a copy of c whose stack entries declare no tunnel.
-func withoutTunnels(c *config.Config) (*config.Config, bool) {
-	clone := *c
-	clone.Stack = maps.Clone(c.Stack)
-	skipped := false
-	for name, entry := range c.Stack {
-		if entry == nil || entry.Tunnel == nil {
-			continue
-		}
-		copied := *entry
-		copied.Tunnel = nil
-		clone.Stack[name] = &copied
-		skipped = true
-	}
-	return &clone, skipped
 }

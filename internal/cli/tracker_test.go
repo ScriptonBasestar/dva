@@ -292,15 +292,32 @@ func TestTrackerWarningsMatchValidate(t *testing.T) {
 func TestTrackerPreviewDoctor(t *testing.T) {
 	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI+`checks:
   - {name: Sample file exists, type: file_exists, path: absent.txt}
+  - {name: Sample command, type: command, command: docker from-command}
+  - {name: Sample socket, type: docker_socket}
+stack:
+  app:
+    runners:
+      compose: {files: [compose.yml]}
 `)
-	// No docker binary: the check fails without a daemon.
-	t.Setenv("PATH", t.TempDir())
-	c.Stack = map[string]*config.LifecycleEntry{"remote": {Tunnel: &config.TunnelConfig{Hostname: "db.example.com"}}}
+	if err := os.WriteFile(filepath.Join(c.FileDir(), "compose.yml"), []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Every skipped check would start this docker.
+	bin, marker := t.TempDir(), filepath.Join(t.TempDir(), "started")
+	script := "#!/bin/sh\necho \"$@\" >> '" + marker + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/bin"+string(os.PathListSeparator)+"/usr/bin")
+	c.Stack["remote"] = &config.LifecycleEntry{Tunnel: &config.TunnelConfig{Hostname: "db.example.com"}}
 	run := func() error { return previewTrackerDoctor(trackerPreviewDoctorCmd, c) }
 	report := trackerPreviewJSON(t, c, run)
 	found := false
 	for _, item := range report.Items {
 		found = found || item.Subject == "Sample file exists" && item.Status == "failed"
+		if slices.Contains([]string{"Sample command", "Sample socket", "Docker daemon accessible", "Compose config resolves"}, item.Subject) {
+			t.Errorf("a skipped check was reported: %s", item.Subject)
+		}
 		if strings.Contains(item.Body, "db.example.com") {
 			t.Errorf("a hostname was rendered: %s", item.Body)
 		}
@@ -308,14 +325,19 @@ func TestTrackerPreviewDoctor(t *testing.T) {
 	if !found {
 		t.Errorf("no item for the failing check: %+v", report.Items)
 	}
-	if !slices.ContainsFunc(report.Notes, func(n string) bool { return strings.Contains(n, "tunnel checks are left out") }) {
+	if !slices.ContainsFunc(report.Notes, func(n string) bool { return strings.Contains(n, "checks that can use the network are left out") }) {
 		t.Errorf("notes = %q", report.Notes)
-	}
-	if c.Stack["remote"].Tunnel == nil {
-		t.Error("the loaded config was changed")
 	}
 	if out := trackerPreviewText(t, c, run); !strings.Contains(out, "source: doctor") {
 		t.Errorf("text output:\n%s", out)
+	}
+	if started, err := os.ReadFile(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("docker or a declared command was started: %q, %v", started, err)
+	}
+	// The same config does start docker in dva doctor, so the marker proves the skip.
+	runDoctorChecks(&config.Config{DoctorChecks: c.DoctorChecks[1:2]})
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("the docker stand-in does not record its start: %v", err)
 	}
 }
 
@@ -344,5 +366,92 @@ func TestCollectTrackerSecrets(t *testing.T) {
 	}
 	if slices.Contains(got.values, "synthetic-plain-name") {
 		t.Error("a plain value was taken for a secret")
+	}
+}
+
+func TestTrackerSecretsCoverStandardChecks(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, `ci:
+  contract: standard
+  checks:
+    unit: {run: "true", environment: {CHECK_TOKEN: synthetic-check-token}}
+  dev: {steps: [{uses: unit}]}
+  commit: {steps: [{uses: unit}]}
+  integrate: {steps: [{uses: unit}]}
+  full: {steps: [{name: own, run: "true", environment: {FULL_TOKEN: synthetic-full-token}}]}
+`)
+	stubTrackerRun(t, failedTrackerRun(c.FileDir()), "a synthetic-check-token b synthetic-full-token\n", nil)
+	out := trackerPreviewText(t, c, func() error { return previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID) })
+	if strings.Contains(out, "synthetic-check-token") || strings.Contains(out, "synthetic-full-token") {
+		t.Errorf("a step secret was shown:\n%s", out)
+	}
+	if !strings.Contains(out, "a [redacted] b [redacted]") {
+		t.Errorf("the log line is missing:\n%s", out)
+	}
+}
+
+func TestTrackerPreviewCIOfAChildMasksTheRootToken(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI+"subprojects:\n  child: {path: child}\n")
+	c.Tracker.GitLab.TokenEnv = "DVA_TEST_ROOT_CRED"
+	t.Setenv("DVA_TEST_ROOT_CRED", "synthetic-root-value")
+	if isSensitiveEnvName("DVA_TEST_ROOT_CRED") {
+		t.Fatal("the test needs a name that the rule does not match")
+	}
+	child := filepath.Join(c.FileDir(), "child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	text := "tracker:\n  project_key: child-api\n  provider: github\n  github: {repository: group/child, token_env: DVA_TEST_TRACKER_TOKEN}\n" +
+		trackerTestEvents + trackerTestCI
+	if err := os.WriteFile(filepath.Join(child, "dva.yml"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stubTrackerRun(t, failedTrackerRun(child), "used synthetic-root-value here\n", nil)
+	out := trackerPreviewText(t, c, func() error { return previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID) })
+	if strings.Contains(out, "synthetic-root-value") || !strings.Contains(out, "used [redacted] here") {
+		t.Errorf("the root token was not masked:\n%s", out)
+	}
+}
+
+func TestSensitiveEnvName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"API_TOKEN": true, "client_secret": true, "PGPASSWORD": true, "DB_PASS": true, "SSH_PASSPHRASE": true,
+		"MYSQL_PWD": true, "GITHUB_PAT": true, "PAT": true, "PAT_CI": true, "GCP_CREDENTIALS": true,
+		"BASIC_AUTH": true, "SENTRY_DSN": true, "SLACK_WEBHOOK_URL": true, "db.password": true, "SIGNING_KEY": true,
+		"PWD": false, "OLDPWD": false, "PATH": false, "MANPATH": false, "GOPATH": false, "PATTERN": false,
+		"APP_NAME": false, "": false,
+	} {
+		if got := isSensitiveEnvName(name); got != want {
+			t.Errorf("isSensitiveEnvName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestTrackerSecretsURLUserinfoAndDeclaredNames(t *testing.T) {
+	c := trackerTestConfig(t, "  secret_env: [SAMPLE_PIN]\n", `ci:
+  profiles:
+    full:
+      steps:
+        - {name: unit, run: "true", environment: {SAMPLE_PIN: synthetic-declared-pin, UPSTREAM: "${SAMPLE_UPSTREAM}"}}
+`)
+	const (
+		escaped = "postgres://app:synthetic%2Dpassword@db.example.com/app"
+		raw     = "https://app:synthetic/raw#value@proxy.example.com"
+		user    = "https://synthetic-user@git.example.com/x.git"
+		plain   = "https://www.example.com/path"
+	)
+	t.Setenv("SAMPLE_DATABASE", escaped)
+	t.Setenv("SAMPLE_UPSTREAM", raw)
+	t.Setenv("SAMPLE_REMOTE", user)
+	t.Setenv("SAMPLE_SITE", plain)
+	got := collectTrackerSecrets(c).values
+	for _, want := range []string{
+		"synthetic-declared-pin", escaped, "synthetic%2Dpassword", "synthetic-password", raw, "synthetic/raw#value", user,
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is missing", want)
+		}
+	}
+	if slices.Contains(got, plain) {
+		t.Error("a URL without userinfo was taken for a secret")
 	}
 }
