@@ -173,6 +173,11 @@ func (s *trackerSecrets) addConfig(c *config.Config) {
 				for name, value := range step.Environment {
 					s.addVar(name, value)
 				}
+				if step.OCI != nil {
+					for name, value := range step.OCI.Environment {
+						s.addVar(name, value)
+					}
+				}
 			}
 		}
 	}

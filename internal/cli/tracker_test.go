@@ -331,8 +331,13 @@ func TestTrackerPreviewNeedsAValidBlock(t *testing.T) {
 func TestCollectTrackerSecrets(t *testing.T) {
 	t.Setenv("SAMPLE_API_KEY", "synthetic-process-key")
 	c := trackerTestConfig(t, "", trackerTestCI+"vars:\n  APP_NAME: synthetic-plain-name\n  APP_SECRET: synthetic-declared-secret\n")
+	profile := c.CI.Profiles["full"]
+	profile.Steps[0].Environment = map[string]string{"STEP_TOKEN": "synthetic-step-token"}
+	profile.Steps[0].OCI = &config.CIOCI{Environment: map[string]string{"DB_PASSWORD": "synthetic-oci-password"}}
 	got := collectTrackerSecrets(c)
-	for _, want := range []string{trackerTestSecret, "synthetic-process-key", "synthetic-declared-secret"} {
+	for _, want := range []string{
+		trackerTestSecret, "synthetic-process-key", "synthetic-declared-secret", "synthetic-step-token", "synthetic-oci-password",
+	} {
 		if !slices.Contains(got.values, want) {
 			t.Errorf("%s is missing", want)
 		}
