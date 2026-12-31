@@ -161,6 +161,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, err)
 	}
 	errs = append(errs, c.validateCompare()...)
+	errs = append(errs, c.ValidateTracker()...)
 
 	return joinValidationErrors(errs)
 }

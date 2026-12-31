@@ -2332,6 +2332,136 @@
       },
       "examples": [{ "web-layout": { "plan": "web-dev", "shared": ["api", "db"], "per_variant": ["web"], "ports": { "WEB_PORT": [3001, 3002] }, "variants": { "a": "main", "b": "feat/layout-a" } } }]
     },
+    "tracker": {
+      "type": "object",
+      "description": "Issue tracker reporting (docs/76): where failures are reported and which results may be. Validated here and rendered offline by 'dva tracker preview'; sending is not implemented yet.",
+      "additionalProperties": false,
+      "properties": {
+        "project_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$", "description": "Fingerprint namespace. Required." },
+        "provider": { "type": "string", "enum": ["github", "gitlab", "jira", "command"], "description": "Selects the one provider block of the same name. An override cannot change it. Required." },
+        "github": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": { "type": "string", "description": "owner/name. Required." },
+            "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Name of the variable that holds the token; the token itself is never written in dva.yml. Required." },
+            "base_url": { "type": "string", "description": "API base URL (default https://api.github.com)." },
+            "ca_file": { "type": "string", "description": "PEM file added to the system trust store." },
+            "insecure_http": { "type": "boolean", "description": "Allow plain http to a non-loopback base_url (default false)." },
+            "timeout": { "type": "string", "description": "Deadline of one operation, 1s to 60s (default 15s)." }
+          }
+        },
+        "gitlab": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "base_url": { "type": "string", "description": "Instance URL. Required." },
+            "project": { "type": ["string", "integer"], "description": "Project path or numeric id. Required." },
+            "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Name of the variable that holds the token; the token itself is never written in dva.yml. Required." },
+            "ca_file": { "type": "string", "description": "PEM file added to the system trust store." },
+            "insecure_http": { "type": "boolean", "description": "Allow plain http to a non-loopback base_url (default false)." },
+            "timeout": { "type": "string", "description": "Deadline of one operation, 1s to 60s (default 15s)." }
+          }
+        },
+        "jira": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "base_url": { "type": "string", "description": "Site URL. Required." },
+            "deployment": { "type": "string", "enum": ["cloud", "data_center"], "description": "Selects the REST API and the authentication. Required." },
+            "project": { "type": "string", "description": "Project key. Required." },
+            "issue_type": { "type": "string", "description": "Issue type name. Required." },
+            "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Name of the variable that holds the token; the token itself is never written in dva.yml. Required." },
+            "email_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Name of the variable that holds the account email. Required for cloud, not allowed for data_center." },
+            "reopen_transition": { "type": "string", "description": "Workflow transition name. Required by dedupe.on_closed: reopen." },
+            "ca_file": { "type": "string", "description": "PEM file added to the system trust store." },
+            "insecure_http": { "type": "boolean", "description": "Allow plain http to a non-loopback base_url (default false)." },
+            "timeout": { "type": "string", "description": "Deadline of one operation, 1s to 60s (default 15s)." }
+          }
+        },
+        "command": {
+          "type": "object",
+          "description": "One argv per operation, run without a shell. Placeholders: {fingerprint}, {label}, {id}, {project_key}.",
+          "additionalProperties": false,
+          "properties": {
+            "env": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "Names of variables passed to the child process." },
+            "secret_env": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "Names of variables passed to the child process whose values are redacted." },
+            "timeout": { "type": "string", "description": "Deadline of one operation, 1s to 60s (default 15s)." },
+            "check": { "type": "array", "items": { "type": "string" }, "description": "Checks access without writing. Required." },
+            "find": { "type": "array", "items": { "type": "string" }, "description": "Finds items by label. Required." },
+            "create": { "type": "array", "items": { "type": "string" }, "description": "Creates an item. Required." },
+            "comment": { "type": "array", "items": { "type": "string" }, "description": "Comments on an item. Required by dedupe.on_open: comment (the default) and on_closed: reopen." },
+            "reopen": { "type": "array", "items": { "type": "string" }, "description": "Reopens an item. Required by dedupe.on_closed: reopen." },
+            "status": { "type": "array", "items": { "type": "string" }, "description": "Reads one item." }
+          }
+        },
+        "labels": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,49}$" }, "description": "Labels added to every item." },
+        "dedupe": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on_open": { "type": "string", "enum": ["comment", "silent"], "description": "What to do when an open item already tracks the problem (default comment)." },
+            "on_closed": { "type": "string", "enum": ["new", "reopen"], "description": "What to do when only closed items track the problem (default new)." }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_items_per_run": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Items sent by one run (default 5)." }
+          }
+        },
+        "events": {
+          "type": "object",
+          "description": "Result sources that may be reported. All are off by default.",
+          "additionalProperties": false,
+          "properties": {
+            "ci_failure": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean", "description": "Default false." },
+                "profiles": { "type": "array", "items": { "type": "string" }, "description": "Declared CI profiles that may be reported. Required when enabled." },
+                "labels": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,49}$" }, "description": "Labels added to CI failure items." },
+                "include_message": { "type": "boolean", "description": "Add the redacted first line of the error (default false)." },
+                "log_excerpt": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "max_lines": { "type": "integer", "minimum": 0, "maximum": 200, "description": "Redacted run log tail lines added to the body (default 0)." }
+                  }
+                }
+              }
+            },
+            "validate": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean", "description": "Default false." },
+                "include_warnings": { "type": "boolean", "description": "Report warnings as well as errors (default false)." },
+                "include_message": { "type": "boolean", "description": "Add the redacted first line of the message (default false)." }
+              }
+            },
+            "doctor": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean", "description": "Default false." },
+                "include_message": { "type": "boolean", "description": "Add the redacted first line of the finding (default false)." }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "project_key": "payments-api",
+          "provider": "gitlab",
+          "gitlab": { "base_url": "https://gitlab.example.com", "project": "platform/payments-api", "token_env": "DVA_TRACKER_TOKEN" },
+          "labels": ["dva"]
+        }
+      ]
+    },
     "suggestion_ignore": {
       "type": "array",
       "items": {

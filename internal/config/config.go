@@ -37,6 +37,7 @@ type Config struct {
 	Plans            map[string]*PlanConfig         `yaml:"plans"`
 	DefaultPlanName  string                         `yaml:"default_plan"`
 	Compare          map[string]*CompareConfig      `yaml:"compare,omitempty"`
+	Tracker          *TrackerConfig                 `yaml:"tracker,omitempty"`
 	Sites            map[string]*SiteConfig         `yaml:"sites"`
 	Ssh              SshConfig                      `yaml:"ssh"`
 	DoctorChecks     []DoctorCheck                  `yaml:"checks"`

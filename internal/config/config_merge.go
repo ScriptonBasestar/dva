@@ -199,6 +199,15 @@ func (c *Config) mergeFrom(other *Config) error {
 		maps.Copy(c.Compare, other.Compare)
 	}
 
+	// tracker: deep merge per key; provider is structural
+	if other.Tracker != nil {
+		merged, err := mergeTrackerConfig(c.Tracker, other.Tracker)
+		if err != nil {
+			return err
+		}
+		c.Tracker = merged
+	}
+
 	// environments: deep merge per entry
 	if other.Environments != nil {
 		if c.Environments == nil {

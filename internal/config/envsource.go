@@ -197,6 +197,32 @@ func (c *Config) UnsealedEnvTargets(r *EnvInputReport) []string {
 	return out
 }
 
+// SopsEnvValues returns the values that came from entries with a sops_source: the parsed
+// value and the one env holds after interpolation. DVA cannot tell a secret from a plain
+// value inside a sops file, so a caller that masks secrets must treat all of them as one.
+func (c *Config) SopsEnvValues(r *EnvInputReport, env *Environment) []string {
+	if r == nil {
+		return nil
+	}
+	encrypted := make(map[string]bool)
+	for _, e := range c.EncryptedEnvEntries() {
+		encrypted[e.Path] = true
+	}
+	var out []string
+	for _, e := range r.Entries {
+		if e.Status != EnvInputLoaded || !encrypted[e.File] {
+			continue
+		}
+		for key, value := range e.vars {
+			out = append(out, value)
+			if env != nil && env.Vars[key] != value {
+				out = append(out, env.Vars[key])
+			}
+		}
+	}
+	return out
+}
+
 // JoinTargets renders a target list for a diagnostic. Declared strings only —
 // never an expanded local absolute path (TASK-245 §7-2, TASK-247 §2).
 func JoinTargets(targets []string) string { return strings.Join(targets, ", ") }

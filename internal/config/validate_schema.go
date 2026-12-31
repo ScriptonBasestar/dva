@@ -219,6 +219,7 @@ func ValidateConfigBytes(data []byte) (*Config, []string, error) {
 	if err := cfg.validateCIProfiles(); err != nil {
 		hardErrs = append(hardErrs, err)
 	}
+	hardErrs = append(hardErrs, cfg.ValidateTracker()...)
 	if conflicts := ValidateReservedCommands(cfg.Interaction); len(conflicts) > 0 {
 		var lines []string
 		for _, conflict := range conflicts {
