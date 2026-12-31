@@ -407,6 +407,13 @@ func buildManifest(c *config.Config) *Manifest {
 				"status": {Type: "query"},
 				"down":   {Type: "mutation", Effects: []string{"local_write:snapshot_checkout", "local_write:compare_record", "process_stop"}},
 			}},
+			"tracker": {Type: "config", Subcommands: map[string]ManifestCmd{
+				"preview": {Type: "config", Subcommands: map[string]ManifestCmd{
+					"ci":       {Type: "query"},
+					"validate": {Type: "query"},
+					"doctor":   {Type: "query", Effects: []string{"process_start"}},
+				}},
+			}},
 			"ci": {Type: "config", Subcommands: map[string]ManifestCmd{
 				"status": {Type: "query"},
 				"logs":   {Type: "query"},

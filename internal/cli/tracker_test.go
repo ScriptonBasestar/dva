@@ -1,0 +1,343 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/cirun"
+	"github.com/ScriptonBasestar/dva/internal/config"
+	"github.com/ScriptonBasestar/dva/internal/tracker"
+)
+
+const (
+	trackerTestRunID  = "0123456789abcdef0123456789abcdef"
+	trackerTestSecret = "synthetic-tracker-value-1"
+)
+
+const trackerTestEvents = `  events:
+    ci_failure:
+      enabled: true
+      profiles: [full]
+      labels: [ci-failure]
+      include_message: true
+      log_excerpt: {max_lines: 5}
+    validate: {enabled: true, include_warnings: true, include_message: true}
+    doctor: {enabled: true, include_message: true}
+`
+
+const trackerTestCI = `ci:
+  profiles:
+    full:
+      timeout: 1m
+      steps:
+        - {name: unit, run: "true"}
+`
+
+// trackerTestConfig writes a config whose tracker is a server that fails the test when it is
+// contacted.
+func trackerTestConfig(t *testing.T, events, rest string) *config.Config {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("preview contacted the tracker")
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("DVA_TEST_TRACKER_TOKEN", trackerTestSecret)
+	dir := t.TempDir()
+	text := fmt.Sprintf(`tracker:
+  project_key: sample-api
+  provider: gitlab
+  gitlab:
+    base_url: %s
+    insecure_http: true
+    project: group/sample
+    token_env: DVA_TEST_TRACKER_TOKEN
+  labels: [dva]
+%s%s`, server.URL, events, rest)
+	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(dir, config.CollectEntryProblems())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func stubTrackerRun(t *testing.T, run cirun.Report, log string, logErr error) {
+	t.Helper()
+	oldRun, oldLog := readTrackerRun, readTrackerLog
+	t.Cleanup(func() { readTrackerRun, readTrackerLog = oldRun, oldLog })
+	readTrackerRun = func(context.Context, string) (cirun.Report, error) { return run, nil }
+	readTrackerLog = func(string) ([]byte, error) { return []byte(log), logErr }
+}
+
+func failedTrackerRun(root string) cirun.Report {
+	dirty := false
+	return cirun.Report{
+		ID: trackerTestRunID, Root: root, Profile: "full", Status: "failed", Error: "exit status 2",
+		FinishedAt:  time.Date(2026, 12, 8, 1, 2, 3, 0, time.UTC),
+		Attestation: cirun.Attestation{Available: true, Commit: strings.Repeat("a", 40), Dirty: &dirty},
+		Steps: []cirun.StepReport{
+			{Name: "lint", Status: "passed"},
+			{Name: "unit", Status: "failed", Error: "exit status 2"},
+			{Name: "slow", Status: "timed_out", Error: "context deadline exceeded"},
+			{Name: "later", Status: "skipped"},
+		},
+	}
+}
+
+func trackerPreviewText(t *testing.T, c *config.Config, run func() error) string {
+	t.Helper()
+	withEnvPolicyGlobals(t, c, false)
+	var err error
+	out := captureStdout(t, func() { err = run() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func trackerPreviewJSON(t *testing.T, c *config.Config, run func() error) trackerPreviewReport {
+	t.Helper()
+	withEnvPolicyGlobals(t, c, true)
+	var err error
+	out := captureStdout(t, func() { err = run() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report trackerPreviewReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("stdout is not one JSON document: %v\n%s", err, out)
+	}
+	if report.Redaction != trackerPreviewNotice {
+		t.Errorf("redaction = %q", report.Redaction)
+	}
+	return report
+}
+
+func TestTrackerPreviewCIText(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI)
+	stubTrackerRun(t, failedTrackerRun(c.FileDir()), "ok\nleaked "+trackerTestSecret+" here\n", nil)
+	out := trackerPreviewText(t, c, func() error { return previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID[:8]) })
+
+	if first, _, _ := strings.Cut(out, "\n"); first != trackerPreviewNotice {
+		t.Errorf("first line = %q", first)
+	}
+	for _, want := range []string{
+		"item 1/2: preview", "item 2/2: preview",
+		"title: [dva] sample-api ci full unit: failed",
+		"title: [dva] sample-api ci full slow: timed_out",
+		"labels: dva, ci-failure, dva-fp-v1-", "exit code: 2", "run: " + trackerTestRunID,
+		"commit: " + strings.Repeat("a", 40), "\ndva-fingerprint: v1-", "run log tail (all steps)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, reject := range []string{trackerTestSecret, c.FileDir(), "lint", "later"} {
+		if strings.Contains(out, reject) {
+			t.Errorf("output holds %q", reject)
+		}
+	}
+}
+
+func TestTrackerPreviewCIJSONAndLimit(t *testing.T) {
+	c := trackerTestConfig(t, "  limits: {max_items_per_run: 1}\n"+trackerTestEvents, trackerTestCI)
+	stubTrackerRun(t, failedTrackerRun(c.FileDir()), "", errors.New("open /synthetic/private/path"))
+	report := trackerPreviewJSON(t, c, func() error { return previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID) })
+	if len(report.Items) != 2 || report.Items[0].Result != trackerResultPreview || report.Items[1].Result != trackerResultLimit {
+		t.Fatalf("items = %+v", report.Items)
+	}
+	if item := report.Items[0]; !strings.HasSuffix(item.Body, tracker.Marker(item.Fingerprint)) || !slices.Contains(item.Labels, item.Label) {
+		t.Errorf("item = %+v", item)
+	}
+	if notes := strings.Join(report.Notes, "\n"); !strings.Contains(notes, "run log could not be read") || strings.Contains(notes, "/synthetic") {
+		t.Errorf("notes = %q", notes)
+	}
+}
+
+func TestTrackerCIProblems(t *testing.T) {
+	step := func(name, status string) cirun.StepReport { return cirun.StepReport{Name: name, Status: status} }
+	for _, tc := range []struct {
+		name, status string
+		steps        []cirun.StepReport
+		want         []string
+	}{
+		{"passed run", "passed", []cirun.StepReport{step("a", "passed")}, nil},
+		{"canceled run", "canceled", []cirun.StepReport{step("a", "failed")}, nil},
+		{"failed steps only", "failed", []cirun.StepReport{step("a", "failed"), step("b", "timed_out"), step("c", "canceled")}, []string{"a failed", "b timed_out"}},
+		{"profile deadline", "timed_out", []cirun.StepReport{step("a", "failed"), step("b", "timed_out")}, []string{" timed_out", "a failed"}},
+		{"no failed step", "failed", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, p := range trackerCIProblems(cirun.Report{Status: tc.status, Steps: tc.steps}) {
+				got = append(got, p.Step+" "+p.Status)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("problems = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTrackerPreviewCIWithholdsExcerptsOfAnotherCheckout(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI)
+	run := failedTrackerRun(t.TempDir())
+	run.Steps[1].Error = "synthetic step message"
+	stubTrackerRun(t, run, "synthetic log line", nil)
+	out := trackerPreviewText(t, c, func() error { return previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID) })
+	if !strings.Contains(out, "note: excerpts are withheld: ") || !strings.Contains(out, tracker.Withheld) {
+		t.Errorf("no withheld notice:\n%s", out)
+	}
+	if strings.Contains(out, "synthetic step message") || strings.Contains(out, "synthetic log line") {
+		t.Errorf("an excerpt was shown:\n%s", out)
+	}
+}
+
+func TestTrackerPreviewWithholdsExcerptsWhenEnvInputIsMissing(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI+"env_file:\n  - {path: absent.env, required: true}\n")
+	run := failedTrackerRun(c.FileDir())
+	run.Steps[1].Error = "synthetic step message"
+	stubTrackerRun(t, run, "", nil)
+	out := trackerPreviewText(t, c, func() error { return previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID) })
+	if !strings.Contains(out, "an environment input could not be read") || strings.Contains(out, "synthetic step message") {
+		t.Errorf("excerpts were not withheld:\n%s", out)
+	}
+}
+
+func TestTrackerPreviewCIUsesTheSubprojectBlock(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI+"subprojects:\n  child: {path: child}\n")
+	child := filepath.Join(c.FileDir(), "child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(child, "dva.yml"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stubTrackerRun(t, failedTrackerRun(child), "", nil)
+
+	write(trackerTestCI)
+	withEnvPolicyGlobals(t, c, false)
+	if err := previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID); err == nil || !strings.Contains(err.Error(), "tracker not configured") {
+		t.Errorf("a child without a block must not inherit the root's: %v", err)
+	}
+
+	write("tracker:\n  project_key: child-api\n  provider: github\n  github: {repository: group/child, token_env: DVA_TEST_TRACKER_TOKEN}\n" + trackerTestCI)
+	out := trackerPreviewText(t, c, func() error { return previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID) })
+	if !strings.Contains(out, "project: child-api") || strings.Contains(out, "sample-api") {
+		t.Errorf("wrong block:\n%s", out)
+	}
+}
+
+func TestTrackerPreviewValidate(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI+collectErrorsFixture)
+	run := func() error { return previewTrackerValidate(trackerPreviewValidateCmd, c) }
+	report := trackerPreviewJSON(t, c, run)
+	counts := map[string]int{}
+	for _, item := range report.Items {
+		counts[item.Status]++
+		if item.Source != "validate" {
+			t.Errorf("source = %q", item.Source)
+		}
+	}
+	if counts["error"] == 0 || counts["warning"] == 0 {
+		t.Errorf("counts = %v, want errors and warnings", counts)
+	}
+	if out := trackerPreviewText(t, c, run); !strings.Contains(out, "source: validate") {
+		t.Errorf("text output:\n%s", out)
+	}
+}
+
+// The preview repeats the check list of dva validate, so a category added there must be added here.
+func TestTrackerWarningsMatchValidate(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI+collectErrorsFixture)
+	body, err := os.ReadFile(c.FilePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, _, _ := runValidate(t, string(body), true)
+	var want validateReport
+	if err := json.Unmarshal([]byte(stdout), &want); err != nil {
+		t.Fatal(err)
+	}
+	categories := func(warnings []validateWarning) []string {
+		var out []string
+		for _, w := range warnings {
+			out = append(out, w.Category)
+		}
+		return out
+	}
+	if got := categories(trackerValidateWarnings(c)); !slices.Equal(got, categories(want.Warnings)) {
+		t.Errorf("warnings = %q, dva validate has %q", got, categories(want.Warnings))
+	}
+	if got := trackerValidateErrors(c); len(got) != len(want.Errors) {
+		t.Errorf("errors = %+v, dva validate has %+v", got, want.Errors)
+	}
+}
+
+func TestTrackerPreviewDoctor(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI+`checks:
+  - {name: Sample file exists, type: file_exists, path: absent.txt}
+`)
+	// No docker binary: the check fails without a daemon.
+	t.Setenv("PATH", t.TempDir())
+	c.Stack = map[string]*config.LifecycleEntry{"remote": {Tunnel: &config.TunnelConfig{Hostname: "db.example.com"}}}
+	run := func() error { return previewTrackerDoctor(trackerPreviewDoctorCmd, c) }
+	report := trackerPreviewJSON(t, c, run)
+	found := false
+	for _, item := range report.Items {
+		found = found || item.Subject == "Sample file exists" && item.Status == "failed"
+		if strings.Contains(item.Body, "db.example.com") {
+			t.Errorf("a hostname was rendered: %s", item.Body)
+		}
+	}
+	if !found {
+		t.Errorf("no item for the failing check: %+v", report.Items)
+	}
+	if !slices.ContainsFunc(report.Notes, func(n string) bool { return strings.Contains(n, "tunnel checks are left out") }) {
+		t.Errorf("notes = %q", report.Notes)
+	}
+	if c.Stack["remote"].Tunnel == nil {
+		t.Error("the loaded config was changed")
+	}
+	if out := trackerPreviewText(t, c, run); !strings.Contains(out, "source: doctor") {
+		t.Errorf("text output:\n%s", out)
+	}
+}
+
+func TestTrackerPreviewNeedsAValidBlock(t *testing.T) {
+	if err := trackerConfigured(&config.Config{}); err == nil || !strings.Contains(err.Error(), "tracker not configured") {
+		t.Errorf("err = %v", err)
+	}
+	if err := trackerConfigured(&config.Config{Tracker: &config.TrackerConfig{ProjectKey: "sample-api"}}); err == nil {
+		t.Error("a block without a provider must be refused")
+	}
+}
+
+func TestCollectTrackerSecrets(t *testing.T) {
+	t.Setenv("SAMPLE_API_KEY", "synthetic-process-key")
+	c := trackerTestConfig(t, "", trackerTestCI+"vars:\n  APP_NAME: synthetic-plain-name\n  APP_SECRET: synthetic-declared-secret\n")
+	got := collectTrackerSecrets(c)
+	for _, want := range []string{trackerTestSecret, "synthetic-process-key", "synthetic-declared-secret"} {
+		if !slices.Contains(got.values, want) {
+			t.Errorf("%s is missing", want)
+		}
+	}
+	if slices.Contains(got.values, "synthetic-plain-name") {
+		t.Error("a plain value was taken for a secret")
+	}
+}
