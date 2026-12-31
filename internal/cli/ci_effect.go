@@ -58,6 +58,10 @@ func ciEffectKind(args []string) string {
 		}
 	} else if cmd.Parent() == ciCmd && args[0] == cmd.Name() && slices.Equal(args[1:], tail) {
 		switch cmd.Name() {
+		case "route":
+			if routeIntakeArgs(tail) {
+				return "queue-intake"
+			}
 		case "run", "retry-failed":
 			return "execution"
 		case "status":

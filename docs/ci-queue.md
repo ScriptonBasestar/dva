@@ -1,10 +1,10 @@
 # CI 대기열 (`dva ci --queue --wait`)
 
-[장비 간 검증 공유](ci-federation.md) · [장기 대기](ci-queue-aging.md)
+[통합 검사](ci-route.md) · [장비 간 검증 공유](ci-federation.md) · [장기 대기](ci-queue-aging.md)
 
 ## 실행 방식 선택
 
-같은 장비·계정은 한도와 잠금을 공유한다.
+장비·계정별 한도와 잠금을 공유한다.
 `dva ci <profile> --plan --json`의 `dispatch`를 확인한다. [명령 분류](ci-command-effects.md)도 자원을 예약하지 않는다.
 
 `dispatch.queue_owner`는 일반 셸에서 `dva`다. 서버 주소나 연결 상태로 자동 전환하지 않는다.

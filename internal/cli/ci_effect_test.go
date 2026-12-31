@@ -12,6 +12,9 @@ func TestCICommandEffects(t *testing.T) {
 	const keep = "queue supersede --keep 20261229T024440Z-df814a1f"
 	for _, tc := range []struct{ input, want string }{
 		{"--budget push --json", "read-only"},
+		{"route --head " + strings.Repeat("a", 40) + " --base " + strings.Repeat("b", 40) + " --json", "queue-intake"},
+		{"route --head " + strings.Repeat("a", 40) + " --base " + strings.Repeat("b", 40) + " --remote-limit 2", "unknown"},
+		{"route --head " + strings.Repeat("a", 40) + " --base " + strings.Repeat("b", 40) + " --dry-run", "unknown"},
 		{"--budget merge", "read-only"},
 		{"--budget unknown", "unknown"},
 		{"--budget push --queue", "unknown"},
