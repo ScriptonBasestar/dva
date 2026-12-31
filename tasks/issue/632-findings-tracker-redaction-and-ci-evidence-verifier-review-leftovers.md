@@ -32,7 +32,7 @@ F1~F7 은 이 저장소의 설계 문서와 카드, F8~F12 는 이 저장소의 
 
 ### F1. TASK-647 I2 corpus 의 `/tmpfoo` 사례 문구가 두 가지로 읽힌다 (문구)
 
-- 위치: `tasks/review/647-tracker-config-preview.md:78` «a known path not ending at an element boundary
+- 위치: `tasks/review/647-tracker-config-preview.md` «a known path not ending at an element boundary
   (`/tmpfoo` with TMPDIR `/tmp`) is neither rewritten nor withheld».
 - `/tmpfoo` 는 알려진 경로가 아니라 알려진 경로 `/tmp` 를 접두사로 가진 다른 경로다. «경계에서 끝나지 않는
   알려진 경로»라는 표현은 (a) `/tmp` 가 `/tmpfoo` 안에서 접두사로 나타난 출현을 말하는지, (b) 알려진 경로
@@ -85,7 +85,7 @@ F1~F7 은 이 저장소의 설계 문서와 카드, F8~F12 는 이 저장소의 
   알 수 없는 키 같은 값의 처리를 적지 않는다. 기본값은 YAML 주석에만 있고, 알 수 없는 필드 거부는 provider
   블록(`:69`)에만 적혀 있다.
 - 영향: 발췌를 여는 유일한 opt-in 이라 잘못 쓴 키(`include_messages`)가 조용히 무시되거나 문자열 값이
-  참으로 해석되면 사용자는 발췌 동작을 잘못 안다. TASK-647 의 validate 거부 목록(`tasks/review/647-tracker-config-preview.md:69`)에도
+  참으로 해석되면 사용자는 발췌 동작을 잘못 안다. TASK-647 의 validate 거부 목록(`tasks/review/647-tracker-config-preview.md`)에도
   이 경우가 없다.
 - 근거: 재현하지 않음(코드·문서 경로로 확인).
 
@@ -197,7 +197,7 @@ F1~F7 을 2027-01-01 에 TASK-647 구현 전에 정했다. F8~F12 는 그대로 
 
 ## Reproduction
 
-1. F1: `tasks/review/647-tracker-config-preview.md:78` 의 `/tmpfoo` 문구를 `docs/76-issue-tracker-redaction.md:72-73` 의 I2 와 나란히 읽는다.
+1. F1: `tasks/review/647-tracker-config-preview.md` 의 `/tmpfoo` 문구를 `docs/76-issue-tracker-redaction.md:72-73` 의 I2 와 나란히 읽는다.
 2. F2: 홈이 `/home/dev` 인 머신을 가정하고 `/dev/null` 이 든 로그 발췌에 `docs/76-issue-tracker-redaction.md:43-45`·`:64-65` 규칙을 적용한다.
 3. F3: `docs/76-issue-tracker-redaction.md:28` 과 `docs/76-issue-tracker-config.md:124` 를 비교한다.
 4. F4: `docs/76-issue-tracker-config.md:98` 에서 `schema:<path>` 의 `<path>` 형식 정의를 찾는다(없다).

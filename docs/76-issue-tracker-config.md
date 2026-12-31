@@ -75,6 +75,8 @@ tracker:
 - `token_env`·`email_env`·`command.env`·`command.secret_env` 항목이 환경 변수 이름 형식
   (`^[A-Za-z_][A-Za-z0-9_]*$`)이 아니다.
   토큰 값을 받을 필드는 스키마에 없으므로 `token:` 같은 키는 알 수 없는 필드로 거부된다.
+- GitHub `repository`가 `owner/name`이, Jira `project`가 `^[A-Za-z][A-Za-z0-9_]*$`가 아니다.
+  `issue_type`·`reopen_transition`이 한 줄이 아니다. argv의 첫 요소가 비었다. `null`은 생략과 같다.
 - `base_url`이 `https`가 아니고 loopback(`localhost`·`127.0.0.0/8`·`::1`)도 아닌데 `insecure_http: true`가
   없다. `base_url`에 userinfo·query·fragment가 있다.
 - `events.ci_failure.enabled: true`인데 `profiles`가 비었거나 선언되지 않은 프로필을 가리킨다.
