@@ -111,6 +111,13 @@ compare의 `worktree:<id>` 비교안과 `dva target`(TASK-538)이 같은 provide
 `internal/compare`의 target 함수(`TargetCandidates`·`SelectTarget`·`TargetConfigDir`·`VerifyTarget`)로만
 읽는다(`tools/archcheck`가 이 방향을 강제한다).
 
+### Issue tracker preview
+
+`internal/tracker/`는 트래커 항목의 렌더링, redaction, fingerprint를 소유한다. 표준 라이브러리만
+쓰며 다른 내부 패키지를 import하지 않는다. `internal/config/`가 `tracker` 블록을 검증하고, CLI가
+설정·CI 결과 기록·검증·doctor 결과와 알려진 비밀값을 이 패키지의 입력으로 바꾼다. 현재는 `dva tracker preview`만
+있고 전송은 구현되지 않았다. 계약은 [이슈 트래커 연동 설계](docs/76-issue-tracker-design.md)가 소유한다.
+
 ### Skill distribution
 
 - `internal/skillinstall/`은 번들된 DVA 스킬의 설치·상태·제거·백업을 담당한다

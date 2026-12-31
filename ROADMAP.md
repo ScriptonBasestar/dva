@@ -333,7 +333,8 @@ ISSUE-534(`ci --subproject`의 무관한 import 해석)는 고쳐지지 않아 �
 
 사용자가 CI 실패·validate·doctor 문제를 이슈로 보내고 연결된 이슈 상태를 읽는 기능을
 채택했다. DVA는 특정 트래커나 CE에 의존하지 않으며, 설계와 결정 근거는
-[이슈 트래커 연동 설계](docs/76-issue-tracker-design.md)가 소유한다. 아직 구현되지 않았다.
+[이슈 트래커 연동 설계](docs/76-issue-tracker-design.md)가 소유한다. TASK-647의 설정·검증과
+`dva tracker preview`는 구현되어 리뷰 중이고, 전송은 아직 구현되지 않았다.
 
 공개 버전은 따로 고정하지 않는다. 릴리스는 source tip에서 만들고 버전은 기본 patch 정책을
 따르므로, 각 카드는 완료되어 통합된 뒤 처음 만드는 후보에 들어가고 CHANGELOG Unreleased에
