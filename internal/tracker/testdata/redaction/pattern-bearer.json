@@ -1,0 +1,23 @@
+{
+  "why": "bearer token",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "sent Authorization: Bearer abc.def-123 twice",
+  "want": "sent Authorization: Bearer [redacted] twice"
+}

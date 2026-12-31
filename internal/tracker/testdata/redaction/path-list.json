@@ -1,0 +1,23 @@
+{
+  "why": "a colon-separated list",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "PATH=/usr/bin:/home/jdoe/bin",
+  "want": "PATH=<abs>/bin:<home>/bin"
+}

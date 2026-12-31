@@ -1,0 +1,23 @@
+{
+  "why": "masks and placeholders in the input stay",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "literal <home>/x and [redacted]/y stay",
+  "want": "literal <home>/x and [redacted]/y stay"
+}

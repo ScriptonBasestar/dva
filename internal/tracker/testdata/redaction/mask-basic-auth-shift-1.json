@@ -1,0 +1,25 @@
+{
+  "why": "base64(user:password), as in Docker auth",
+  "secrets": [
+    "SYNTHETIC-pw-1"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "\"auth\": \"YWJjOlNZTlRIRVRJQy1wdy0x\"",
+  "want": "\"auth\": \"YWJjOl[redacted]\""
+}

@@ -1,0 +1,25 @@
+{
+  "why": "the secret is a path element of a URL",
+  "secrets": [
+    "SYNTHETICwebhook01"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "Post \"https://hooks.example/services/T0/B0/SYNTHETICwebhook01\": dial tcp 192.0.2.1:443: connect: connection refused",
+  "want": "Post \"https://hooks.example/services/T0/B0/[redacted]\": dial tcp 192.0.2.1:443: connect: connection refused"
+}

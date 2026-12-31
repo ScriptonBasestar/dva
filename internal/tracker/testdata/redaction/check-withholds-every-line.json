@@ -1,0 +1,26 @@
+{
+  "why": "one finding removes the whole excerpt",
+  "secrets": [
+    "SYNTHETIC-pw-1"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "first line\nvalue VTFsT1ZFaEZWRWxETFhCM0xURT0=\nlast line",
+  "withheld": true,
+  "log_lines": 50
+}

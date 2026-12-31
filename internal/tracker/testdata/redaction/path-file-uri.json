@@ -1,0 +1,23 @@
+{
+  "why": "Kotlin and Gradle print file URIs",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "e: file:///home/jdoe/app/src/A.kt:3:1 Unresolved reference",
+  "want": "e: file://<home>/app/src/A.kt:3:1 Unresolved reference"
+}

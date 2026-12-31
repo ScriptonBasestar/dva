@@ -1,0 +1,25 @@
+{
+  "why": "neither masked nor decoded by the check: a recorded limit, not a guarantee",
+  "secrets": [
+    "SYNTH??>>~~pw>>?>"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "value VTFsT1ZFZyUyRlB6NCUyQmZuNXdkejQlMkJQejQlM0Q= end",
+  "want": "value VTFsT1ZFZyUyRlB6NCUyQmZuNXdkejQlMkJQejQlM0Q= end"
+}

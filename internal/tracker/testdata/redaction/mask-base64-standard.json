@@ -1,0 +1,25 @@
+{
+  "why": "printed as standard base64",
+  "secrets": [
+    "SYNTH??>>~~pw-1"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "value U1lOVEg/Pz4+fn5wdy0x end",
+  "want": "value [redacted] end"
+}

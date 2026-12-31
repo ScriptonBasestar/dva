@@ -1,0 +1,14 @@
+{
+  "why": "forward slashes and a percent-encoded space",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "D:\\work\\payments-api"
+    ],
+    "home": [
+      "C:\\Users\\John Smith"
+    ]
+  },
+  "input": "e: file:///C:/Users/John%20Smith/app/A.kt:3:1",
+  "want": "e: file:///<home>/app/A.kt:3:1"
+}

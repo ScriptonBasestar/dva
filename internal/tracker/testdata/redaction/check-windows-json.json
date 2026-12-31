@@ -1,0 +1,15 @@
+{
+  "why": "JSON doubles the separators, encoded-path rewriting disabled",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "D:\\work\\payments-api"
+    ],
+    "home": [
+      "C:\\Users\\John Smith"
+    ]
+  },
+  "input": "{\"path\":\"C:\\\\Users\\\\John Smith\\\\app\"}",
+  "withheld": true,
+  "skip_encoded_paths": true
+}

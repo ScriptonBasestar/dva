@@ -1,0 +1,23 @@
+{
+  "why": "basic credentials",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "sent Authorization: Basic dTpw twice",
+  "want": "sent Authorization: Basic [redacted] twice"
+}

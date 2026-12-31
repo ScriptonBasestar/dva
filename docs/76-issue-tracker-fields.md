@@ -11,7 +11,7 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
 
 | 필드 | 형식 |
 |---|---|
-| `scope`(`ci`) | `<profile>` 또는 `<profile>@<subproject>`. 둘 다 CI 이름 규칙 `^[A-Za-z0-9][A-Za-z0-9_.-]*$` |
+| `scope`(`ci`) | `<profile>` 또는 `<profile>@<subproject>`. 둘 다 CI 이름 규칙 `^[A-Za-z0-9][A-Za-z0-9_.-]*$`, 각각 200바이트 이하 |
 | `scope`(`validate`·`doctor`) | `-` |
 | `subject`(`ci`) | 단계 이름(CI 이름 규칙) 또는 `(profile)` |
 | `subject`(`validate`) | `category` `^[a-z][a-z0-9_]*$`, 스키마 오류는 [`schema:<path>`](#스키마-경로). 경로도 category도 없는 오류는 `config` |

@@ -1,0 +1,23 @@
+{
+  "why": "URL query values",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "GET https://api.example/x?a=one&b=two#frag failed",
+  "want": "GET https://api.example/x?a=[redacted]&b=[redacted]#frag failed"
+}

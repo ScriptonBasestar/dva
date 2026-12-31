@@ -1,0 +1,14 @@
+{
+  "why": "raw Windows path",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "D:\\work\\payments-api"
+    ],
+    "home": [
+      "C:\\Users\\John Smith"
+    ]
+  },
+  "input": "open C:\\Users\\John Smith\\app\\main.go: The system cannot find the file",
+  "want": "open <home>\\app\\main.go: The system cannot find the file"
+}

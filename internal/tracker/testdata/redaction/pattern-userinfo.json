@@ -1,0 +1,23 @@
+{
+  "why": "URL userinfo",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "fetch https://bob:pw@git.example/r.git failed",
+  "want": "fetch https://[redacted]@git.example/r.git failed"
+}

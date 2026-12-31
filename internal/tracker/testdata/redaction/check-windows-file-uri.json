@@ -1,0 +1,15 @@
+{
+  "why": "forward slashes and a percent-encoded space, encoded-path rewriting disabled",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "D:\\work\\payments-api"
+    ],
+    "home": [
+      "C:\\Users\\John Smith"
+    ]
+  },
+  "input": "e: file:///C:/Users/John%20Smith/app/A.kt:3:1",
+  "withheld": true,
+  "skip_encoded_paths": true
+}

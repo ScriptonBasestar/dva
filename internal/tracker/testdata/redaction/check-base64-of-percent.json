@@ -1,0 +1,26 @@
+{
+  "why": "not a masking variant",
+  "secrets": [
+    "p\"a\\ss&w0rd"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "value cCUyMmElNUNzcyUyNncwcmQ= end",
+  "withheld": true,
+  "skip_masking": true
+}

@@ -1,0 +1,23 @@
+{
+  "why": "plain env_file values are not secrets",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "DEBUG=1 open /work/acme/payments-api/x.go: denied",
+  "want": "DEBUG=1 open x.go: denied"
+}

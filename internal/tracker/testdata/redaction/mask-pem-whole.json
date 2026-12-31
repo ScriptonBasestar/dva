@@ -1,0 +1,26 @@
+{
+  "why": "a multi-line value is masked whole",
+  "secrets": [
+    "-----BEGIN PRIVATE KEY-----\nSYNTHETIC/not+a/key/line00/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nSYNTHETIC/not+a/key/line01/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nSYNTHETIC/not+a/key/line02/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nSYNTHETIC/not+a/key/line03/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PRIVATE KEY-----"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "before\n-----BEGIN PRIVATE KEY-----\nSYNTHETIC/not+a/key/line00/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nSYNTHETIC/not+a/key/line01/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nSYNTHETIC/not+a/key/line02/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nSYNTHETIC/not+a/key/line03/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PRIVATE KEY-----\nafter",
+  "want": "before\n[redacted]\nafter",
+  "log_lines": 50
+}

@@ -1,0 +1,23 @@
+{
+  "why": "the module cache lies under home and GOPATH",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "/home/jdoe/go/pkg/mod/a.example/b@v1.2.3/c.go:7: and /home/jdoe/go/bin/tool",
+  "want": "<gomodcache>/a.example/b@v1.2.3/c.go:7: and <gopath>/bin/tool"
+}

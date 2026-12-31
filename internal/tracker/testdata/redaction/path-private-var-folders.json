@@ -1,0 +1,24 @@
+{
+  "why": "macOS spells TMPDIR in two ways",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/var/folders/ab/T",
+      "/private/var/folders/ab/T"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "open /private/var/folders/ab/T/x.sock and /var/folders/ab/T/y.sock: denied",
+  "want": "open <tmp>/x.sock and <tmp>/y.sock: denied"
+}

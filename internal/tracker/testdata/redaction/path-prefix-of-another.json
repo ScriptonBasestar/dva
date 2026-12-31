@@ -1,0 +1,23 @@
+{
+  "why": "/tmp is only a prefix of /tmpfoo",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "cannot open /tmpfoo",
+  "want": "cannot open <abs>/tmpfoo"
+}

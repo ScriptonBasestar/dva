@@ -1,0 +1,23 @@
+{
+  "why": "home /home/dev makes /dev/null a username element",
+  "secrets": [],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/dev"
+    ]
+  },
+  "input": "write /dev/null: denied",
+  "withheld": true
+}
