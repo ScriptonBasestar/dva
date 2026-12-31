@@ -5,7 +5,7 @@ type: bug
 priority: P1
 effort: S
 exec-tier: strong
-status: todo
+status: review
 ownership: local
 severity: medium
 discovered-in: "ce-agent-kit dva ci full --fresh, CI c49a8eb8d9e6b584b1b8c9ad8ac43620, 2026-12-23"
@@ -45,7 +45,7 @@ settled its result and released its locks. `dva ci queue drain` does the same. `
 
 A returned console write error used to fail the step that was writing. It no longer reaches the run: `dva ci`
 exits nonzero and keeps the run's status, and the drain keeps its exit code and reports the error in `detail`.
-A closed pipe on stdout or stderr returns no error: SIGPIPE ends DVA, as before. That is ISSUE-646.
+A closed pipe on stdout or stderr is one of these write errors since ISSUE-646.
 
 An earlier attempt relayed the log to the console inside `cirun.Run` and failed two reviews. Waiting there
 left every later judgement (direct-run classification, composition, queue drain) exposed to the stall.
@@ -57,6 +57,11 @@ left every later judgement (direct-run classification, composition, queue drain)
 - [ ] A console write error fails the command, not the run | verify: `go test ./internal/cli -run "^TestCIConsoleErrorFailsTheCommandNotTheRun$" -count=1`
 - [ ] A console write error keeps the drain's exit code | verify: `go test ./internal/cli -run "^TestQueueDrainKeepsItsExitCodeWhenTheConsoleFails$" -count=1`
 - [ ] A descendant that keeps the output pipe open still fails its step | verify: `go test ./internal/cirun -run "^TestDescendantHoldingOutputPipeStillFailsStep$" -count=1`
+
+## Review status
+
+Implemented by b68ba99a. A source comparison on 2027-01-01 found the code and the named test for every
+criterion. The tests were not run in that session, so the criteria stay unchecked.
 
 ## 소유권 — 이 저장소다
 
