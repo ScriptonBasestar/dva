@@ -177,7 +177,11 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 		return IntakeResult{}, err
 	}
 	if submitted.NotCreated != nil {
-		return *submitted.NotCreated, nil
+		refused := *submitted.NotCreated
+		if refused.Capacity != nil {
+			refused.EnvDifferences = store.refusedEnvDifferences(rec)
+		}
+		return refused, nil
 	}
 	out := intakeResult(submitted)
 	if source.Kind == "ai_agent" && source.protected() && source.PurposeReference == "" {
@@ -724,7 +728,11 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 	case !wantsSupersede && !wantsExpiry:
 		rec.ReplacementOff = replacementOffPolicy
 	case !implicit && !latest:
-		rec.ReplacementOff = replacementOffPinned
+		// With expiry alone, naming a commit is not what turns replacement off.
+		rec.ReplacementOff = replacementOffPolicy
+		if wantsSupersede {
+			rec.ReplacementOff = replacementOffPinned
+		}
 	default:
 		branch := branchAt(ctx, loc.top, rec.Head)
 		rec.ReplacementOff = replacementOffPolicy

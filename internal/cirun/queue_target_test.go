@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -233,6 +235,11 @@ func TestTargetGroupOffReasons(t *testing.T) {
 	if got := plain.submit(t, IntakeRequest{CheckDirty: true}).Record.Replacement(); got.Reason != replacementOffPolicy {
 		t.Fatalf("no policy = %+v", got)
 	}
+	expiry := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: feedback\n      queue_expire_after: 1h\n", 1)
+	expiring := newIntakeFixture(t, map[string]string{"dva.yml": expiry})
+	if got := expiring.submit(t, IntakeRequest{Head: headOf(t, expiring.root)}).Record.Replacement(); got.Reason != replacementOffPolicy {
+		t.Fatalf("pinned with expiry alone = %+v", got)
+	}
 	pending := strings.Replace(intakeConfig, "    full:\n", "    full:\n      purpose: feedback\n      queue_supersede_pending: true\n", 1)
 	pinned := newIntakeFixture(t, map[string]string{"dva.yml": pending})
 	if got := pinned.submit(t, IntakeRequest{Head: headOf(t, pinned.root)}).Record.Replacement(); got.Reason != replacementOffPinned {
@@ -385,6 +392,139 @@ func TestTargetGroupReplay(t *testing.T) {
 	}
 	if rec := f.recorded(t, IntakeRequest{Head: a, QueueIntent: QueueIntent{QueuePurpose: "required"}}); rec.ID == first.ID {
 		t.Fatalf("required request was suppressed: %+v", rec)
+	}
+}
+
+// Without a purpose the submitter never agreed to replacement, so an earlier
+// cancellation is not an answer to a new request.
+func TestTargetGroupRecordsRequestWithoutPurposeAgain(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	path := filepath.Join(f.dev, "dva.yml")
+	spec, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := strings.Replace(string(spec), "queue_policy: latest-pending", "purpose: feedback\n      queue_supersede_pending: true", 1)
+	writeTreeFile(t, path, older)
+	a := f.commit(t, f.dev, "a")
+	f.integrate(t, a)
+	first := f.recorded(t, IntakeRequest{Dir: f.dev, CheckDirty: true})
+	if first.QueuePurpose != "" || first.SupersedeBranch != developTracking {
+		t.Fatalf("first = %+v", first)
+	}
+	f.integrate(t, f.commit(t, f.dev, "b"))
+	second := f.recorded(t, IntakeRequest{Dir: f.dev, CheckDirty: true})
+	f.wantReplaced(t, first.ID, second.ID)
+
+	again := f.recorded(t, IntakeRequest{Dir: f.worktree(t, "again", a), CheckDirty: true})
+	if again.ID == first.ID || again.Key != first.Key || again.State != RequestPending {
+		t.Fatalf("again = %+v", again)
+	}
+}
+
+func TestReplacementScopeSeparatesExecutors(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	a := f.commit(t, f.dev, "a")
+	f.integrate(t, a)
+	rec := f.recorded(t, IntakeRequest{Head: a})
+	if !rec.sameReplacementScope(rec) {
+		t.Fatal("a request is outside its own scope")
+	}
+	for name, change := range map[string]func(*QueueRequestRecord){
+		"executor":   func(r *QueueRequestRecord) { r.Executor = "other" },
+		"federation": func(r *QueueRequestRecord) { r.FederationScope = "remote" },
+	} {
+		other := rec
+		change(&other)
+		if rec.sameReplacementScope(other) || other.sameReplacementScope(rec) {
+			t.Errorf("%s: unexpectedly in scope", name)
+		}
+	}
+}
+
+// declareExample also declares a tracked env file, not yet committed.
+func (f targetFixture) declareExample(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(f.dev, "dva.yml")
+	spec, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTreeFile(t, path, strings.Replace(string(spec), "  - {path: .env}\n", "  - {path: .env}\n  - {path: .env.example}\n", 1))
+	writeTreeFile(t, filepath.Join(f.dev, ".env.example"), "DVA_TEST_PIN=one\n")
+}
+
+// The older folder has a local .env and the newer one does not, and the tracked
+// .env.example changed between the commits.
+func TestKeptRequestsNameDifferingEnvFiles(t *testing.T) {
+	t.Parallel()
+	for _, group := range []string{"target", "branch"} {
+		t.Run(group, func(t *testing.T) {
+			t.Parallel()
+			f := newTargetFixture(t)
+			f.declareExample(t)
+			a := f.commit(t, f.dev, "a")
+			f.integrate(t, a)
+			dir := f.dev
+			if group == "branch" {
+				dir = f.worktree(t, "task", a)
+				a = f.commit(t, dir, "task")
+			}
+			first := f.recorded(t, IntakeRequest{Dir: dir, Head: a})
+			if group == "branch" {
+				if first.PendingTarget != developTracking {
+					t.Fatalf("branch request = %+v", first)
+				}
+				f.git(t, f.dev, "merge", "--ff-only", a)
+			}
+			writeTreeFile(t, filepath.Join(f.dev, ".env.example"), "DVA_TEST_PIN=two\n")
+			b := f.commit(t, f.dev, "b")
+			f.integrate(t, b)
+			other := f.worktree(t, "other", b)
+			if err := os.Remove(filepath.Join(other, ".env")); err != nil {
+				t.Fatal(err)
+			}
+			in := IntakeRequest{Dir: other, Head: b}
+			locations := []string{".env", ".env.example"}
+
+			refused := f.submit(t, in)
+			wantRefusal(t, refused, "repository_pending_limit")
+			if want := map[string][]string{first.ID: locations}; !reflect.DeepEqual(refused.EnvDifferences, want) {
+				t.Fatalf("refusal names %v, want %v", refused.EnvDifferences, want)
+			}
+
+			// queue explain reads the same comparison from either record.
+			second := f.seedPending(t, in)
+			for _, pair := range [][2]QueueRequestRecord{{first, second}, {second, first}} {
+				got, err := f.store.DifferingEnvFiles(pair[0])
+				if want := map[string][]string{pair[1].ID: locations}; err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("explain names %v %v, want %v", got, err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestTrackedEnvironmentIgnoresSubmittingBranch(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	f.declareExample(t)
+	a := f.commit(t, f.dev, "a")
+	f.integrate(t, a)
+	reference := f.seedPending(t, IntakeRequest{Dir: f.dev, Head: a})
+	other := f.worktree(t, "other", a)
+	writeTreeFile(t, filepath.Join(other, ".env.example"), "DVA_TEST_PIN=other\n")
+	f.commit(t, other, "other")
+	f.store = newTestStore(t)
+	rec := f.recorded(t, IntakeRequest{Dir: other, Head: a})
+	if rec.Top != other || !equalEnvStates(rec.EnvFiles, reference.EnvFiles) {
+		t.Fatalf("env files = %+v, want %+v", rec.EnvFiles, reference.EnvFiles)
+	}
+	dc, _, skip := readDrainConfig(t.Context(), rec, drainTree(t, rec), drainTestPolicy())
+	if skip != nil || !slices.Contains(dc.opts.Env, "DVA_TEST_PIN=one") {
+		t.Fatalf("drain did not use the pinned commit: %v", skip)
 	}
 }
 

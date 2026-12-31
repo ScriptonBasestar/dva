@@ -8,7 +8,7 @@ ci:
   queue_target: develop
 ```
 
-`queue_target`은 저장소 전체에 적용하는 일반 브랜치 이름이다. 원격 이름이나 `refs/`를 붙이지 않는다.
+`queue_target`은 저장소 전체에 적용하는 일반 브랜치 이름이다. 원격 이름이나 `refs/`를 붙이지 않으며 `HEAD`는 쓸 수 없다.
 프로필의 [대기열 정책](ci-queue-policy.md)이나 `queue_supersede_pending`이 대체를 허용해야 효과가 있다.
 요청 키에는 들어가지 않는다. 값은 요청한 커밋의 설정에서 읽으므로 제출하는 체크아웃의 `dva.yml`에는
 없어도 된다. 구버전 DVA는 이 키를 거절하므로 제출기와 실행기를 먼저 갱신한다.
@@ -49,6 +49,8 @@ origin 추적 참조가 있는 첫 후보를 선언 순서대로 선택한다. �
 
 이미 대체된 커밋을 `target` 묶음으로 다시 제출하면 후속 요청이 대기·실행 중인 동안 원래 취소
 결과를 반환한다(`finished`, `cancelled`, 종료 코드 1). 규칙은 [선택 시리즈](ci-queue-purpose.md)와 같다.
+선택 요청과 대체할 수 있는 필수 요청에만 적용한다. 구형 `queue_supersede_pending`에서 목적 없이
+제출한 요청은 이전 취소를 반환하지 않고 새로 기록한다.
 
 ## 통합 후 더 새 커밋을 제출할 때
 
@@ -76,10 +78,10 @@ origin 추적 참조가 있는 첫 후보를 선언 순서대로 선택한다. �
 | `reason` | 뜻 |
 |---|---|
 | `protected_purpose` | 고정된 `required`나 `user` 요청 |
-| `policy_not_enabled` | 프로필과 제출 모두 대체를 켜지 않음 |
+| `policy_not_enabled` | 프로필과 제출 모두 대체를 켜지 않음. `queue_expire_after`만 있는 경우 포함 |
 | `rerun_or_fresh` | `--rerun`이나 fresh 요청 |
 | `wait_handoff` | 동기 대기 후 넘긴 요청 |
-| `pinned_without_latest_policy` | `latest-pending`·`latest-only` 없이 `--head`로 고정 |
+| `pinned_without_latest_policy` | `queue_supersede_pending`만 켠 프로필을 `--head`로 고정 |
 | `not_branch_tip` | `queue_target`이 없고 현재 브랜치 끝도 아님 |
 | `not_in_target_and_not_branch_tip` | 통합 브랜치에도 현재 브랜치 끝에도 없음 |
 | `target_ref_missing` | 로컬 추적 참조가 없음. `git fetch` 후 다시 제출 |
@@ -115,6 +117,8 @@ origin 추적 참조가 있는 첫 후보를 선언 순서대로 선택한다. �
 회수한 뒤에도 같은 대상에 통합된 선택 요청의 조상을 대체할 수 있다. 조회와 dry-run은
 기록을 변경하지 않는다. 명시적인 로컬 `--head`의 상대 경로 환경 파일은 해당 커밋이
 추적하는 경우 그 커밋에서 읽는다. 추적하지 않는 파일은 제출한 작업 트리에서 확인한다.
-접수와 `queue explain`의 `retained_env_differences`는 대체를 막은 요청 ID와 파일 위치를 보여 준다.
+접수와 `queue explain`의 `retained_env_differences`는 환경 파일이 다른 같은 묶음의
+대기 요청 ID와 파일 위치를 보여 준다. 내용과 해시는 표시하지 않는다. 대기 한도로 접수가 거절돼도
+거절 결과에 표시한다. 이때 새 요청은 기록되지 않으므로 이후 `queue explain`에는 나타나지 않는다.
 
 [저장소별 한도와 대체 미리보기](ci-queue-capacity.md)

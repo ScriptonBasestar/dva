@@ -565,7 +565,7 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 		if !now.After(last.RequestedAt) {
 			now = last.RequestedAt.Add(time.Nanosecond)
 		}
-	} else if rec.FederationScope == "" && !rerun && (rec.QueueSeries != "" || rec.targetGroup()) && !rec.Fresh {
+	} else if rec.FederationScope == "" && !rerun && rec.replaceablePurpose() && (rec.QueueSeries != "" || rec.targetGroup()) && !rec.Fresh {
 		if prior := supersededReplay(records, rec); prior != nil {
 			return submitResult{Record: *prior, Outcome: submitFinished}, nil
 		}

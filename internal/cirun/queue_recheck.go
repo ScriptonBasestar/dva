@@ -214,6 +214,18 @@ func (s RequestStore) DifferingEnvFiles(r QueueRequestRecord) (map[string][]stri
 	return out, nil
 }
 
+// refusedEnvDifferences names the kept requests for a submission refused by a
+// pending limit. It has no record, so compare what would have been stored. The
+// refusal stands even when this lookup fails.
+func (s RequestStore) refusedEnvDifferences(rec QueueRequestRecord) map[string][]string {
+	rec.State, rec.LiveJoins, rec.RequestedAt = RequestPending, new(uint64), time.Now().UTC()
+	differences, err := s.DifferingEnvFiles(rec)
+	if err != nil {
+		return nil
+	}
+	return differences
+}
+
 // A removed checkout cannot supply a present ignored input. Verify ordinary
 // blobs in the common object store without following symlinks or fetching.
 func successorInputsAvailable(ctx context.Context, r QueueRequestRecord) bool {
