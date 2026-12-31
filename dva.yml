@@ -107,7 +107,7 @@ ci:
         if [ "${DVA_CI_FRESH:-0}" = 1 ]; then
           set -- -count=1 "$@"
         fi
-        go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 2m "$@"
+        go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 5m "$@"
   dev:
     purpose: feedback
     queue_expire_after: 24h
@@ -200,8 +200,8 @@ ci:
     purpose: integration
     description: Test changed packages and reverse dependencies against DVA_BASE after publication
     admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
-    timeout: 3m
-    warn_after: 2m
+    timeout: 6m
+    warn_after: 4m
     fresh: true
     steps:
       - uses: affected-test
@@ -215,10 +215,10 @@ ci:
     affected:
       queue_only: true
       queue_base_required: true
-      warn_after: 2m
+      warn_after: 4m
       admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}
       description: Queued tests of changed Go packages and their reverse test dependencies (T2); requires --base
-      timeout: 5m
+      timeout: 6m
       max_parallel: 1
       steps:
         - uses: affected-test

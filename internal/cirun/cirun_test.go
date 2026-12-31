@@ -22,7 +22,13 @@ import (
 
 // hostTestEnv are the host variables no test may see. Clearing them once here,
 // not per test, lets tests that need nothing else run in parallel.
-var hostTestEnv = []string{"DVA_RESOURCE_POLICY", "DVA_RESOURCE_SUPERVISED", "DVA_RESOURCE_WORKER_LIMIT", parentRunEnv, config.EnvFileKey, "DVA_CI_SUPERVISOR"}
+var hostTestEnv = []string{
+	"DVA_RESOURCE_POLICY", "DVA_RESOURCE_SUPERVISED", "DVA_RESOURCE_WORKER_LIMIT", parentRunEnv, config.EnvFileKey, "DVA_CI_SUPERVISOR",
+	// The comparison commit of the enclosing check is absent from fixture repositories.
+	"DVA_BASE",
+	// The submitter's identity makes fixtures' user requests look agent-made.
+	"DVA_CI_RUNTIME", "CE_TASK_ACTOR", "AI_AGENT", "GIT_WORK_ACTOR", "CODEX_THREAD_ID", "CLAUDECODE",
+}
 
 func TestMain(m *testing.M) {
 	// Isolate the initial test process from its host. Test subprocesses

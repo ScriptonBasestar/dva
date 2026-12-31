@@ -127,6 +127,11 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 		integrate.Steps[0].Run != affected.Steps[0].Run || !strings.Contains(integrate.Steps[0].Run, "DVA_BASE") {
 		t.Fatal("integrate must run fresh affected tests against the supplied base")
 	}
+	for name, candidate := range map[string]config.CIProfile{"integrate": integrate, "affected": affected} {
+		if duration(candidate.Timeout) < 6*time.Minute {
+			t.Errorf("%s needs the 5m package timeout plus build overhead", name)
+		}
+	}
 	for _, name := range []string{"dev", "core", "full", "audit"} {
 		profile := resolve(name)
 		var found, foundVet, foundBuild bool
@@ -268,7 +273,7 @@ func TestAffectedCommandHonorsFresh(t *testing.T) {
 		cmd := exec.Command("sh", "-c", stub+profile.Steps[0].Run)
 		cmd.Env = []string{"DVA_BASE=origin/develop", "DVA_CI_FRESH=" + tc.fresh}
 		got, err := cmd.CombinedOutput()
-		want := "run\n./tools/cimetrics\nrun\n--check\ndev-test\n--\ngo\ntest\n-json\n-timeout\n2m\n" + tc.flag + "./cmd/dva\n./internal/config\n"
+		want := "run\n./tools/cimetrics\nrun\n--check\ndev-test\n--\ngo\ntest\n-json\n-timeout\n5m\n" + tc.flag + "./cmd/dva\n./internal/config\n"
 		if err != nil || string(got) != want {
 			t.Errorf("%s fresh=%s: got %q, %v; want %q", tc.profile, tc.fresh, got, err, want)
 		}
