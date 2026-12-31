@@ -138,11 +138,20 @@ func TestExecutorQueueLifecycle(t *testing.T) {
 	}
 	retry := executorObject{"head": head, "rerun_of": id}
 	f.executorCall(t, executorRequest("validate", "", retry, ""), "validated")
+	// Approve the losing retry while it is still allowed, so that only the
+	// re-run guard can refuse it below.
+	approval := f.executorConfig("full").Path + ".approval"
+	third := f.approvedStart(t, "full", "three", retry)
+	granted, err := executorPrivateJSON(approval)
+	if err != nil {
+		t.Fatal(err)
+	}
 	second := strField(f.executorCall(t, f.approvedStart(t, "full", "two", retry), "progress"), "handle")
 	if id == second || second == "" {
 		t.Fatal("retry did not create a new request")
 	}
-	f.executorCall(t, executorRequest("start", "three", retry, ""), "conflict")
+	writeDecisionFile(t, approval, granted)
+	f.executorCall(t, third, "conflict")
 	f.executorCall(t, executorRequest("inspect", "one", nil, second), "conflict")
 	if f.executorCall(t, start, "progress")["handle"] != id {
 		t.Fatal("replay selected retry")
@@ -166,9 +175,12 @@ func TestExecutorUncertainResultNeverResubmits(t *testing.T) {
 	input := executorObject{"head": headOf(t, f.root)}
 	start := f.approvedStart(t, "full", "lost", input)
 	id := strField(f.executorCall(t, start, "progress"), "handle")
+	// An approval taken while the failure was still certain must not outlive it.
+	finishExecutorRequest(t, f.store, id, RequestFail, "")
+	retry := f.approvedStart(t, "full", "retry", executorObject{"head": input["head"], "rerun_of": id})
 	finishRequest(t, f.store, id, RequestUnknown)
 	f.executorCall(t, executorRequest("result", "lost", nil, id), "unknown")
-	f.executorCall(t, executorRequest("start", "retry", executorObject{"head": input["head"], "rerun_of": id}, ""), "conflict")
+	f.executorCall(t, retry, "conflict")
 	if err := os.Remove(filepath.Join(f.store.Dir, id+".json")); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +256,11 @@ func TestExecutorStandardOptionalProfile(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
-	if out := call(executorRequest("start", "new", retry, "")); out["code"] != "conflict" {
+	// Approve against the pinned revision, then swap the receipt.
+	finishExecutorRequest(t, f.store, id, RequestFail, config.StandardCIContractRevision)
+	early := f.approvedStart(t, "core", "new", retry)
+	finishExecutorRequest(t, f.store, id, RequestFail, wrong)
+	if out := call(early); out["code"] != "conflict" {
 		t.Fatal(out)
 	}
 	finishExecutorRequest(t, f.store, id, RequestFail, config.StandardCIContractRevision)
