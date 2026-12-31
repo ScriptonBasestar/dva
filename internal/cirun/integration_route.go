@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -117,12 +118,12 @@ func (s RequestStore) routeLookup(d RouteDecision, rec QueueRequestRecord, opts 
 	if err != nil {
 		return d, err
 	}
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Key == rec.Key {
-			if d.RequestID != "" && d.RequestID != rows[i].ID {
+	for _, prior := range slices.Backward(rows) {
+		if prior.Key == rec.Key {
+			if d.RequestID != "" && d.RequestID != prior.ID {
 				return d.with("failed", "request_mismatch"), nil
 			}
-			return s.routeExisting(d, rec, rows[i], opts, a)
+			return s.routeExisting(d, rec, prior, opts, a)
 		}
 	}
 	return d, nil
@@ -141,8 +142,7 @@ func (s RequestStore) routeSubmit(ctx context.Context, r IntegrationRoute, d Rou
 	if err := ctx.Err(); err != nil {
 		return d, err
 	}
-	for i := len(rows) - 1; i >= 0; i-- {
-		prior := rows[i]
+	for _, prior := range slices.Backward(rows) {
 		if prior.Key == rec.Key {
 			return s.routeExisting(d, rec, prior, opts, a)
 		}
