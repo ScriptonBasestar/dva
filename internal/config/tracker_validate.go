@@ -44,6 +44,7 @@ func (c *Config) ValidateTracker() []error {
 	v.required("tracker.project_key", t.ProjectKey, trackerProjectKeyPattern)
 	v.provider(t)
 	v.labels("tracker.labels", t.Labels)
+	v.envNames("tracker.secret_env", t.SecretEnv)
 	v.enum("tracker.dedupe.on_open", t.OnOpenPolicy(), TrackerOnOpenComment, TrackerOnOpenSilent)
 	v.enum("tracker.dedupe.on_closed", t.OnClosedPolicy(), TrackerOnClosedNew, TrackerOnClosedReopen)
 	v.dedupeOperations(t)
@@ -273,10 +274,10 @@ func (v *trackerValidation) ciFailure(event TrackerCIFailureEvent, ci *CIConfig)
 	for i, name := range event.Profiles {
 		declared := false
 		if ci != nil {
-			_, declared = ci.Profiles[name]
+			_, declared = ci.profile(name)
 		}
 		if !declared {
-			v.add(fmt.Sprintf("%s.profiles.%d", field, i), "names a profile that ci.profiles does not declare")
+			v.add(fmt.Sprintf("%s.profiles.%d", field, i), "names a profile that the ci section does not declare")
 		}
 	}
 }

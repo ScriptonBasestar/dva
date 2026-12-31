@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -341,6 +342,16 @@ func TestTrackerDefaults(t *testing.T) {
 	if got := cfg.Tracker.SecretEnvNames(); !slices.Equal(got, []string{"TOOL_AUTH"}) {
 		t.Errorf("SecretEnvNames() = %v", got)
 	}
+	// The top-level list works with a provider that has no list of its own, and merges.
+	cfg = mustLoadTracker(t, trackerGitHubBlock+"  secret_env: [SAMPLE_PIN]\n", nil)
+	if got := cfg.Tracker.SecretEnvNames(); !slices.Contains(got, "SAMPLE_PIN") || len(got) != 2 {
+		t.Errorf("SecretEnvNames() = %v, want the token variable and SAMPLE_PIN", got)
+	}
+	cfg.Tracker.SecretEnv = []string{"synthetic pasted value"}
+	problems := fmt.Sprint(cfg.ValidateTracker())
+	if !strings.Contains(problems, "tracker.secret_env.0") || strings.Contains(problems, "pasted") {
+		t.Errorf("problems = %s, want the field without its value", problems)
+	}
 	if cfg.Tracker.CIFailureEvent().Enabled != nil {
 		t.Error("events must be off unless declared")
 	}
@@ -368,5 +379,20 @@ func TestSopsEnvValuesReturnsOnlyEncryptedEntries(t *testing.T) {
 	want := []string{"synthetic-one", "x-${TRACKER_TEST_A}", "x-synthetic-one"}
 	if !slices.Equal(got, want) {
 		t.Errorf("SopsEnvValues() = %q, want %q", got, want)
+	}
+}
+
+func TestTrackerEventAcceptsAStandardEntrypoint(t *testing.T) {
+	event := &TrackerCIFailureEvent{Enabled: new(bool), Profiles: []string{"full", "extra", "commit"}}
+	*event.Enabled = true
+	c := &Config{
+		Tracker: &TrackerConfig{Events: &TrackerEventsConfig{CIFailure: event}},
+		CI:      &CIConfig{Full: &CIProfile{}, Profiles: map[string]CIProfile{"extra": {}}},
+	}
+	problems := fmt.Sprint(c.ValidateTracker())
+	for i, declared := range []bool{true, true, false} {
+		if strings.Contains(problems, fmt.Sprintf("ci_failure.profiles.%d", i)) == declared {
+			t.Errorf("profiles.%d: declared = %v, problems = %s", i, declared, problems)
+		}
 	}
 }

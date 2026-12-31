@@ -46,6 +46,8 @@ type TrackerConfig struct {
 	Dedupe     *TrackerDedupeConfig  `yaml:"dedupe,omitempty" json:"dedupe,omitempty"`
 	Limits     *TrackerLimitsConfig  `yaml:"limits,omitempty" json:"limits,omitempty"`
 	Events     *TrackerEventsConfig  `yaml:"events,omitempty" json:"events,omitempty"`
+	// SecretEnv names further variables to redact, for every provider. They are not passed on.
+	SecretEnv []string `yaml:"secret_env,omitempty" json:"secret_env,omitempty"`
 
 	// problems are the shape errors found while decoding: unknown keys and values of the
 	// wrong type. The JSON schema sees only the root file, so modules and the override
@@ -202,12 +204,12 @@ func (t *TrackerConfig) OnClosedPolicy() string {
 }
 
 // SecretEnvNames returns the variable names whose values are secret: the token variable of
-// every declared provider block and command.secret_env.
+// every declared provider block, command.secret_env and tracker.secret_env.
 func (t *TrackerConfig) SecretEnvNames() []string {
 	if t == nil {
 		return nil
 	}
-	var names []string
+	names := slices.Clone(t.SecretEnv)
 	add := func(name string) {
 		if name != "" {
 			names = append(names, name)
