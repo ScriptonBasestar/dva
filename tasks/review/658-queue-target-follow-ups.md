@@ -5,7 +5,7 @@ type: bug
 priority: P2
 effort: M
 exec-tier: strong
-status: todo
+status: review
 ownership: local
 severity: medium
 discovered-in: "first use and independent review of ci.queue_target (26efe1ef)"
@@ -51,6 +51,24 @@ the newer folder did not, and its `.env.example` came from another branch. Nothi
 - [ ] Intake and `queue explain` name the kept same-group request and every differing env file location, never the content | verify: human — a new `internal/cirun` test repeats the reproduction above and passes
 - [ ] Intake and drain both take a tracked `env_file` from the pinned commit | verify: human — a new `internal/cirun` test submits from a folder on another branch and passes
 - [ ] The other findings are fixed, or each is closed here with its reason | verify: human — compare the list above with the change
+
+## Resolution
+
+The new tests compile (`go vet`) but were not run.
+
+- Env files: `55e7798e` already named the kept requests on a recorded intake and in `queue explain`. A submission
+  refused by a pending limit still said nothing; it now reports the same `retained_env_differences`. A refused
+  submission has no record, so a later `queue explain` of the older request cannot name it.
+  Test: `TestKeptRequestsNameDifferingEnvFiles`.
+- Tracked `env_file`: `55e7798e` reads it from the pinned commit in intake and drain.
+  Added `TestTrackedEnvironmentIgnoresSubmittingBranch`, which submits from another branch.
+- Reason text: a pinned request with only `queue_expire_after` now reports `policy_not_enabled`.
+- Purpose replay: only an optional or transferable required request can return an earlier cancellation. A request
+  without a purpose is recorded again. Test: `TestTargetGroupRecordsRequestWithoutPurposeAgain`.
+- Branch names: the schema now rejects the listed names and Go rejects `HEAD`.
+  `TestCIQueueTargetValidation` checks both against one list.
+- `sameReplacementScope`: already compares `Executor` and `FederationScope`. Added
+  `TestReplacementScopeSeparatesExecutors`.
 
 ## 소유권 — 이 저장소다
 

@@ -4,7 +4,7 @@ title: "Executor re-run guard tests stop at missing authorization"
 type: bug
 priority: P3
 origin-key: "dva/executor-rerun-guard-test-isolation"
-status: todo
+status: review
 ownership: local
 severity: low
 discovered-in: "TASK-656 done review of develop 086adffb"
@@ -31,6 +31,18 @@ Since `2dae3483`, `executorRequest("start", ...)` sends an unissued plan, so aut
 
 - Expected: The negative re-run cases fail when the re-run guard is removed.
 - Actual: All three cases expect `conflict`, which the unissued plan reference also returns.
+
+## Resolution
+
+Each negative case now obtains a valid plan and approval while the retry is still allowed, then changes the state
+the guard checks: a newer request (`three`), an unknown result (`retry`) or a wrong contract revision (`new`).
+Authorization would accept these starts, so by reading only the guard returns `conflict`. The tests compile
+(`go vet`) but were not run, and no mutation was run.
+
+## Completion Criteria
+
+- [ ] The three changed tests pass with the guard in place | verify: human — run `TestExecutorQueueLifecycle`, `TestExecutorUncertainResultNeverResubmits` and `TestExecutorStandardOptionalProfile`
+- [ ] Each of the three fails when the `a.retry != ""` block is removed | verify: human — remove it in a disposable copy and run the same tests
 
 ## 소유권 — 이 저장소다
 

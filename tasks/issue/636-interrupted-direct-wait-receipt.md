@@ -32,4 +32,24 @@ DVA 0.5.3 managed dev on macOS waited under memory and swap pressure. The superv
 DVA가 장비 입장 대기 기록을 쓰고 조회 시 실행 상태를 판정한다.
 `01027cc1`부터 대기 잠금이 있는 기록은 잠금 보유 여부에 따라
 `active`와 `stale`로 구분한다. 잠금 정보가 없는 구형 기록은 `unknown`이다.
-원래 관찰한 감독 프로세스 종료 경로의 재현 여부와 이 구분을 대조해야 한다.
+
+## Comparison with the supervised exit
+
+By reading `cirun.Run`, `liveReport` and `waitDevice`; nothing was run. The original observation used DVA 0.5.3,
+before `01027cc1`. `Run` takes the waiting lock before it writes the first `waiting` receipt and keeps it through
+the device and admission waits, so every way a supervisor can end the run is covered:
+
+| Exit | Receipt afterwards |
+|---|---|
+| SIGINT, SIGTERM or SIGHUP | The context is cancelled and the deferred write records `canceled` before the lock is released |
+| Wait or total deadline | The deferred write records `timed_out` |
+| SIGKILL, or a crash | The OS releases the lock; status reports `stale`, "waiting receipt has no active lock" |
+| Supervisor exits, `dva` survives | `active`, which is correct; the total limit still ends the wait |
+
+No code gap was found. In the `stale` case `admission.outcome` keeps its last value, `waiting`, while `status` and
+`admission.liveness` both say `stale`, so the two cases stay distinguishable. `TestWaitingReceiptLiveness`
+releases the lock in-process; it does not kill a process.
+
+## Completion Criteria
+
+- [ ] A supervised managed direct run killed while it waits is reported as `stale`, and a live waiter as `active` | verify: human — end a supervisor at its deadline during a device-pressure wait and read `dva ci status --json`
