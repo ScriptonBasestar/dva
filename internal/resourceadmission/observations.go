@@ -165,22 +165,65 @@ func recordUsage(dir string, r HistoryEntry) error {
 	return nil
 }
 
+// DrainSamples belongs to the single observer holding drain.lock. Keep only
+// one hour pending so each flush is one atomic replacement of the existing slot.
+type DrainSamples struct {
+	pending []IdleSample
+}
+
+// Add returns the number of samples lost if a write fails.
+func (b *DrainSamples) Add(dir string, sample IdleSample) int {
+	dropped := 0
+	if len(b.pending) > 0 && !b.pending[0].At.Truncate(time.Hour).Equal(sample.At.Truncate(time.Hour)) {
+		dropped = b.Flush(dir)
+	}
+	b.pending = append(b.pending, sample)
+	if len(b.pending) == 6 {
+		dropped += b.Flush(dir)
+	}
+	return dropped
+}
+
+func (b *DrainSamples) Flush(dir string) int {
+	if len(b.pending) == 0 {
+		return 0
+	}
+	defer func() { clear(b.pending); b.pending = b.pending[:0] }()
+	err := updateDrain(dir, b.pending[0].At, func(d *DrainStats) {
+		for _, sample := range b.pending {
+			d.record(DrainEvent{At: sample.At, Reason: "sample_" + sample.Shadow}, &sample)
+		}
+	})
+	if err != nil {
+		return len(b.pending)
+	}
+	return 0
+}
+
 // RecordDrain is called only by the single observer of the locked drain.
 func RecordDrain(dir string, event DrainEvent, sample *IdleSample) error {
+	return updateDrain(dir, event.At, func(d *DrainStats) { d.record(event, sample) })
+}
+
+func updateDrain(dir string, at time.Time, apply func(*DrainStats)) error {
 	if err := privateDirectory(dir); err != nil {
 		return err
 	}
-	h, err := readHour(dir, "drain", event.At)
+	h, err := readHour(dir, "drain", at)
 	if err != nil {
 		return err
 	}
 	if h.Drain == nil {
 		h.Drain = &DrainStats{}
 	}
-	d := h.Drain
-	if d.Reasons == nil {
-		d.Reasons = map[string]int{}
+	if h.Drain.Reasons == nil {
+		h.Drain.Reasons = map[string]int{}
 	}
+	apply(h.Drain)
+	return writeData(dir, slot(at, "drain"), h)
+}
+
+func (d *DrainStats) record(event DrainEvent, sample *IdleSample) {
 	d.Reasons[event.Reason]++
 	if sample != nil {
 		d.Samples = append(d.Samples, *sample)
@@ -189,7 +232,6 @@ func RecordDrain(dir string, event DrainEvent, sample *IdleSample) error {
 		d.Events = append(d.Events, event)
 		d.Events = d.Events[max(0, len(d.Events)-64):]
 	}
-	return writeData(dir, slot(event.At, "drain"), h)
 }
 
 func Observations(ctx context.Context, dir string, now time.Time) ([]Hour, error) {

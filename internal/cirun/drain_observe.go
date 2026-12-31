@@ -59,8 +59,15 @@ func (d *drainer) startObserver(ctx context.Context) func() {
 }
 
 func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
-	save := func(e resourceadmission.DrainEvent, p *resourceadmission.IdleSample) {
-		if err := resourceadmission.RecordDrain(dir, e, p); err != nil {
+	// Keep events immediate. Periodic samples can lag by one flush interval
+	// and only the pending batch can be lost on an abrupt process exit.
+	var samples resourceadmission.DrainSamples
+	flush := func() { o.dropped.Add(uint64(samples.Flush(dir))) }
+	defer flush()
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	save := func(e resourceadmission.DrainEvent) {
+		if err := resourceadmission.RecordDrain(dir, e, nil); err != nil {
 			o.dropped.Add(1)
 		}
 	}
@@ -77,13 +84,15 @@ func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
 	count := 0
 	for {
 		select {
+		case <-ticker.C:
+			flush()
 		case <-ctx.Done():
 			if points != nil {
 				for range points {
 				}
 			}
 			for e := range o.events {
-				save(e, nil)
+				save(e)
 			}
 			return
 		case e, open := <-o.events:
@@ -94,7 +103,7 @@ func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
 				}
 				return
 			}
-			save(e, nil)
+			save(e)
 		case p, ok := <-points:
 			if !ok {
 				points = nil
@@ -103,7 +112,7 @@ func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
 					window = shadowWindow{}
 					start()
 				} else if ctx.Err() == nil {
-					save(resourceadmission.DrainEvent{At: time.Now().UTC(), Reason: "idle_unavailable"}, nil)
+					save(resourceadmission.DrainEvent{At: time.Now().UTC(), Reason: "idle_unavailable"})
 				}
 				continue
 			}
@@ -130,7 +139,7 @@ func (o *drainObserver) run(ctx context.Context, dir string, s *Schedule) {
 			if sample.Shadow == "would_start" {
 				sample.Eligible = o.shadowCount(ctx, p.at, host, s, dir)
 			}
-			save(resourceadmission.DrainEvent{At: sample.At, Reason: "sample_" + sample.Shadow}, &sample)
+			o.dropped.Add(uint64(samples.Add(dir, sample)))
 		}
 	}
 }

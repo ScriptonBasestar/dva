@@ -63,3 +63,59 @@ func TestObservationRejectsSymlink(t *testing.T) {
 		t.Fatal("unsafe read")
 	}
 }
+
+func TestDrainSamplesBatch(t *testing.T) {
+	dir := shareDir(t)
+	at := time.Now().UTC().Truncate(time.Hour)
+	var b DrainSamples
+	for i := range 5 {
+		if b.Add(dir, IdleSample{At: at.Add(time.Duration(i) * time.Second), Shadow: "start", Idle: i}) != 0 {
+			t.Fatal("lost sample")
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, slot(at, "drain"))); !os.IsNotExist(err) {
+		t.Fatal("premature write", err)
+	}
+	if err := RecordDrain(dir, DrainEvent{At: at, Reason: "selected"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b.Add(dir, IdleSample{At: at.Add(5 * time.Second), Shadow: "start", Idle: 5}) != 0 {
+		t.Fatal("batch failed")
+	}
+	h, err := readHour(dir, "drain", at)
+	if err != nil || h.Drain == nil || len(h.Drain.Samples) != 6 || h.Drain.Samples[5].Idle != 5 || h.Drain.Reasons["sample_start"] != 6 || h.Drain.Reasons["selected"] != 1 {
+		t.Fatal(h, err)
+	}
+	later := at.Add(time.Hour)
+	if b.Add(dir, IdleSample{At: at.Add(time.Minute), Shadow: "hold"}) != 0 || b.Add(dir, IdleSample{At: later, Shadow: "start"}) != 0 {
+		t.Fatal("rollover failed")
+	}
+	h, err = readHour(dir, "drain", at)
+	if err != nil || h.Drain == nil || len(h.Drain.Samples) != 7 || h.Drain.Reasons["sample_hold"] != 1 {
+		t.Fatal(h, err)
+	}
+	for range 2 {
+		if b.Flush(dir) != 0 {
+			t.Fatal("partial flush failed")
+		}
+	}
+	h, err = readHour(dir, "drain", later)
+	if err != nil || h.Drain == nil || len(h.Drain.Samples) != 1 || h.Drain.Reasons["sample_start"] != 1 {
+		t.Fatal(h, err)
+	}
+}
+
+func TestDrainSamplesFailedFlush(t *testing.T) {
+	dir := shareDir(t)
+	at := time.Now()
+	if err := os.Symlink("missing", filepath.Join(dir, slot(at, "drain"))); err != nil {
+		t.Fatal(err)
+	}
+	var b DrainSamples
+	for range 3 {
+		b.Add(dir, IdleSample{At: at})
+	}
+	if b.Flush(dir) != 3 || b.Flush(dir) != 0 {
+		t.Fatal("incorrect dropped count")
+	}
+}
