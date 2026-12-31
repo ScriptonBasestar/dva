@@ -1,6 +1,6 @@
 # 비동기 CI 요청 drain (`dva ci queue drain`)
 
-예약 실행기가 주기적으로 [대기 요청](ci-queue-requests.md)을 처리한다. 실행 파일 교체·유실 시
+예약 실행기가 [접수 신호](ci-queue-wake.md)와 정기 호출로 [대기 요청](ci-queue-requests.md)을 처리한다. 실행 파일 교체·유실 시
 진행 중인 검사는 마치고 새 요청은 다음 실행에 넘긴다(`deferred`, `worker_changed`).
 결과는 `dva ci queue show <요청 ID>`로 본다.
 

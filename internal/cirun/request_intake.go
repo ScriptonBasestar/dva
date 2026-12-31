@@ -86,6 +86,7 @@ const (
 	IntakeWarningPendingReviewIncomplete = "pending_review_incomplete"
 	IntakeWarningInterruptionIncomplete  = "interruption_incomplete"
 	IntakeWarningPurposeOmitted          = "agent_queue_purpose_omitted"
+	IntakeWarningWakeFailed              = "scheduler_wake_failed"
 )
 
 type IntakeResult struct {
@@ -210,6 +211,11 @@ func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeReques
 			out.Warnings = append(out.Warnings, IntakeWarningPendingReviewIncomplete)
 		} else {
 			out.EnvDifferences = diffs
+		}
+	}
+	if submitted.Outcome == submitRecorded && submitted.Record.Executor == "" && submitted.Record.FederationScope == "" {
+		if err := store.notifyScheduler(); err != nil {
+			out.Warnings = append(out.Warnings, IntakeWarningWakeFailed)
 		}
 	}
 	return out, nil
