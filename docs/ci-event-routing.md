@@ -14,7 +14,7 @@ PR merge ref와 queue SHA 의미는 GitHub의
 
 | 이벤트 | 실제로 검사할 입력 | 정책 |
 |---|---|---|
-| `dev/**` push | 작업 head SHA | develop 필수 검사 세 개를 병렬 실행 |
+| `dev/**` push | 작업 head SHA | 커밋 제목과 lint를 병렬 검사 |
 | master·develop push | 통합된 head SHA | 전체 검사, 실패한 SHA는 배포 승인 근거에서 제외 |
 | `ci/full/**` push | 명시적으로 전체 검사를 요청한 SHA | 통합 전 전체 CI 증거가 필요할 때 사용 |
 | master 대상 PR | GitHub가 준비한 merge ref와 SHA | 기존 기본 checkout 유지; PR head로 치환하지 않음 |
@@ -31,16 +31,14 @@ job별 실행 상한과 runner 확보 실패의 관찰·재시도 기록은
 
 ## develop 통합
 
-`develop-subjects`는 전체 이력의 커밋 제목을 검사하고 `develop-lint`는 포맷과
-golangci-lint를 검사한다. gopls, race, integration, 플랫폼 조합과 snapshot은 전체 검사에서 실행한다.
-`develop-test`는 checkout 시점의 origin/develop이 후보의 조상인지 확인하고 그 SHA를 기록한다.
-`tools/affectedtests --develop`은 현재 Linux 빌드의 Go 역의존 관계와 embed 입력을 읽는다.
-테스트만 바뀌면 해당 패키지, 문서만 바뀌면 문서 검사, 삭제·이동·공유 도구·미확인 입력이면
-전 패키지를 검사한다. 문서 검사는 항상 실행하고 입력 누락이나 빈 선택은 실패한다.
-기존 일반 파일 `monitors/MON-<숫자>.md`는 Git 모드·작업 트리·embed를 확인해 문서 검사로
-선택한다. 추가·삭제·이동, 심볼릭 링크, 불확실한 모드와 카드는 전체 검사로 남는다.
-선택 종류·사유·명시적 패키지 수는 경로 없이 `affectedtests_selection_v1` 로그에 기록한다.
-원격 통합은 fast-forward만 허용한다. 기준 브랜치가 앞서면 갱신된 후보로 다시 검사한다.
+작업 브랜치의 `develop-subjects`는 전체 이력의 커밋 제목을, `develop-lint`는 포맷과
+golangci-lint를 검사한다. fast-forward로 `develop`에 반영되면 기존 전체 CI가 비동기로
+실행된다. `test`는 push의 `before`가 `GITHUB_SHA`의 조상이고 `after`가 같은 SHA인지 확인한다.
+이후 다른 push가 와도 기준은 바뀌지 않는다. 입력 누락이나 잘못된 조상 관계는 실패다.
+
+`tools/affectedtests --develop`은 이 범위의 선택 사유와 패키지 수를
+`affectedtests_selection_v1`에 기록한다. 빈 선택은 실패다. 선택 결과는 관측용이며 문서와
+전체 테스트는 기존 CI에서 한 번 실행한다. 중간 push가 대체돼도 최신 트리 전체를 검사한다.
 
 ## 중복과 취소
 
@@ -65,7 +63,7 @@ develop의 중간 SHA는 자체 전체 실행 없이 지나갈 수 있다. 최�
 
 ## CI 성공 판정
 
-develop 규칙은 세 `develop-*` 작업을 모두 요구한다. master의 `require-ci`는 기존
+develop 규칙은 `develop-lint`와 `develop-subjects`를 요구한다. master의 `require-ci`는 기존
 `lint`·`test`·`commit-subjects`를 유지한다. [실제 설정 기록](ci-required-checks.md)을 참고한다.
 전체 검사에서 `ci-ok`는 모든 작업의 결과가 success일 때만 성공하며 skip과 취소도 거절한다.
 

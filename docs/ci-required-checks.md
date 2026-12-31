@@ -70,3 +70,12 @@ API 관찰 원문을 보존한다.
 `1023905b`의 작업 브랜치 검사 생성부터 성공까지 103초, 같은 SHA의
 [develop 전체 검사](https://github.com/ScriptonBasestar/dva/actions/runs/48992141326)
 생성까지 156초였다. CI 정의 변경으로 모든 Go 패키지를 선택한 단일 관측값이다.
+
+## 2026-12-31
+
+`GET /repos/ScriptonBasestar/dva/rulesets/29368259`에서 develop 전용 규칙의
+`updated_at`이 2026-12-31T11:05:25.170+09:00이고 active, bypass 없음임을 확인했다.
+`rules/branches/develop`은 `develop-lint`와 `develop-subjects`만 요구한다.
+`rules/branches/master`는 기존 `lint`, `test`, `commit-subjects`를 요구한다.
+두 브랜치 모두 GitHub Actions(15368), strict false, non_fast_forward 및 deletion
+보호를 유지한다. 전체 검사는 [develop 통합](ci-event-routing.md#develop-통합)을 따른다.

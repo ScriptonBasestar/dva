@@ -65,7 +65,7 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 	}
 	want := []string{"test", "commit-subjects", "lint", "config-env-platform", "goreleaser-snapshot"}
 	checks := map[string][]string{
-		"test":                {"Documentation", "Build", "Skill Installer Dogfood", "Test", "Preserve test progress", "Summarize test metrics", "Preserve test metrics", "Integration Test", "Preserve integration progress", "Summarize integration metrics", "Preserve integration metrics", "Vet"},
+		"test":                {"Record develop push inputs", "Documentation", "Build", "Skill Installer Dogfood", "Test", "Preserve test progress", "Summarize test metrics", "Preserve test metrics", "Integration Test", "Preserve integration progress", "Summarize integration metrics", "Preserve integration metrics", "Vet"},
 		"commit-subjects":     {"Commit Subjects"},
 		"lint":                {"Format", "Lint", "Install gopls", "gopls check"},
 		"config-env-platform": {"Unit suite", "Install cosign", "Install verified sops and age", "Verify the pinned toolchain resolves", "Integration Test"},
@@ -126,6 +126,21 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 			}
 			if step.Name != "" {
 				names = append(names, step.Name)
+			}
+			if name == "test" && step.Name == "Record develop push inputs" {
+				if step.If != "github.event_name == 'push' && github.ref == 'refs/heads/develop'" ||
+					step.Env["BASE"] != "${{ github.event.before }}" || step.Env["AFTER"] != "${{ github.event.after }}" {
+					t.Fatalf("develop inputs must come from the published push: %+v", step)
+				}
+				for _, check := range []string{`"$AFTER" == "$GITHUB_SHA"`, `git merge-base --is-ancestor "$BASE" "$GITHUB_SHA"`, `--report-selection --base "$BASE"`, `test -n "$selected"`} {
+					if !strings.Contains(step.Run, check) {
+						t.Fatalf("develop input verification missing %q", check)
+					}
+				}
+				if strings.Contains(step.Run, "origin/develop") || strings.Contains(step.Run, "go test") {
+					t.Fatal("develop selection must use the event base and leave execution to the full suite")
+				}
+				continue
 			}
 			if step.If != "" && step.If != "always()" && step.If != "matrix.sops == 'latest'" {
 				t.Fatalf("%s has unexpected step condition %q", name, step.If)

@@ -39,7 +39,6 @@ func TestDevelopChecks(t *testing.T) {
 		t.Fatal("develop checks must follow the latest task push per ref")
 	}
 	required := map[string][]string{
-		"develop-test":     {"git merge-base --is-ancestor", "go run ./tools/affectedtests --develop", "test -n", "make doc-check", "go test -timeout"},
 		"develop-subjects": {"make commit-check"},
 		"develop-lint":     {"make fmt-check", "golangci/golangci-lint-action@"},
 	}
@@ -49,10 +48,13 @@ func TestDevelopChecks(t *testing.T) {
 	for name, checks := range required {
 		job, ok := workflow.Jobs[name]
 		if !ok || job.If != "" || job.Continue || job.Timeout < 1 || job.Timeout > 10 || len(job.Steps) < 3 ||
-			!strings.HasPrefix(job.Steps[0].Uses, "actions/checkout@") || job.Steps[1].Run != "sh scripts/ci-input.sh" {
+			job.Steps[0].Uses != "actions/checkout@v7" || job.Steps[1].Run != "sh scripts/ci-input.sh" {
 			t.Fatalf("missing or unsafe develop job %s", name)
 		}
-		if name != "develop-lint" && job.Steps[0].With["fetch-depth"] != "0" {
+		if _, pinned := job.Steps[0].With["ref"]; pinned {
+			t.Fatalf("%s overrides the event checkout", name)
+		}
+		if name == "develop-subjects" && job.Steps[0].With["fetch-depth"] != "0" {
 			t.Fatalf("%s needs full history", name)
 		}
 		var body strings.Builder
@@ -64,6 +66,11 @@ func TestDevelopChecks(t *testing.T) {
 			body.WriteByte('\n')
 			body.WriteString(step.Uses)
 			body.WriteByte('\n')
+		}
+		for _, forbidden := range []string{"go test", "make test", "make doc-check", "affectedtests"} {
+			if strings.Contains(body.String(), forbidden) {
+				t.Fatalf("%s repeats the post-publication test path: %q", name, forbidden)
+			}
 		}
 		for _, check := range checks {
 			if !strings.Contains(body.String(), check) {

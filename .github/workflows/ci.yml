@@ -38,6 +38,19 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Record develop push inputs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          BASE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$AFTER" == "$GITHUB_SHA" ]]
+          git merge-base --is-ancestor "$BASE" "$GITHUB_SHA"
+          echo "develop=$BASE candidate=$GITHUB_SHA"
+          selected=$(go run ./tools/affectedtests --develop --report-selection --base "$BASE")
+          test -n "$selected"
       - name: Documentation
         run: sh scripts/without-dva.sh make doc-check
 
