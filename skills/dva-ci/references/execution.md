@@ -2,8 +2,9 @@
 
 ## Budget and ownership
 
-- `commit`: recommended total <=5 minutes, hard maximum 10 minutes. A project
-  may tighten these values, not relax them. Prepare dependencies explicitly
+- Use `dva ci push` for local pushes. It selects `dev` unless the project declares
+  `ci.profiles.push`. Inspect `dva ci --budget push --json` for effective limits.
+- `commit` defaults to a 10s warning and a 30s timeout (hard maximum 10 minutes). Prepare dependencies explicitly
   before entering the profile; missing preparation must fail, not trigger an
   installation. Every operation inside the profile shares the deadline.
 - Every executable profile has a finite effective timeout. Check the resolved

@@ -19,7 +19,7 @@ func TestResolveCIProfileCommitDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCIProfile(\"commit\") error: %v", err)
 	}
-	if profile.Timeout != "10m0s" || profile.WarnAfter != "5m0s" || profile.MaxParallel != 1 || profile.ToolJobs != nil || profile.Locks == nil {
+	if profile.Timeout != "30s" || profile.WarnAfter != "10s" || profile.MaxParallel != 1 || profile.ToolJobs != nil || profile.Locks == nil {
 		t.Fatalf("commit defaults = timeout %q, warn_after %q, max_parallel %d, locks %#v", profile.Timeout, profile.WarnAfter, profile.MaxParallel, profile.Locks)
 	}
 }
@@ -432,5 +432,26 @@ func TestCIBudgetSnapshotAcrossResolutions(t *testing.T) {
 	second, err := next.ResolveCIProfile("test")
 	if err != nil || second.Timeout != "4m" {
 		t.Fatalf("second %#v err %v", second, err)
+	}
+}
+
+func TestPushUsesDevOnlyWhenUndeclared(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dev := CIProfile{Steps: []CIStep{{Name: "quick", Run: "true"}}}
+	for _, ci := range []*CIConfig{{Dev: &dev, Profiles: map[string]CIProfile{}}, {Profiles: map[string]CIProfile{"dev": dev}}} {
+		c := &Config{CI: ci}
+		got, err := c.ResolveCIProfile("push")
+		if err != nil || c.CIProfileName("push") != "dev" || got.Timeout != "1m" || got.WarnAfter != "30s" || got.Steps[0].Name != "quick" {
+			t.Fatalf("fallback: %+v %v", got, err)
+		}
+		ci.Profiles["push"] = CIProfile{Timeout: "43s", Steps: []CIStep{{Name: "special", Run: "true"}}}
+		got, err = c.ResolveCIProfile("push")
+		if err != nil || c.CIProfileName("push") != "push" || got.Timeout != "43s" || got.Steps[0].Name != "special" {
+			t.Fatalf("explicit: %+v %v", got, err)
+		}
+		ci.Profiles["push"] = CIProfile{}
+		if _, err := c.ResolveCIProfile("push"); err == nil {
+			t.Fatal("invalid push silently replaced")
+		}
 	}
 }

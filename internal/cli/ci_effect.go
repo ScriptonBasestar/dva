@@ -22,6 +22,9 @@ func classifyCIEffect(args []string) ciEffect {
 }
 
 func ciEffectKind(args []string) string {
+	if (len(args) == 2 || (len(args) == 3 && args[2] == "--json")) && args[0] == "--budget" && budgetEvent(args[1]) {
+		return "read-only"
+	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return "unknown"
 	}

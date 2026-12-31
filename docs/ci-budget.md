@@ -15,8 +15,34 @@ families:
 Each field is selected in project, family, global, built-in order. An inherited
 warning that would reach or exceed the effective timeout is reduced to 80% of
 the timeout. A project warning is validated against the effective timeout.
-The dry-run profile exposes `budget_sources`. `dva ci <profile> --plan --json` also reports `budget_kind`: `kind` is the kind the budget lookup uses and `source` is `project` for a declared `kind`, `name` when a standard profile name implies it (`audit` implies `full`), or empty when no kind applies. A family absent from the policy inherits global and built-in values. Policy is snapshotted once per configuration load. Known profile names receive built-in defaults when kind is omitted. The built-in kinds are dev, unit, integration, test, e2e,
+The dry-run profile exposes `budget_sources`. `dva ci <profile> --plan --json` also reports `budget_kind`: `kind` is the kind the budget lookup uses and `source` is `project` for a declared `kind`, `name` when a standard profile name implies it (`audit` implies `full`), or empty when no kind applies. A family absent from the policy inherits global and built-in values. Policy is snapshotted once per configuration load. Known profile names receive built-in defaults when kind is omitted. The built-in kinds are dev, commit, push, unit, integration, test, e2e,
 full, lint, compile, and build. A custom kind is supported when policy or the project supplies both budget fields. Uncategorized custom profiles retain the existing requirement for an explicit timeout. Commit retains its established hard maximum.
+
+## Event budgets
+
+Use `dva ci --budget push --json` to read the event, resolved profile, timeout,
+warning and admission wait in milliseconds (`timeout_ms`, `warn_after_ms`,
+`wait_timeout_ms`) without running checks. The wait is separate from execution.
+Supported events are `dev`, `commit`, `push`, `merge`, `integrate`, `full` and
+`release`. Executable profiles must exist after resolving the push alias.
+
+For every local branch and worktree, `dva ci push` uses the dev plan, execution
+and queue identity unless the project declares a separate profile as below.
+An invalid declaration fails. The four required standard profiles stay unchanged.
+
+```yaml
+ci:
+  profiles:
+    push:
+      timeout: 20s
+      steps: [{name: lint, run: make lint}]
+```
+
+Built-in warning and execution limits are 30s and 1m for dev and explicit push,
+10s and 30s for commit. The merge event only budgets publication. It reads
+`global.merge` from the user policy, defaults to 10s and 30s, and caps the
+deadline at 30s. Queue heavy integrate checks against the published commit
+and its previous base after publication.
 
 ## External deadline
 

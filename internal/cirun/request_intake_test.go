@@ -711,3 +711,12 @@ func checkStagedDrain(t *testing.T, f intakeFixture, r QueueRequestRecord) {
 		}
 	}
 }
+
+func TestPushUsesDevQueueIdentity(t *testing.T) {
+	f := newIntakeFixture(t, map[string]string{config.FileName: strings.Replace(intakeConfig, "    full:", "    dev:", 1)})
+	a := f.submit(t, IntakeRequest{Profile: "push", CheckDirty: true})
+	b := f.submit(t, IntakeRequest{Profile: "dev", CheckDirty: true})
+	if a.Record == nil || b.Record == nil || a.Record.Profile != "dev" || a.Record.ID != b.Record.ID {
+		t.Fatalf("push and dev should share the request: %+v %+v", a, b)
+	}
+}

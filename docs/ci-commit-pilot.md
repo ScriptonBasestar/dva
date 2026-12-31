@@ -9,7 +9,7 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 |---|---|---|
 | 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | `dev`가 선언한 정적 검사에는 저장소 전체 형식·vet 검사도 포함된다. |
 | 로컬 커밋 | `commit`, T1 커밋 무결성과 [메시지 훅](../.githooks/commit-msg) | 메시지 검사는 훅이 설정된 곳에서 실행한다. `dva ci commit`은 staged 정적 검사만 수행한다. |
-| 작업 브랜치 push | T2 정적 피드백, `dva ci dev` | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. 변경·역의존 테스트는 아래 `affected` 큐로 요청한다. |
+| 작업 브랜치 push | T2 정적 피드백, `dva ci push` (이 저장소에서는 `dev`) | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. 변경·역의존 테스트는 아래 `affected` 큐로 요청한다. |
 | 원격 push·PR·merge queue | [개발 브랜치 검사](../.github/workflows/develop.yml)와 [호스팅 CI](../.github/workflows/ci.yml) | 불변 후보의 native 검사 결과를 발급한다. 필수 상태 검사 적용 여부는 원격 보호 규칙에서 확인한다. |
 | 작업 브랜치에서 `develop`로 통합 | `integrate`, CE `run-finish` → [대상 readiness](../.ce/readiness/check) | 대상 커밋이 선언한 게이트와 후보에 유효한 통합 증거를 사용한다. 전체 검사는 별도 실행 경로다. |
 | 릴리스 브랜치로 승격 | `promote`, CE 승격 경로 | 대상이 요구한 검사·승인 증거를 후보에 연결한다. |

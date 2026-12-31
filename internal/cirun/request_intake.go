@@ -518,10 +518,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 			return fail(rejected(ReasonConfigError, fmt.Errorf("unknown CI subproject %q", in.Subproject)))
 		}
 	}
-	profileName := in.Profile
-	if profileName == "" {
-		profileName = config.DefaultCIProfileName
-	}
+	profileName := c.CIProfileName(in.Profile)
 	profile, err := c.ResolveCIProfile(profileName)
 	if err != nil {
 		return fail(rejected(ReasonConfigError, err))

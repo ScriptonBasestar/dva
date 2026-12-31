@@ -74,8 +74,8 @@ ci:
 	}
 	_, hasKind := raw.BudgetKind["kind"]
 	_, hasSource := raw.BudgetKind["source"]
-	if plan.BudgetKind != (ciPlanBudgetKind{}) || !hasKind || !hasSource {
-		t.Fatalf("commit has no budget kind, plan %s", data)
+	if plan.BudgetKind != (ciPlanBudgetKind{Kind: "commit", Source: "name"}) || !hasKind || !hasSource {
+		t.Fatalf("expected commit budget kind, plan %s", data)
 	}
 	for _, name := range []string{"executed", "condition-executed"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {

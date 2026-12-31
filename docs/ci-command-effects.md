@@ -9,7 +9,7 @@
 {"schema":"dva-ci-effect/1","effect":"read-only","args":["queue","list","--consolidation","--json"]}
 ```
 
-`read-only`는 등록된 상태·이력·로그 및 큐 조회 중 명시적으로 검토한 형식이다.
+`read-only`는 `--budget push --json` 같은 이벤트 예산 조회와 등록된 상태·이력·로그 및 큐 조회 중 명시적으로 검토한 형식이다.
 `queue-intake`는 고정 커밋 비동기 제출, `execution`은 검사 실행 가능 경로,
 `queue-mutation`은 큐 변경 가능 경로다. 미지원 형식은 `unknown` 또는 보수적인
 실행·변경 분류를 받는다. 분류는 인자의 실행 성격만 나타내며 성공이나 권한을 보장하지 않는다.

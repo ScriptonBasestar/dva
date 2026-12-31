@@ -102,7 +102,7 @@ func EffectiveCIKind(name string, profile CIProfile) (kind, source string) {
 		return profile.Kind, "project"
 	}
 	switch name {
-	case "dev", "unit", "integration", "integrate", "test", "e2e", "full":
+	case "dev", "commit", "push", "unit", "integration", "integrate", "test", "e2e", "full":
 		if name == "integrate" {
 			return "integration", "name"
 		}
@@ -146,7 +146,7 @@ func (c *Config) resolveCIBudget(profile CIProfile, family, name string) (CIProf
 	apply(policy.Global[kind], "global")
 
 	builtins := map[string]ciBudget{
-		"dev": {"2m", "1m"}, "unit": {"5m", "2m"},
+		"dev": {"1m", "30s"}, "push": {"1m", "30s"}, "commit": {"30s", "10s"}, "unit": {"5m", "2m"},
 		"integration": {"5m", "3m"}, "test": {"5m", "3m"},
 		"e2e": {"5m", "3m"}, "full": {"15m", "10m"},
 		"lint": {"30s", "15s"}, "compile": {"60s", "30s"},
@@ -160,9 +160,6 @@ func (c *Config) resolveCIBudget(profile CIProfile, family, name string) (CIProf
 			return profile, fmt.Errorf("custom CI budget kind %q needs timeout and warn_after from policy or project", kind)
 		}
 	}
-	if name == commitCIProfileName {
-		apply(ciBudget{Timeout: "10m0s", WarnAfter: "5m0s"}, "builtin")
-	}
 	if sources["warn_after"] != "project" && profile.WarnAfter != "" && profile.Timeout != "" {
 		warn, werr := time.ParseDuration(profile.WarnAfter)
 		limit, lerr := time.ParseDuration(profile.Timeout)
@@ -173,4 +170,38 @@ func (c *Config) resolveCIBudget(profile CIProfile, family, name string) (CIProf
 	}
 	profile.BudgetSources = sources
 	return profile, nil
+}
+
+// MergeBudget is a caller's publication deadline, not an executable profile.
+// No checkout, override or family chosen by a candidate can extend it.
+func MergeBudget() (CIProfile, error) {
+	policy, err := loadCIBudgetPolicy()
+	if err != nil {
+		return CIProfile{}, err
+	}
+	b := policy.Global["merge"]
+	limit, warn := 30*time.Second, 10*time.Second
+	sources := map[string]string{"timeout": "builtin", "warn_after": "builtin"}
+	// loadCIBudgetPolicy already validated both durations.
+	if b.Timeout != "" {
+		d, _ := time.ParseDuration(b.Timeout)
+		if d <= limit {
+			limit = d
+			sources["timeout"] = "global"
+		} else {
+			sources["timeout"] = "global:capped"
+		}
+	}
+	if limit < time.Millisecond {
+		return CIProfile{}, fmt.Errorf("merge timeout must be at least 1ms")
+	}
+	if b.WarnAfter != "" {
+		warn, _ = time.ParseDuration(b.WarnAfter)
+		sources["warn_after"] = "global"
+	}
+	if warn >= limit {
+		warn = limit - limit/5
+		sources["warn_after"] += ":capped"
+	}
+	return CIProfile{Timeout: limit.String(), WarnAfter: warn.String(), BudgetSources: sources}, nil
 }

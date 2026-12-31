@@ -200,9 +200,21 @@ type CICondition struct {
 	Timeout string `yaml:"timeout" json:"timeout"`
 }
 
-// ResolveCIProfile returns an executable CI profile. An empty name selects
-// DefaultCIProfileName. It never synthesizes steps: callers must explicitly
-// declare every gate, and an undeclared name fails with the declared names.
+// CIProfileName resolves the event before plan, receipt and queue identity
+// are chosen. Only absence selects dev. A broken push declaration must fail.
+func (c *Config) CIProfileName(name string) string {
+	if name == "" {
+		return DefaultCIProfileName
+	}
+	if name == "push" && c != nil && c.CI != nil {
+		if _, ok := c.CI.Profiles[name]; !ok {
+			return DefaultCIProfileName
+		}
+	}
+	return name
+}
+
+// ResolveCIProfile resolves an executable profile without synthesizing steps.
 func (c *Config) ResolveCIProfile(name string) (CIProfile, error) {
 	return c.resolveCIProfile(name, false)
 }
@@ -213,9 +225,7 @@ func (c *Config) ResolveCIProfileForSelection(name string) (CIProfile, error) {
 }
 
 func (c *Config) resolveCIProfile(name string, includeSelectionOnly bool) (CIProfile, error) {
-	if name == "" {
-		name = DefaultCIProfileName
-	}
+	name = c.CIProfileName(name)
 	if err := validateCIProfileName(name); err != nil {
 		return CIProfile{}, err
 	}

@@ -30,7 +30,7 @@ func TestCIDiscoveryAndDryRunDoNotExecute(t *testing.T) {
 	ciProject = ""
 	t.Cleanup(func() { ciProject = oldProject })
 	m := buildManifest(c)
-	if len(m.CIProfiles) != 1 || m.CIProfiles["commit"].Timeout != "10m0s" {
+	if len(m.CIProfiles) != 1 || m.CIProfiles["commit"].Timeout != "30s" {
 		t.Fatalf("missing resolved CI discovery: %#v", m.CIProfiles)
 	}
 	dryRun = true

@@ -65,8 +65,8 @@ func ciHelpLong() string {
 		b.WriteString("These entrypoints do not automatically include one another; full covers its declared scope only.\n")
 	}
 	b.WriteString("Reusable command bodies belong in ci.checks and are selected with uses. Optional named groups belong in ci.profiles; standard entrypoints do not automatically run them. Legacy configurations without ci.contract: standard may continue using optional profiles.\n")
-	b.WriteString("\nUse dva ci dev or dva ci commit to run a declared profile, or dva ci history to inspect local receipts. Each profile needs a finite effective timeout from its declaration or budget defaults. Commit has a five-minute default warning and a ten-minute maximum. ")
-	b.WriteString("Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. ")
+	b.WriteString("\nUse dva ci dev or dva ci commit to run a declared profile, or dva ci history to inspect local receipts. Each profile needs a finite effective timeout from its declaration or budget defaults. Commit defaults to a 10s warning and a 30s timeout. ")
+	b.WriteString("push selects dev unless ci.profiles.push is declared. Use --plan to read declarations without loading the project environment, --dry-run to inspect the resolved execution plan, or --lookup to inspect result reuse eligibility. ")
 	b.WriteString("Managed native profiles share device admission and wait for matching checks. Other lock conflicts return busy. ")
 	b.WriteString("--project runs a declared subproject's own profile in its directory. --subproject uses the root profile and exports DVA_CI_SUBPROJECT.")
 	return b.String()
@@ -78,6 +78,9 @@ var ciCmd = &cobra.Command{
 	Long:  ciHelpLong(),
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("budget") {
+			return printEventBudget(cmd, args)
+		}
 		if ciList {
 			if len(args) != 0 {
 				return errors.New("--list cannot be combined with a profile name")
@@ -223,6 +226,7 @@ var ciCmd = &cobra.Command{
 		if len(args) != 0 {
 			name = args[0]
 		}
+		name = c.CIProfileName(name)
 		var profile config.CIProfile
 		if ciStep != "" {
 			profile, err = c.ResolveCIProfileForSelection(name)
@@ -444,6 +448,7 @@ func ciOwner(c *config.Config, project string) (*config.Config, error) {
 
 func init() {
 	ciCmd.GroupID = "core"
+	ciCmd.Flags().String("budget", "", "Show effective dev, commit, push, merge, integrate, full or release budget as JSON without executing checks")
 	ciCmd.Flags().BoolVar(&ciList, "list", false, "List available CI entrypoints, profiles, and reusable checks as JSON (use --json for full details)")
 	ciCmd.Flags().BoolVar(&ciLookup, "lookup", false, "Inspect current step reuse eligibility without executing checks or writing CI state")
 	ciCmd.Flags().BoolVar(&ciPlan, "plan", false, "Inspect CI declarations without loading the project environment or executing commands")
