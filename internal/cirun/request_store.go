@@ -61,6 +61,7 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
+	expandedCapacity   bool   // Local admission snapshot only. Never serialized or part of the execution key.
 	StagedInput        bool   `json:"staged_input,omitempty"` // absent on legacy checkout-only requests
 	StagedTree         string `json:"staged_tree,omitempty"`
 	StagedParent       string `json:"staged_parent,omitempty"`
@@ -448,6 +449,13 @@ type submitResult struct {
 // are decided here, immediately before the rename, so a request another
 // process created since the caller's checks is returned instead of duplicated.
 func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult) (submitResult, error) {
+	if limitedHeavy(rec) || localOptionalFull(rec) {
+		expanded, err := expandedRepository(rec.CommonDir)
+		if err != nil {
+			return submitResult{}, fmt.Errorf("dva-queue-capacity.json: %w", err)
+		}
+		rec.expandedCapacity = expanded
+	}
 	proof, covered, migrations := s.capacityAncestors(rec)
 	lock, err := s.lock(true)
 	if err != nil {
@@ -587,6 +595,7 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 	if err := bind(rec.ID); err != nil {
 		return submitResult{}, err
 	}
+	rec.expandedCapacity = false
 	rec.Version = 1
 	if rec.Base != "" {
 		rec.Version = requestRecordVersion

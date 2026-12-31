@@ -4,6 +4,8 @@ package cirun
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -288,4 +290,48 @@ func TestHostCapacityUsesOnlyIntegratedPairs(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	f.wantReplaced(t, first.ID, second.ID)
+}
+
+func TestExpandedAdmission(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(queuePolicyEnv, filepath.Join(dir, "priorities.json"))
+	file := filepath.Join(dir, "dva-queue-capacity.json")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"version":1,"repositories":{"/r":"expanded"}}`)
+	store := newTestStore(t)
+	for i := range 3 {
+		r := testRecord(fmt.Sprint(i))
+		r.QueuePurpose, r.Estimate.Class = "optional", "heavy"
+		r.Top = fmt.Sprintf("/linked/%d", i)
+		got, err := store.submit(r, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i < 2 && got.Outcome != submitRecorded {
+			t.Fatal(got)
+		}
+		if i == 2 && (got.NotCreated == nil || got.NotCreated.Capacity.Limit != 2) {
+			t.Fatal(got)
+		}
+	}
+	if ok, err := expandedRepository("/r/other/.git"); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	now := time.Now()
+	source := QueueSubmission{Kind: "ai_agent", SessionID: "agent", At: now, Outcome: "recorded"}
+	r := testRecord("other")
+	r.QueuePurpose, r.expandedCapacity, r.Submissions = "optional", true, []QueueSubmission{source}
+	rows := []QueueRequestRecord{r, r, r, r, r}
+	if sessionFeedbackLimit(rows[:4], r, source, now) != nil || sessionFeedbackLimit(rows, r, source, now) == nil {
+		t.Fatal("expanded session boundary")
+	}
+	write(`{"version":1,"repositories":{"/r":"expanded","/r":"expanded"}}`)
+	if _, err := expandedRepository("/r/.git"); err == nil {
+		t.Fatal("duplicate grant")
+	}
 }

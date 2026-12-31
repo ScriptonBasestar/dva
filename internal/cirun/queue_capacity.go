@@ -2,7 +2,10 @@ package cirun
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"time"
 )
@@ -13,6 +16,51 @@ const (
 	sessionFullLimit       = 10
 	sessionRepoFullLimit   = 3
 )
+
+// The host grants extra admission independently of request priority.
+// Resolve once outside the store lock, using only the primary Git directory.
+func expandedRepository(common string) (bool, error) {
+	policy, ok := os.LookupEnv(queuePolicyEnv)
+	if !ok || !filepath.IsAbs(policy) {
+		return false, nil
+	}
+	path := filepath.Join(filepath.Dir(policy), "dva-queue-capacity.json")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, errors.New("expected regular file")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	fields, err := policyObject(data)
+	if err != nil {
+		return false, err
+	}
+	if len(fields) != 2 || string(fields["version"]) != "1" {
+		return false, errors.New("expected version 1 and repositories")
+	}
+	repos, err := policyObject(fields["repositories"])
+	if err != nil {
+		return false, err
+	}
+	match := false
+	for root, value := range repos {
+		if !filepath.IsAbs(root) || filepath.Clean(root) != root || string(value) != `"expanded"` {
+			return false, fmt.Errorf("invalid capacity for %q", root)
+		}
+		if filepath.Join(root, ".git") == common {
+			match = true
+		}
+	}
+	return match, nil
+}
 
 // Count retained admissions across tasks, repositories and input changes.
 // Session metadata is advisory and only limits new optional feedback.
@@ -35,9 +83,13 @@ func sessionFeedbackLimit(rows []QueueRequestRecord, rec QueueRequestRecord, sou
 			}
 		}
 	}
-	if count < sessionFullLimit && repo >= sessionRepoFullLimit {
+	limit := sessionRepoFullLimit
+	if rec.expandedCapacity {
+		limit = 5
+	}
+	if count < sessionFullLimit && repo >= limit {
 		return &IntakeResult{State: RequestRejected, Reason: "session_repository_optional_full_limit", ExitCode: 2,
-			Detail: fmt.Sprintf("AI session recorded %d optional full requests in this repository in the last 24 hours (limit %d). Check dva ci queue summary --json and consolidate at integration. Do not retry automatically.", repo, sessionRepoFullLimit)}
+			Detail: fmt.Sprintf("AI session recorded %d optional full requests in this repository in the last 24 hours (limit %d). Check dva ci queue summary --json and consolidate at integration. Do not retry automatically.", repo, limit)}
 	}
 	if count < sessionFullLimit {
 		return nil
@@ -162,7 +214,11 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 	}
 	c := QueueCapacity{Repository: rec.LocalCloneID(), HostLimit: HostOptionalHeavyLimit, Limit: 2, Action: "integrate_then_submit"}
 	var retire []QueueRequestRecord
-	optionalConflict := false
+	optionalCount := 0
+	optionalLimit := 1
+	if rec.expandedCapacity {
+		c.Limit, optionalLimit = 3, 2
+	}
 	for _, r := range rows {
 		if r.State != RequestPending || r.EffectiveEstimate().Class != "heavy" {
 			continue
@@ -178,7 +234,9 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 			retire = append(retire, r)
 			continue
 		}
-		optionalConflict = optionalConflict || r.QueuePurpose == "optional"
+		if r.QueuePurpose == "optional" {
+			optionalCount++
+		}
 		item := PendingConflict{ID: r.ID, Profile: r.Profile, Head: r.Head}
 		if len(r.Submissions) > 0 {
 			origin := r.Submissions[0]
@@ -187,8 +245,11 @@ func capacityDecision(rows []QueueRequestRecord, rec QueueRequestRecord, source 
 		}
 		c.Conflicts = append(c.Conflicts, item)
 	}
-	if c.HostPending >= heavyBacklogThreshold || rec.QueuePurpose == "optional" && optionalConflict {
+	if c.HostPending >= heavyBacklogThreshold || rec.QueuePurpose == "optional" && optionalCount >= optionalLimit {
 		c.Limit = 1
+		if c.HostPending < heavyBacklogThreshold {
+			c.Limit = optionalLimit
+		}
 	}
 	if rec.QueuePurpose == "optional" && len(retire) == 0 && c.HostOptional >= c.HostLimit && len(c.Conflicts) < c.Limit {
 		return &IntakeResult{Capacity: &c, State: RequestRejected, Reason: "host_pending_limit", ExitCode: 2, Detail: fmt.Sprintf("host optional heavy pending %d at or above limit %d. Do not retry automatically.", c.HostOptional, c.HostLimit)}, nil
