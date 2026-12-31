@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -47,19 +48,33 @@ func TestLoadMergesCIQueueTarget(t *testing.T) {
 	}
 }
 
+// The schema and the Go check must agree on every name.
 func TestCIQueueTargetValidation(t *testing.T) {
+	schemaError := func(name string) error {
+		return validateYAMLSchema([]byte("ci:\n  queue_target: " + strconv.Quote(name) +
+			"\n  profiles:\n    full:\n      timeout: 1m\n      steps: [{name: unit, run: \"true\"}]\n"))
+	}
 	profiles := map[string]CIProfile{"full": {Timeout: "1m", Steps: []CIStep{{Name: "unit", Run: "true"}}}}
-	for _, name := range []string{"", "develop", "release/2.1", "a_b-c", "feature/x.y"} {
+	for _, name := range []string{"", "develop", "release/2.1", "a_b-c", "feature/x.y", "HEAD/x", "a.locked", "x/refs/y"} {
 		cfg := Config{CI: &CIConfig{QueueTarget: name, Profiles: profiles}}
 		if err := cfg.validateCIProfiles(); err != nil {
 			t.Errorf("%q: %v", name, err)
 		}
+		if name == "" {
+			continue // Unset in Go; the schema has no reason to accept it.
+		}
+		if err := schemaError(name); err != nil {
+			t.Errorf("schema rejects %q: %v", name, err)
+		}
 	}
-	for _, name := range []string{"-develop", "refs/heads/develop", "a..b", "/a", "a/", "a//b", "a b", "a/-b", ".a", "a/.b", "a.", "a.lock", "a.lock/b",
+	for _, name := range []string{"HEAD", "-develop", "refs/heads/develop", "a..b", "/a", "a/", "a//b", "a b", "a/-b", ".a", "a/.b", "a.", "a.lock", "a.lock/b",
 		"a*", "a~1", "a^", "a:b", "a@{1}", "a\nb", strings.Repeat("a", 181)} {
 		cfg := Config{CI: &CIConfig{QueueTarget: name, Profiles: profiles}}
 		if err := cfg.validateCIProfiles(); err == nil || !strings.Contains(err.Error(), "ci.queue_target") {
 			t.Errorf("%q: error = %v", name, err)
+		}
+		if err := schemaError(name); err == nil || !strings.Contains(err.Error(), "queue_target") {
+			t.Errorf("schema on %q: error = %v", name, err)
 		}
 	}
 }

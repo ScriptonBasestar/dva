@@ -65,9 +65,10 @@ type CIConfig struct {
 var branchName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`)
 
 // PlainBranchName reports whether name is a short branch name that is safe to
-// append to a ref prefix. It is stricter than git check-ref-format.
+// append to a ref prefix. It is stricter than git check-ref-format. The schema
+// states the same rule for ci.queue_target.
 func PlainBranchName(name string) bool {
-	if len(name) > 180 || !branchName.MatchString(name) || strings.HasPrefix(name, "refs/") || strings.Contains(name, "..") {
+	if len(name) > 180 || !branchName.MatchString(name) || name == "HEAD" || strings.HasPrefix(name, "refs/") || strings.Contains(name, "..") {
 		return false
 	}
 	for part := range strings.SplitSeq(name, "/") {

@@ -2557,6 +2557,9 @@
           "type": "string",
           "maxLength": 180,
           "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$",
+          "not": {
+            "pattern": "^HEAD$|^refs/|\\.\\.|\\.(/|$)|\\.lock(/|$)"
+          },
           "description": "Integration branch, for example develop. Replaceable queued requests for commits in its local origin tracking ref form one group across worktrees, so a newer commit replaces its pending ancestors"
         },
         "profiles": {
