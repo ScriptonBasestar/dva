@@ -3,7 +3,7 @@
 상태: **채택(2026-12-07), 미구현**. 실행 카드와 순서는 [ROADMAP.md](../ROADMAP.md)가 소유한다.
 설정 계약은 [설정과 dedupe](76-issue-tracker-config.md), 어댑터 계약은
 [어댑터와 command 프로토콜](76-issue-tracker-adapters.md), redaction은
-[텍스트 처리 계약](76-issue-tracker-redaction.md)이 소유한다. 지원 표시는 구현과
+[텍스트 처리 계약](76-issue-tracker-redaction.md)([필드 형식](76-issue-tracker-fields.md))이 소유한다. 지원 표시는 구현과
 회귀 검증이 들어간 뒤 [USAGE.md](../USAGE.md)에만 한다.
 
 ## 문제
@@ -92,10 +92,9 @@ receipt에 기록된 마지막 전송 결과만 보여 준다.
 - **오프라인 preview의 한계**: `dva tracker preview ci <run-id>`는 receipt와 로그만 읽고 값
   목록은 preview 시점의 현재 설정·환경에서 다시 만든다. 원래 실행에만 있던 값은 알 수 없으므로
   출력 첫 줄에 "redaction uses current values"를 표시한다. 실제 전송은 실행 자신의 값을 쓴다.
-- **경로·호스트**: 절대 경로는 이름 있는 placeholder(`<home>`·`<tmp>` 등)나 root 상대 경로가
-  되어 머신이 달라도 같은 문자열이고 사용자 이름이 남지 않는다(I2). 알려지지 않은 절대 경로의
-  `<abs>/<마지막 요소>` 치환은 best-effort다.
-  호스트 이름은 보내지 않는다.
+- **경로·호스트**: [I2](76-issue-tracker-redaction.md#불변식)를 따른다. 경로 요소 경계에서 끝나는
+  **알려진** 경로만 placeholder나 root 상대 경로가 된다. 검사가 디코딩하는 형태로 남은 알려진 경로나
+  사용자 이름은 발췌를 통째로 뺀다. 그 밖의 절대 경로와 인코딩은 best-effort다. 호스트 이름 필드는 없다.
 - **로그 발췌**: CI 로그는 실행당 한 파일이며 단계가 병렬로 섞여 쓰인다. 발췌는 실행 로그의
   마지막 N줄이고 본문에 "run log tail (all steps)"로 표시한다. 로그 전체를 가린 뒤 자르고 검사에
   걸리면 통째로 빼며([발췌](76-issue-tracker-redaction.md#발췌)), 정규화하지 않아 줄 번호가

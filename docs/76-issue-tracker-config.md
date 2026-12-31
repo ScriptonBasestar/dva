@@ -69,6 +69,9 @@ tracker:
 - `provider`가 알 수 없는 값이다. 선택한 provider의 필수 필드가 없거나 표에 없는 필드가 있다.
   Jira `deployment`가 두 값 밖이거나 `email_env`가 `deployment`와 맞지 않는다. `timeout`이
   1s~60s 밖이다.
+- `enabled`·`include_message`·`include_warnings`·`insecure_http`가 YAML bool이 아니다(`"true"` 같은
+  문자열도 거부). 생략하면 모두 false다. `tracker` 블록 어느 깊이든 이 문서에 없는 키가 있다. 두 규칙은
+  modules와 `dva.override.yml`의 블록에도 적용하며, 거부한 bool은 false로 다룬다.
 - `token_env`·`email_env`·`command.env`·`command.secret_env` 항목이 환경 변수 이름 형식
   (`^[A-Za-z_][A-Za-z0-9_]*$`)이 아니다.
   토큰 값을 받을 필드는 스키마에 없으므로 `token:` 같은 키는 알 수 없는 필드로 거부된다.
@@ -84,6 +87,7 @@ tracker:
   거부하면 전송 시 `invalid` 오류로 드러난다. fingerprint label `dva-fp-v1-<24hex>`(34자)도
   이 규칙 안에 있다.
 
+검증 오류는 필드 이름만 적고 거부한 값을 되풀이하지 않는다(`token_env`에 토큰을 붙여 넣은 경우).
 검증은 네트워크와 환경 변수 값을 읽지 않는다. 변수 존재와 인증은 `dva tracker check`가 확인한다.
 
 ## fingerprint
@@ -95,7 +99,7 @@ fingerprint = "v1-" + hex(sha256(join("\x00", "v1", project_key, source, scope, 
 | source | scope | subject | signature |
 |---|---|---|---|
 | `ci` | `<profile>` 또는 `<profile>@<subproject>` | 단계 이름, 프로필 deadline이면 `(profile)` | 단계 `status` + 정규화한 `error` |
-| `validate` | `-` | 경고·오류 `category` (스키마 오류는 `schema:<path>`) | 정규화한 첫 줄 메시지 |
+| `validate` | `-` | 경고·오류 `category` (스키마 오류는 [`schema:<path>`](76-issue-tracker-fields.md#스키마-경로)) | 정규화한 첫 줄 메시지 |
 | `doctor` | `-` | 검사 `name` | 정규화한 `finding` |
 
 signature는 [텍스트 처리 계약](76-issue-tracker-redaction.md)(비밀값 가림, 경로 치환)을 지킨

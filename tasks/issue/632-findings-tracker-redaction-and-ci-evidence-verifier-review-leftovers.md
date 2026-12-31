@@ -21,7 +21,7 @@ develop 에 들어간 두 단위의 독립 리뷰가 막지 않는(non-blocking)
 - CI 통합 검증기(TASK-655, `tools/cievidence`, `.ce/readiness/ci-evidence`): 부분 재실행 거절 F8,
   종료 코드 설명 불일치 F9, toolchain 기록의 해상도 F10, 단위 시험 부재 F11, `dev/**` 밖 브랜치 F12.
 
-트래커 쪽은 아직 미구현(문서·카드만 있음)이라 F1~F7 은 구현 전에 문서나 TASK-647 에서 정하면 된다.
+F1~F7 은 TASK-647 구현 전에 정했다([결정 기록](#결정-기록)). F8~F12 는 열려 있다.
 
 ## 소유권 — 이 저장소
 
@@ -176,6 +176,25 @@ F1~F7 은 이 저장소의 설계 문서와 카드, F8~F12 는 이 저장소의 
   `docs/ci-event-routing.md` 의 CI 통합 절(`:82-112`)도 이 전제를 적지 않는다.
 - 근거: 재현하지 않음(코드·문서 경로로 확인).
 
+## 결정 기록
+
+F1~F7 을 2027-01-01 에 TASK-647 구현 전에 정했다. F8~F12 는 그대로 열려 있으며 별도 단위가 다룬다. 위 «발견 사항»의 줄 번호는
+발견 당시 문서 기준이다.
+
+- **F1 정함**: 의도 (a). 알려진 경로가 다른 경로의 접두사로만 나타난 출현은 바꾸지도 빼지도 않는다.
+  TASK-647 의 사례 문구를 그렇게 고쳤다.
+- **F2 정함(제품 판단, 보수적 선택)**: 사용자 이름에 길이 하한도 제외 목록도 두지 않는다. 흔한 이름에서 발췌가
+  자주 빠지는 것을 의도한 비용으로 redaction 문서에 적었다. I2 를 좁히지 않는 쪽이고, 제외 목록은 나중에 더할 수
+  있지만 이미 보낸 이름은 되돌릴 수 없다. 사용자가 다르게 정하면 이 항목을 다시 연다.
+- **F3 정함**: 허용 필드 표에서 이전 항목 `url` 을 따로 적고 쓰는 곳을 «요청·본문»으로 했다. URL 형식 확인을 거친다.
+- **F4 정함**: `<path>` 는 `validate --json` 의 `path` 와 같은 DVA 점 표기다. 배열은 10진수 요소, 최상위는 `(root)`,
+  요소는 `[A-Za-z0-9_-]`, 전체 200바이트, 벗어나면 `schema:(other)`. 다른 필드 형식과 함께 새 문서
+  `docs/76-issue-tracker-fields.md` 가 소유한다.
+- **F5 정함**: 이벤트 bool 과 `insecure_http` 는 YAML bool 만 받고 기본 false 다. 문자열과 알 수 없는 키는 modules·override
+  에서도 거부한다. config 문서 검증 규칙과 TASK-647 거부 목록에 더했다.
+- **F6 정함**: 검사 입력과 빼는 단위는 자르기·크기 제한을 마친 발췌(실제로 나갈 바이트)다.
+- **F7 정함**: 설계 문서의 «경로·호스트» 항목을 알려진 경로·요소 경계·디코딩 범위로 한정했다.
+
 ## Reproduction
 
 1. F1: `tasks/todo/647-tracker-config-preview.md:78` 의 `/tmpfoo` 문구를 `docs/76-issue-tracker-redaction.md:72-73` 의 I2 와 나란히 읽는다.
@@ -220,13 +239,13 @@ F1~F7 은 이 저장소의 설계 문서와 카드, F8~F12 는 이 저장소의 
 
 ## Completion Criteria
 
-- [ ] F1: TASK-647 의 `/tmpfoo` 사례가 알려진 경로의 접두사 출현을 말한다는 것이 한 가지로 읽힌다 | verify: human — `tasks/todo/647-tracker-config-preview.md` 의 I2 corpus 문구를 redaction 문서 I2 와 비교한다
-- [ ] F2: 짧거나 흔한 사용자 이름에서의 발췌 동작이 redaction 문서에 정해져 있다 | verify: human — `docs/76-issue-tracker-redaction.md` 의 입력 목록·발췌 절을 읽는다
-- [ ] F3: 이전 항목 `url` 의 쓰는 곳이 허용 필드 표와 dedupe 문서에서 일치한다 | verify: human — redaction 문서 허용 필드 표와 config 문서 dedupe 정책을 비교한다
-- [ ] F4: `schema:<path>` 의 형식·정규화 규칙이 config 문서에 있다 | verify: human — `docs/76-issue-tracker-config.md` 의 fingerprint 절을 읽는다
-- [ ] F5: `include_message` 의 타입·기본값·알 수 없는 키 처리가 검증 규칙과 TASK-647 거부 목록에 있다 | verify: human — config 문서 검증 규칙과 TASK-647 의 validate 기준을 확인한다
-- [ ] F6: 남은 비밀값 검사의 입력과 빼는 단위가 크기 제한 뒤의 발췌라고 명시되어 있다 | verify: human — redaction 문서 발췌 절을 읽는다
-- [ ] F7: 설계 문서의 I2 인용이 알려진 경로·경계·디코딩 범위 한정을 담는다 | verify: human — `docs/76-issue-tracker-design.md` 의 보안과 개인정보 절과 redaction 문서 I2 를 비교한다
+- [x] F1: TASK-647 의 `/tmpfoo` 사례가 알려진 경로의 접두사 출현을 말한다는 것이 한 가지로 읽힌다 | verify: human — `tasks/todo/647-tracker-config-preview.md` 의 I2 corpus 문구를 redaction 문서 I2 와 비교한다
+- [x] F2: 짧거나 흔한 사용자 이름에서의 발췌 동작이 redaction 문서에 정해져 있다 | verify: human — `docs/76-issue-tracker-redaction.md` 의 입력 목록·발췌 절을 읽는다
+- [x] F3: 이전 항목 `url` 의 쓰는 곳이 허용 필드 표와 dedupe 문서에서 일치한다 | verify: human — redaction 문서 허용 필드 표와 config 문서 dedupe 정책을 비교한다
+- [x] F4: `schema:<path>` 의 형식·정규화 규칙이 config 문서에 있다 | verify: human — `docs/76-issue-tracker-config.md` 의 fingerprint 절을 읽는다
+- [x] F5: `include_message` 의 타입·기본값·알 수 없는 키 처리가 검증 규칙과 TASK-647 거부 목록에 있다 | verify: human — config 문서 검증 규칙과 TASK-647 의 validate 기준을 확인한다
+- [x] F6: 남은 비밀값 검사의 입력과 빼는 단위가 크기 제한 뒤의 발췌라고 명시되어 있다 | verify: human — redaction 문서 발췌 절을 읽는다
+- [x] F7: 설계 문서의 I2 인용이 알려진 경로·경계·디코딩 범위 한정을 담는다 | verify: human — `docs/76-issue-tracker-design.md` 의 보안과 개인정보 절과 redaction 문서 I2 를 비교한다
 - [ ] F8: 부분 재실행 run 의 처리(수용 또는 명시적 거절과 안내)가 정해져 있다 | verify: human — `tools/cievidence/github.go` 의 attempt 검사와 `docs/ci-event-routing.md` 의 CI 통합 절을 확인한다
 - [ ] F9: 런처와 패키지 주석의 종료 코드 설명이 `go run` 을 거친 실제 종료 코드와 맞거나 런처가 종료 코드를 보존한다 | verify: human — `.ce/readiness/ci-evidence`·`tools/cievidence/main.go` 주석과 런처 실행 방식을 비교한다
 - [ ] F10: 증거의 toolchain 기록에 runner 이미지를 담을지에 대한 결정이 근거와 함께 반영되어 있다 | verify: human — `tools/cievidence/evidence.go` 의 toolchain manifest 와 `docs/ci-event-routing.md` 의 한계 항목을 확인한다
