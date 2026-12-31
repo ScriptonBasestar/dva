@@ -39,8 +39,8 @@ func printEventBudget(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 || dryRun {
 		return fmt.Errorf("--budget requires a single event without execution options")
 	}
-	cmd.LocalNonPersistentFlags().Visit(func(f *pflag.Flag) {
-		if f.Name != "budget" {
+	cmd.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
+		if f.Changed && f.Name != "budget" {
 			err = fmt.Errorf("--budget cannot be combined with --%s", f.Name)
 		}
 	})
