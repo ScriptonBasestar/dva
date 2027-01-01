@@ -54,20 +54,26 @@ func observedCost(r Report) *ResourceCost {
 }
 
 type ShadowRow struct {
-	ID          string        `json:"request_id"`
-	Class       string        `json:"actual_class"`
-	Estimate    ResourceCost  `json:"predicted_cost"`
-	Source      string        `json:"cost_source"`
-	PeerSamples int           `json:"peer_samples,omitempty"`
-	Window      *shadowTick   `json:"claim_window,omitempty"`
-	Samples     int           `json:"samples"`
-	Observed    *ResourceCost `json:"observed_cost,omitempty"`
-	ActualMS    int64         `json:"actual_wait_ms"`
-	PriorPoints int           `json:"prior_points"`
-	PriorMS     int64         `json:"prior_wait_ms"`
-	CostOnlyMS  int64         `json:"cost_only_wait_ms"`
-	ShadowMS    int64         `json:"shadow_wait_ms"`
+	ID             string        `json:"request_id"`
+	Class          string        `json:"actual_class"`
+	SubmittedClass string        `json:"submitted_class"`
+	Estimate       ResourceCost  `json:"predicted_cost"`
+	Source         string        `json:"cost_source"`
+	PeerSamples    int           `json:"peer_samples,omitempty"`
+	Window         *shadowTick   `json:"claim_window,omitempty"`
+	Samples        int           `json:"samples"`
+	Observed       *ResourceCost `json:"observed_cost,omitempty"`
+	ActualMS       int64         `json:"actual_wait_ms"`
+	PriorPoints    int           `json:"prior_points"`
+	PriorMS        int64         `json:"prior_wait_ms"`
+	CostOnlyMS     int64         `json:"cost_only_wait_ms"`
+	ShadowMS       int64         `json:"shadow_wait_ms"`
 }
+
+func (r ShadowRow) knownClass() bool {
+	return r.SubmittedClass == "light" || r.SubmittedClass == "heavy"
+}
+
 type ShadowReport struct {
 	Schema     string         `json:"schema"`
 	Slots      int            `json:"slots"`
@@ -124,7 +130,7 @@ func (s RequestStore) QueueShadow(ctx context.Context) (ShadowReport, error) {
 		j := &shadowJob{key: shadowKey{r.CommonDir, r.RelPath, r.Subproject, r.Profile, r.Fresh}, arrival: r.RequestedAt, start: r.FirstClaimedAt, end: r.FinishedAt, success: r.State == RequestPass, limit: limit}
 		j.bounds.Timeout = limit
 		j.bounds.WaitTimeout, _ = time.ParseDuration(r.Estimate.WaitTimeout)
-		j.row = ShadowRow{ID: r.ID, Class: r.EffectiveEstimate().Class, Observed: observedCost(report), ActualMS: j.start.Sub(j.arrival).Milliseconds()}
+		j.row = ShadowRow{ID: r.ID, Class: r.EffectiveEstimate().Class, SubmittedClass: r.Estimate.Class, Observed: observedCost(report), ActualMS: j.start.Sub(j.arrival).Milliseconds()}
 		jobs = append(jobs, j)
 	}
 	coverage := attachShadowWindows(ctx, filepath.Join(filepath.Dir(s.Dir), "resource-admission"), jobs)
@@ -148,7 +154,7 @@ func predictShadow(jobs []*shadowJob) {
 	}
 	peers := map[peerKey][]int{}
 	keys := func(j *shadowJob) []peerKey {
-		return []peerKey{{j.row.Class, j.key.profile, j.key.fresh, j.bounds.Timeout}, {j.row.Class, j.key.profile, j.key.fresh, 0}, {class: j.row.Class}}
+		return []peerKey{{j.row.SubmittedClass, j.key.profile, j.key.fresh, j.bounds.Timeout}, {j.row.SubmittedClass, j.key.profile, j.key.fresh, 0}, {class: j.row.SubmittedClass}}
 	}
 	for _, j := range jobs {
 		for len(finished) > 0 && !finished[0].end.After(j.arrival) {
@@ -157,7 +163,7 @@ func predictShadow(jobs []*shadowJob) {
 			if p.success && p.row.Observed != nil && p.row.Observed.Measured {
 				a := append(history[p.key], p)
 				history[p.key] = a[max(0, len(a)-8):]
-				if p.key.profile != "" && p.row.Class != "" {
+				if p.key.profile != "" && p.row.knownClass() {
 					for i, k := range keys(p) {
 						if i == 0 && k.timeout <= 0 {
 							continue
@@ -303,7 +309,7 @@ func runShadow(ctx context.Context, jobs []*shadowJob, variant string) (ShadowRe
 			if len(active) >= out.Slots || p.arrival.Add(5*time.Minute).After(now) {
 				break
 			}
-			if !started[p] && p.limit <= 10*time.Minute && (variant != "windows" || !j.row.Window.blocks(now, p)) {
+			if !started[p] && (variant == "prior" || p.row.knownClass()) && p.limit <= 10*time.Minute && (variant != "windows" || !j.row.Window.blocks(now, p)) {
 				launch(p)
 			}
 		}

@@ -92,7 +92,7 @@ func (t *shadowTick) blocks(now time.Time, j *shadowJob) bool {
 		return true
 	}
 	w := t.Window
-	if w == nil || j.row.Class != "heavy" {
+	if w == nil || j.row.SubmittedClass == "light" {
 		return false
 	}
 	if w.Mode == modeFocus && !w.FocusHeavy {
