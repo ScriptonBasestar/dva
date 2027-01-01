@@ -16,6 +16,8 @@ All notable changes to DVA are documented here.
   [사용법](USAGE.md#문제를-트래커-항목으로-미리-보기-dva-tracker-preview)
 - `dva tracker check`로 트래커 설정과 인증을 확인합니다. `provider: command`로 직접 만든 CLI를 연결할 수 있습니다.
   [사용법](USAGE.md#트래커-연결-확인-dva-tracker-check)
+- `tracker.provider: github`·`gitlab`으로 REST API에 직접 연결하고, `dva tracker check`가 새 이슈에 label을 붙일
+  권한(GitHub push, GitLab Planner 이상)을 확인합니다. [사용법](USAGE.md#트래커-연결-확인-dva-tracker-check)
 - 대체된 선택 검사의 최초 요청 ID로 [후속 결과](docs/ci-queue-successor.md)를 확인합니다.
 - `dva ci queue classify`로 고정된 CI 요청의 구문을 실행이나 접수 없이 JSON으로 확인합니다.
   [고정 요청의 구문 확인](USAGE.md#고정-요청의-구문-확인)

@@ -34,6 +34,7 @@ var allowedImports = map[string][]string{
 		"internal/agentdeny", "internal/cientrymonitor", "internal/ciretry", "internal/cirun", "internal/compare", "internal/config", "internal/deadline", "internal/exec",
 		"internal/jobrun", "internal/lifecycle", "internal/logger", "internal/output", "internal/outrelay",
 		"internal/remotetarget", "internal/resourceadmission", "internal/runner", "internal/secretpush", "internal/skillinstall", "internal/statedir", "internal/tracker",
+		"internal/tracker/github", "internal/tracker/gitlab",
 	},
 	"internal/compare":           {"internal/config", "internal/lifecycle", "internal/worktarget"},
 	"internal/config":            {},
@@ -54,6 +55,9 @@ var allowedImports = map[string][]string{
 	"internal/skillclaim":        {},
 	"internal/statedir":          {},
 	"internal/tracker":           {},
+	"internal/tracker/github":    {"internal/tracker", "internal/tracker/rest"},
+	"internal/tracker/gitlab":    {"internal/tracker", "internal/tracker/rest"},
+	"internal/tracker/rest":      {"internal/tracker"},
 	"internal/worktarget":        {},
 	"internal/skillinstall":      {"internal/skillclaim", "internal/statedir", "skills"},
 }

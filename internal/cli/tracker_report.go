@@ -40,6 +40,8 @@ func checkReportMode(cmd *cobra.Command, mode string) error {
 // A constructor contacts nothing and returns a *tracker.Error for a missing token variable.
 var trackerAdapters = map[string]func(c *config.Config) (tracker.Adapter, error){
 	config.TrackerProviderCommand: newCommandTracker,
+	config.TrackerProviderGitHub:  newGitHubTracker,
+	config.TrackerProviderGitLab:  newGitLabTracker,
 }
 
 func newCommandTracker(c *config.Config) (tracker.Adapter, error) {

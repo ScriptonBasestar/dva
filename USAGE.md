@@ -978,7 +978,40 @@ provider별 필드와 검증 규칙은 [설정 문서](docs/76-issue-tracker-con
 ### 트래커 연결 확인 (`dva tracker check`)
 
 `tracker` 블록을 검증하고, 트래커가 응답하는지와 인증이 통하는지 확인합니다. 트래커에 아무것도 쓰지 않으며 이벤트를
-켜지 않아도 동작합니다. 현재 `provider: command`만 지원하고, 다른 provider는 실패합니다.
+켜지 않아도 동작합니다. `provider: github`·`gitlab`·`command`를 지원합니다.
+
+```yaml
+tracker:
+  project_key: payments-api
+  provider: github
+  github:
+    repository: example-org/payments
+    token_env: DVA_GITHUB_TOKEN      # 토큰이 든 환경 변수 이름
+    # base_url: https://github.example.com/api/v3   # GitHub Enterprise Server
+```
+
+```yaml
+tracker:
+  project_key: payments-api
+  provider: gitlab
+  gitlab:
+    base_url: https://gitlab.example.com   # /api/v4를 뺀 인스턴스 주소
+    project: group/payments                # 경로 또는 숫자 ID
+    token_env: DVA_GITLAB_TOKEN
+    # ca_file: certs/corp-ca.pem           # 시스템 신뢰 저장소에 더할 CA (설정 파일 기준 경로)
+```
+
+| provider | `check`가 확인하는 권한 |
+|----------|-------------------------|
+| `github` | 저장소의 push 권한(`permissions.push`). 없으면 GitHub이 새 이슈의 label을 버립니다. 응답에 `permissions`가 없으면 경고만 냅니다 |
+| `gitlab` | 프로젝트의 Planner(접근 수준 15) 이상. Planner가 없는 버전은 Reporter |
+
+- 토큰에는 이슈 쓰기 범위가 필요합니다(GitHub은 Issues 쓰기, GitLab은 `api`). `check`는 토큰의 범위를 확인하지 않습니다.
+- 토큰은 인증 헤더로만 보냅니다. 값에 공백이나 줄바꿈이 있으면 실패합니다.
+- `http` 주소는 loopback에서만 허용합니다. 그 밖에서는 `insecure_http: true`가 필요합니다. 인증서 검증은 항상 합니다.
+- `HTTPS_PROXY`·`NO_PROXY`를 따릅니다. 다른 host·scheme·port로 가는 redirect는 따라가지 않습니다.
+
+`command` provider는 직접 만든 CLI를 연결합니다.
 
 ```yaml
 tracker:

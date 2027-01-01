@@ -160,8 +160,10 @@ func TestTrackerCheckNeedsTokenAndBlock(t *testing.T) {
 	if _, err := runTrackerCheck(t, c, false); err == nil || !strings.Contains(err.Error(), "tracker not configured") {
 		t.Errorf("error = %v", err)
 	}
+	// The config names a server that fails the test when it is contacted.
 	gitlab := trackerTestConfig(t, "", "")
-	if _, err := runTrackerCheck(t, gitlab, false); err == nil || !strings.Contains(err.Error(), "gitlab is not implemented yet") {
+	t.Setenv("DVA_TEST_TRACKER_TOKEN", "")
+	if _, err := runTrackerCheck(t, gitlab, false); err == nil || !strings.Contains(err.Error(), "auth: the environment variable DVA_TEST_TRACKER_TOKEN (tracker.gitlab.token_env)") {
 		t.Errorf("error = %v", err)
 	}
 }
