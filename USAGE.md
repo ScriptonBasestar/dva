@@ -973,6 +973,37 @@ dva tracker preview validate --json  # {redaction, notes[], items[]}
 provider별 필드와 검증 규칙은 [설정 문서](docs/76-issue-tracker-config.md)에, 가림 규칙과 보장하지 않는 범위는
 [텍스트 처리 계약](docs/76-issue-tracker-redaction.md)에 있습니다.
 
+### 트래커 연결 확인 (`dva tracker check`)
+
+`tracker` 블록을 검증하고, 트래커가 응답하는지와 인증이 통하는지 확인합니다. 트래커에 아무것도 쓰지 않으며 이벤트를
+켜지 않아도 동작합니다. 현재 `provider: command`만 지원하고, 다른 provider는 실패합니다.
+
+```yaml
+tracker:
+  project_key: payments-api
+  provider: command
+  command:
+    env: [TM_PROJECT]                # 자식에 전달할 변수 이름
+    secret_env: [TM_TOKEN]           # 전달하고 출력에서 가릴 변수 이름
+    timeout: 20s                     # 작업 하나의 제한 시간, 1s~60s (기본 15s)
+    check:   [tm-bridge, check]
+    find:    [tm-bridge, find, "{label}"]
+    create:  [tm-bridge, create]
+    comment: [tm-bridge, comment, "{id}"]
+```
+
+```bash
+dva tracker check
+dva tracker check --json   # {provider, project_key, principal, find_states, find_consistency, status, notes[]}
+```
+
+- 명령은 셸 없이 설정 파일의 디렉터리에서 실행됩니다. stdin으로 JSON 요청을 받고 stdout에 JSON 객체 하나를 씁니다.
+  형식은 [command 프로토콜](docs/76-issue-tracker-adapters.md#command-어댑터)에 있습니다.
+- 명령은 `PATH`·`HOME`·`LANG`과 `env`·`secret_env`에 적은 변수만 받습니다. `env_file` 등 dva.yml이 정한 값은
+  전달되지 않으므로 DVA를 실행하는 셸에 설정합니다.
+- 블록이 없거나 잘못됐을 때, `secret_env` 변수가 없을 때, 인증이 거부됐을 때는 0이 아닌 코드로 끝납니다.
+- 명령이 쓴 메시지와 stderr는 비밀값을 가린 뒤 보여 줍니다. 비밀값 목록을 다 만들지 못했으면 `excerpt withheld`로 바꿉니다.
+
 ### Integration Tools
 
 | Command | Description |
@@ -1003,6 +1034,7 @@ dva ssh up -v /workspace          # --volume: 마운트할 볼륨 (기본값 $HO
 | `dva provision [PROFILE]` | 프로비저닝 스크립트 실행 |
 | `dva validate` | dva.yml 스키마 + 시맨틱 검증 (`dva config validate`도 지원) |
 | `dva doctor` | 환경 사전조건 및 설정 문제 진단 (`--fix` 자동 수정) |
+| `dva tracker check` | 트래커 설정과 인증 확인 (쓰기 없음) |
 | `dva tracker preview ci <run-id>\|validate\|doctor` | 실패를 이슈 트래커 항목으로 미리 보기 (전송 없음) |
 | `dva completion [bash\|zsh\|fish\|powershell]` | 셸 자동완성 스크립트 생성 |
 

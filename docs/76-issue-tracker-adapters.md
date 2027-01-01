@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 어댑터와 command 프로토콜
 
-상태: **채택(2026-12-07), 미구현**. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
+상태: **채택(2026-12-07)**. `check`·`command`만 구현했다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
 설정·fingerprint는 [설정과 dedupe](76-issue-tracker-config.md)가 소유한다.
 
 ## 어댑터 계약
@@ -114,8 +114,7 @@ tracker:
 
 - 각 작업은 argv 배열이다. 셸을 거치지 않는다. 작업 디렉터리는 설정 root다.
 - 치환자는 `{fingerprint}`, `{label}`(`dva-fp-…`), `{id}`, `{project_key}`뿐이다. 알 수 없는
-  치환자는 검증 오류다. 제목·본문은 argv에 넣지 않고 stdin JSON으로만 전달한다(프로세스 목록
-  노출과 따옴표 문제를 피한다).
+  치환자는 검증 오류다. 제목·본문은 stdin JSON으로만 전달한다.
 - 자식 환경은 `PATH`, `HOME`, `LANG`과 `env`·`secret_env`에 적은 변수만 받는다. DVA 실행의 전체 환경과
   해석된 env 입력을 넘기지 않는다.
 
@@ -142,12 +141,13 @@ tracker:
 ```
 
 - 종료 0과 stdout의 JSON 객체 하나(최대 1 MiB)가 성공이다. `find`는 0개 이상, `comment`·
-  `reopen`·`status`·`create`는 정확히 1개 항목을 돌려준다. `check`는 `items` 대신
+  `reopen`·`status`·`create`는 정확히 1개를 돌려준다. `check`는 `items` 대신
   `"check": {"principal": "...", "find_states": "all", "find_consistency": "immediate"}`를
   돌려준다. `fingerprint`가 요청과 다른 항목은 버린다. `create` 항목은
-  선택 필드 `existing`(bool)을 가질 수 있다.
+  `existing`(bool)을 가질 수 있다.
 - 실패는 0이 아닌 종료다. stdout에 `{"protocol": "dva.tracker/v1", "error": {"kind": "auth",
   "message": "..."}}`가 있으면 그 종류를 쓰고, 없으면 `unavailable`로 분류한다. stderr는
   redaction 후 마지막 4 KiB만 오류 메시지에 남긴다.
 - `protocol` 값이 다르거나 JSON이 아니면 `protocol` 오류다. timeout이면 프로세스 그룹을 종료하고
   `unavailable`로 기록한다.
+- 나머지는 [세부 규칙](76-issue-tracker-fields.md#command-세부-규칙).

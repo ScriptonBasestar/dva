@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 필드 형식과 근거
 
-상태: **채택(2026-12-07)**. 설정·검증·`preview`만 구현했고 전송은 미구현이다. 무엇이 나가는지는 [텍스트 처리 계약](76-issue-tracker-redaction.md)이,
+상태: **채택(2026-12-07)**. 설정·검증·`preview`·`check`와 `command` 어댑터를 구현했고, 트래커에 쓰는 명령(`--report`)은 미구현이다. 무엇이 나가는지는 [텍스트 처리 계약](76-issue-tracker-redaction.md)이,
 fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)가 소유한다. 이 문서는 그
 필드들의 형식과 계약의 근거를 소유한다.
 
@@ -60,6 +60,23 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
 
 `AUTH`는 `GIT_AUTHOR_NAME`에도, `KEY`는 `KEYBOARD`에도 맞는다. 비밀을 드러내는 쪽이 아니라 정보를
 덜 보내는 쪽의 실패이므로 예외 목록을 두지 않는다.
+
+## command 세부 규칙
+
+[command 어댑터](76-issue-tracker-adapters.md#command-어댑터)의 프로토콜에 더하는 규칙이다.
+
+- 프로그램 이름(argv의 첫 항목)에는 치환자를 쓸 수 없고, `{id}`는 `comment`·`reopen`·`status`에서만
+  쓴다. 트래커가 정한 id가 실행할 프로그램을 고르지 못하게 한다. 어기면 검증 오류다.
+- 제목·본문을 argv에 넣지 않는 이유는 프로세스 목록 노출과 따옴표 문제다.
+- `env`·`secret_env` 값은 DVA 프로세스의 환경에서만 읽는다. `secret_env` 변수가 없거나 비어 있으면
+  자식을 시작하지 않고 `auth`로 실패한다. 없는 `env` 변수는 넘기지 않는다.
+- `check` 요청의 fingerprint는 `project_key`로 만든 점검용 값이며 어떤 문제와도 맞지 않는다.
+- 종료 0인데 `error`가 있거나 필요한 `items`·`check`가 없으면 `protocol` 오류다. 0이 아닌 종료의
+  `kind`를 모르면 역시 `protocol`이다.
+- `id`는 200바이트 이하의 JSON 문자열이고, 공백·제어 문자가 없고 `-`로 시작하지 않는다. 어기거나
+  비밀값이 들어 있으면 `protocol` 오류다. http(s)가 아니거나 비밀값이 들 수 있는 `url`은 버리고
+  경고한다. 비밀값 목록이 불완전하면 모든 `url`을 버린다.
+- 한 실행의 전체 제한 시간에는 `check`도 포함된다. 시간이 다 되면 남은 항목은 각각 오류로 남긴다.
 
 ## 방식과 이유
 

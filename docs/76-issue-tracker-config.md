@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 설정과 dedupe
 
-상태: **채택(2026-12-07)**. 설정·검증·`preview`만 구현했고 전송은 미구현이다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
+상태: **채택(2026-12-07)**. 설정·검증·`preview`·`check`와 `command` 어댑터를 구현했고, 트래커에 쓰는 명령(`--report`)은 미구현이다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
 어댑터 계약은 [어댑터와 command 프로토콜](76-issue-tracker-adapters.md)이 소유한다.
 
 ## 선언
