@@ -470,6 +470,8 @@ func TestURLCredentials(t *testing.T) {
 			"comma-separated list", "amqp://a:synthetic-one@h1,amqp://b:synthetic-two@h2,amqp://" + token + "@h3",
 			[]string{"synthetic-one", "synthetic-two", token}, []string{"a", "b"},
 		},
+		{"multi-host list", "kafka://a:synthetic-one@h1,b:synthetic-two@h2/topic", []string{"synthetic-one", "synthetic-two"}, []string{"a", "b"}},
+		{"comma in a later password", "kafka://a:synthetic-one@h1,b:synthetic,two@h2", []string{"synthetic-one", "synthetic,two"}, nil},
 		{"list separated by spaces", "http://h0 http://a:synthetic-one@h1 http://b:synthetic-two@h2", []string{"synthetic-one", "synthetic-two"}, nil},
 		{"token only", "https://" + token + "@host:8443/path", []string{token}, nil},
 		{"token and later at sign", "https://" + token + "@host/path?x=a@b", []string{token}, []string{token + "@host/path?x=a"}},

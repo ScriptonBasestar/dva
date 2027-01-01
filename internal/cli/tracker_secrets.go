@@ -122,6 +122,20 @@ func urlCredentials(value string) []string {
 		if tokenUsername && !strings.ContainsAny(username, "/?#") {
 			add(username)
 		}
+		// A multi-host URL repeats the userinfo without the scheme: kafka://u:p@h1,u2:p2@h2. A
+		// password can hold a comma, so each comma only adds readings.
+		for tail := segment; ; {
+			var found bool
+			if _, tail, found = strings.Cut(tail, ","); !found {
+				break
+			}
+			_, password, _ := strings.Cut(tail, ":")
+			for at, char := range password {
+				if char == '@' {
+					add(password[:at])
+				}
+			}
+		}
 	}
 	return out
 }
