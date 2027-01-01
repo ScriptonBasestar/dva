@@ -21,7 +21,7 @@ func TestQueueSubcommandsWithoutAWait(t *testing.T) {
 		names = append(names, c.Name())
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"cancel", "classify", "clear", "drain", "explain", "list", "prune", "result", "show", "summary", "supersede", "window"}) {
+	if !slices.Equal(names, []string{"cancel", "classify", "clear", "drain", "explain", "list", "prune", "result", "shadow", "show", "summary", "supersede", "window"}) {
 		t.Fatalf("dva ci queue subcommands = %v", names)
 	}
 	drain, _, err := ciCmd.Find([]string{"queue", "drain"})
