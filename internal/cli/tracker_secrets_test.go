@@ -30,6 +30,11 @@ interaction:
 		{"a reference with a default", nil, "environment: {API_TOKEN: '${API_TOKEN:-synthetic}'}\n", problemReference},
 		{"a part of a value", nil, "environment: {API_TOKEN: x$DVA_TEST_SET}\n", problemReference},
 		{"a part of a URL", nil, "environment: {SAMPLE: 'https://app:$B@db.example.com'}\n", problemReference},
+		{"a URL with a scheme from a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${SCHEME}://app:${B}@db.example.com'}\n", problemReference},
+		{"a URL with a start from a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${BASE}app:${B}@db.example.com'}\n", problemReference},
+		{"a URL with a secret parameter from a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${BASE}?token=$B'}\n", problemReference},
+		{"a URL with a host from a variable", map[string]string{"B": "app:synthetic-step@db.example.com"}, "environment: {SAMPLE: 'http://$B/'}\n", problemReference},
+		{"a URL without a reference", nil, "environment: {SAMPLE: 'https://db.example.com/?page=2'}\n", ""},
 		{"a command in a profile", nil, `environment: {API_TOKEN: synthetic-literal}
 environments:
   lab: {environment: {API_TOKEN: $(synthetic-tool show)}}

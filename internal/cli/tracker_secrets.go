@@ -28,7 +28,7 @@ type trackerSecrets struct {
 const (
 	problemArguments = "the arguments of a command have a quote without an end, or are too long or too deeply nested"
 	problemArgument  = "an argument of a command holds a variable reference or a shell expansion"
-	problemReference = "a secret variable holds a reference that can have another value when a command runs"
+	problemReference = "a secret variable or a URL holds a reference that can have another value when a command runs"
 )
 
 // sensitiveName matches the upper-case name of a variable or of a URL parameter that holds a
@@ -288,7 +288,8 @@ func (s *trackerSecrets) addConfig(c *config.Config) {
 
 // addDeclared adds a variable or an argument as it is declared. Only this text decides whether the
 // list is complete: what a reference resolves to can differ for each command, stack entry, plan
-// and CI step. An argument has an empty name when it holds a reference.
+// and CI step. So a URL with a reference counts as secret even without a visible credential. An
+// argument has an empty name when it holds a reference.
 func (s *trackerSecrets) addDeclared(name, value string) {
 	secret := s.addVar(name, value)
 	target := ""
@@ -305,9 +306,19 @@ func (s *trackerSecrets) addDeclared(name, value string) {
 		s.problem = problemArgument
 	case secret && target != "":
 		s.references = append(s.references, target)
-	case secret:
+	case secret || resemblesURL(value):
 		s.problem = cmp.Or(s.problem, problemReference)
 	}
+}
+
+// resemblesURL reports whether value, which holds a reference, can become a URL with a
+// credential: a reference can stand for the scheme (${SCHEME}://app:$B@db), for everything
+// before the username or the query (${BASE}app:$B@db, $BASE?token=$B) or for the userinfo itself
+// (http://$HOST/). A value made only of references, such as $A$B, is not recognized.
+func resemblesURL(value string) bool {
+	budget := maxParameterBytes
+	return strings.Contains(value, "://") || strings.Contains(value, "@") ||
+		len(urlParameterSecrets(value, &budget)) > 0 || budget < 0
 }
 
 // addReferences adds the process variables that secret variables refer to. The list is incomplete
