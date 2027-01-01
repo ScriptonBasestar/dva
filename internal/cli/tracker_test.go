@@ -522,12 +522,20 @@ func TestSensitiveNamesAreTheSameForVariablesAndParameters(t *testing.T) {
 
 // The runner resolves a reference before it joins the arguments for a shell.
 func TestTrackerSecretsIncludeTheWordsOfAResolvedArgument(t *testing.T) {
-	c := trackerTestConfig(t, "", `environment: {SAMPLE: "synthetic-one synthetic-two", OPTIONS: "--api-token synthetic-three"}
-interaction:
+	c := trackerTestConfig(t, "", `interaction:
   probe: {run: "true", default_args: '--token "$SAMPLE" $OPTIONS'}
+  quoted: {run: "true", default_args: '--token "$QUOTED" $QUOTED_OPTIONS'}
+environment:
+  SAMPLE: "synthetic-one synthetic-two"
+  OPTIONS: "--api-token synthetic-three"
+  QUOTED: 'synthetic"-four five"x'
+  QUOTED_OPTIONS: '--api-token=synthetic"-six seven"x'
 `)
 	got := collectTrackerSecrets(c).values
-	for _, want := range []string{"synthetic-one", "synthetic-one synthetic-two", "synthetic-three"} {
+	for _, want := range []string{
+		"synthetic-one", "synthetic-one synthetic-two", "synthetic-three",
+		"synthetic-four fivex", `synthetic"-six seven"x`, "synthetic-six sevenx",
+	} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%q is missing", want)
 		}

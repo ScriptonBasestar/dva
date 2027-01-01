@@ -12,8 +12,9 @@ const (
 	// maxCommandDepth is how often a word of a command is read as a command again. The command
 	// itself is the first time, so sh -c "sh -c 'tool --token x'" needs three.
 	maxCommandDepth = 4
-	// maxCommandBytes bounds the text read plus the values passed on for one command. It is
-	// more than a system accepts as the arguments of a process that a person would write.
+	// maxCommandBytes bounds the text read plus the values passed on in one readCommand. A
+	// command takes one, or three when it holds references. It is far more than the arguments
+	// that a person would write.
 	maxCommandBytes = 1 << 20
 )
 
@@ -27,17 +28,24 @@ type commandReader struct {
 
 // visitCommand reads the arguments of a command as declared and, when expand changes them, as
 // expanded. text is the string form, or the list form joined with spaces; list is nil for a
-// string. The result is false when one of the two was not read to the end.
+// string. The result is false when one of these was not read to the end.
 func visitCommand(text string, list []string, expand func(string) string, visit func(name, value string)) bool {
 	complete := readCommand(text, list, visit)
-	if expanded := expand(text); expanded != text {
-		resolved := make([]string, len(list))
-		for i, argument := range list {
-			resolved[i] = expand(argument)
-		}
-		complete = readCommand(expanded, resolved, visit) && complete
+	expanded := expand(text)
+	if expanded == text {
+		return complete
 	}
-	return complete
+	complete = readCommand(expanded, nil, visit) && complete
+	// The runner splits a string first and expands each part, so a quote inside a resolved value
+	// is part of the argument, and a shell reads it only after the parts are joined.
+	if list == nil {
+		list, _ = SplitCommand(text)
+	}
+	resolved := make([]string, len(list))
+	for i, argument := range list {
+		resolved[i] = expand(argument)
+	}
+	return readCommand(strings.Join(resolved, " "), resolved, visit) && complete
 }
 
 // readCommand calls visit for every variable in the arguments of a command. The config does not
@@ -91,10 +99,13 @@ func (r *commandReader) command(text string) []string {
 	rejoined, rejoinedClosed := shellWords(strings.Join(parts, " "))
 	r.complete = r.complete && closed && shellClosed && rejoinedClosed
 	var found []string
-	for _, reading := range [][]string{parts, words, rejoined, strings.Fields(text)} {
+	for _, reading := range [][]string{parts, words, rejoined} {
 		r.arguments(reading)
 		found = append(found, reading...)
 	}
+	// A field can hold half of a quoted text, so it is not read as a command: the words above
+	// cover the same text.
+	r.arguments(strings.Fields(text))
 	return found
 }
 

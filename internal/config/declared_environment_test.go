@@ -93,6 +93,7 @@ func TestVisitDeclaredEnvironmentSplitsArgumentsLikeTheRunner(t *testing.T) {
 		{"assignment in an argument", `-c "export API_TOKEN=synthetic && run"`, []string{"API_TOKEN=synthetic"}, true},
 		{"assignment beside an operator", `-c "API_TOKEN=synthetic&&run"`, []string{"API_TOKEN=synthetic"}, true},
 		{"command in a command", `-c "sh -c 'tool --api-token synthetic'"`, []string{"api-token=synthetic"}, true},
+		{"operator in quotes", `--note "a (b)" --token=synthetic`, []string{"note=a (b)", "token=synthetic"}, true},
 		{"quote without an end in an argument", `-c "tool --api-token 'synthetic"`, []string{"api-token=synthetic"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
