@@ -30,7 +30,7 @@ CI는 `master`·`develop`·`ci/full/**` push, `master` 대상 PR, 수동 실행�
 deadline과 별도로 GNU `timeout`의 10분 제한과 30초 강제 종료 유예를 적용한다.
 테스트 자체의 package별 5분 제한이 끝나도 하위 프로세스나 출력 pipe 때문에
 `go test`가 종료되지 않는 경우에 대비해, runner가 살아 있을 때 실패 기록을 보존한다.
-일반 테스트·통합 테스트의 JSON 진행 기록은 shard별 `test-progress-<shard>-*`,
+일반 테스트의 JSON 진행 기록은 shard별 `test-progress-<shard>-*`, 통합 테스트는
 `integration-progress-*` artifact로 14일 보존한다. Bash `pipefail`로 `tee`가
 테스트 실패를 성공으로 바꾸지 못하게 한다. runner 자체가 통신을 잃으면 후속 artifact
 업로드도 실행되지 않을 수 있다. Linux hosted 통합 검사는 유지하고 macOS는 [명시적 로컬 검증](ci-macos-local.md)으로 수행한다.

@@ -26,12 +26,13 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 			Cancel string `yaml:"cancel-in-progress"`
 		} `yaml:"concurrency"`
 		Jobs map[string]struct {
-			If             string   `yaml:"if"`
-			Needs          []string `yaml:"needs"`
-			TimeoutMinutes int      `yaml:"timeout-minutes"`
-			RunsOn         any      `yaml:"runs-on"`
-			Strategy       struct {
-				FailFast bool                `yaml:"fail-fast"`
+			If              string   `yaml:"if"`
+			ContinueOnError any      `yaml:"continue-on-error"`
+			Needs           []string `yaml:"needs"`
+			TimeoutMinutes  int      `yaml:"timeout-minutes"`
+			RunsOn          any      `yaml:"runs-on"`
+			Strategy        struct {
+				FailFast *bool               `yaml:"fail-fast"`
 				Matrix   map[string][]string `yaml:"matrix"`
 			} `yaml:"strategy"`
 			Steps []struct {
@@ -75,6 +76,16 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 	if len(workflow.Jobs) != len(want)+1 {
 		t.Fatalf("unexpected jobs: %+v", workflow.Jobs)
 	}
+	// A job-level continue-on-error reports a failed job to needs as a success.
+	for name, job := range workflow.Jobs {
+		if job.ContinueOnError != nil {
+			t.Fatalf("%s must not hide its failure from the aggregate checks", name)
+		}
+		// GitHub defaults fail-fast to true, so a matrix must turn it off explicitly.
+		if len(job.Strategy.Matrix) > 0 && (job.Strategy.FailFast == nil || *job.Strategy.FailFast) {
+			t.Fatalf("%s must set fail-fast: false", name)
+		}
+	}
 	// test and ci-ok are required checks that aggregate other jobs. Each must run
 	// (and fail) when one of them fails, is skipped or its run is cancelled,
 	// because GitHub counts a skipped required check as passing.
@@ -97,7 +108,7 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 			t.Fatalf("job %s absent, conditional, dependent or incomplete: if=%q needs=%q", name, job.If, job.Needs)
 		}
 		if name == "unit-test" {
-			if run := job.Steps[3]; job.Strategy.FailFast || len(job.Strategy.Matrix) != 1 || len(job.Strategy.Matrix["shard"]) < 2 ||
+			if run := job.Steps[3]; len(job.Strategy.Matrix) != 1 || len(job.Strategy.Matrix["shard"]) < 2 ||
 				run.Env["UNIT_TEST_SHARD"] != "${{ matrix.shard }}" || !strings.Contains(run.Run, "make test --silent") {
 				t.Fatalf("unit-test must run one shard per matrix leg: %+v", job)
 			}
@@ -106,7 +117,7 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 			t.Fatalf("%s must declare an execution timeout between 1 and 30 minutes, got %d", name, job.TimeoutMinutes)
 		}
 		if name == "config-env-platform" {
-			if job.RunsOn != "${{ matrix.os }}" || job.Strategy.FailFast ||
+			if job.RunsOn != "${{ matrix.os }}" ||
 				!reflect.DeepEqual(job.Strategy.Matrix, map[string][]string{"os": {"ubuntu-latest"}, "sops": {"3.13.1", "latest"}}) {
 				t.Fatalf("hosted platform coverage must retain Linux and both SOPS endpoints: %+v", job)
 			}
