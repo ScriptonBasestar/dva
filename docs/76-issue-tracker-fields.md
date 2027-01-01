@@ -47,9 +47,14 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
 - 이름에 `PAT`이 한 단어로 들어 있다(`GITHUB_PAT`). `PATH`는 아니다.
 - 이름이 `tracker.secret_env`에 있다. 규칙에 맞지 않는 이름을 provider와 관계없이 더하는 목록이며,
   `command.secret_env`와 달리 자식에 전달하지 않는다.
-- 이름과 관계없이 값에 userinfo가 있는 URL이 있다(`postgres://app:…@db/app`). 값 전체와 비밀번호
-  부분을 모두 가린다. 비밀번호의 이스케이프 안 된 `/`·`#`를 놓치지 않으려고 마지막 `@`까지 보므로,
-  경로에 `@`가 있는 URL도 비밀값이 된다.
+- 이름과 관계없이 값에 userinfo가 있는 URL이 있다(`postgres://app:…@db/app`). 값 전체와 다음 부분을
+  원문과 percent-decoding한 값으로 각각 가린다. 쉼표·공백으로 이은 URL은 하나씩 본다.
+  - **비밀번호**: 첫 `:` 뒤부터 각 `@`까지를 모두 후보로 본다. 파서마다 userinfo의 끝을 다르게 읽고
+    비밀번호에 이스케이프 안 된 `@`·`/`·`#`가 있을 수 있어서다. 경로에만 `@`가 있는 URL도 비밀값이 된다.
+  - **사용자 이름**: 비밀번호가 없거나, 비었거나, 토큰 자리 표시(`x-oauth-basic`·`x-access-token`·
+    `x-oauth-token`·`x-token-auth`·`oauth2`·`oauth2accesstoken`·`api_token`·`x`)이거나, 이름이 16바이트
+    이상이면 토큰으로 본다. 실제 비밀번호 옆의 더 짧은 이름(`postgres`)은 평범한 텍스트라 가리지 않는다.
+    `/`·`?`·`#`가 든 이름과 `host:8443/…`의 host는 사용자 이름으로 보지 않는다.
 
 `AUTH`는 `GIT_AUTHOR_NAME`에도, `KEY`는 `KEYBOARD`에도 맞는다. 비밀을 드러내는 쪽이 아니라 정보를
 덜 보내는 쪽의 실패이므로 예외 목록을 두지 않는다.

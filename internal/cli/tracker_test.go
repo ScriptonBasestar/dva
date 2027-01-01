@@ -455,3 +455,53 @@ func TestTrackerSecretsURLUserinfoAndDeclaredNames(t *testing.T) {
 		t.Error("a URL without userinfo was taken for a secret")
 	}
 }
+
+func TestURLCredentials(t *testing.T) {
+	const token = "synthetic0token"
+	for _, tc := range []struct {
+		name, value  string
+		want, reject []string
+	}{
+		{"at sign in the query", "https://u:synthetic-pw@host/path?x=a@b", []string{"synthetic-pw"}, []string{"u"}},
+		{"at sign in the path", "https://u:synthetic-pw@host/@scope/pkg", []string{"synthetic-pw"}, []string{"u"}},
+		{"at sign in the password", "https://u:synthetic@pw@host", []string{"synthetic", "synthetic@pw"}, nil},
+		{"scheme in the password", "https://u:synthetic://pw@host", []string{"synthetic://pw"}, nil},
+		{
+			"comma-separated list", "amqp://a:synthetic-one@h1,amqp://b:synthetic-two@h2,amqp://" + token + "@h3",
+			[]string{"synthetic-one", "synthetic-two", token}, []string{"a", "b"},
+		},
+		{"list separated by spaces", "http://h0 http://a:synthetic-one@h1 http://b:synthetic-two@h2", []string{"synthetic-one", "synthetic-two"}, nil},
+		{"token only", "https://" + token + "@host:8443/path", []string{token}, nil},
+		{"token and later at sign", "https://" + token + "@host/path?x=a@b", []string{token}, []string{token + "@host/path?x=a"}},
+		{"token with a placeholder", "https://" + token + ":x-oauth-basic@host", []string{token}, nil},
+		{"placeholder in another case", "https://" + token + ":X-Access-Token@host/a@b", []string{token}, nil},
+		{"token with an empty password", "https://" + token + ":@host", []string{token}, nil},
+		{"token after a placeholder", "https://x-access-token:" + token + "@host", []string{token}, []string{"x-access-token"}},
+		{"escaped password", "https://u:synthetic%2Dpw@host?x=a@b", []string{"synthetic%2Dpw", "synthetic-pw"}, nil},
+		{"escaped token", "https://synthetic%2Dtoken@host", []string{"synthetic%2Dtoken", "synthetic-token"}, nil},
+		{"long username", "https://synthetic-user-1:synthetic-pw@host", []string{"synthetic-user-1", "synthetic-pw"}, nil},
+		{"ordinary username", "postgres://synthetic-user1:synthetic-pw@db/app", []string{"synthetic-pw"}, []string{"synthetic-user1"}},
+		{"registry with a port", "https://registry.example.com:8443/@scope/pkg", nil, []string{"registry.example.com"}},
+		{"registry without a port", "https://registry.example.com/@scope/pkg", nil, []string{"registry.example.com/"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			secrets := &trackerSecrets{}
+			secrets.addVar("SAMPLE_SITE", tc.value)
+			for _, want := range append(tc.want, tc.value) {
+				if !slices.Contains(secrets.values, want) {
+					t.Errorf("%q is missing from %q", want, secrets.values)
+				}
+			}
+			for _, reject := range tc.reject {
+				if slices.Contains(secrets.values, reject) {
+					t.Errorf("%q was taken for a secret", reject)
+				}
+			}
+		})
+	}
+	for _, value := range []string{"https://host/path", "user@example.com", "git@host:group/repo.git", ""} {
+		if got := urlCredentials(value); len(got) != 0 {
+			t.Errorf("urlCredentials(%q) = %q", value, got)
+		}
+	}
+}

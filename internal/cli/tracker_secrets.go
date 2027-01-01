@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
 )
@@ -23,9 +24,21 @@ type trackerSecrets struct {
 var sensitiveEnvName = regexp.MustCompile(
 	`TOKEN|SECRET|PASS|PWD|KEY|CREDENTIAL|AUTH|DSN|WEBHOOK|(^|[^A-Z0-9])PAT([^A-Z0-9]|$)`)
 
-// urlUserinfo matches up to the last @, because a password can hold an unescaped /, ? or #.
-// It takes some URLs without userinfo too, such as one with @ in its path.
-var urlUserinfo = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://([^\s]*)@`)
+var (
+	urlScheme = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://`)
+	// urlPort is what follows the first colon when it is host:port and not user:password.
+	urlPort = regexp.MustCompile(`^[0-9]+[/?#]`)
+)
+
+// minTokenUsername is the length from which a URL username beside a real password is taken for
+// a token. Shorter ones, such as postgres, are ordinary text that must stay readable.
+const minTokenUsername = 16
+
+// placeholderPasswords are the fixed words that services accept when the username is the token.
+var placeholderPasswords = map[string]bool{
+	"": true, "x": true, "x-oauth-basic": true, "x-access-token": true, "x-oauth-token": true,
+	"x-token-auth": true, "oauth2": true, "oauth2accesstoken": true, "api_token": true,
+}
 
 func isSensitiveEnvName(name string) bool {
 	name = strings.ToUpper(name)
@@ -44,16 +57,81 @@ func (s *trackerSecrets) addVar(name, value string) {
 	if s.names[name] || isSensitiveEnvName(name) {
 		s.add(value)
 	}
-	for _, match := range urlUserinfo.FindAllStringSubmatch(value, -1) {
+	if credentials := urlCredentials(value); len(credentials) > 0 {
 		s.add(value)
-		// A tool can print the password without the URL around it, escaped or not.
-		if _, password, found := strings.Cut(match[1], ":"); found {
-			s.add(password)
-			if plain, err := url.PathUnescape(password); err == nil && plain != password {
-				s.add(plain)
-			}
+		s.add(credentials...)
+	}
+}
+
+// urlCredentials returns what a tool could print on its own from the userinfo of each URL in
+// value, raw and percent-decoded. Parsers disagree on which @ ends the userinfo, and a password
+// can hold an unescaped @, /, ? or #, so every reading is returned. A URL with an @ that gives no
+// credential returns an empty string, which still marks value as secret.
+func urlCredentials(value string) []string {
+	var out []string
+	add := func(text string) {
+		out = append(out, text)
+		if plain := percentDecoded(text); plain != text {
+			out = append(out, plain)
 		}
 	}
+	schemes := urlScheme.FindAllStringIndex(value, -1)
+	for i, scheme := range schemes {
+		rest := value[scheme[1]:]
+		if end := strings.IndexFunc(rest, unicode.IsSpace); end >= 0 {
+			rest = rest[:end]
+		}
+		last := strings.LastIndex(rest, "@")
+		if last < 0 {
+			continue
+		}
+		out = append(out, "")
+		// Each @ up to the next URL, and the last one of all: a password can hold "://" too.
+		segment := rest
+		if i+1 < len(schemes) {
+			segment = rest[:min(len(rest), schemes[i+1][0]-scheme[1])]
+		}
+		var ends []int
+		for at, char := range segment {
+			if char == '@' {
+				ends = append(ends, at)
+			}
+		}
+		if len(ends) == 0 || ends[len(ends)-1] != last {
+			ends = append(ends, last)
+		}
+
+		colon := strings.Index(rest, ":")
+		username, tokenUsername := "", false
+		if colon >= 0 {
+			username = rest[:colon]
+			tokenUsername = len(username) >= minTokenUsername && !urlPort.MatchString(rest[colon+1:])
+		}
+		for _, end := range ends {
+			if colon < 0 || end < colon {
+				// No password. A slash before the @ means that it belongs to the path.
+				if name := rest[:end]; !strings.ContainsAny(name, "/?#") {
+					add(name)
+				}
+				continue
+			}
+			password := rest[colon+1 : end]
+			add(password)
+			tokenUsername = tokenUsername || placeholderPasswords[strings.ToLower(percentDecoded(password))]
+		}
+		if tokenUsername && !strings.ContainsAny(username, "/?#") {
+			add(username)
+		}
+	}
+	return out
+}
+
+// percentDecoded returns text unchanged when it is not validly escaped.
+func percentDecoded(text string) string {
+	if plain, err := url.PathUnescape(text); err == nil {
+		return plain
+	}
+	return text
 }
 
 // addConfig adds what c itself passes to a child: its env inputs and every variable it declares.
