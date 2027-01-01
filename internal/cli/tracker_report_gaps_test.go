@@ -102,7 +102,7 @@ func gapOnlyReceipt(t *testing.T, receipts string) cirun.Report {
 func gapCountCalls(t *testing.T, state, operation string) int {
 	t.Helper()
 	count := 0
-	for _, call := range strings.Fields(readFake(t, state, "calls")) {
+	for call := range strings.FieldsSeq(readFake(t, state, "calls")) {
 		if call == operation {
 			count++
 		}
