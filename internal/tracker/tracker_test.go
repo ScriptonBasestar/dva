@@ -147,6 +147,28 @@ func TestWithheldExcerptLeavesNoLine(t *testing.T) {
 	}
 }
 
+// The messages of dva validate and dva doctor go through the same gate as those of CI.
+func TestCheckSourcesWithholdAMissedSecret(t *testing.T) {
+	renderer := testRenderer(Options{IncludeMessage: true})
+	renderer.redactor.skipMasking = true
+	for name, problem := range map[string]Problem{
+		"validate": {Source: SourceValidate, Status: "error", Category: "semantic", Message: "first " + testSecret},
+		"doctor":   {Source: SourceDoctor, Status: "failed", Check: "docker daemon", Message: "first " + testSecret},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := renderer.Render(problem)
+			for _, text := range []string{item.Title, item.Body, item.Comment} {
+				if strings.Contains(text, testSecret) || strings.Contains(text, "first") {
+					t.Errorf("withheld text leaked: %s", text)
+				}
+			}
+			if strings.Count(item.Body, Withheld) != 1 {
+				t.Errorf("body:\n%s", item.Body)
+			}
+		})
+	}
+}
+
 func TestFieldFormats(t *testing.T) {
 	render := testRenderer(Options{}).Render
 	for name, c := range map[string]struct {

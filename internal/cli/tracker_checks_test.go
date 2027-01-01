@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/tracker"
 )
@@ -211,6 +213,132 @@ func TestValidateReportKeepsTheVerdictAndTheJSONDocument(t *testing.T) {
 				t.Errorf("no tracker key:\n%s", reported)
 			}
 		})
+	}
+}
+
+// stubDockerDown puts a docker that always fails first on PATH, so the Docker check of doctor is
+// a failing built-in one and no daemon is asked.
+func stubDockerDown(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/bin"+string(os.PathListSeparator)+"/usr/bin")
+}
+
+func runDoctorJSON(t *testing.T, c *config.Config, strict bool) (map[string]json.RawMessage, error) {
+	t.Helper()
+	old := doctorStrict
+	t.Cleanup(func() { doctorStrict = old })
+	doctorStrict = strict
+	withEnvPolicyGlobals(t, c, true)
+	var err error
+	out := captureStdout(t, func() { err = doctorCmd.RunE(doctorCmd, nil) })
+	var document map[string]json.RawMessage
+	if jsonErr := json.Unmarshal([]byte(out), &document); jsonErr != nil {
+		t.Fatalf("stdout is not one JSON document: %v\n%s", jsonErr, out)
+	}
+	return document, err
+}
+
+func TestDoctorReportKeepsTheExitCodeAndTheJSONDocument(t *testing.T) {
+	const userCheck = "checks:\n  - {name: Sample file exists, type: file_exists, path: absent.txt}\n"
+	for name, tt := range map[string]struct {
+		checks             string
+		fails, strictFails bool
+	}{
+		"advisory": {checks: "", strictFails: true},
+		"user":     {checks: userCheck, fails: true, strictFails: true},
+	} {
+		for _, mode := range []string{"ok", "auth"} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				stubDockerDown(t)
+				c, _ := fakeTrackerConfig(t, mode, trackerTestEvents+tt.checks)
+				for _, strict := range []bool{false, true} {
+					want := tt.fails
+					if strict {
+						want = tt.strictFails
+					}
+					before, plain := runDoctorJSON(t, c, strict)
+					if (plain != nil) != want {
+						t.Fatalf("strict=%v: error = %v", strict, plain)
+					}
+					t.Run(fmt.Sprintf("strict=%v", strict), func(t *testing.T) {
+						setReportFlag(t, doctorCmd, reportSend)
+						after, reported := runDoctorJSON(t, c, strict)
+						if fmt.Sprint(plain) != fmt.Sprint(reported) {
+							t.Errorf("errors differ: %v / %v", plain, reported)
+						}
+						if string(before["checks"]) != string(after["checks"]) {
+							t.Errorf("checks changed:\n%s\n%s", before["checks"], after["checks"])
+						}
+						if _, ok := before["tracker"]; ok {
+							t.Error("tracker is present without --report")
+						}
+						if _, ok := after["tracker"]; !ok {
+							t.Error("no tracker key")
+						}
+					})
+				}
+			})
+		}
+	}
+}
+
+func TestCheckReportWithoutIncludeMessageSendsNoMessage(t *testing.T) {
+	events := "  events:\n    validate: {enabled: true}\n    doctor: {enabled: true}\n"
+	message := "refused " + fakeTrackerToken
+	for name, report := range map[string]func(*cobra.Command, *config.Config) *cirun.TrackerRecord{
+		"validate": func(cmd *cobra.Command, c *config.Config) *cirun.TrackerRecord {
+			return reportValidateProblems(cmd, c, reportSend, []validateError{{Message: message}}, nil)
+		},
+		"doctor": func(cmd *cobra.Command, c *config.Config) *cirun.TrackerRecord {
+			return reportDoctorProblems(cmd, c, reportSend, []DoctorResult{{Name: "broken", Finding: message}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, state := fakeTrackerConfig(t, "ok", events)
+			cmd, stderr := checkReportCommand()
+			if record := report(cmd, c); record == nil || len(record.Items) != 1 {
+				t.Fatalf("record = %+v", record)
+			}
+			for _, sent := range []string{readFake(t, state, "stdin-create"), stderr.String()} {
+				if strings.Contains(sent, "refused") || strings.Contains(sent, fakeTrackerToken) {
+					t.Errorf("the message left:\n%s", sent)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateReportLeavesOutSuppressedWarnings(t *testing.T) {
+	c, _ := fakeTrackerConfig(t, "ok", trackerTestEvents)
+	body, err := os.ReadFile(c.FilePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One compose file no stack entry lists: exactly one drift warning to suppress or not.
+	files := map[string]string{"compose.ci.yaml": composeStub}
+	validate := func(t *testing.T, text string) validateReport {
+		loaded := loadSuppressionConfig(t, suppressionFixture(t, text, files))
+		withEnvPolicyGlobals(t, loaded, true)
+		var runErr error
+		out := captureStdout(t, func() { runErr = validateCmd.RunE(validateCmd, nil) })
+		var document validateReport
+		if err := json.Unmarshal([]byte(out), &document); err != nil || runErr != nil {
+			t.Fatalf("%v / %v\n%s", runErr, err, out)
+		}
+		return document
+	}
+	setReportFlag(t, validateCmd, reportPreview)
+	shown := validate(t, string(body))
+	if shown.Tracker == nil || len(shown.Tracker.Items) != 1 || shown.Tracker.Items[0].Subject != "config_drift" {
+		t.Fatalf("the warning is not reported: %+v", shown)
+	}
+	hidden := validate(t, string(body)+"drift_ignore:\n  - \"compose.ci.yaml\"\n")
+	if hidden.Tracker != nil || len(hidden.Suppressed) != 1 {
+		t.Errorf("a suppressed warning is reported: %+v", hidden)
 	}
 }
 
