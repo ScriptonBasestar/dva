@@ -17,8 +17,15 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/tracker"
 )
 
+// checkTestEvents enables the two check events. trackerTestEvents also names a CI profile, which
+// makes the tracker block invalid in a config without a ci section.
+const checkTestEvents = `  events:
+    validate: {enabled: true, include_warnings: true, include_message: true}
+    doctor: {enabled: true, include_message: true}
+`
+
 func syntheticFindings() ([]validateError, []validateWarning) {
-	return []validateError{{Path: "/stack/app", Message: "synthetic first"}, {Path: "/stack/db", Message: "synthetic second"}},
+	return []validateError{{Path: "stack.app", Message: "synthetic first"}, {Path: "stack.db", Message: "synthetic second"}},
 		[]validateWarning{{Category: "semantic", Message: "synthetic warning"}}
 }
 
@@ -48,7 +55,7 @@ func TestCheckReportsThatContactNothing(t *testing.T) {
 		assertNoCalls(t, state)
 	})
 	t.Run("preview", func(t *testing.T) {
-		c, state := fakeTrackerConfig(t, "ok", trackerTestEvents)
+		c, state := fakeTrackerConfig(t, "ok", checkTestEvents)
 		cmd, stderr := checkReportCommand()
 		record := reportValidateProblems(cmd, c, reportPreview, errs, warnings)
 		if record == nil || len(record.Items) != 3 {
@@ -73,7 +80,7 @@ func TestCheckReportsThatContactNothing(t *testing.T) {
 		}
 	})
 	t.Run("nothing to report", func(t *testing.T) {
-		c, state := fakeTrackerConfig(t, "ok", trackerTestEvents)
+		c, state := fakeTrackerConfig(t, "ok", checkTestEvents)
 		cmd, stderr := checkReportCommand()
 		if record := reportDoctorProblems(cmd, c, reportSend, []DoctorResult{{Name: "fine", Passed: true}}); record != nil {
 			t.Errorf("record = %+v", record)
@@ -96,7 +103,7 @@ func TestCheckReportsThatContactNothing(t *testing.T) {
 }
 
 func TestDoctorReportSendsFailedChecksOnly(t *testing.T) {
-	c, state := fakeTrackerConfig(t, "ok", trackerTestEvents)
+	c, state := fakeTrackerConfig(t, "ok", checkTestEvents)
 	cmd, _ := checkReportCommand()
 	record := reportDoctorProblems(cmd, c, reportSend, []DoctorResult{
 		{Name: "passes", Passed: true},
@@ -112,7 +119,7 @@ func TestDoctorReportSendsFailedChecksOnly(t *testing.T) {
 }
 
 func TestCheckReportLimit(t *testing.T) {
-	c, _ := fakeTrackerConfig(t, "ok", trackerTestEvents+"  limits: {max_items_per_run: 1}\n")
+	c, _ := fakeTrackerConfig(t, "ok", checkTestEvents+"  limits: {max_items_per_run: 1}\n")
 	cmd, _ := checkReportCommand()
 	errs, _ := syntheticFindings()
 	record := reportValidateProblems(cmd, c, reportSend, errs, nil)
@@ -125,7 +132,7 @@ func TestCheckReportLimit(t *testing.T) {
 }
 
 func TestCheckReportFailureIsOnlyARecord(t *testing.T) {
-	c, _ := fakeTrackerConfig(t, "auth", trackerTestEvents)
+	c, _ := fakeTrackerConfig(t, "auth", checkTestEvents)
 	cmd, stderr := checkReportCommand()
 	errs, _ := syntheticFindings()
 	record := reportValidateProblems(cmd, c, reportSend, errs, nil)
@@ -139,7 +146,7 @@ func TestCheckReportFailureIsOnlyARecord(t *testing.T) {
 
 func TestCheckReportMasksSubprojectSecrets(t *testing.T) {
 	const secret = "synthetic-child-value-1"
-	c, _ := fakeTrackerConfig(t, "ok", trackerTestEvents+"subprojects:\n  child: {path: child}\n")
+	c, _ := fakeTrackerConfig(t, "ok", checkTestEvents+"subprojects:\n  child: {path: child}\n")
 	child := filepath.Join(c.FileDir(), "child")
 	if err := os.Mkdir(child, 0o700); err != nil {
 		t.Fatal(err)
@@ -181,7 +188,7 @@ func setReportFlag(t *testing.T, cmd *cobra.Command, value string) {
 func TestValidateReportKeepsTheVerdictAndTheJSONDocument(t *testing.T) {
 	for _, mode := range []string{"ok", "auth"} {
 		t.Run(mode, func(t *testing.T) {
-			c, _ := fakeTrackerConfig(t, mode, trackerTestEvents)
+			c, _ := fakeTrackerConfig(t, mode, checkTestEvents)
 			body, err := os.ReadFile(c.FilePath())
 			if err != nil {
 				t.Fatal(err)
@@ -254,7 +261,7 @@ func TestDoctorReportKeepsTheExitCodeAndTheJSONDocument(t *testing.T) {
 		for _, mode := range []string{"ok", "auth"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				stubDockerDown(t)
-				c, _ := fakeTrackerConfig(t, mode, trackerTestEvents+tt.checks)
+				c, _ := fakeTrackerConfig(t, mode, checkTestEvents+tt.checks)
 				for _, strict := range []bool{false, true} {
 					want := tt.fails
 					if strict {
@@ -313,7 +320,7 @@ func TestCheckReportWithoutIncludeMessageSendsNoMessage(t *testing.T) {
 }
 
 func TestValidateReportLeavesOutSuppressedWarnings(t *testing.T) {
-	c, _ := fakeTrackerConfig(t, "ok", trackerTestEvents)
+	c, _ := fakeTrackerConfig(t, "ok", checkTestEvents)
 	body, err := os.ReadFile(c.FilePath())
 	if err != nil {
 		t.Fatal(err)
