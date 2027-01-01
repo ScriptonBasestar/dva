@@ -11,7 +11,7 @@ TASK-619의 [수집안](ci-metrics-proposal.md)은 DVA 저장소 전용이다.
 | Make test·integration·skill dogfood | 같은 수집기 사용. stdin과 검사 결과 유지, Go JSON은 아래 quiet 출력 정책 적용 |
 | native core/full/audit lint | preflight → golangci → gopls로 단계 분리. 기존 DVA receipt가 각 시간·상태를 기록하고 test는 모두 통과한 뒤 시작 |
 | Make lint | 기존 vet·format·archcheck 후 같은 lint 세 phase를 수집기로 실행 |
-| GitHub test job | 기존 일반·통합 JSONL을 먼저 보존하고 별도 metrics artifact에 요약을 14일 보관 |
+| GitHub 일반·통합 job | 기존 일반·통합 JSONL을 먼저 보존하고 별도 metrics artifact에 요약을 14일 보관 |
 
 hosted 원본 스트림을 만드는 Make 경로는 `DVA_PROJECT_CI_RAW_JSON=1`과 기존
 `GOTESTFLAGS=-json`을 사용한다. 이 모드는 로컬 요약을 중복 생성하지 않고 기존 Go 명령을
@@ -107,8 +107,8 @@ byte 단위 동일성을 보장하는 수집기가 아니며 부가 관측 때�
 ## 조회와 기존 로그 요약
 
 `dva ci logs <run-id>`의 measurement ID로 JSON을 찾는다.
-GitHub에서는 `test-metrics-*`, `integration-metrics-*`의 요약을 기존
-`test-progress-*`, `integration-progress-*` 원본 JSONL·step 결과와 함께 읽는다.
+GitHub에서는 `test-metrics-<shard>-*`, `integration-metrics-*`의 요약을 기존
+`test-progress-<shard>-*`, `integration-progress-*` 원본 JSONL·step 결과와 함께 읽는다.
 
 기존 JSONL을 다시 요약할 때는 DVA 저장소 root에서
 `go run ./tools/cimetrics summarize --check unit --input <기존-JSONL> --output <새-요약-경로>`를

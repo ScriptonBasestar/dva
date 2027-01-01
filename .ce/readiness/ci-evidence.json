@@ -23,6 +23,7 @@
     "scripts/ci-input.sh",
     "scripts/ci-install-sops-age.sh",
     "scripts/ci-lint.sh",
+    "scripts/ci-unit-shard.sh",
     "scripts/without-dva.sh",
     "tools/affectedtests/",
     "tools/agentdenygen/",

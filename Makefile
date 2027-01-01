@@ -112,7 +112,12 @@ dogfood-skill-install:
 	go run ./tools/skilldogfood --dva-bin "$(DVA_BIN)" --expected-sha256 "$(DVA_SHA256)" --flow-root "$(FLOW_ROOT)"
 
 go_test_fresh = $(if $(filter 1,$(DVA_CI_FRESH)),-count=1)
-unit_test_args = $(go_test_fresh) -timeout 5m -race -cover $(GOTESTFLAGS) ./...
+# Hosted CI sets UNIT_TEST_SHARD in the environment to run one shard of this same
+# suite. Unexported, so tests that run make themselves still see the whole suite.
+unexport UNIT_TEST_SHARD
+unit_test_select = $(if $(UNIT_TEST_SHARD),packages=$$(sh scripts/ci-unit-shard.sh $(UNIT_TEST_SHARD)) || exit 1;)
+unit_test_packages = $(if $(UNIT_TEST_SHARD),$$packages,./...)
+unit_test_args = $(go_test_fresh) -timeout 5m -race -cover $(GOTESTFLAGS) $(unit_test_packages)
 integration_test_args = $(go_test_fresh) -tags=integration -race -timeout 10m $(GOTESTFLAGS) ./internal/integration/...
 DVA_DOGFOOD_BIN ?= $(abspath $(BUILD_DIR)/$(BINARY))
 
@@ -125,7 +130,7 @@ DVA_DOGFOOD_BIN ?= $(abspath $(BUILD_DIR)/$(BINARY))
 # 2. The CI Test / Integration Test steps set GOMAXPROCS=1 so -race cannot
 #    saturate a 2-core hosted runner and starve its heartbeat.
 test:
-	@if [ "$${DVA_PROJECT_CI_RAW_JSON:-}" = 1 ]; then \
+	@$(unit_test_select) if [ "$${DVA_PROJECT_CI_RAW_JSON:-}" = 1 ]; then \
 		go test $(unit_test_args); \
 	else \
 		go run ./tools/cimetrics run --check unit -- go test -json $(unit_test_args); \

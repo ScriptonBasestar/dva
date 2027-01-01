@@ -86,8 +86,9 @@ func hostedInfo() Hosted {
 			h.Attempt = n
 		}
 	}
-	if os.Getenv("GITHUB_JOB") == "test" {
-		h.Job = "test"
+	// The ci.yml jobs that upload a summary; any other value is dropped.
+	if v := os.Getenv("GITHUB_JOB"); v == "unit-test" || v == "integration" {
+		h.Job = v
 	}
 	return h
 }

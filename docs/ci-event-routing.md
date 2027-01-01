@@ -33,7 +33,7 @@ job별 실행 상한과 runner 확보 실패의 관찰·재시도 기록은
 
 작업 브랜치의 `develop-subjects`는 전체 이력의 커밋 제목을, `develop-lint`는 포맷과
 golangci-lint를 검사한다. fast-forward로 `develop`에 반영되면 기존 전체 CI가 비동기로
-실행된다. `test`는 push의 `before`가 `GITHUB_SHA`의 조상이고 `after`가 같은 SHA인지 확인한다.
+실행된다. `integration`은 push의 `before`가 `GITHUB_SHA`의 조상이고 `after`가 같은 SHA인지 확인한다.
 이후 다른 push가 와도 기준은 바뀌지 않는다. 입력 누락이나 잘못된 조상 관계는 실패다.
 
 `tools/affectedtests --develop`은 이 범위의 선택 사유와 패키지 수를
@@ -66,6 +66,9 @@ develop의 중간 SHA는 자체 전체 실행 없이 지나갈 수 있다. 최�
 develop 규칙은 `develop-lint`와 `develop-subjects`를 요구한다. master의 `require-ci`는 기존
 `lint`·`test`·`commit-subjects`를 유지한다. [실제 설정 기록](ci-required-checks.md)을 참고한다.
 전체 검사에서 `ci-ok`는 모든 작업의 결과가 success일 때만 성공하며 skip과 취소도 거절한다.
+unit 테스트는 `unit-test`의 shard들이, 문서·build·통합 테스트·vet은 `integration`이 실행한다.
+`test`는 두 job이 모두 success일 때만 성공하므로 master의 필수 check `test`의 의미는 그대로다.
+`test`와 `ci-ok`는 skip이 통과로 세지 않도록 `always()`로 실행하며, 취소를 늦추지 않도록 결과 확인만 한다.
 
 ## CE 통합 CI 증거
 

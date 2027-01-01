@@ -12,7 +12,9 @@
 
 | job | job 실행 상한 | 채택 근거 |
 |---|---|---|
-| test | 30분 유지 | 기존 전체 테스트·진행 기록 보호, 이번에 축소하지 않음 |
+| unit-test | shard마다 30분 | 기존 전체 테스트·진행 기록 보호. `scripts/ci-unit-shard.sh`가 나눈 `cirun`·`cli`·`config`·`rest`를 병렬 실행 |
+| integration | 30분 | 문서·build·통합 테스트·vet. 이전 `test` job의 unit 외 단계 |
+| test | 5분 | `unit-test`·`integration` 결과만 확인하는 필수 check |
 | commit-subjects | 10분 | 전체 Git history·도구 준비를 포함한 초기 상한 |
 | lint | 15분 | lint·gopls 설치와 cold 준비 여유를 포함 |
 | config-env-platform | 각 조합 20분 | Linux × SOPS floor/latest의 설치·검증 포함 |
@@ -26,7 +28,7 @@
 GitHub의 [job timeout 계약](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idtimeout-minutes)에
 따른 실행 제한이며 runner 할당·대기열 지연을 해소하는 설정이 아니다. matrix의
 20분은 각 job에 적용되며 workflow 전체나 두 조합의 누적 사용량 상한이 아니다.
-기존 test 단계의 25분 제한과 shell의 10분 timeout·30초 kill 여유는 유지한다.
+각 shard의 `Test` 단계는 기존 25분 제한과 shell의 10분 timeout·30초 kill 여유를 유지한다.
 실패 시 기록 보장의 한계는 [실패 분석](ci-failure-analysis.md)을 따른다.
 
 ## 제한된 관측
@@ -53,6 +55,13 @@ GitHub의 [job timeout 계약](https://docs.github.com/en/actions/reference/work
 일정 배수를 기계적으로 적용한 성능 보증이 아니라 설치·외부 다운로드 변동을 고려한
 보수적인 운영 판단이다. 실제 timeout이 발생하면 느린 단계·cache·runner 상태를
 확인하고 원인을 기록한 뒤 조정하며 상한만 자동으로 늘리지 않는다.
+
+2027-01-01: 나누기 전 `Test` 단계는 성공한 실행에서 518~568초였고 `bde82edf`와 재측정한 `911506cf`는 10분 제한에 걸렸다.
+`cirun`·`cli`·`rest` 세 shard로 나눈
+[53122660804](https://github.com/ScriptonBasestar/dva/actions/runs/53122660804)에서는 174·195·371초였다.
+`rest`의 371초 중 패키지 시간 합은 약 249초이고 나머지는 컴파일 등 패키지 시간에 잡히지 않는 구간이다. 이전 실행의 편차를 더하면
+제한의 70%인 420초에 가까워 59초인 `internal/config`를 네 번째 shard로 뺐다. 한 shard의 `Test`가
+420초를 넘으면 `scripts/ci-unit-shard.sh`의 `heavy`와 matrix에 가장 느린 패키지를 추가한다.
 
 ## 기존 master CI 실패와 한 번의 재시도
 

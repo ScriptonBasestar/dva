@@ -1,4 +1,4 @@
-# size-limit: exempt, ceiling: 300 lines -- reusable-workflow 분할은 필수 check 이름을 바꿔 ruleset·통합 검증과 어긋난다 (DECISION-004, 2026-12-08 평가). ceiling 도달 시 다시 평가한다.
+# size-limit: exempt, ceiling: 340 lines -- reusable-workflow 분할은 필수 check 이름을 바꿔 ruleset·통합 검증과 어긋난다 (DECISION-004, 2027-01-01 재평가). ceiling 도달 시 다시 평가한다.
 name: CI
 
 on:
@@ -19,7 +19,13 @@ concurrency:
   cancel-in-progress: ${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master')) }}
 
 jobs:
-  test:
+  # The unit suite split by package so each step stays well inside its 10m limit
+  # (scripts/ci-unit-shard.sh). The required check `test` covers every shard.
+  unit-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [cirun, cli, config, rest]
     runs-on: ubuntu-latest
     # Job timeout is GitHub's control plane. Step timeout-minutes is
     # runner-enforced and does not fire once the runner loses communication.
@@ -29,6 +35,68 @@ jobs:
       # that git-cat-file the pinned baseline and the grandfathered objects. A
       # shallow clone makes those tests fail on every push while commit-subjects
       # (which already fetches the full history) still passes.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: sh scripts/ci-input.sh
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # GOMAXPROCS=1 leaves a core for the runner heartbeat on 2-core hosts.
+      # A full-core -race compile starved that heartbeat and GitHub aborted
+      # the job at ~45m with no logs.
+      # JSON events retain test progress and timing so
+      # the last active test is visible when the job-level deadline cancels a run.
+      - name: Test
+        timeout-minutes: 25
+        env:
+          GOMAXPROCS: "1"
+          GOTESTFLAGS: "-json"
+          DVA_PROJECT_CI_RAW_JSON: "1"
+          UNIT_TEST_SHARD: ${{ matrix.shard }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p tmp/ci
+          run_test() {
+            sh scripts/without-dva.sh make test --silent
+          }
+          export -f run_test
+          timeout --kill-after=30s 10m bash -c run_test | tee tmp/ci/test.jsonl
+
+      - name: Preserve test progress
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-progress-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/ci/test.jsonl
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summarize test metrics
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 1
+        run: go run ./tools/cimetrics summarize --check unit --input tmp/ci/test.jsonl --output tmp/ci/test-summary.json
+
+      - name: Preserve test metrics
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-metrics-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/ci/test-summary.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Full history: Record develop push inputs compares with the push base.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -60,53 +128,7 @@ jobs:
       - name: Skill Installer Dogfood
         run: sh scripts/without-dva.sh make test-skill-dogfood-prebuilt
 
-      # GOMAXPROCS=1 leaves a core for the runner heartbeat on 2-core hosts.
-      # A full-core -race compile starved that heartbeat and GitHub aborted
-      # the job at ~45m with no logs.
-      # JSON events retain test progress and timing so
-      # the last active test is visible when the job-level deadline cancels a run.
-      - name: Test
-        timeout-minutes: 25
-        env:
-          GOMAXPROCS: "1"
-          GOTESTFLAGS: "-json"
-          DVA_PROJECT_CI_RAW_JSON: "1"
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p tmp/ci
-          run_test() {
-            sh scripts/without-dva.sh make test --silent
-          }
-          export -f run_test
-          timeout --kill-after=30s 10m bash -c run_test | tee tmp/ci/test.jsonl
-
-      - name: Preserve test progress
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-progress-${{ github.run_id }}-${{ github.run_attempt }}
-          path: tmp/ci/test.jsonl
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Summarize test metrics
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 1
-        run: go run ./tools/cimetrics summarize --check unit --input tmp/ci/test.jsonl --output tmp/ci/test-summary.json
-
-      - name: Preserve test metrics
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-metrics-${{ github.run_id }}-${{ github.run_attempt }}
-          path: tmp/ci/test-summary.json
-          if-no-files-found: warn
-          retention-days: 14
-
+      # GOMAXPROCS=1: see unit-test.
       - name: Integration Test
         env:
           GOMAXPROCS: "1"
@@ -146,6 +168,20 @@ jobs:
 
       - name: Vet
         run: sh scripts/without-dva.sh go vet ./...
+
+  # The required check for both test jobs. always(): GitHub counts a skipped
+  # required check as passing. Nothing slow may run here, because a cancelled run
+  # waits for always() jobs to finish.
+  test:
+    if: always()
+    needs: [unit-test, integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every test job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: printf '%s' "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")'
 
   commit-subjects:
     runs-on: ubuntu-latest
@@ -287,7 +323,7 @@ jobs:
   # The one required check: every job succeeded (docs/ci-event-routing.md CI 성공 판정).
   ci-ok:
     if: always()
-    needs: [test, commit-subjects, lint, config-env-platform, goreleaser-snapshot]
+    needs: [unit-test, integration, test, commit-subjects, lint, config-env-platform, goreleaser-snapshot]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

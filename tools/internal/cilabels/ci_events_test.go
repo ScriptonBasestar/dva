@@ -63,9 +63,10 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 		workflow.Concurrency.Cancel != "${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/master')) }}" {
 		t.Fatalf("unexpected concurrency: %+v", workflow.Concurrency)
 	}
-	want := []string{"test", "commit-subjects", "lint", "config-env-platform", "goreleaser-snapshot"}
+	want := []string{"unit-test", "integration", "test", "commit-subjects", "lint", "config-env-platform", "goreleaser-snapshot"}
 	checks := map[string][]string{
-		"test":                {"Record develop push inputs", "Documentation", "Build", "Skill Installer Dogfood", "Test", "Preserve test progress", "Summarize test metrics", "Preserve test metrics", "Integration Test", "Preserve integration progress", "Summarize integration metrics", "Preserve integration metrics", "Vet"},
+		"unit-test":           {"Test", "Preserve test progress", "Summarize test metrics", "Preserve test metrics"},
+		"integration":         {"Record develop push inputs", "Documentation", "Build", "Skill Installer Dogfood", "Integration Test", "Preserve integration progress", "Summarize integration metrics", "Preserve integration metrics", "Vet"},
 		"commit-subjects":     {"Commit Subjects"},
 		"lint":                {"Format", "Lint", "Install gopls", "gopls check"},
 		"config-env-platform": {"Unit suite", "Install cosign", "Install verified sops and age", "Verify the pinned toolchain resolves", "Integration Test"},
@@ -74,21 +75,32 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 	if len(workflow.Jobs) != len(want)+1 {
 		t.Fatalf("unexpected jobs: %+v", workflow.Jobs)
 	}
-	// ci-ok is the one required check: it needs every other job and must run
-	// (and fail) when one fails, is skipped or its run is cancelled, because
-	// GitHub counts a skipped required check as passing.
-	gate, ok := workflow.Jobs["ci-ok"]
-	if !ok || gate.If != "always()" || !reflect.DeepEqual(gate.Needs, want) || gate.RunsOn != "ubuntu-latest" ||
-		gate.TimeoutMinutes <= 0 || gate.TimeoutMinutes > 30 || len(gate.Steps) != 1 ||
-		gate.Steps[0].ContinueOnError || gate.Steps[0].If != "" ||
-		gate.Steps[0].Env["NEEDS"] != "${{ toJSON(needs) }}" ||
-		!strings.Contains(gate.Steps[0].Run, `jq -e 'length > 0 and all(.[]; .result == "success")'`) {
-		t.Fatalf("ci-ok must require every job to succeed: %+v", gate)
+	// test and ci-ok are required checks that aggregate other jobs. Each must run
+	// (and fail) when one of them fails, is skipped or its run is cancelled,
+	// because GitHub counts a skipped required check as passing.
+	for name, needs := range map[string][]string{"test": {"unit-test", "integration"}, "ci-ok": want} {
+		gate, ok := workflow.Jobs[name]
+		if !ok || gate.If != "always()" || !reflect.DeepEqual(gate.Needs, needs) || gate.RunsOn != "ubuntu-latest" ||
+			gate.TimeoutMinutes <= 0 || gate.TimeoutMinutes > 30 || len(gate.Steps) != 1 ||
+			gate.Steps[0].ContinueOnError || gate.Steps[0].If != "" ||
+			gate.Steps[0].Env["NEEDS"] != "${{ toJSON(needs) }}" ||
+			!strings.Contains(gate.Steps[0].Run, `jq -e 'length > 0 and all(.[]; .result == "success")'`) {
+			t.Fatalf("%s must require every job it needs to succeed: %+v", name, gate)
+		}
 	}
 	for _, name := range want {
+		if name == "test" {
+			continue // an aggregate, checked above
+		}
 		job, ok := workflow.Jobs[name]
-		if !ok || job.If != "" || len(job.Steps) < 2 {
-			t.Fatalf("job %s absent, conditional or incomplete", name)
+		if !ok || job.If != "" || len(job.Needs) != 0 || len(job.Steps) < 4 {
+			t.Fatalf("job %s absent, conditional, dependent or incomplete: if=%q needs=%q", name, job.If, job.Needs)
+		}
+		if name == "unit-test" {
+			if run := job.Steps[3]; job.Strategy.FailFast || len(job.Strategy.Matrix) != 1 || len(job.Strategy.Matrix["shard"]) < 2 ||
+				run.Env["UNIT_TEST_SHARD"] != "${{ matrix.shard }}" || !strings.Contains(run.Run, "make test --silent") {
+				t.Fatalf("unit-test must run one shard per matrix leg: %+v", job)
+			}
 		}
 		if job.TimeoutMinutes <= 0 || job.TimeoutMinutes > 30 {
 			t.Fatalf("%s must declare an execution timeout between 1 and 30 minutes, got %d", name, job.TimeoutMinutes)
@@ -110,7 +122,7 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 		if job.Steps[1].Run != "sh scripts/ci-input.sh" || job.Steps[1].If != "" {
 			t.Fatalf("%s does not verify event SHA after checkout", name)
 		}
-		if name == "test" || name == "commit-subjects" {
+		if name == "unit-test" || name == "integration" || name == "commit-subjects" {
 			if job.Steps[0].With["fetch-depth"] != 0 {
 				t.Fatalf("%s must fetch full history", name)
 			}
@@ -127,7 +139,7 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 			if step.Name != "" {
 				names = append(names, step.Name)
 			}
-			if name == "test" && step.Name == "Record develop push inputs" {
+			if name == "integration" && step.Name == "Record develop push inputs" {
 				if step.If != "github.event_name == 'push' && github.ref == 'refs/heads/develop'" ||
 					step.Env["BASE"] != "${{ github.event.before }}" || step.Env["AFTER"] != "${{ github.event.after }}" {
 					t.Fatalf("develop inputs must come from the published push: %+v", step)

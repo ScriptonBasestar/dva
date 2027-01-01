@@ -21,7 +21,7 @@ func TestMetricsHostedSummaryIsSanitizedAndKeepsCheckUnknown(t *testing.T) {
 	}
 	t.Setenv("GITHUB_RUN_ID", "123456")
 	t.Setenv("GITHUB_RUN_ATTEMPT", "2")
-	t.Setenv("GITHUB_JOB", "test")
+	t.Setenv("GITHUB_JOB", "unit-test")
 	t.Setenv("GITHUB_SHA", strings.Repeat("a", 40))
 	var out, stderr bytes.Buffer
 	r := execute([]string{"summarize", "--check", "unit", "--input", input, "--output", output}, &out, &stderr)
@@ -48,7 +48,7 @@ func TestMetricsHostedSummaryIsSanitizedAndKeepsCheckUnknown(t *testing.T) {
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Outcome != "unknown" || got.Status != "partial" || got.Hosted.RunID != "123456" || got.Hosted.Attempt != 2 || got.Hosted.Job != "test" || got.Hosted.Source != strings.Repeat("a", 40) {
+	if got.Outcome != "unknown" || got.Status != "partial" || got.Hosted.RunID != "123456" || got.Hosted.Attempt != 2 || got.Hosted.Job != "unit-test" || got.Hosted.Source != strings.Repeat("a", 40) {
 		t.Fatalf("incorrect summary: %+v", got)
 	}
 	info, err := os.Stat(output)
