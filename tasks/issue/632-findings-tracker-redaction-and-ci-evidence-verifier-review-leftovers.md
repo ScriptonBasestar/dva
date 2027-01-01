@@ -261,8 +261,8 @@ F8~F12 는 2027-01-01 에 아래처럼 처리했다. 완료 기준의 사람 확
 - [x] F5: `include_message` 의 타입·기본값·알 수 없는 키 처리가 검증 규칙과 TASK-647 거부 목록에 있다 | verify: human — config 문서 검증 규칙과 TASK-647 의 validate 기준을 확인한다
 - [x] F6: 남은 비밀값 검사의 입력과 빼는 단위가 크기 제한 뒤의 발췌라고 명시되어 있다 | verify: human — redaction 문서 발췌 절을 읽는다
 - [x] F7: 설계 문서의 I2 인용이 알려진 경로·경계·디코딩 범위 한정을 담는다 | verify: human — `docs/76-issue-tracker-design.md` 의 보안과 개인정보 절과 redaction 문서 I2 를 비교한다
-- [ ] F8: 부분 재실행 run 의 처리(수용 또는 명시적 거절과 안내)가 정해져 있다 | verify: human — `tools/cievidence/github.go` 의 attempt 검사와 `docs/ci-event-routing.md` 의 CI 통합 절을 확인한다
+- [ ] F8: 부분 재실행 run 의 처리(수용 또는 명시적 거절과 안내)가 정해져 있다 | verify: human — `tools/cievidence/github.go` 의 attempt 검사와 `docs/ci-integration-evidence.md`을 확인한다
 - [ ] F9: 런처와 패키지 주석의 종료 코드 설명이 `go run` 을 거친 실제 종료 코드와 맞거나 런처가 종료 코드를 보존한다 | verify: human — `.ce/readiness/ci-evidence`·`tools/cievidence/main.go` 주석과 런처 실행 방식을 비교한다
-- [ ] F10: 증거의 toolchain 기록에 runner 이미지를 담을지에 대한 결정이 근거와 함께 반영되어 있다 | verify: human — `tools/cievidence/evidence.go` 의 toolchain manifest 와 `docs/ci-event-routing.md` 의 한계 항목을 확인한다
+- [ ] F10: 증거의 toolchain 기록에 runner 이미지를 담을지에 대한 결정이 근거와 함께 반영되어 있다 | verify: human — `tools/cievidence/evidence.go` 의 toolchain manifest 와 `docs/ci-integration-evidence.md` 의 한계 항목을 확인한다
 - [ ] F11: `tools/cievidence` 에 `fold`·`plainPaths`·`protected`·`privateTempDir`·`parseArguments` 단위 시험이 있다 | verify: human — 시험 파일과 그 사례를 읽고 branch CI 에서 통과했는지 확인한다
-- [ ] F12: CI 경로의 `dev/**` 전제가 문서에 있고 CI 대상이 아닌 브랜치의 거절 메시지가 원인을 말한다 | verify: human — `docs/ci-event-routing.md` 와 `tools/cievidence/github.go` 의 run 없음 메시지를 확인한다
+- [ ] F12: CI 경로의 `ci/full/**` 전제가 문서에 있고 CI 대상이 아닌 브랜치의 거절 메시지가 원인을 말한다 | verify: human — `docs/ci-integration-evidence.md` 와 `tools/cievidence/github.go` 의 run 없음 메시지를 확인한다
