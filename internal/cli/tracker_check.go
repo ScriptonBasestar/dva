@@ -69,12 +69,12 @@ func checkTracker(cmd *cobra.Command, c *config.Config) (err error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "tracker check passed\nprovider: %s\nproject key: %s\n", report.Provider, report.ProjectKey)
 	if report.Principal != "" {
-		b.WriteString("principal: " + report.Principal + "\n")
+		fmt.Fprintf(&b, "principal: %s\n", report.Principal)
 	}
 	fmt.Fprintf(&b, "find states: %s\nfind consistency: %s\nstatus operation: %t\n",
 		report.FindStates, report.FindConsistency, report.Status)
 	for _, note := range report.Notes {
-		b.WriteString("note: " + note + "\n")
+		fmt.Fprintf(&b, "note: %s\n", note)
 	}
 	_, err = io.WriteString(cmd.OutOrStdout(), b.String())
 	return err

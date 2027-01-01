@@ -36,8 +36,8 @@ func fakeTrackerConfig(t *testing.T, mode, rest string) (*config.Config, string)
 		timeout = "1s"
 	}
 	var b strings.Builder
-	b.WriteString("tracker:\n  project_key: sample-api\n  provider: command\n  command:\n" +
-		"    env: [DVA_FAKE_TRACKER_PROJECT]\n    secret_env: [DVA_FAKE_TRACKER_TOKEN]\n    timeout: " + timeout + "\n")
+	fmt.Fprintf(&b, "tracker:\n  project_key: sample-api\n  provider: command\n  command:\n"+
+		"    env: [DVA_FAKE_TRACKER_PROJECT]\n    secret_env: [DVA_FAKE_TRACKER_TOKEN]\n    timeout: %s\n", timeout)
 	for _, operation := range []string{"check", "find", "create", "comment", "reopen", "status"} {
 		if mode == "lagged-without-status" && operation == "status" {
 			continue
@@ -251,9 +251,12 @@ func TestTrackerSendSkipsItemsOverTheLimit(t *testing.T) {
 		{Source: tracker.SourceDoctor, Status: "failed", Check: "one"},
 		{Source: tracker.SourceDoctor, Status: "failed", Check: "two"},
 	}
-	results, _ := prepareTrackerReport(c, tracker.Options{}, collectTrackerSecrets(c), nil, problems).send(t.Context())
+	results, check := prepareTrackerReport(c, tracker.Options{}, collectTrackerSecrets(c), nil, problems).send(t.Context())
 	if len(results) != 2 || results[0].Outcome != tracker.OutcomeCreated || results[1].Outcome != trackerResultLimit {
 		t.Errorf("results = %+v", results)
+	}
+	if !check.HasStatus || check.FindStates == "" {
+		t.Errorf("check = %+v", check)
 	}
 }
 
