@@ -191,6 +191,10 @@ func (r *ciReporter) report(cmd *cobra.Command, run *cirun.Report, interrupted b
 
 	record := trackerRecord(batch, results, out)
 	run.Tracker = &record
+	// The receipt keeps what was sent, so a preview does not replace or add to it.
+	if r.preview {
+		return
+	}
 	if err := recordTracker(run.ID, record); err != nil {
 		out.line("warning: the outcome was not recorded in the receipt: %v", err)
 	}

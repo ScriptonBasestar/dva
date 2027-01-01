@@ -97,13 +97,13 @@ func TestCIReportContactsNothing(t *testing.T) {
 			if !strings.Contains(stderr, test.want) || test.want == "" && stderr != "" {
 				t.Errorf("stderr = %q, want %q", stderr, test.want)
 			}
-			// Only a preview has items, and they say that nothing was sent.
-			if test.mode == reportPreview {
-				if len(*records) != 1 || (*records)[0].Items[0].Outcome != trackerResultPreview {
-					t.Errorf("recorded = %+v", *records)
-				}
-			} else if len(*records) != 0 {
+			// The receipt keeps what was sent. A preview has items in the output only.
+			if len(*records) != 0 {
 				t.Errorf("recorded = %+v", *records)
+			}
+			if test.mode == reportPreview && (run.Tracker == nil || len(run.Tracker.Items) != 1 ||
+				run.Tracker.Items[0].Outcome != trackerResultPreview) {
+				t.Errorf("tracker = %+v", run.Tracker)
 			}
 		})
 	}
