@@ -13,6 +13,9 @@ const trackerRecordRunID = "0123456789abcdef0123456789abcdef"
 
 func TestRecordTrackerAddsOnlyTheTrackerField(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	report := Report{
 		ID: trackerRecordRunID, Root: dir, Profile: "full", Status: "failed", Error: "exit status 2",
 		StartedAt:  time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC),

@@ -101,7 +101,7 @@ func TestCIReportContactsNothing(t *testing.T) {
 			if len(*records) != 0 {
 				t.Errorf("recorded = %+v", *records)
 			}
-			if test.mode == reportPreview && (run.Tracker == nil || len(run.Tracker.Items) != 1 ||
+			if test.mode == reportPreview && (run.Tracker == nil || len(run.Tracker.Items) != 2 ||
 				run.Tracker.Items[0].Outcome != trackerResultPreview) {
 				t.Errorf("tracker = %+v", run.Tracker)
 			}
