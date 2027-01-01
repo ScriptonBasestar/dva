@@ -88,11 +88,17 @@ Gaps in the contract, and the reading chosen:
 ## Completion Criteria
 
 - [x] internal/tracker declares the Adapter interface with check, find, create, comment, reopen and status | verify: `/usr/bin/grep -rq "type Adapter interface" internal/tracker`
-- [ ] The engine follows the dedupe table of docs/76-issue-tracker-config.md for one open, several open, closed-only and no match, under both on_open and both on_closed values, and never calls a close operation | verify: human — the engine table tests pass in branch CI against the fake adapter
+- [x] The engine follows the dedupe table of docs/76-issue-tracker-config.md for one open, several open, closed-only and no match, under both on_open and both on_closed values, and never calls a close operation | verify: human — the engine table tests pass in branch CI against the fake adapter
 - [ ] The idempotency key changes once the previous item is closed, so a recurrence after closing is never bound to the closed item; an existing: true create result is routed by state (open follows on_open, closed warns, recomputes the key and follows on_closed once); a confirmation that misses the new item is an invalid error | verify: human — the idempotency-key and existing-item engine tests pass in branch CI, including a fake find that hides closed items
-- [ ] check fails with protocol when the adapter does not declare find_states all, or declares lagged without a status operation; lagged adapters confirm through status | verify: human — the check contract tests pass in branch CI
-- [ ] Several open items resolve to the same oldest item on every run by created_at then id | verify: human — the ordering tests pass in branch CI
+- [x] check fails with protocol when the adapter does not declare find_states all, or declares lagged without a status operation; lagged adapters confirm through status | verify: human — the check contract tests pass in branch CI
+- [x] Several open items resolve to the same oldest item on every run by created_at then id | verify: human — the ordering tests pass in branch CI
 - [ ] create and comment are never retried; find, status and check retry once on unavailable or rate_limited; each operation honours its timeout | verify: human — the retry and timeout tests pass in branch CI
 - [ ] The command adapter runs argv without a shell, passes title and body only on stdin, limits the child environment to PATH, HOME, LANG, command.env and command.secret_env, drops items whose fingerprint differs, and maps exit, JSON error and timeout to the documented kinds | verify: human — the command adapter tests pass in branch CI using the testdata fake CLI
-- [ ] dva tracker check exits non-zero for a missing block, a missing token variable and an auth failure, prints no token value, and performs no write | verify: human — the check command tests pass in branch CI
+- [x] dva tracker check exits non-zero for a missing block, a missing token variable and an auth failure, prints no token value, and performs no write | verify: human — the check command tests pass in branch CI
 - [x] USAGE.md documents provider command and dva tracker check | verify: `/usr/bin/grep -q "dva tracker check" USAGE.md`
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Open: an existing open item under the default policy; the retry and
+   timeout matrix beyond `find`; literal argv through the real process runner.

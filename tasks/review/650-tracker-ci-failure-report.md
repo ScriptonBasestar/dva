@@ -48,9 +48,17 @@ Depends on TASK-648. Grades: implementation standard; independent review strong
 - [ ] A failed profile with the event enabled and --report creates or comments per the dedupe table; without --report, with the event disabled, or for a profile not listed in the event, nothing is contacted | verify: human — the ci report tests pass in branch CI against the fake command adapter
 - [ ] The CI exit code and receipt status are identical with a tracker success, a tracker error and no tracker block | verify: human — the verdict-invariance tests pass in branch CI
 - [ ] Reporting runs after the receipt write and lock release and outside the profile timeout; busy, skipped and cancelled steps are not reported | verify: human — the ordering and exclusion tests pass in branch CI
-- [ ] The receipt carries the optional tracker field with per-item outcome, id and url, and older receipts without it still load | verify: human — the receipt compatibility tests pass in branch CI
+- [x] The receipt carries the optional tracker field with per-item outcome, id and url, and older receipts without it still load | verify: human — the receipt compatibility tests pass in branch CI
 - [ ] By default (include_message false, max_lines 0) the payload carries only allowlisted fields: a step error and step output that hold a known secret contribute no byte to it | verify: human — the ci payload allowlist tests pass in branch CI with a secret in the step error and output
 - [ ] With both excerpts enabled, an excerpt whose step output holds a base64-shifted secret that masking misses (masking disabled in the test) is replaced whole by `excerpt withheld` while the other fields are still sent; an excerpt with no detected secret is sent redacted and capped; no partial excerpt is ever sent | verify: human — the ci excerpt fail-closed tests pass in branch CI
 - [ ] When the excerpt's first line falls inside a multi-line known secret (a PEM block in the step output), no 8-byte-or-longer line of that secret appears in the excerpt, and line numbers in the excerpt are not normalised | verify: human — the excerpt-cut tests pass in branch CI
 - [x] docs/53-ci-profiles.md links the tracker design for --report | verify: `/usr/bin/grep -q "76-issue-tracker-design.md" docs/53-ci-profiles.md`
 - [x] PRODUCT.md "Key Capabilities" gains an issue-reporting line that names CI failure reports to a configured issue tracker and links the tracker design, added only with this card's implementation | verify: `/usr/bin/awk '/^## /{s=($0=="## Key Capabilities")} s&&/76-issue-tracker-design\.md/{m=1} END{exit !m}' PRODUCT.md`
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Open: a run without `--report`; a comment on recurrence; the three-way
+   verdict comparison; send order after receipt and lock; independence from the profile
+   timeout; default excerpt settings on the CI path; a base64-shifted secret in step output;
+   line numbers in the log excerpt.

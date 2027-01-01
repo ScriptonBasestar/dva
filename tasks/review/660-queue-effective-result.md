@@ -21,3 +21,9 @@ Queue consolidation step 1 of 6. Expose pending, running, pass, fail and unresol
 ## Verification
 
 27ad3c3f. TestSuccessorFeedback covers chained evidence and replay. Live lookup of a cancelled ID resolved to a pending successor without granting credit.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Held, no verdict. No CLI test shows the effective-result and chain fields
+   in result, show, explain and summary, and the live lookup has no recorded request id.

@@ -41,10 +41,16 @@ Authorization would accept these starts, so by reading only the guard returns `c
 
 ## Completion Criteria
 
-- [ ] The three changed tests pass with the guard in place | verify: human — run `TestExecutorQueueLifecycle`, `TestExecutorUncertainResultNeverResubmits` and `TestExecutorStandardOptionalProfile`
+- [x] The three changed tests pass with the guard in place | verify: human — run `TestExecutorQueueLifecycle`, `TestExecutorUncertainResultNeverResubmits` and `TestExecutorStandardOptionalProfile`
 - [ ] Each of the three fails when the `a.retry != ""` block is removed | verify: human — remove it in a disposable copy and run the same tests
 
 ## 소유권 — 이 저장소다
 
 재실행 조건과 이를 검사하는 테스트가 모두 DVA의 `internal/cirun`에 있다. 외부 실행 조정기나
 공통 실행기 계약의 변경 없이 이 저장소의 테스트만 고치면 된다.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Criterion 1 is covered. Open: the mutation run of criterion 2 has not been
+   done.

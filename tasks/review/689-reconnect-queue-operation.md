@@ -16,8 +16,14 @@ Document the lookup rules and verify the original ndea-rs keys against the two e
 
 ## Completion Criteria
 
-- [x] Report the full and coverage chains separately from unrelated or unproven requests. | verify: human — inspect lookup examples and live results
+- [ ] Report the full and coverage chains separately from unrelated or unproven requests. | verify: human — inspect lookup examples and live results
 
 ## Verification
 
 Check the original request IDs without changing the queue.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. FAIL. The ndea-rs request keys and live results are not recorded, so the
+   criterion was unchecked.

@@ -42,7 +42,15 @@ Depends on TASK-648. Grades: implementation standard; independent review strong.
 ## Completion Criteria
 
 - [x] The Jira adapter package exists | verify: `/usr/bin/grep -rq "^package jira$" internal/tracker/jira`
-- [ ] Data Center uses REST v2 with Bearer PAT and wiki body; Cloud uses REST v3 with email plus API token and ADF body | verify: human — the httptest tests for both deployments pass in branch CI
+- [x] Data Center uses REST v2 with Bearer PAT and wiki body; Cloud uses REST v3 with email plus API token and ADF body | verify: human — the httptest tests for both deployments pass in branch CI
 - [ ] find uses an exact label JQL query on /rest/api/3/search/jql (Cloud) or /rest/api/2/search (Data Center) and re-checks the marker; state maps from status category; Cloud confirms a create through reconcileIssues with the new id, Data Center through GET issue | verify: human — the find, confirmation and state mapping tests pass in branch CI, asserting the request paths and the reconcileIssues body
 - [ ] Reopen runs the configured reopen_transition; check requires BROWSE_PROJECTS and CREATE_ISSUES, ADD_COMMENTS only with a comment policy, and TRANSITION_ISSUES only with on_closed reopen | verify: human — the jira reopen and permission tests pass in branch CI
 - [x] USAGE.md documents the Jira permissions dva tracker check requires | verify: `/usr/bin/grep -q "TRANSITION_ISSUES" USAGE.md`
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Open: the created id reaching `Find` and the Data Center consistency
+   declaration; the transition id in the request body; refusal without BROWSE_PROJECTS or
+   CREATE_ISSUES. The code also requires ADD_COMMENTS for reopen, which the criterion does not
+   say.

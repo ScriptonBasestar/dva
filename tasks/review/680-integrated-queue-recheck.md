@@ -21,3 +21,8 @@ Step 2 of 4. Admit net-neutral replacements under pressure and recheck after int
 ## Verification
 
 TestIntegratedCoverageAdmission and TestIntegratedCoverageRecheck.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit at `60a7e1dd`. Held, no verdict. The tests support
+   the criterion, but its `verify` text also asks for queue evidence and none is recorded.

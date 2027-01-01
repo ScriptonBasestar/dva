@@ -60,3 +60,10 @@ Depends on TASK-648. Grades: implementation standard; independent review strong.
 - [ ] A custom base_url (Enterprise Server, self-managed) and ca_file are honoured, and plain http outside loopback is refused without insecure_http | verify: human — the base_url and TLS tests pass in branch CI
 - [ ] The token appears only in the auth header: never in a URL, log line, error, preview or receipt | verify: human — the token-leak tests pass in branch CI, asserting on captured requests and all outputs
 - [x] USAGE.md documents the token permissions dva tracker check requires for GitHub (push) and GitLab (Planner or higher) | verify: `/usr/bin/grep -q "permissions.push" USAGE.md`
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Open: a valid `Status` read for both providers; the missing-permissions
+   warning through the CLI; the key over closed ids from several pages; GitHub `ca_file`
+   wiring; token absence from the receipt and REST `--report` output.

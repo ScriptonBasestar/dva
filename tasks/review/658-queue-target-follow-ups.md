@@ -49,8 +49,8 @@ the newer folder did not, and its `.env.example` came from another branch. Nothi
 ## Completion Criteria
 
 - [ ] Intake and `queue explain` name the kept same-group request and every differing env file location, never the content | verify: human — a new `internal/cirun` test repeats the reproduction above and passes
-- [ ] Intake and drain both take a tracked `env_file` from the pinned commit | verify: human — a new `internal/cirun` test submits from a folder on another branch and passes
-- [ ] The other findings are fixed, or each is closed here with its reason | verify: human — compare the list above with the change
+- [x] Intake and drain both take a tracked `env_file` from the pinned commit | verify: human — a new `internal/cirun` test submits from a folder on another branch and passes
+- [x] The other findings are fixed, or each is closed here with its reason | verify: human — compare the list above with the change
 
 ## Resolution
 
@@ -73,3 +73,9 @@ The new tests compile (`go vet`) but were not run.
 ## 소유권 — 이 저장소다
 
 큐 접수·대체 판정과 `env_file` 기록은 모두 DVA 코드이므로 이 저장소에서 고친다.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Criteria 2 and 3 are covered. Open: no test asserts the differing env file
+   locations on recorded intake and in `queue explain`.

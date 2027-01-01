@@ -53,3 +53,10 @@ criteria stay unchecked.
 ## 소유권 — 이 저장소다
 
 콘솔 쓰기와 신호 처리는 DVA의 `internal/cli`에 있다. 이 저장소의 코드만 고치면 된다.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. The three bound tests passed in that run; their boxes stay open because
+   the task gate would rerun `go test` locally, which this development host does not allow.
+   Open: the real `dva ci full | head -1` run.

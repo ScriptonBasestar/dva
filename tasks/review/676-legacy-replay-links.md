@@ -21,3 +21,8 @@ Step 2 of 3. Recheck locked snapshots, keep retries and verify old-key feedback 
 ## Verification
 
 TestLegacyReplayViaIntegratedRecord and TestLegacyReplayRetries.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit at `60a7e1dd`. Held, no verdict. The tests support
+   the criterion, but its `verify` text also asks for queue evidence and none is recorded.

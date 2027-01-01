@@ -16,8 +16,14 @@ Step 3 of 3. Document the keep operation, exercise rejection and success paths, 
 
 ## Completion Criteria
 
-- [x] Document the keep operation, exercise rejection and success paths, and check the selected queue after installation. | verify: human — inspect replay tests and queue evidence
+- [ ] Document the keep operation, exercise rejection and success paths, and check the selected queue after installation. | verify: human — inspect replay tests and queue evidence
 
 ## Verification
 
 Verify supersede --keep and queue result after installation.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. FAIL. No queue check after installation is recorded, so the criterion was
+   unchecked.

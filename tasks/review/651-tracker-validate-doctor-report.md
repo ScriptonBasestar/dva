@@ -35,8 +35,14 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 
 - [x] doctor accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/doctor.go`
 - [x] validate accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/validate.go`
-- [ ] validate reports errors, reports warnings only with include_warnings, and never reports suppressed warnings | verify: human — the validate report tests pass in branch CI
-- [ ] doctor reports failed checks and its exit code under default and --strict is unchanged by any tracker outcome | verify: human — the doctor report tests pass in branch CI
-- [ ] Without include_message a validate message or doctor finding holding a known secret contributes no byte to the payload; with it, a message whose secret masking misses (masking disabled in the test) is replaced whole by `excerpt withheld` | verify: human — the validate and doctor payload tests pass in branch CI
-- [ ] max_items_per_run caps sends and the overflow is listed as skipped: limit | verify: human — the limit tests pass in branch CI
+- [x] validate reports errors, reports warnings only with include_warnings, and never reports suppressed warnings | verify: human — the validate report tests pass in branch CI
+- [x] doctor reports failed checks and its exit code under default and --strict is unchanged by any tracker outcome | verify: human — the doctor report tests pass in branch CI
+- [x] Without include_message a validate message or doctor finding holding a known secret contributes no byte to the payload; with it, a message whose secret masking misses (masking disabled in the test) is replaced whole by `excerpt withheld` | verify: human — the validate and doctor payload tests pass in branch CI
+- [x] max_items_per_run caps sends and the overflow is listed as skipped: limit | verify: human — the limit tests pass in branch CI
 - [ ] The validate and doctor --json documents carry the tracker object without changing existing keys | verify: human — the JSON shape tests pass in branch CI
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Open: `dva validate` JSON with and without `--report` is not compared
+   value by value.

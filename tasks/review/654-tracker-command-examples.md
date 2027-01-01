@@ -49,7 +49,7 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 
 - [x] The CE example creates issues with origin-key set to the idempotency key | verify: `/usr/bin/grep -rq "origin-key" examples/tracker` (observed: 2027-01-01)
 - [ ] The CE wrapper's find returns the archived first card as closed, its check declares find_states all and a find_consistency value, it maps "existing": true to the response item, and a recurrence after the first card is archived creates a second card | verify: human — the recorded scratch-board exchange in the card Outcome section
-- [ ] Every shipped example passes dva validate | verify: human — dva validate on each examples/tracker file, output recorded in the card
+- [x] Every shipped example passes dva validate | verify: human — dva validate on each examples/tracker file, output recorded in the card
 - [ ] Each shipped example was exercised against the installed tool, with tool version and exchange recorded, and each omitted tool has a recorded reason | verify: human — read the card Outcome section
 
 ## Outcome
@@ -87,7 +87,7 @@ The scratch copies validated too. `dva tracker check` on each copy passed with
 `find_states: all`, `find_consistency: immediate` and the status operation
 present; this is the only tracker operation DVA itself ran.
 
-Sending (`--report`) is not implemented, so the other operations were piped into
+Sending (`--report`) was not implemented then, so the other operations were piped into
 the wrappers by hand. Requests were built from a `dva tracker preview validate`
 item of a synthetic configuration. `<fp>` below is its fingerprint,
 `v1-72ef70d287d0979d43eaacfa`. Every response had `protocol: dva.tracker/v1`;
@@ -145,6 +145,12 @@ bd ignores the idempotency key, so two concurrent runs can create two issues.
 
 - `find`, `create`, `comment`, `reopen` and `status` ran with the shell's full
   environment. Only `check` ran with the `PATH`, `HOME` and `LANG` that DVA passes.
-- No end-to-end report through DVA, because sending is not implemented.
+- No end-to-end report through DVA, because sending was not implemented when these were recorded.
 - `go test` was not run (blocked on this host by policy). This includes
   `TestExamplesValidateAgainstSchema`, which also loads the two new files.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Criterion 2 is covered. Open: `ce.sh` and `bd.sh` changed after the
+   recorded exchanges, so both must be run again and recorded.

@@ -23,3 +23,9 @@ Coordinate the ndea-rs profile change with the active owner. Share signed-fixtur
 The ndea-rs develop tip fe0c0469 contains only the dva.yml change from this task. The commit gate passed all five steps. After an admission timeout and a Clippy timeout, the authorized push passed all 17 dev steps and CE integrated the reviewed candidate.
 
 The integrated plans retain all 44 existing full steps and add signed-fixtures after check-toolchain. Both profiles use the same locked Cargo command for attestation and verify_cli with enterprise-cli, and both set tool_jobs to 4. The coverage plan is unchanged. These are plan comparisons, not execution results.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Held, no verdict. The ndea-rs plans and integration are outside this
+   repository and could not be checked here.

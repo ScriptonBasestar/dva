@@ -20,3 +20,8 @@ Queue defaults step 1 of 3. Without queue settings, default local required and o
 ## Verification
 
 TestQueueDefaultPolicy in internal/cirun. Verify in CI before integration.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit at `60a7e1dd`. Held, no verdict. No case shows
+   unsafe inputs kept under the default settings, and the card does not define the term.

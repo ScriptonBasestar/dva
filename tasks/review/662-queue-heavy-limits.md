@@ -22,3 +22,9 @@ Queue consolidation step 3 of 6. Under lock join or replace before enforcing rep
 ## Verification
 
 8726f020. TestHeavyRepositoryCapacity submits ten concurrent requests. TestPressureAllowsNonGrowingReplacement exercises the one-pending limit under pressure. The host drain still serializes execution.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. Held, no verdict. No evidence shows the default of one running request or
+   the CLI and JSON output; `a8922a4f` later changed the defaults.

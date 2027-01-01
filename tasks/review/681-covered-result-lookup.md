@@ -21,3 +21,8 @@ Step 3 of 4. Revalidate coverage links and reject missing, partial, skipped or u
 ## Verification
 
 TestIntegratedCoverageRecheck including terminal receipt validation.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit at `60a7e1dd`. Held, no verdict. The tests support
+   the criterion, but its `verify` text also asks for queue evidence and none is recorded.

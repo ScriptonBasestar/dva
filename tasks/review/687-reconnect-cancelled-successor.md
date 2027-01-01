@@ -21,3 +21,8 @@ Resolve an interrupted supersession chain against the latest qualifying integrat
 ## Verification
 
 Inspect queue result, show and explain.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit at `60a7e1dd`. Held, no verdict. No reconnection
+   test varies the environment files, and no queue-record inspection is recorded.

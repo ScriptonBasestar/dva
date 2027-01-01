@@ -67,3 +67,9 @@ criterion. The tests were not run in that session, so the criteria stay unchecke
 
 단계 실행은 DVA의 `internal/cirun`에, 콘솔 전달은 `internal/cli`에 있다. 호출한 프로젝트의 검사나 외부 실행기를
 바꾸지 않고 이 저장소의 코드만 고치면 된다.
+
+## Review Attempts
+
+1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
+   every unit shard. The named tests exist and passed in that run. The boxes stay open because
+   the task gate would rerun `go test` locally, which this development host does not allow.
