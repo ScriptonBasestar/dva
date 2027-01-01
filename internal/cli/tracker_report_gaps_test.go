@@ -48,7 +48,7 @@ func gapCICommand(t *testing.T, c *config.Config, report bool) (stderr string, e
 	t.Helper()
 	// A test run can itself be a step of dva ci.
 	gapUnsetenv(t, config.CIParentRunEnv, config.CICompositionEnv, ciSupervisorEnv,
-		cirun.FederationEnv, cirun.ReceiptStoreEnv, "DVA_RESOURCE_SUPERVISED", "DVA_DEADLINE")
+		cirun.FederationEnv, cirun.ReceiptStoreEnv, "DVA_RESOURCE_SUPERVISED", "DVA_RESOURCE_POLICY", "DVA_DEADLINE")
 	oldContext := ciCmd.Context()
 	if oldContext == nil {
 		oldContext = context.Background()
