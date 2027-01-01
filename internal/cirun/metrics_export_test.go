@@ -3,6 +3,7 @@
 package cirun
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -166,6 +168,44 @@ func TestMetricsExportKeepsRunsAfterAFailure(t *testing.T) {
 	}
 	if got := exportMetrics(t, MetricsExportOptions{StateDir: state}); got.Runs != 1 {
 		t.Fatalf("explicit export = %+v", got)
+	}
+}
+
+func TestFailedMetricsExportKeepsItsLatestCounts(t *testing.T) {
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if posts.Add(1) > 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(server.Close)
+	now := time.Now()
+	writeMetricsConfig(t, `{"provider":"victoriametrics","url":"`+server.URL+`"}`, 0o600, now.Add(-time.Hour))
+	state := metricsState(t)
+	writeMetricsRun(t, state, metricsRunFirst, "/repo", "succeeded", now)
+	receipt, err := os.ReadFile(filepath.Join(state, metricsRunFirst+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One run more than a batch, then a damaged receipt that only the second batch reaches.
+	for i := 2; i <= metricsBatchRuns+2; i++ {
+		id := fmt.Sprintf("%032x", i)
+		data := bytes.ReplaceAll(receipt, []byte(metricsRunFirst), []byte(id))
+		if i == metricsBatchRuns+2 {
+			data = []byte("{")
+		}
+		path := filepath.Join(state, id+".json")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		written := now.Add(time.Duration(i) * time.Second)
+		if err := os.Chtimes(path, written, written); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ExportMetrics(context.Background(), MetricsExportOptions{StateDir: state})
+	if err == nil || got.Runs != metricsBatchRuns || got.Unreadable != 1 {
+		t.Fatalf("export failing in its second batch = %+v (%v)", got, err)
 	}
 }
 

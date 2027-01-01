@@ -70,7 +70,7 @@ func newCIMetricsExportCommand() *cobra.Command {
 			"provider (victoriametrics), url, and optionally token_env (the name of the variable holding a bearer token), ca_file and insecure_http. " +
 			"Without that file nothing is sent. With it, dva ci and dva ci queue drain also send after they finish, and a failed delivery never changes their verdict or exit code. " +
 			"Only runs that finished after the file was written for its url are sent, and later edits with the same url keep that start; --since also sends earlier ones. " +
-			"Each run is sent once per url, switching to another url starts over, and runs in temporary directories are left out. --dry-run prints a sample and sends nothing.",
+			"A sent run is recorded and not sent to the same url again, unless the reply is lost or the record cannot be written. Switching to another url starts over, and runs in temporary directories are left out. --dry-run prints a sample and sends nothing.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			opts := cirun.MetricsExportOptions{DryRun: dryRun}
 			if cmd.Flags().Changed("since") {

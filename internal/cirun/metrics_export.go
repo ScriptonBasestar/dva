@@ -60,14 +60,16 @@ type MetricsExportResult struct {
 // The result counts the acknowledged runs also when it gives up.
 func ExportMetrics(ctx context.Context, opts MetricsExportOptions) (MetricsExportResult, error) {
 	var progress atomic.Pointer[MetricsExportResult]
-	result, err := callWithin(ctx, MetricsExportGrace, func() (MetricsExportResult, error) {
-		return runMetricsExport(ctx, opts, func(r MetricsExportResult) { progress.Store(&r) })
+	progress.Store(&MetricsExportResult{})
+	result, err := callWithin(ctx, MetricsExportGrace, func() (*MetricsExportResult, error) {
+		r, err := runMetricsExport(ctx, opts, func(r MetricsExportResult) { progress.Store(&r) })
+		return &r, err
 	})
-	// An abandoned export returns no result of its own.
-	if sent := progress.Load(); err != nil && sent != nil {
-		result = *sent
+	// Only an abandoned export has no result of its own, which would be newer.
+	if result == nil {
+		result = progress.Load()
 	}
-	return result, err
+	return *result, err
 }
 
 // runMetricsExport calls sent with the counts so far after each acknowledged batch.
