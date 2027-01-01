@@ -17,7 +17,19 @@ type trackerSecrets struct {
 	names   map[string]bool // declared secret by a tracker block
 	values  []string
 	problem string
+	// declared holds every value that a config gives to a variable, and references the names that
+	// a registered value refers to. See addReferenced.
+	declared   map[string][]string
+	references []string
+	// resolved says for each argument location whether some scope that runs it resolves its
+	// secrets. See addScopes.
+	resolved map[any]bool
 }
+
+const (
+	problemArguments = "the arguments of a command have a quote without an end, or are too long or too deeply nested"
+	problemReference = "a secret argument refers to a variable without a value, or to one that only a shell knows"
+)
 
 // sensitiveName matches the upper-case name of a variable or of a URL parameter that holds a
 // credential. docs/76-issue-tracker-fields.md owns this list. PASS covers PASSWORD and
@@ -76,8 +88,10 @@ func (s *trackerSecrets) add(values ...string) {
 	}
 }
 
-func (s *trackerSecrets) addVar(name, value string) {
-	if s.names[name] || isSensitiveEnvName(name) {
+// addVar reports whether value was registered.
+func (s *trackerSecrets) addVar(name, value string) bool {
+	secret := s.names[name] || isSensitiveEnvName(name)
+	if secret {
 		s.add(value)
 	}
 	credentials, complete := urlCredentials(value)
@@ -88,6 +102,7 @@ func (s *trackerSecrets) addVar(name, value string) {
 	if !complete {
 		s.problem = "a URL has too many secret parameters to read"
 	}
+	return secret || len(credentials) > 0
 }
 
 // urlCredentials returns what a tool could print on its own from the userinfo and the secret
@@ -245,19 +260,23 @@ func percentDecoded(text string) string {
 }
 
 // addConfig adds what c itself passes to a child: its env inputs and every variable it declares.
-func (s *trackerSecrets) addConfig(c *config.Config) {
+// It returns the environment that c gives to everything it runs.
+func (s *trackerSecrets) addConfig(c *config.Config) *config.Environment {
 	load := newOwnedConfigEnvironment(c)
 	for name, value := range load.env.Vars {
 		s.addVar(name, value)
 	}
 	visit := func(name, value string) {
-		s.addVar(name, value)
+		s.declared[name] = append(s.declared[name], value)
+		if s.addVar(name, value) {
+			s.references = append(s.references, config.ReferencedNames(value)...)
+		}
 		if resolved := load.env.Interpolate(value); resolved != value {
 			s.addVar(name, resolved)
 		}
 	}
 	if !c.VisitDeclaredEnvironment(load.env.Interpolate, visit) {
-		s.problem = "the arguments of a command have a quote without an end, or are too long or too deeply nested"
+		s.problem = problemArguments
 	}
 	// Also the values that load.env lost to a later file or to the process environment: a step
 	// can read the file itself.
@@ -266,10 +285,32 @@ func (s *trackerSecrets) addConfig(c *config.Config) {
 	if load.report.Incomplete() || len(c.UnsealedEnvTargets(load.report)) > 0 {
 		s.problem = "an environment input could not be read"
 	}
+	return load.env
+}
+
+// addReferenced adds every declared value of the variables that a registered value refers to, and
+// of those that these refer to. A scope can get such a variable from a place that addScopes does
+// not follow: a CI step that runs dva passes its own environment, which then wins over each
+// declaration. Values of the process environment are left out, since HOME is no secret.
+func (s *trackerSecrets) addReferenced() {
+	seen := map[string]bool{}
+	for len(s.references) > 0 {
+		name := s.references[0]
+		s.references = s.references[1:]
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		for _, value := range s.declared[name] {
+			s.add(value)
+			s.references = append(s.references, config.ReferencedNames(value)...)
+		}
+	}
 }
 
 func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
-	s := &trackerSecrets{names: map[string]bool{}}
+	s := &trackerSecrets{names: map[string]bool{}, declared: map[string][]string{}, resolved: map[any]bool{}}
+	configs = withImportOwners(configs)
 	// All names first: one config can declare a name whose value only another one sets.
 	for _, c := range configs {
 		for _, name := range c.Tracker.SecretEnvNames() {
@@ -280,12 +321,22 @@ func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
 		name, value, _ := strings.Cut(entry, "=")
 		s.addVar(name, value)
 	}
+	environments := map[*config.Config][]*config.Environment{}
 	for _, c := range configs {
-		s.addConfig(c)
+		environments[c] = append(environments[c], s.addConfig(c))
 		// A CI step can read an excluded file itself. Both are collected, since a reference can
 		// resolve to another value without that file.
 		if full := c.WithCIExcludedEnvFiles(); full != c {
-			s.addConfig(full)
+			environments[c] = append(environments[c], s.addConfig(full))
+		}
+	}
+	for _, c := range configs {
+		s.addScopes(c, environments)
+	}
+	s.addReferenced()
+	for _, resolved := range s.resolved {
+		if !resolved && s.problem == "" {
+			s.problem = problemReference
 		}
 	}
 	slices.Sort(s.values)

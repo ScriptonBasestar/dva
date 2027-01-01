@@ -45,8 +45,17 @@ func entriesOf(key string) entryKind {
 // is not defined. Arguments are read in every way that visitCommand knows, and again after expand
 // has replaced the references in them: a value can hold spaces that split it in a shell. The
 // result is false when one of those readings could not be finished, so that a value can be missing.
+//
+// expand knows one scope, but a command, a stack entry and a plan each add variables of their own.
+// A caller that needs the values of an execution visits that part with VisitDeclarations.
 func (c *Config) VisitDeclaredEnvironment(expand func(string) string, visit func(name, value string)) bool {
-	return visitEnvironment(reflect.ValueOf(c), otherEntries, expand, visit)
+	return VisitDeclarations(c, expand, visit)
+}
+
+// VisitDeclarations is VisitDeclaredEnvironment for one part of a config: a pointer to any config
+// type.
+func VisitDeclarations(part any, expand func(string) string, visit func(name, value string)) bool {
+	return visitEnvironment(reflect.ValueOf(part), otherEntries, expand, visit)
 }
 
 // visitEnvironment walks v, whose entries are of the given kind. It returns false when the
