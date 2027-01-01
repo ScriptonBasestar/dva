@@ -135,9 +135,14 @@ type observedCheck struct {
 }
 
 const (
-	runCheckID    = "github-actions/run"
-	jobCheckID    = "github-actions/job/"
-	changeIDSeed  = "dva-ci-evidence@"
+	runCheckID   = "github-actions/run"
+	jobCheckID   = "github-actions/job/"
+	changeIDSeed = "dva-ci-evidence@"
+
+	// The toolchain platform is constant on purpose. The run and job API
+	// responses carry no runner image version: labels only repeat runs-on,
+	// which configDigest already binds through the workflow file, and
+	// runner_name names a machine, not an image.
 	observePlatOS = "github-actions"
 	observeArch   = "hosted"
 )

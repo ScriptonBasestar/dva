@@ -11,9 +11,14 @@
 // from the target's own policy, and asks `ce validate gate-evidence` whether
 // the stored evidence matches. Neither subcommand runs a test or a CI job.
 //
-// Every refusal is fail-closed: an error goes to stderr, nothing goes to
-// stdout, and the exit status is 2. `check` prints the CE verdict on stdout
-// and exits 0 only when CE answers ready/matched_pass.
+// Every error is fail-closed: the cause goes to stderr, nothing goes to
+// stdout, and this program exits 2. When CE gives a verdict, `check` prints it
+// on stdout and exits 0 for ready or 1 for not_ready.
+//
+// `go run` exits 1 for every non-zero status of the program it runs, so a
+// caller of the launcher .ce/readiness/ci-evidence sees 1 for errors too. Only
+// stdout tells them apart: a verdict for not_ready, empty for an error. CE
+// refuses on any non-zero status.
 package main
 
 import (

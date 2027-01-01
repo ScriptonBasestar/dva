@@ -8,8 +8,12 @@
 #
 # 인자(고정):
 #   --source-dir <path> --source-sha <sha> --target-sha <sha> --evidence-id <sha256>
-# 출력: ready/not_ready면 stdout에 CE verdict JSON 한 줄(종료코드 0/1).
-#       그 밖의 거절은 stderr에 원인, stdout은 비우고 종료코드 2.
+# 출력: ready면 stdout에 CE verdict JSON 한 줄, 종료코드 0.
+#       not_ready면 stdout에 CE verdict JSON 한 줄, 종료코드 1.
+#       그 밖의 오류는 stderr에 원인, stdout은 비우고 종료코드 1.
+# 검증기 자신은 오류에 2로 끝나지만 `go run`이 0이 아닌 코드를 모두 1로 바꾼다.
+# 컴파일 실패도 1이다. not_ready와 오류는 stdout으로만 구분된다. CE는 0이 아니면
+# 모두 거절하므로 통합 판정은 같다.
 
 set -eu
 

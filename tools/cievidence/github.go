@@ -59,7 +59,8 @@ type observation struct {
 
 // observe asks GitHub, without trusting anything stored locally, for the
 // latest run of the policy workflow on S and requires it and every job of its
-// latest attempt to have succeeded.
+// latest attempt to have succeeded. It refuses an attempt that re-ran only some
+// of the jobs.
 func observe(ctx context.Context, c *candidate) (*observation, error) {
 	p := c.policy
 	query := url.Values{"head_sha": {c.args.sourceSHA}, "event": {p.Event}, "per_page": {strconv.Itoa(githubPageSize)}}
@@ -82,7 +83,7 @@ func observe(ctx context.Context, c *candidate) (*observation, error) {
 		}
 	}
 	if len(matching) == 0 {
-		return nil, fmt.Errorf("GitHub has no %s run of %s for %s; push the branch and wait for CI", p.Event, p.Workflow, c.args.sourceSHA)
+		return nil, fmt.Errorf("GitHub has no %s run of %s for %s: either the run has not started yet, or the commit was pushed only to branches outside the workflow's on.push.branches (a dev/** push does not start it); push this commit to a ci/full/** branch and wait for CI, or integrate by review", p.Event, p.Workflow, c.args.sourceSHA)
 	}
 	latest := slices.MaxFunc(matching, func(a, b workflowRun) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
@@ -118,6 +119,12 @@ func observe(ctx context.Context, c *candidate) (*observation, error) {
 		}
 		if job.StartedAt == nil || job.CompletedAt == nil || job.CompletedAt.Before(*job.StartedAt) {
 			return nil, fmt.Errorf("job %q of run %d has no valid start and completion time", job.Name, latest.ID)
+		}
+		// After "re-run failed jobs" GitHub lists each job that did not run
+		// again under the new attempt number with a new ID, but keeps its
+		// original start time. Only that time shows the job was carried over.
+		if latest.RunAttempt > 1 && job.StartedAt.Before(latest.RunStartedAt) {
+			return nil, fmt.Errorf("job %q was carried over from an earlier attempt: attempt %d of run %d re-ran only some jobs; re-run all jobs, then record the evidence again", job.Name, latest.RunAttempt, latest.ID)
 		}
 	}
 	for _, name := range p.RequiredJobs {
