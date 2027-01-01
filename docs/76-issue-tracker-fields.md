@@ -44,9 +44,9 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
 
 변수 이름을 대문자로 바꿔 비교한다. 다음 중 하나면 그 값을 알려진 비밀값으로 다룬다.
 
-- 이름에 `TOKEN`·`SECRET`·`PASS`·`PWD`·`KEY`·`CREDENTIAL`·`AUTH`·`DSN`·`WEBHOOK`이 들어 있다.
+- 이름에 `TOKEN`·`SECRET`·`PASS`·`PWD`·`KEY`·`CREDENTIAL`·`AUTH`·`DSN`·`WEBHOOK`·`JWT`·`SIGNATURE`가 들어 있다.
   `PASS`는 `PASSWORD`·`PASSPHRASE`를 포함한다. 작업 디렉터리인 `PWD`·`OLDPWD`는 제외한다.
-- 이름에 `PAT`이 한 단어로 들어 있다(`GITHUB_PAT`). `PATH`는 아니다.
+- 이름에 `PAT`이나 `SIG`가 한 단어로 들어 있다(`GITHUB_PAT`). `PATH`·`DESIGN`은 아니다.
 - 이름이 `tracker.secret_env`에 있다. 규칙에 맞지 않는 이름을 provider와 관계없이 더하는 목록이며,
   `command.secret_env`와 달리 자식에 전달하지 않는다. 병합으로 이 목록들이나 `token_env`가 바뀌어도
   모든 층에서 선언한 이름의 값을 가린다.
@@ -59,15 +59,17 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
     `x-oauth-token`·`x-token-auth`·`oauth2`·`oauth2accesstoken`·`api_token`·`x`)이거나, 이름이 16바이트
     이상이면 토큰으로 본다. 실제 비밀번호 옆의 더 짧은 이름(`postgres`)은 평범한 텍스트라 가리지 않는다.
     `/`·`?`·`#`가 든 이름과 `host:8443/…`의 host는 사용자 이름으로 보지 않는다.
-
 - URL의 query·fragment에 비밀 매개변수(`token`·`password`·`secret`·`api_key`·`sig` 등)가 있다.
-  값 전체와 매개변수 값을 원문과 디코딩한 값으로 가린다. 매개변수 이름은 위 변수 이름 규칙보다 좁게 본다.
+  값 전체와 매개변수 값을 원문과 디코딩한 값으로 가린다. 이름에는 위 변수 이름 규칙을 쓰되 `pwd`는
+  비밀번호로 보고, `author`·`keyboard`·`monkey` 같은 일반 단어는 제외한다. 값은 `;`·`#`·`,`·따옴표
+  각각에서 자른 후보를 모두 가린다.
 
 env 파일에서 같은 이름이 반복되면 덮인 값도 모두 모은다. `args`·`default_args`의 `NAME=value`·`--name value`와
-`{value: …}` 형태에도 같은 규칙을 적용한다. Jira의 `email_env` 값도 가린다.
+`{value: …}` 형태에도 같은 규칙을 적용하며, `--env=NAME=value`의 안쪽과 `--set=a=b,c=d`의 각 항목도 본다.
+문자열 인자는 실행할 때와 같은 방식으로 나누고, 닫히지 않은 따옴표가 있으면 비밀값 목록을 불완전한 것으로 본다. Jira의 `email_env` 값도 가린다.
 
 `AUTH`는 `GIT_AUTHOR_NAME`에도, `KEY`는 `KEYBOARD`에도 맞는다. 비밀을 드러내는 쪽이 아니라 정보를
-덜 보내는 쪽의 실패이므로 예외 목록을 두지 않는다.
+덜 보내는 쪽의 실패이므로 변수 이름에는 예외 목록을 두지 않는다.
 
 ## command 세부 규칙
 
