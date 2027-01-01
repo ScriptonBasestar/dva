@@ -27,6 +27,9 @@ func init() { registerCommands(ciCmd, outputTextDoc, newCIMetricsExportCommand()
 // Test seam: the package's TestMain replaces it, so no test reads the developer's settings.
 var exportAfterRun = exportFinishedRuns
 
+// Test seam: receipts are in the host state directory, which no environment can move.
+var exportMetrics = cirun.ExportMetrics
+
 // exportFinishedRuns sends finished runs once a command has printed its verdict. A failure is
 // one line on stderr: neither the verdict nor the exit code depends on a metrics store.
 func exportFinishedRuns(cmd *cobra.Command) {
@@ -45,7 +48,7 @@ func exportFinishedRuns(cmd *cobra.Command) {
 	defer cancel()
 	ctx, unbind := limit.Bound(ctx)
 	defer unbind()
-	_, err = cirun.ExportMetrics(ctx, cirun.MetricsExportOptions{Automatic: true})
+	_, err = exportMetrics(ctx, cirun.MetricsExportOptions{Automatic: true})
 	if err == nil || errors.Is(err, cirun.ErrMetricsNotConfigured) || errors.Is(err, cirun.ErrMetricsBusy) {
 		return
 	}

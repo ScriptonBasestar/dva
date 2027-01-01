@@ -89,7 +89,7 @@ func ExportMetrics(ctx context.Context, opts MetricsExportOptions) (result Metri
 		}
 		if len(samples) > 0 {
 			if send == nil {
-				if send, err = newMetricsClient(cfg); err != nil {
+				if send, err = newMetricsClient(ctx, cfg); err != nil {
 					return result, failed(err)
 				}
 			}
@@ -132,7 +132,7 @@ type metricsClient struct {
 	token string
 }
 
-func newMetricsClient(cfg MetricsExportConfig) (*metricsClient, error) {
+func newMetricsClient(ctx context.Context, cfg MetricsExportConfig) (*metricsClient, error) {
 	c := &metricsClient{url: cfg.URL + metricsImportPath}
 	if cfg.TokenEnv != "" {
 		c.token = os.Getenv(cfg.TokenEnv)
@@ -142,9 +142,12 @@ func newMetricsClient(cfg MetricsExportConfig) (*metricsClient, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if cfg.CAFile != "" {
-		pem, err := os.ReadFile(cfg.CAFile)
+		// An explicit export has no deadline of its own.
+		ctx, cancel := context.WithTimeout(ctx, metricsPostTimeout)
+		defer cancel()
+		pem, err := readMetricsCA(ctx, cfg.CAFile)
 		if err != nil {
-			return nil, fmt.Errorf("read ca_file: %w", err)
+			return nil, err
 		}
 		pool, err := x509.SystemCertPool()
 		if err != nil {
