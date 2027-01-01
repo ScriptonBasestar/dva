@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,10 @@ var clientOperations = map[Operation]struct {
 		return err
 	}},
 	OperationReopen: {false, func(ctx context.Context, c *Client) error {
-		_, err := c.reopen(ctx, engineItem(), "5")
+		item, err := c.reopen(ctx, engineItem(), "5")
+		if err != nil && item.ID != "" {
+			return fmt.Errorf("a failed reopen returned item %q", item.ID)
+		}
 		return err
 	}},
 }
