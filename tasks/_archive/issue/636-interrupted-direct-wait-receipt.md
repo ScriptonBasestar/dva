@@ -4,12 +4,15 @@ title: "Interrupted direct admission can leave a waiting receipt past its deadli
 type: bug
 priority: P1
 origin-key: "dva:direct-wait:abandoned-receipt"
-status: todo
+status: done
 ownership: local
 severity: medium
 discovered-in: "split-ci-budgets: supervised dva ci dev before installation"
 discovered-at: 2026-12-12
 created: 2026-12-12
+resolution: fixed
+resolved-at: 2027-01-01T13:36:49Z
+resolution-summary: "Resolved as fixed."
 ---
 
 ## Summary
@@ -53,4 +56,14 @@ kills a real child process (SIGKILL) during the lease wait and during the device
 
 ## Completion Criteria
 
-- [ ] A supervised managed direct run killed while it waits is reported as `stale`, and a live waiter as `active` | verify: human — end a supervisor at its deadline during a device-pressure wait and read `dva ci status --json`
+- [x] A supervised managed direct run killed while it waits is reported as `stale`, and a live waiter as `active` | verify: human — end a supervisor at its deadline during a device-pressure wait and read `dva ci status --json`
+
+## Resolution
+
+`TestInterruptedAdmissionOwner` ran in the `cirun` unit shard of GitHub Actions run 53145398537 on develop
+`3ea22aad`, and the run succeeded. It starts a real child process, waits until its receipt reads `active`, kills
+it with SIGKILL during the lease wait and during the device-pressure wait, and then reads `stale`.
+
+The user chose this test as the closing evidence. It differs from the `verify` text in two ways: the child is
+killed directly instead of by a supervisor's deadline, and the state is read through `Status()` instead of
+`dva ci status --json`. How the process ended in the original observation was never confirmed.
