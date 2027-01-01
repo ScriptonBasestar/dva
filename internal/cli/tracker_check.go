@@ -19,7 +19,8 @@ var trackerCheckCmd = &cobra.Command{
 created or changed, and no credential value is printed. It works when no event is enabled.
 
 With provider command this runs the program of tracker.command.check. With provider github or
-gitlab it reads the account of the token and its rights on the project. The exit status is not 0
+gitlab it reads the account of the token and its rights on the project, and with provider jira
+the account and its permissions in the project. The exit status is not 0
 when the block is missing or invalid, a token variable is not set, or the tracker refuses.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {

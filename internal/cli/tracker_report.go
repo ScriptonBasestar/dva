@@ -42,6 +42,7 @@ var trackerAdapters = map[string]func(c *config.Config) (tracker.Adapter, error)
 	config.TrackerProviderCommand: newCommandTracker,
 	config.TrackerProviderGitHub:  newGitHubTracker,
 	config.TrackerProviderGitLab:  newGitLabTracker,
+	config.TrackerProviderJira:    newJiraTracker,
 }
 
 func newCommandTracker(c *config.Config) (tracker.Adapter, error) {

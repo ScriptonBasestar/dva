@@ -117,7 +117,7 @@ compare의 `worktree:<id>` 비교안과 `dva target`(TASK-538)이 같은 provide
 쓰며 다른 내부 패키지를 import하지 않는다. `internal/config/`가 `tracker` 블록을 검증하고, CLI가
 설정·CI 결과 기록·검증·doctor 결과와 알려진 비밀값을 이 패키지의 입력으로 바꾼다.
 dedupe 엔진과 `command` 어댑터도 여기에 있고, 자식 프로세스는 CLI가 넘긴 `internal/exec/`의 실행기로
-띄운다. REST 어댑터는 하위 패키지 `github/`·`gitlab/`이고, 토큰을 한 origin에만 보내며 쓰기를 다시 보내지
+띄운다. REST 어댑터는 하위 패키지 `github/`·`gitlab/`·`jira/`이고, 토큰을 한 origin에만 보내며 쓰기를 다시 보내지
 않는 HTTP 클라이언트 `rest/`를 함께 쓴다. 이 하위 패키지들이 import하는 내부 패키지는 `internal/tracker/` 아래뿐이다.
 트래커에 쓰는 명령은 아직 없다. 계약은 [이슈 트래커 연동 설계](docs/76-issue-tracker-design.md)가 소유한다.
 

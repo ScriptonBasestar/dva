@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 어댑터와 command 프로토콜
 
-상태: **채택(2026-12-07)**. Jira 어댑터만 남았다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
+상태: **채택(2026-12-07)**. Jira도 구현했다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
 설정·fingerprint는 [설정과 dedupe](76-issue-tracker-config.md)가 소유한다.
 
 ## 어댑터 계약
