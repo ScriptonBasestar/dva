@@ -6,7 +6,9 @@ All notable changes to DVA are documented here.
 ## [Unreleased]
 
 ### Added
-- `tracker` 블록과 `dva tracker preview`로 실패를 이슈 트래커 항목으로 미리 봅니다. 아직 전송하지 않습니다.
+- `dva ci <profile> --report`가 실패한 단계를 설정한 이슈 트래커에 중복 없이 보고합니다. `--report=preview`는 전송하지 않고,
+  판정과 종료 코드는 바뀌지 않습니다. [사용법](USAGE.md#실패를-트래커에-보고하기)
+- `tracker` 블록과 `dva tracker preview`로 실패를 이슈 트래커 항목으로 전송 없이 미리 봅니다.
   [사용법](USAGE.md#문제를-트래커-항목으로-미리-보기-dva-tracker-preview)
 - `dva tracker check`로 트래커 설정과 인증을 확인합니다. `provider: command`로 직접 만든 CLI를 연결할 수 있습니다.
   [사용법](USAGE.md#트래커-연결-확인-dva-tracker-check)

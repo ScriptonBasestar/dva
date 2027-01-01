@@ -3,7 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+
+	"github.com/spf13/cobra"
 
 	"github.com/ScriptonBasestar/dva/internal/config"
 	dvaexec "github.com/ScriptonBasestar/dva/internal/exec"
@@ -12,6 +15,26 @@ import (
 
 // trackerResultLimit is the result of an item over tracker.limits.max_items_per_run.
 const trackerResultLimit = "skipped: limit"
+
+// The values of --report. A bare --report sends.
+const (
+	reportSend    = "send"
+	reportPreview = "preview"
+)
+
+// addReportFlag adds --report to a command. Its value is optional, so it is written with "=".
+func addReportFlag(cmd *cobra.Command, target *string) {
+	cmd.Flags().StringVar(target, "report", "", "Report failures to the configured tracker; --report=preview sends nothing")
+	cmd.Flags().Lookup("report").NoOptDefVal = reportSend
+}
+
+// checkReportMode accepts a bare --report and --report=preview.
+func checkReportMode(cmd *cobra.Command, mode string) error {
+	if cmd.Flags().Changed("report") && mode != reportSend && mode != reportPreview {
+		return fmt.Errorf("--report takes no value or =preview, not %q", mode)
+	}
+	return nil
+}
 
 // trackerAdapters maps tracker.provider to its adapter. The config has passed trackerConfigured.
 // A constructor contacts nothing and returns a *tracker.Error for a missing token variable.

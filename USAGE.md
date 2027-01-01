@@ -930,7 +930,8 @@ dva compare down layout                        # 전부 내림, 마지막에 sha
 ### 문제를 트래커 항목으로 미리 보기 (`dva tracker preview`)
 
 실패한 CI 실행, `dva validate`의 문제, `dva doctor`의 실패한 검사를 이슈 트래커 항목으로 만들면 어떤
-제목·라벨·본문이 되는지 보여 줍니다. **아직 전송 기능은 없습니다.** 트래커에 접속하지 않으며 토큰이 없어도 됩니다.
+제목·라벨·본문이 되는지 보여 줍니다. 트래커에 접속하지 않으며 토큰이 없어도 됩니다.
+CI 실패를 실제로 보내려면 [`--report`](#실패를-트래커에-보고하기)를 씁니다.
 
 ```yaml
 tracker:
@@ -1004,6 +1005,31 @@ dva tracker check --json   # {provider, project_key, principal, find_states, fin
 - 블록이 없거나 잘못됐을 때, `secret_env` 변수가 없을 때, 인증이 거부됐을 때는 0이 아닌 코드로 끝납니다.
 - 명령이 쓴 메시지와 stderr는 비밀값을 가린 뒤 보여 줍니다. 비밀값 목록을 다 만들지 못했으면 `excerpt withheld`로 바꿉니다.
 
+### 실패를 트래커에 보고하기
+
+`dva ci <profile> --report`는 실행이 끝난 뒤 실패한 단계(프로필 시간 초과면 프로필)마다 항목 하나를 보냅니다.
+`tracker.events.ci_failure`가 `enabled: true`이고 그 프로필이 `profiles`에 있어야 하며, `--report`가 없으면
+트래커에 접속하지 않습니다. `--project`는 child의 `tracker` 블록을, `--subproject`는 root 블록을 씁니다.
+
+```bash
+dva ci full --report            # 실패 시 전송
+dva ci full --report=preview    # 접속 없이 보낼 내용과 fingerprint만 출력
+```
+
+- 같은 실패는 fingerprint로 알아보고 새로 만드는 대신 댓글을 달거나 다시 엽니다. 결과는 `created`·`commented`·
+  `reopened`·`unchanged`·`preview`·`skipped: limit`·`error` 중 하나입니다.
+- 결과는 stderr의 `tracker:` 줄과 receipt의 `tracker` 필드에 남고, `--json` 결과에도 포함됩니다. 보내지 않은
+  이유(`tracker.skipped`)는 그 명령의 출력에만 있습니다.
+- 트래커 오류는 `tracker: error: <kind>: <message>`로만 알립니다. CI 판정, 종료 코드, receipt 상태는 바뀌지 않습니다.
+- 전송은 receipt 저장과 CI 락 해제 뒤에 하며 프로필 `timeout`에 포함하지 않습니다. 작업 하나는 `timeout`(기본
+  15초), 한 실행 전체는 60초까지입니다.
+- 성공, busy, 조건 생략, 취소(fail-fast 포함)는 실패가 아닙니다. 신호로 중단했거나 다른 실행의 판정을 받은
+  경우에도 보내지 않습니다. `--step` 선택 실행은 고른 원래 프로필로 셉니다.
+- 비밀값은 실행 전후의 설정·환경과 단계에 준 환경에서 모읍니다.
+- 값을 붙일 때는 `--report=preview`처럼 `=`를 씁니다. `--list`·`--plan`·`--static-only`·`--lookup`·`--dry-run`·
+  `--budget`, 그리고 `--wait` 없는 `--queue`와는 함께 쓸 수 없습니다. `--queue --wait`가 실행 전에 시간 초과해
+  요청을 비동기로 넘기면 그 요청은 보고하지 않습니다.
+
 ### Integration Tools
 
 | Command | Description |
@@ -1036,6 +1062,7 @@ dva ssh up -v /workspace          # --volume: 마운트할 볼륨 (기본값 $HO
 | `dva doctor` | 환경 사전조건 및 설정 문제 진단 (`--fix` 자동 수정) |
 | `dva tracker check` | 트래커 설정과 인증 확인 (쓰기 없음) |
 | `dva tracker preview ci <run-id>\|validate\|doctor` | 실패를 이슈 트래커 항목으로 미리 보기 (전송 없음) |
+| `dva ci <profile> --report[=preview]` | CI 실패를 이슈 트래커에 보고 (판정은 불변) |
 | `dva completion [bash\|zsh\|fish\|powershell]` | 셸 자동완성 스크립트 생성 |
 
 #### provision

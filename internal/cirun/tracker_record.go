@@ -1,0 +1,115 @@
+package cirun
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+// TrackerRecord is what `dva ci --report` did in the issue tracker. It is added
+// to the receipt after the run, and nothing in it decides the verdict or the exit
+// code. The types are plain because cirun does not import the tracker package.
+type TrackerRecord struct {
+	// Skipped says why nothing was reported for this run. It appears only in the
+	// command's own output: a receipt is rewritten only when there are items.
+	Skipped string         `json:"skipped,omitempty"`
+	Items   []TrackerItem  `json:"items,omitempty"`
+	Errors  []TrackerError `json:"errors,omitempty"`
+}
+
+// TrackerItem is the outcome of one reported problem.
+type TrackerItem struct {
+	Fingerprint string `json:"fingerprint"`
+	Subject     string `json:"subject,omitempty"`
+	Outcome     string `json:"outcome"`
+	ID          string `json:"id,omitempty"`
+	URL         string `json:"url,omitempty"`
+}
+
+// TrackerError is one tracker failure, already redacted.
+type TrackerError struct {
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Kind        string `json:"kind"`
+	Message     string `json:"message"`
+}
+
+// RecordTracker sets the tracker field of a finished receipt. It reads the
+// receipt again and changes nothing else. A receipt that is gone, unfinished or
+// of another run is left alone.
+func RecordTracker(dir, id string, record TrackerRecord) error {
+	if !safeID(id) {
+		return errors.New("invalid ci run id")
+	}
+	state, err := stateDirectory(dir)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(state, id+".json"))
+	if err != nil {
+		return err
+	}
+	var report Report
+	if err := json.Unmarshal(data, &report); err != nil {
+		return err
+	}
+	if report.ID != id || report.FinishedAt.IsZero() {
+		return errors.New("not the receipt of a finished run")
+	}
+	report.Tracker = &record
+	return writeReport(state, report)
+}
+
+// ReadLogBounded returns the whole log of a run when it is a regular file of at
+// most limit bytes, or an archive that expands to no more. It never returns a
+// part of a log: a cut made before redaction could keep half of a secret.
+func ReadLogBounded(dir, id string, limit int64) ([]byte, error) {
+	if !safeID(id) {
+		return nil, errors.New("invalid ci run id")
+	}
+	state, err := stateDirectory(dir)
+	if err != nil {
+		return nil, err
+	}
+	data, err := readRegularLog(filepath.Join(state, "logs", id+".log"), limit)
+	if !errors.Is(err, os.ErrNotExist) {
+		return data, err
+	}
+	data, err = ReadStoredLog(dir, id)
+	if err == nil && int64(len(data)) > limit {
+		return nil, fmt.Errorf("CI log is larger than %d bytes", limit)
+	}
+	return data, err
+}
+
+func readRegularLog(path string, limit int64) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, errors.New("CI log is not a regular file")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(before, opened) {
+		return nil, errors.New("CI log changed while it was opened")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("CI log is larger than %d bytes", limit)
+	}
+	return data, nil
+}

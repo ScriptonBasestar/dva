@@ -21,8 +21,8 @@ dva ci history               # 로컬 full 이력
 dva ci history --timing-summary  # 실행 시간 통계
 dva ci run history           # 프로젝트의 history 프로필
 dva ci full                  # long run: agents do not run; idle/CI/user only
-dva ci --project api commit   # child 설정·환경·디렉터리 사용
-dva ci --subproject api predeploy  # root 프로필, 단계에 DVA_CI_SUBPROJECT=api
+dva ci --project api commit
+dva ci --subproject api predeploy
 dva ci full --plan --json    # 프로젝트 환경을 불러오지 않고 CI 선언 조회
 dva ci full --dry-run        # 실행 환경을 반영한 계획
 dva ci full --lookup         # 단계별 재사용 가능 여부 조회
@@ -32,7 +32,8 @@ dva ci logs <run-id>
 
 `status`와 `logs`는 로컬 기록을 읽는다. `--json` 실행은 검사 출력을 stderr, 결과를
 stdout에 쓴다. [이력](ci-history-analysis.md), [대기열](ci-queue.md),
-[실패 재시도](ci-failure-analysis.md), [호스트 정적 검사](ci-static-provider.md)를 따른다.
+[실패 재시도](ci-failure-analysis.md), [호스트 정적 검사](ci-static-provider.md),
+[트래커 `--report`](76-issue-tracker-design.md)를 따른다.
 `ci`를 interaction 이름으로 쓰던 설정은 이름을 바꾼다.
 
 ## 선언한 단계 선택

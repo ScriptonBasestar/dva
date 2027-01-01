@@ -262,6 +262,8 @@ type Report struct {
 	// group cleanup was not confirmed, so the caller must quarantine the
 	// lease. It is never written to a receipt.
 	CleanupUncertain bool
+	// Tracker is what --report did after the run (RecordTracker).
+	Tracker *TrackerRecord
 }
 
 func (r Report) MarshalJSON() ([]byte, error) {
@@ -297,6 +299,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
 		Queue            *QueueObservation       `json:"queue,omitempty"`
 		Request          *RequestObservation     `json:"request,omitempty"`
+		Tracker          *TrackerRecord          `json:"tracker,omitempty"`
 	}
 	var duration *string
 	if r.Status != "waiting" {
@@ -309,7 +312,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		Satisfied: r.Satisfied, Root: r.Root, Profile: r.Profile, Subproject: r.Subproject, Status: r.Status,
 		LogPath: r.LogPath, Error: r.Error, SkipReason: r.SkipReason, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		Duration: duration, Steps: r.Steps, RequestedHead: r.RequestedHead, Attestation: r.Attestation, Conflict: r.Conflict, Parent: r.Parent,
-		CompositionDepth: r.CompositionDepth, Fresh: r.Fresh, ExternalDeadline: r.ExternalDeadline, Queue: r.Queue, Request: r.Request,
+		CompositionDepth: r.CompositionDepth, Fresh: r.Fresh, ExternalDeadline: r.ExternalDeadline, Queue: r.Queue, Request: r.Request, Tracker: r.Tracker,
 	})
 }
 
@@ -346,6 +349,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		ExternalDeadline *ExternalDeadline       `json:"external_deadline,omitempty"`
 		Queue            *QueueObservation       `json:"queue,omitempty"`
 		Request          *RequestObservation     `json:"request,omitempty"`
+		Tracker          *TrackerRecord          `json:"tracker,omitempty"`
 	}
 	var in wire
 	if err := json.Unmarshal(data, &in); err != nil {
@@ -368,7 +372,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 		Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error,
 		SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps,
 		RequestedHead: in.RequestedHead, Attestation: in.Attestation, Conflict: in.Conflict, Parent: in.Parent, CompositionDepth: in.CompositionDepth, Fresh: in.Fresh,
-		ExternalDeadline: in.ExternalDeadline, Queue: in.Queue, Request: in.Request}
+		ExternalDeadline: in.ExternalDeadline, Queue: in.Queue, Request: in.Request, Tracker: in.Tracker}
 	return nil
 }
 

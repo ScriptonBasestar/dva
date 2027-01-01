@@ -26,7 +26,7 @@ const (
 // The run store has no override for its directory, so tests replace the readers.
 var (
 	readTrackerRun = func(ctx context.Context, id string) (cirun.Report, error) { return cirun.ReadRun(ctx, "", id) }
-	readTrackerLog = func(id string) ([]byte, error) { return cirun.ReadStoredLog("", id) }
+	readTrackerLog = func(id string) ([]byte, error) { return cirun.ReadLogBounded("", id, trackerReportLogLimit) }
 )
 
 var trackerCmd = &cobra.Command{
@@ -39,7 +39,7 @@ var trackerCmd = &cobra.Command{
   dva tracker preview validate      the items the current validation problems would report
   dva tracker preview doctor        the items the current failing doctor checks would report
 
-Sending is not implemented yet: no command writes to a tracker.`,
+dva ci <profile> --report sends the failures of a run, and --report=preview only shows them.`,
 }
 
 var trackerPreviewCmd = &cobra.Command{
@@ -200,26 +200,13 @@ func previewTrackerCI(cmd *cobra.Command, root *config.Config, id string) error 
 	event := c.Tracker.CIFailureEvent()
 	report := newTrackerPreview()
 	report.noteDisabled("ci_failure", event.Enabled)
-	if enabled(event.Enabled) && !slices.Contains(event.Profiles, run.Profile) {
+	if enabled(event.Enabled) && !slices.Contains(event.Profiles, trackerRunProfile(run)) {
 		report.note("the profile of this run is not listed in tracker.events.ci_failure.profiles")
 	}
 
-	configs := []*config.Config{c}
-	if c != root {
-		// The root's values can reach a child's run through the process environment.
-		configs = append(configs, root)
-	}
-	unreadable := ""
+	configs, unreadable := trackerRunConfigs(c, root, run.Subproject)
 	if !known {
 		unreadable = "the run was recorded in another checkout, whose environment is not known here"
-	}
-	if run.Subproject != "" {
-		// The run's steps may load the child's own environment.
-		if child, err := ciOwner(c, run.Subproject); err != nil || child == nil {
-			unreadable = "the subproject of this run could not be loaded"
-		} else {
-			configs = append(configs, child)
-		}
 	}
 	secrets := collectTrackerSecrets(configs...)
 	if unreadable != "" {
@@ -230,22 +217,8 @@ func previewTrackerCI(cmd *cobra.Command, root *config.Config, id string) error 
 	if run.Status == "failed" && len(problems) == 0 {
 		report.note("the run failed without a failed step")
 	}
-	lines := event.MaxLogLines()
-	if lines > 0 && len(problems) > 0 {
-		log, err := readTrackerLog(run.ID)
-		if err != nil {
-			// The error can name a local path, and a partial log can end inside a secret.
-			log = nil
-			report.note("the run log could not be read, so there is no log excerpt")
-		}
-		for i := range problems {
-			problems[i].Log = string(log)
-		}
-	}
-	for i := range problems {
-		problems[i].Labels = event.Labels
-	}
-	report.render(c, tracker.Options{IncludeMessage: enabled(event.IncludeMessage), LogLines: lines},
+	options := trackerCIOptions(event, run.ID, problems, report.note)
+	report.render(c, options,
 		secrets, []string{c.FileDir(), root.FileDir(), run.Root}, problems)
 	return report.write(cmd)
 }
@@ -288,6 +261,36 @@ func sameDirectory(a, b string) bool {
 	return a != "" && b != "" && resolve(a) == resolve(b)
 }
 
+// trackerRunProfile is the profile a run counts as. A --step run has a name of its own per
+// selection; its failures are those of the profile it selected from.
+func trackerRunProfile(run cirun.Report) string {
+	if run.Entrypoint != "" && strings.HasPrefix(run.Profile, run.Entrypoint+".selection.") {
+		return run.Entrypoint
+	}
+	return run.Profile
+}
+
+// trackerCIOptions gives problems the labels and the log excerpt of the event and returns the
+// render options. preview and --report share it.
+func trackerCIOptions(event config.TrackerCIFailureEvent, runID string, problems []tracker.Problem, note func(string, ...any)) tracker.Options {
+	lines := event.MaxLogLines()
+	if lines > 0 && len(problems) > 0 {
+		log, err := readTrackerLog(runID)
+		if err != nil {
+			// The error can name a local path, and a partial log can end inside a secret.
+			log = nil
+			note("the run log could not be read, so there is no log excerpt")
+		}
+		for i := range problems {
+			problems[i].Log = string(log)
+		}
+	}
+	for i := range problems {
+		problems[i].Labels = event.Labels
+	}
+	return tracker.Options{IncludeMessage: enabled(event.IncludeMessage), LogLines: lines}
+}
+
 // trackerCIProblems maps a receipt to problems: one per failed step, or one for the profile when
 // its deadline stopped the run. The steps that the deadline cut off are part of that one.
 func trackerCIProblems(run cirun.Report) []tracker.Problem {
@@ -299,7 +302,7 @@ func trackerCIProblems(run cirun.Report) []tracker.Problem {
 			at = run.FinishedAt
 		}
 		p := tracker.Problem{
-			Source: tracker.SourceCI, Status: status, Profile: run.Profile, Subproject: run.Subproject,
+			Source: tracker.SourceCI, Status: status, Profile: trackerRunProfile(run), Subproject: run.Subproject,
 			Step: step, Message: message, RunID: run.ID, OccurredAt: at,
 		}
 		if run.Attestation.Available {

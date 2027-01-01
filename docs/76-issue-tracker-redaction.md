@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 텍스트 처리 계약
 
-상태: **채택(2026-12-07)**. 설정·검증·`preview`·`check`와 `command` 어댑터를 구현했고, 트래커에 쓰는 명령(`--report`)은 미구현이다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
+상태: **채택(2026-12-07)**. 설정·검증·`preview`·`check`와 `command` 어댑터를 구현했고, `--report`는 `ci`만 구현했다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
 fingerprint와 정규화는 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)가, 필드별 형식과 이
 계약의 근거는 [필드 형식과 근거](76-issue-tracker-fields.md)가 소유한다.
 

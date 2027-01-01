@@ -28,6 +28,7 @@ var ciPlan bool
 var ciList bool
 var ciStep, ciTarget string
 var ciStaticOnly bool
+var ciReport string
 var (
 	ciQueue    bool
 	ciWait     time.Duration
@@ -78,6 +79,9 @@ var ciCmd = &cobra.Command{
 	Long:  ciHelpLong(),
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := checkCIReportFlags(cmd); err != nil {
+			return err
+		}
 		if cmd.Flags().Changed("budget") {
 			return printEventBudget(cmd, args)
 		}
@@ -218,6 +222,7 @@ var ciCmd = &cobra.Command{
 		if err := ciSubprojectDeclared(c, ciProject, ciSubproject); err != nil {
 			return err
 		}
+		root := c
 		c, err = ciOwner(c, ciProject)
 		if err != nil {
 			return err
@@ -304,6 +309,11 @@ var ciCmd = &cobra.Command{
 				Selection *ciSelection `json:"selection,omitempty"`
 			}{report, selection})
 		}
+		var reporter *ciReporter
+		if cmd.Flags().Changed("report") {
+			counts := trackerRunProfile(cirun.Report{Profile: runName, Entrypoint: name})
+			reporter = newCIReporter(ciReport, c, root, ciSubproject, counts, opts.Env)
+		}
 		if os.Getenv(cirun.FederationEnv) == "" && standardContractAllowsAutomaticReuse(c.CI.Contract, pipechainLookupEligible(selection, autoReuseFile, opts.Fresh, ciQueue, ciProject, ciSubproject, os.Getenv("PIPECHAIN_BUILD_ID"))) {
 			reused, err := automaticPipechainReuse(ctx, cmd, autoReuseFile, c.FileDir(), name, profile)
 			if err != nil {
@@ -358,6 +368,7 @@ var ciCmd = &cobra.Command{
 			}
 			report, runErr = cirun.RunFederated(ctx, opts, source, req)
 			if errors.Is(runErr, cirun.ErrQueueWait) {
+				noteReportNotQueued(cmd)
 				return queueHandoff(ctx, cmd, name, runErr, finishConsole)
 			}
 		} else if ciQueue {
@@ -369,6 +380,7 @@ var ciCmd = &cobra.Command{
 			if errors.Is(runErr, cirun.ErrQueueWait) {
 				// The wait ended before the profile ran: queue the request
 				// instead of discarding it (ADR-0013 §5).
+				noteReportNotQueued(cmd)
 				return queueHandoff(ctx, cmd, name, runErr, finishConsole)
 			}
 		} else if cirun.ManagedDirect(opts) {
@@ -384,6 +396,8 @@ var ciCmd = &cobra.Command{
 		} else {
 			report, runErr = runCI(ctx, opts)
 		}
+		// finishConsole ends ctx, so ask now whether a signal ended the run.
+		interrupted := ctx.Err() != nil
 		runErr = errors.Join(markExternalDeadline(report, runErr), finishConsole())
 		if llmOutput && runErr != nil && len(logTail.tail) > 0 {
 			if logTail.omitted > 0 {
@@ -394,6 +408,7 @@ var ciCmd = &cobra.Command{
 			runErr = errors.Join(runErr, err)
 		}
 		if jsonOutput {
+			reporter.report(cmd, &report, interrupted)
 			if err := output.PrintJSON(report); err != nil {
 				return errors.Join(runErr, err)
 			}
@@ -404,6 +419,8 @@ var ciCmd = &cobra.Command{
 			}
 			_, printErr := fmt.Fprintln(cmd.OutOrStdout(), line)
 			runErr = errors.Join(runErr, printErr)
+			// The verdict is on screen before a slow tracker is waited for.
+			reporter.report(cmd, &report, interrupted)
 		}
 		return runErr
 	},
@@ -466,6 +483,7 @@ func init() {
 	ciCmd.Flags().StringVar(&ciExecutor, "executor", "", "Direct an asynchronous shared queue request to a named worker")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
+	addReportFlag(ciCmd, &ciReport)
 	var roots []string
 	var delta, activeOnly bool
 	status := &cobra.Command{

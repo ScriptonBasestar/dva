@@ -178,7 +178,7 @@ func agentReport(value any) any {
 	if !ok || doc["attestation"] == nil || doc["id"] == nil || doc["status"] == nil {
 		return value
 	}
-	out := copyAgentFields(doc, "id", "profile", "subproject", "status", "duration", "error", "skip_reason", "log_path", "conflict", "external_deadline", "request", "queue")
+	out := copyAgentFields(doc, "id", "profile", "subproject", "status", "duration", "error", "skip_reason", "log_path", "conflict", "external_deadline", "request", "queue", "tracker")
 	counts := map[string]int{}
 	var problems []any
 	steps, _ := doc["steps"].([]any)

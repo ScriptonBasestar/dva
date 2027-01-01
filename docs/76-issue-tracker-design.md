@@ -1,6 +1,6 @@
 # 이슈 트래커 연동 설계
 
-상태: **채택(2026-12-07)**. 설정·검증·`preview`·`check`와 `command` 어댑터를 구현했고, 트래커에 쓰는 명령(`--report`)은 미구현이다. 실행 카드와 순서는 [ROADMAP.md](../ROADMAP.md)가 소유한다.
+상태: **채택(2026-12-07)**. 설정·검증·`preview`·`check`와 `command` 어댑터를 구현했고, `--report`는 `ci`만 구현했다. 실행 카드와 순서는 [ROADMAP.md](../ROADMAP.md)가 소유한다.
 설정 계약은 [설정과 dedupe](76-issue-tracker-config.md), 어댑터 계약은
 [어댑터와 command 프로토콜](76-issue-tracker-adapters.md), redaction은
 [텍스트 처리 계약](76-issue-tracker-redaction.md)([필드 형식](76-issue-tracker-fields.md))이 소유한다. 지원 표시는 구현과
@@ -61,7 +61,8 @@ dva ci status --with-tracker          # receipt에 연결된 이슈 상태를 �
 `tracker`는 예약 명령 이름이 된다(`target`·`compare`와 같은 규칙). `--report`는 이벤트가
 비활성이면 "event disabled in dva.yml", 실행한 프로필이 `events.ci_failure.profiles`에 없으면
 "profile not listed in tracker events"로 알리고 아무것도 보내지 않는다. 이때도 종료 코드는
-원래 명령의 판정이다. `preview` 출력은 실제 전송과 같은 redaction·크기 제한을 거친 결과다.
+원래 명령의 판정이다. `--step` 실행은 원래 프로필로 센다.
+`preview` 출력은 실제 전송과 같은 redaction·크기 제한을 거친 결과다.
 `--report`는 전송 전에 `check`를 한 번 실행한다(command 어댑터의 `find_consistency` 선언이
 필요하다). `check`가 실패하면 아무것도 보내지 않고 `error`로 보고하며, 경고는 출력에만 남긴다.
 
