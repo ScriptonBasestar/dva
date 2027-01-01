@@ -64,7 +64,7 @@ Out of scope: adapters, sending, `--report` flags (slices b, d, e).
 Grades: implementation standard; independent review strong (redaction and
 fingerprint stability are the security-relevant parts).
 
-## Verification State
+## Implementation Notes
 
 Implemented on 2027-01-01. The checked criteria are the ones whose `verify:` command
 was run. The tests behind the unchecked criteria are written and compile under
