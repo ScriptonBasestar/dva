@@ -3,7 +3,7 @@
 ## Budget and ownership
 
 - Use `dva ci push` for local pushes. It selects `dev` unless the project declares
-  `ci.profiles.push`. Inspect `dva ci --budget push --json` for effective limits.
+  `ci.profiles.push`. Inspect `dva ci --budget push` for effective limits.
 - `commit` defaults to a 10s warning and a 30s timeout (hard maximum 10 minutes). Prepare dependencies explicitly
   before entering the profile; missing preparation must fail, not trigger an
   installation. Every operation inside the profile shares the deadline.
@@ -105,7 +105,7 @@ and `--executor`. See the [asynchronous request contract](https://github.com/Scr
 The snapshot contains the indexed version of each file, including partial
 staging. Unstaged edits and untracked files are excluded. DVA rejects an index
 tree identical to HEAD. The branch stays at its original commit.
-Use `dva ci queue show <id> --json` to check `staged_tree`, `staged_parent` and
+Use `dva ci queue show <id>` to check `staged_tree`, `staged_parent` and
 the snapshot commit `head`. Match the tree and parent to the intended inputs.
 Use `dva ci queue result <id>` to verify the outcome. Pending and running
 requests have no test result yet. Apply the project's evidence rules before

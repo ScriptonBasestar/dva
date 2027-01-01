@@ -89,7 +89,7 @@ On `repository_pending_limit`, inspect `capacity.conflicts` and stop automatic
 retries. Consolidate eligible work on the integrated candidate. Eligible local required and optional checks
 default to `latest-pending`. Use `--head` to select the commit and `--policy all`
 to pin an exact gate. User and release requests stay pinned. For the complete result, follow the original ID with
-`dva ci queue result <id> --json`. Version 4 reports successor feedback only.
+`dva ci queue result <id>`. Version 4 reports successor feedback only.
 Do not enqueue a second copy while waiting. Read `state`, `intake`, `warnings`,
 `reason` and `detail` from the submission. Exit 0 with `pending` or `running`
 means no test result yet. If `warnings` contains `pending_review_incomplete` or
