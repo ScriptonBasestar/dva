@@ -123,9 +123,20 @@ func prepareEnvSourceDeclarations(c *Config, forCI bool) error {
 	}
 	selected, err := selectCIEnvFiles(c.EnvFile)
 	if err == nil && forCI {
-		c.EnvFile = selected
+		c.declaredEnvFile, c.EnvFile = c.EnvFile, selected
 	}
 	return err
+}
+
+// WithCIExcludedEnvFiles returns c with the env_file entries that a CI load dropped, or c itself
+// when it was not loaded for CI.
+func (c *Config) WithCIExcludedEnvFiles() *Config {
+	if c.declaredEnvFile == nil {
+		return c
+	}
+	full := *c
+	full.EnvFile, full.declaredEnvFile = c.declaredEnvFile, nil
+	return &full
 }
 
 // validateEnvSourceEntries closes TASK-245 §2-3 R2 through R5 on the effective

@@ -248,7 +248,8 @@ func previewTrackerCI(cmd *cobra.Command, root *config.Config, id string) error 
 	if lines > 0 && len(problems) > 0 {
 		log, err := readTrackerLog(run.ID)
 		if err != nil {
-			// The error can name a local path.
+			// The error can name a local path, and a partial log can end inside a secret.
+			log = nil
 			report.note("the run log could not be read, so there is no log excerpt")
 		}
 		for i := range problems {

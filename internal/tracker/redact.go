@@ -190,7 +190,7 @@ func secretUnits(value string) []string {
 	if !strings.Contains(strings.TrimSpace(plain), "\n") {
 		add(value)
 	}
-	for _, line := range strings.Split(plain, "\n") {
+	for line := range strings.SplitSeq(plain, "\n") {
 		add(line)
 		add(strings.TrimSpace(line))
 	}

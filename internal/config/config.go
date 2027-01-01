@@ -62,6 +62,8 @@ type Config struct {
 	// the TASK-281 §3-2 origin check. Unexported for the same reason as
 	// envFileOrigin.
 	envBridgeOrigin EnvBridgeOrigin
+	// declaredEnvFile is env_file before a CI load dropped its include_in_ci: false entries.
+	declaredEnvFile any
 }
 
 // ConfigInputSnapshot captures the exact bytes read while loading one YAML

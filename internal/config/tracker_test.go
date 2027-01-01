@@ -307,6 +307,20 @@ func TestTrackerOverrideDeepMerges(t *testing.T) {
 	}
 }
 
+func TestTrackerSecretNamesSurviveMerge(t *testing.T) {
+	cfg := mustLoadTracker(t, trackerGitHubBlock+"  secret_env: [BASE_PIN]\n", map[string]string{"dva.override.yml": `tracker:
+  secret_env: [LOCAL_PIN]
+  github: { token_env: LOCAL_TRACKER_TOKEN }
+`})
+	if got := cfg.Tracker.SecretEnv; !slices.Equal(got, []string{"LOCAL_PIN"}) {
+		t.Errorf("SecretEnv = %v, want the override list alone", got)
+	}
+	want := []string{"BASE_PIN", "DVA_TRACKER_TOKEN", "LOCAL_PIN", "LOCAL_TRACKER_TOKEN"}
+	if got := cfg.Tracker.SecretEnvNames(); !slices.Equal(got, want) {
+		t.Errorf("SecretEnvNames() = %v, want %v", got, want)
+	}
+}
+
 func TestTrackerProviderCannotBeOverridden(t *testing.T) {
 	for name, tt := range map[string]struct {
 		files map[string]string

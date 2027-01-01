@@ -180,6 +180,11 @@ func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
 	}
 	for _, c := range configs {
 		s.addConfig(c)
+		// A CI step can read an excluded file itself. Both are collected, since a later file
+		// replaces the value that CI used.
+		if full := c.WithCIExcludedEnvFiles(); full != c {
+			s.addConfig(full)
+		}
 	}
 	slices.Sort(s.values)
 	s.values = slices.Compact(s.values)

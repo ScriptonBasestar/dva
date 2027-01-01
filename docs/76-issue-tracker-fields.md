@@ -46,7 +46,8 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
   `PASS`는 `PASSWORD`·`PASSPHRASE`를 포함한다. 작업 디렉터리인 `PWD`·`OLDPWD`는 제외한다.
 - 이름에 `PAT`이 한 단어로 들어 있다(`GITHUB_PAT`). `PATH`는 아니다.
 - 이름이 `tracker.secret_env`에 있다. 규칙에 맞지 않는 이름을 provider와 관계없이 더하는 목록이며,
-  `command.secret_env`와 달리 자식에 전달하지 않는다.
+  `command.secret_env`와 달리 자식에 전달하지 않는다. 병합으로 이 목록들이나 `token_env`가 바뀌어도
+  모든 층에서 선언한 이름의 값을 가린다.
 - 이름과 관계없이 값에 userinfo가 있는 URL이 있다(`postgres://app:…@db/app`). 값 전체와 다음 부분을
   원문과 percent-decoding한 값으로 각각 가린다. 쉼표·공백으로 이은 URL은 하나씩 본다.
   scheme 없이 쉼표로 이은 호스트 목록(`kafka://u:…@h1,u2:…@h2`)의 비밀번호도 각각 가린다.

@@ -216,6 +216,34 @@ func TestTrackerPreviewWithholdsExcerptsWhenEnvInputIsMissing(t *testing.T) {
 	}
 }
 
+func TestTrackerPreviewDropsAPartlyReadLog(t *testing.T) {
+	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI)
+	stubTrackerRun(t, failedTrackerRun(c.FileDir()), "synthetic partial line\n", errors.New("unexpected EOF"))
+	out := trackerPreviewText(t, c, func() error { return previewTrackerCI(trackerPreviewCICmd, c, trackerTestRunID) })
+	if !strings.Contains(out, "run log could not be read") || strings.Contains(out, "synthetic partial line") {
+		t.Errorf("the partial log was not dropped:\n%s", out)
+	}
+}
+
+func TestTrackerSecretsIncludeFilesExcludedFromCI(t *testing.T) {
+	dir := trackerTestConfig(t, "", "env_file:\n  - ci.env\n  - {path: local.env, include_in_ci: false}\n").FileDir()
+	for name, value := range map[string]string{"ci.env": "synthetic-ci-value", "local.env": "synthetic-local-value"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("DVA_TEST_SAMPLE_SECRET="+value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := config.Load(dir, config.ForCI())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := collectTrackerSecrets(c).values
+	for _, want := range []string{"synthetic-ci-value", "synthetic-local-value"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is missing", want)
+		}
+	}
+}
+
 func TestTrackerPreviewCIUsesTheSubprojectBlock(t *testing.T) {
 	c := trackerTestConfig(t, trackerTestEvents, trackerTestCI+"subprojects:\n  child: {path: child}\n")
 	child := filepath.Join(c.FileDir(), "child")

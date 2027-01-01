@@ -53,6 +53,9 @@ type TrackerConfig struct {
 	// wrong type. The JSON schema sees only the root file, so modules and the override
 	// rely on these. They name fields, never values.
 	problems []string
+	// layerSecrets keeps the secret names of every merged layer: a later layer that replaces a
+	// list or a token variable must not make an earlier value printable.
+	layerSecrets []string
 }
 
 // TrackerGitHubConfig is the tracker.github block.
@@ -204,12 +207,12 @@ func (t *TrackerConfig) OnClosedPolicy() string {
 }
 
 // SecretEnvNames returns the variable names whose values are secret: the token variable of
-// every declared provider block, command.secret_env and tracker.secret_env.
+// every declared provider block, command.secret_env and tracker.secret_env, in any merged layer.
 func (t *TrackerConfig) SecretEnvNames() []string {
 	if t == nil {
 		return nil
 	}
-	names := slices.Clone(t.SecretEnv)
+	names := slices.Concat(t.layerSecrets, t.SecretEnv)
 	add := func(name string) {
 		if name != "" {
 			names = append(names, name)
@@ -227,7 +230,8 @@ func (t *TrackerConfig) SecretEnvNames() []string {
 	if t.Command != nil {
 		names = append(names, t.Command.SecretEnv...)
 	}
-	return names
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // UnmarshalYAML decodes the block and records unknown keys and wrong types instead of
@@ -315,8 +319,7 @@ func cleanTrackerSection(path string, value any, typ reflect.Type, problems *[]s
 	}
 	out := make(map[string]any, len(section))
 	known := make(map[string]bool, typ.NumField())
-	for i := range typ.NumField() {
-		field := typ.Field(i)
+	for field := range typ.Fields() {
 		if !field.IsExported() {
 			continue
 		}
@@ -360,6 +363,7 @@ func mergeTrackerConfig(base, other *TrackerConfig) (*TrackerConfig, error) {
 	merged := *base
 	mergeTrackerFields(reflect.ValueOf(&merged).Elem(), reflect.ValueOf(other).Elem())
 	merged.problems = append(slices.Clone(base.problems), other.problems...)
+	merged.layerSecrets = slices.Concat(base.SecretEnvNames(), other.SecretEnvNames())
 	return &merged, nil
 }
 

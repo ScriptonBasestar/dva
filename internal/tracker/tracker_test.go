@@ -82,7 +82,7 @@ func TestPayloadIsAllowlisted(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			item := testRenderer(Options{}).Render(problem).WithPrevious("https://tracker.example/items/7")
-			for _, line := range strings.Split(item.Body+"\n"+item.Comment, "\n") {
+			for line := range strings.SplitSeq(item.Body+"\n"+item.Comment, "\n") {
 				if line != "" && !fieldLine.MatchString(line) {
 					t.Errorf("line is not an allowed field: %q", line)
 				}
