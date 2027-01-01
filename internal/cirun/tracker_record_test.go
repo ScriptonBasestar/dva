@@ -71,6 +71,33 @@ func TestRecordTrackerLeavesAnUnfinishedReceiptAlone(t *testing.T) {
 	}
 }
 
+func TestRecordTrackerWaitsForAnotherWriter(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	report := Report{ID: trackerRecordRunID, Root: dir, Status: "failed", FinishedAt: time.Date(2026, 12, 8, 1, 2, 3, 0, time.UTC)}
+	if err := writeReport(dir, report); err != nil {
+		t.Fatal(err)
+	}
+	lock, _, err := waitLock(context.Background(), dir, "tracker", "receipts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- RecordTracker(dir, trackerRecordRunID, TrackerRecord{}) }()
+	select {
+	case err := <-done:
+		releaseLock(lock)
+		t.Fatalf("recorded while another writer held the lock, error = %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	releaseLock(lock)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReadLogBoundedRefusesWhatItCannotReadWhole(t *testing.T) {
 	dir := t.TempDir()
 	logs := filepath.Join(dir, "logs")
@@ -99,5 +126,10 @@ func TestReadLogBoundedRefusesWhatItCannotReadWhole(t *testing.T) {
 	}
 	if data, err := ReadLogBounded(dir, trackerRecordRunID, 1024); err == nil || data != nil {
 		t.Errorf("symlinked log: data = %q, error = %v", data, err)
+	}
+	for name, read := range map[string]func(string, string) ([]byte, error){"ReadLog": ReadLog, "ReadStoredLog": ReadStoredLog} {
+		if data, err := read(dir, trackerRecordRunID); err == nil || data != nil {
+			t.Errorf("%s of a symlink: data = %q, error = %v", name, data, err)
+		}
 	}
 }

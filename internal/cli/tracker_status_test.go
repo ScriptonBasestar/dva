@@ -82,6 +82,26 @@ func TestTrackerStatusReadsTheRecordedID(t *testing.T) {
 	}
 }
 
+func TestTrackerStatusEscapesControlCharacters(t *testing.T) {
+	cmd := &cobra.Command{}
+	var out strings.Builder
+	cmd.SetOut(&out)
+	report := &trackerStatusReport{
+		Notes: []string{"note\x1b[2J"},
+		Items: []trackerStatusItem{{
+			Fingerprint: "v1-a", State: "open", ID: "1\n2", Subject: "단계 C:\\dir\u202e",
+			Warnings: []string{"w\u009b"}, Error: &cirun.TrackerError{Kind: "auth", Message: "m\r"},
+		}},
+	}
+	if err := report.write(cmd); err != nil {
+		t.Fatal(err)
+	}
+	want := "note: note\\x1b[2J\nopen v1-a id=1\\n2 subject=단계 C:\\dir\\u202e\n  warning: w\\u009b\n  error: auth: m\\r\n"
+	if out.String() != want {
+		t.Errorf("output = %q, want %q", out.String(), want)
+	}
+}
+
 func TestTrackerStatusFindsByFingerprintWhenTheIDIsGone(t *testing.T) {
 	c, state := fakeTrackerConfig(t, "ok", "")
 	setFakeItem(t, state, "1", "open")

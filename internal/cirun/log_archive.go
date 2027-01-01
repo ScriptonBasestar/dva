@@ -102,6 +102,10 @@ func ReadStoredLog(dir, id string) ([]byte, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return data, err
 	}
+	return readArchivedLog(dir, id)
+}
+
+func readArchivedLog(dir, id string) ([]byte, error) {
 	if !safeID(id) {
 		return nil, errors.New("invalid ci run id")
 	}

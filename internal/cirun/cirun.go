@@ -852,6 +852,12 @@ func receiptActive(state, root, id string) (bool, error) {
 	}
 	return false, nil
 }
+
+// maxLiveLog bounds the memory that reading one log takes.
+const maxLiveLog = 256 << 20
+
+// ReadLog returns the whole log of a run. A larger log, or one that is not a regular file, is an
+// error.
 func ReadLog(dir, id string) ([]byte, error) {
 	if !safeID(id) {
 		return nil, errors.New("invalid ci run id")
@@ -860,7 +866,7 @@ func ReadLog(dir, id string) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	return os.ReadFile(filepath.Join(state, "logs", id+".log"))
+	return readRegularLog(filepath.Join(state, "logs", id+".log"), maxLiveLog)
 }
 func safeID(id string) bool {
 	if len(id) != 32 {

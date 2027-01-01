@@ -165,7 +165,8 @@ func (r *ciReporter) report(cmd *cobra.Command, run *cirun.Report, interrupted b
 		skip("interrupted, so nothing was reported")
 		return
 	}
-	// A joined run carries the ID and the receipt of the run that it waited for, which reports itself.
+	// A joined run carries the ID and the receipt of the run that it waited for. That run reports
+	// only if it was started with --report.
 	if run.SharedRun != "" || run.Queue != nil && run.Queue.Role == "joined" {
 		skip("this verdict was received from another run, so nothing is reported here")
 		return

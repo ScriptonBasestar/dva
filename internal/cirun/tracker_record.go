@@ -1,12 +1,14 @@
 package cirun
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // TrackerRecord is what --report did in the issue tracker. What `dva ci` sent is added
@@ -41,9 +43,13 @@ type TrackerError struct {
 	Message     string `json:"message"`
 }
 
+// trackerRecordWait is how long RecordTracker waits for another one.
+const trackerRecordWait = 5 * time.Second
+
 // RecordTracker sets the tracker field of a finished receipt. It reads the
 // receipt again and changes nothing else. A receipt that is gone, unfinished or
-// of another run is left alone.
+// of another run is left alone. One lock for all receipts keeps two writers from
+// losing each other's change, and leaves no lock file per run.
 func RecordTracker(dir, id string, record TrackerRecord) error {
 	if !safeID(id) {
 		return errors.New("invalid ci run id")
@@ -52,6 +58,13 @@ func RecordTracker(dir, id string, record TrackerRecord) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), trackerRecordWait)
+	defer cancel()
+	lock, _, err := waitLock(ctx, state, "tracker", "receipts")
+	if err != nil {
+		return fmt.Errorf("lock the receipt: %w", err)
+	}
+	defer releaseLock(lock)
 	data, err := os.ReadFile(filepath.Join(state, id+".json"))
 	if err != nil {
 		return err
@@ -82,7 +95,7 @@ func ReadLogBounded(dir, id string, limit int64) ([]byte, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return data, err
 	}
-	data, err = ReadStoredLog(dir, id)
+	data, err = readArchivedLog(dir, id)
 	if err == nil && int64(len(data)) > limit {
 		return nil, fmt.Errorf("CI log is larger than %d bytes", limit)
 	}

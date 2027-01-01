@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -297,7 +299,7 @@ func trackerRecordedLinks(c *config.Config, owners map[string]*config.Config, re
 		}
 		owner, known, err := trackerRunOwner(c, run.Root)
 		if err != nil || !known {
-			report.note(fmt.Sprintf("the config of %s could not be read, so its items are left out", run.Root))
+			report.note(fmt.Sprintf("the config of %q could not be read, so its items are left out", run.Root))
 			continue
 		}
 		owners[owner.FileDir()] = owner
@@ -383,13 +385,26 @@ func trackerRunLinks(ctx context.Context, c *config.Config, id string, owners ma
 	return links, nil
 }
 
+// printable escapes what a terminal would act on. Receipts and trackers are not trusted input.
+func printable(text string) string {
+	var b strings.Builder
+	for _, char := range text {
+		if unicode.IsPrint(char) {
+			b.WriteRune(char)
+		} else {
+			b.WriteString(strings.Trim(strconv.QuoteRune(char), "'"))
+		}
+	}
+	return b.String()
+}
+
 func (r *trackerStatusReport) write(cmd *cobra.Command) error {
 	if jsonOutput {
 		return writeResult(cmd, r)
 	}
 	var b strings.Builder
 	for _, note := range r.Notes {
-		fmt.Fprintf(&b, "note: %s\n", note)
+		fmt.Fprintf(&b, "note: %s\n", printable(note))
 	}
 	if len(r.Items) == 0 {
 		b.WriteString("no linked items\n")
@@ -398,7 +413,7 @@ func (r *trackerStatusReport) write(cmd *cobra.Command) error {
 		fields := []string{cmp.Or(item.State, "error"), item.Fingerprint}
 		add := func(name, value string) {
 			if value != "" {
-				fields = append(fields, name+"="+value)
+				fields = append(fields, name+"="+printable(value))
 			}
 		}
 		add("id", item.ID)
@@ -408,10 +423,10 @@ func (r *trackerStatusReport) write(cmd *cobra.Command) error {
 		add("run", item.RunID)
 		fmt.Fprintln(&b, strings.Join(fields, " "))
 		for _, warning := range item.Warnings {
-			fmt.Fprintf(&b, "  warning: %s\n", warning)
+			fmt.Fprintf(&b, "  warning: %s\n", printable(warning))
 		}
 		if item.Error != nil {
-			fmt.Fprintf(&b, "  error: %s: %s\n", item.Error.Kind, item.Error.Message)
+			fmt.Fprintf(&b, "  error: %s: %s\n", printable(item.Error.Kind), printable(item.Error.Message))
 		}
 	}
 	_, err := io.WriteString(cmd.OutOrStdout(), b.String())
