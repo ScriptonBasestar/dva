@@ -506,6 +506,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		d.setFilterHost(d.liveSample(ctx))
 		sampledAt := queueNow()
 		gate := HostGate(d.sched, sampledAt, d.host)
+		d.observeWindow(sampledAt, gate)
 		if !gate.Start {
 			d.observeLight("host_"+QueueReasonGroup(gate.Reason), "", "")
 		}

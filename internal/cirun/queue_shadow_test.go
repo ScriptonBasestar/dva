@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ScriptonBasestar/dva/internal/resourceadmission"
 )
 
 func TestShadowReceipt(t *testing.T) {
@@ -104,5 +106,74 @@ func TestShadowReplay(t *testing.T) {
 	out, err = replayShadow(context.Background(), []*shadowJob{x, y, z})
 	if err != nil || out.Later != 1 || out.ShadowP95 != 120000 {
 		t.Fatalf("%+v %v", out, err)
+	}
+}
+
+func TestShadowPeerCosts(t *testing.T) {
+	base := time.Unix(1000, 0)
+	var jobs []*shadowJob
+	for i := range 8 {
+		a := base.Add(time.Duration(i) * time.Minute)
+		j := &shadowJob{key: shadowKey{repo: time.Duration(i).String(), profile: "integrate"}, arrival: a, start: a, end: a.Add(time.Second), limit: time.Hour, bounds: ProfileLimits{Timeout: time.Hour}, success: true, row: ShadowRow{Class: "heavy", Observed: &ResourceCost{1, 20 + i, true}}}
+		jobs = append(jobs, j)
+	}
+	jobs[0].success = false
+	jobs[1].end = jobs[7].arrival.Add(time.Second)
+	predictShadow(jobs)
+	if jobs[6].row.Source != "timeout" || jobs[7].row.Source != "profile_timeout" || jobs[7].row.PeerSamples != 5 || jobs[7].row.Estimate.Points != 24 || jobs[7].row.PriorPoints != 68 || jobs[7].limit != time.Hour {
+		t.Fatalf("%+v %+v", jobs[6].row, jobs[7].row)
+	}
+}
+
+func TestShadowGateRecording(t *testing.T) {
+	s := mustSchedule(t, adrSchedule)
+	at := kst(t, "08:59")
+	d := drainer{sched: s, host: HostSample{CPUs: 4, Load5: 0.5, pressureReason: func() string { t.Fatal("second pressure probe"); return "" }}, observer: &drainObserver{events: make(chan resourceadmission.DrainEvent, 1)}}
+	d.observeWindow(at, GateDecision{Mode: modeLoad, Start: true})
+	event := <-d.observer.events
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := resourceadmission.RecordDrain(dir, event, nil); err != nil {
+		t.Fatal(err)
+	}
+	hours, err := resourceadmission.Observations(context.Background(), dir, at.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b, c := &shadowJob{start: at.Add(-time.Second)}, &shadowJob{start: at.Add(time.Second)}, &shadowJob{start: at.Add(31 * time.Second)}
+	coverage := matchShadowWindows(hours, []*shadowJob{a, b, c})
+	if coverage.Decisions != 1 || coverage.Missing != 2 || b.row.Window == nil || a.row.Window != nil || c.row.Window != nil {
+		t.Fatalf("%+v", coverage)
+	}
+	candidate := &shadowJob{row: ShadowRow{Class: "heavy"}, bounds: ProfileLimits{Timeout: time.Minute, WaitTimeout: time.Minute}}
+	if !b.row.Window.blocks(b.start, candidate) {
+		t.Fatal("crosses focus")
+	}
+	candidate.bounds = ProfileLimits{Timeout: time.Second, WaitTimeout: time.Second}
+	if b.row.Window.blocks(b.start, candidate) {
+		t.Fatal("fits before focus")
+	}
+	b.row.Window.Window.Load = 1
+	if !b.row.Window.blocks(b.start, candidate) {
+		t.Fatal("heavy load threshold equality")
+	}
+	candidate.row.Class = "light"
+	if b.row.Window.blocks(b.start, candidate) {
+		t.Fatal("recorded light gate allowed")
+	}
+}
+
+func TestShadowWindowVetoOnlyBackfill(t *testing.T) {
+	at := time.Unix(1000, 0)
+	makeJob := func(repo string, delay time.Duration) *shadowJob {
+		return &shadowJob{key: shadowKey{repo: repo}, arrival: at, start: at.Add(delay), end: at.Add(delay + time.Minute), limit: time.Minute, row: ShadowRow{ActualMS: delay.Milliseconds()}}
+	}
+	a, b := makeJob("a", 6*time.Minute), makeJob("b", 20*time.Minute)
+	c := matchShadowWindows([]resourceadmission.Hour{{Drain: &resourceadmission.DrainStats{Samples: []resourceadmission.IdleSample{{At: a.start, Current: "load"}}}}}, []*shadowJob{a, b})
+	_, err := replayShadow(context.Background(), []*shadowJob{a, b})
+	if err != nil || c.Legacy != 1 || a.row.ShadowMS != a.row.ActualMS || b.row.ShadowMS != b.row.ActualMS || b.row.CostOnlyMS != a.row.ActualMS || b.row.PriorMS != a.row.ActualMS {
+		t.Fatalf("%+v %v", b.row, err)
 	}
 }

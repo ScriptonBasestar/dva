@@ -78,12 +78,27 @@ func (u *HourUsage) add(r HistoryEntry) {
 	t.Sustained += r.LongExcess
 }
 
+// DrainWindow captures the sampled common gate, not a per-job grant.
+type DrainWindow struct {
+	At         time.Time     `json:"at"`
+	Mode       string        `json:"mode"`
+	Start      bool          `json:"host_start"`
+	Load       float64       `json:"load5"`
+	CPUs       int           `json:"cpus"`
+	LightLimit float64       `json:"light_limit_per_cpu"`
+	HeavyLimit float64       `json:"heavy_limit_per_cpu"`
+	FocusHeavy bool          `json:"focus_heavy"`
+	NextFocus  time.Time     `json:"next_focus"`
+	Grace      time.Duration `json:"grace_ns"`
+}
+
 type DrainEvent struct {
-	At        time.Time `json:"at"`
-	Reason    string    `json:"reason"`
-	Parent    string    `json:"heavy_request,omitempty"`
-	Candidate string    `json:"light_request,omitempty"`
-	Path      string    `json:"path,omitempty"`
+	Window    *DrainWindow `json:"-"`
+	At        time.Time    `json:"at"`
+	Reason    string       `json:"reason"`
+	Parent    string       `json:"heavy_request,omitempty"`
+	Candidate string       `json:"light_request,omitempty"`
+	Path      string       `json:"path,omitempty"`
 }
 
 type IdleSample struct {
@@ -101,6 +116,7 @@ type IdleSample struct {
 }
 
 type DrainStats struct {
+	Windows []DrainWindow  `json:"gate_windows,omitempty"`
 	Samples []IdleSample   `json:"samples,omitempty"`
 	Reasons map[string]int `json:"event_counts,omitempty"`
 	Events  []DrainEvent   `json:"recent_events,omitempty"`
@@ -224,6 +240,11 @@ func updateDrain(dir string, at time.Time, apply func(*DrainStats)) error {
 }
 
 func (d *DrainStats) record(event DrainEvent, sample *IdleSample) {
+	if event.Window != nil {
+		d.Windows = append(d.Windows, *event.Window)
+		d.Windows = d.Windows[max(0, len(d.Windows)-360):]
+		return
+	}
 	d.Reasons[event.Reason]++
 	if sample != nil {
 		d.Samples = append(d.Samples, *sample)

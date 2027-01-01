@@ -21,6 +21,24 @@ type drainObserver struct {
 	dropped atomic.Uint64
 }
 
+// Use the existing sample and gate. Never invoke the live pressure probe again.
+func (d *drainer) observeWindow(at time.Time, gate GateDecision) {
+	if d.observer == nil {
+		return
+	}
+	h, s := d.host, d.sched
+	if h.Err != nil || h.CPUs < 1 || h.Load5 < 0 || math.IsNaN(h.Load5) || math.IsInf(h.Load5, 0) {
+		d.observer.dropped.Add(1)
+		return
+	}
+	w := &resourceadmission.DrainWindow{At: at.UTC(), Mode: gate.Mode, Start: gate.Start, Load: h.Load5, CPUs: h.CPUs, LightLimit: s.Load.lightLimit(), HeavyLimit: s.Load.MaxLoad5PerCPU, FocusHeavy: s.focusAdmission(gate.Mode), NextFocus: s.NextFocusStart(at).UTC(), Grace: s.grace}
+	select {
+	case d.observer.events <- resourceadmission.DrainEvent{At: w.At, Window: w}:
+	default:
+		d.observer.dropped.Add(1)
+	}
+}
+
 func (d *drainer) observeLight(reason, parent, candidate string) {
 	if d.observer == nil {
 		return

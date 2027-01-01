@@ -54,27 +54,34 @@ func observedCost(r Report) *ResourceCost {
 }
 
 type ShadowRow struct {
-	ID       string        `json:"request_id"`
-	Class    string        `json:"actual_class"`
-	Estimate ResourceCost  `json:"predicted_cost"`
-	Samples  int           `json:"samples"`
-	Observed *ResourceCost `json:"observed_cost,omitempty"`
-	ActualMS int64         `json:"actual_wait_ms"`
-	ShadowMS int64         `json:"shadow_wait_ms"`
+	ID          string        `json:"request_id"`
+	Class       string        `json:"actual_class"`
+	Estimate    ResourceCost  `json:"predicted_cost"`
+	Source      string        `json:"cost_source"`
+	PeerSamples int           `json:"peer_samples,omitempty"`
+	Window      *shadowTick   `json:"claim_window,omitempty"`
+	Samples     int           `json:"samples"`
+	Observed    *ResourceCost `json:"observed_cost,omitempty"`
+	ActualMS    int64         `json:"actual_wait_ms"`
+	PriorPoints int           `json:"prior_points"`
+	PriorMS     int64         `json:"prior_wait_ms"`
+	CostOnlyMS  int64         `json:"cost_only_wait_ms"`
+	ShadowMS    int64         `json:"shadow_wait_ms"`
 }
 type ShadowReport struct {
-	Schema     string      `json:"schema"`
-	Slots      int         `json:"slots"`
-	Budget     int         `json:"budget"`
-	Excluded   int         `json:"excluded"`
-	Missing    int         `json:"unverified_receipts"`
-	ActualMean float64     `json:"actual_mean_ms"`
-	ShadowMean float64     `json:"shadow_mean_ms"`
-	ActualP95  int64       `json:"actual_p95_ms"`
-	ShadowP95  int64       `json:"shadow_p95_ms"`
-	Earlier    int         `json:"earlier"`
-	Later      int         `json:"later"`
-	Rows       []ShadowRow `json:"requests"`
+	Schema     string         `json:"schema"`
+	Slots      int            `json:"slots"`
+	Budget     int            `json:"budget"`
+	Excluded   int            `json:"excluded"`
+	Missing    int            `json:"unverified_receipts"`
+	ActualMean float64        `json:"actual_mean_ms"`
+	ShadowMean float64        `json:"shadow_mean_ms"`
+	ActualP95  int64          `json:"actual_p95_ms"`
+	ShadowP95  int64          `json:"shadow_p95_ms"`
+	Earlier    int            `json:"earlier"`
+	Later      int            `json:"later"`
+	Coverage   shadowCoverage `json:"window_coverage"`
+	Rows       []ShadowRow    `json:"requests"`
 }
 
 type shadowKey struct {
@@ -86,6 +93,7 @@ type shadowJob struct {
 	arrival, start, end time.Time
 	success             bool
 	limit               time.Duration
+	bounds              ProfileLimits
 	row                 ShadowRow
 }
 
@@ -114,10 +122,14 @@ func (s RequestStore) QueueShadow(ctx context.Context) (ShadowReport, error) {
 		}
 		limit, _ := time.ParseDuration(r.Estimate.Timeout)
 		j := &shadowJob{key: shadowKey{r.CommonDir, r.RelPath, r.Subproject, r.Profile, r.Fresh}, arrival: r.RequestedAt, start: r.FirstClaimedAt, end: r.FinishedAt, success: r.State == RequestPass, limit: limit}
+		j.bounds.Timeout = limit
+		j.bounds.WaitTimeout, _ = time.ParseDuration(r.Estimate.WaitTimeout)
 		j.row = ShadowRow{ID: r.ID, Class: r.EffectiveEstimate().Class, Observed: observedCost(report), ActualMS: j.start.Sub(j.arrival).Milliseconds()}
 		jobs = append(jobs, j)
 	}
+	coverage := attachShadowWindows(ctx, filepath.Join(filepath.Dir(s.Dir), "resource-admission"), jobs)
 	result, err := replayShadow(ctx, jobs)
+	result.Coverage = coverage
 	result.Excluded = len(records) - len(jobs)
 	result.Missing = missing
 	return result, err
@@ -129,6 +141,15 @@ func predictShadow(jobs []*shadowJob) {
 	finished := slices.Clone(jobs)
 	slices.SortStableFunc(finished, func(a, b *shadowJob) int { return a.end.Compare(b.end) })
 	history := map[shadowKey][]*shadowJob{}
+	type peerKey struct {
+		class, profile string
+		fresh          bool
+		timeout        time.Duration
+	}
+	peers := map[peerKey][]int{}
+	keys := func(j *shadowJob) []peerKey {
+		return []peerKey{{j.row.Class, j.key.profile, j.key.fresh, j.bounds.Timeout}, {j.row.Class, j.key.profile, j.key.fresh, 0}, {class: j.row.Class}}
+	}
 	for _, j := range jobs {
 		for len(finished) > 0 && !finished[0].end.After(j.arrival) {
 			p := finished[0]
@@ -136,6 +157,15 @@ func predictShadow(jobs []*shadowJob) {
 			if p.success && p.row.Observed != nil && p.row.Observed.Measured {
 				a := append(history[p.key], p)
 				history[p.key] = a[max(0, len(a)-8):]
+				if p.key.profile != "" && p.row.Class != "" {
+					for i, k := range keys(p) {
+						if i == 0 && k.timeout <= 0 {
+							continue
+						}
+						points := append(peers[k], p.row.Observed.Points)
+						peers[k] = points[max(0, len(points)-32):]
+					}
+				}
 			}
 		}
 		a := history[j.key]
@@ -145,8 +175,27 @@ func predictShadow(jobs []*shadowJob) {
 				j.limit = time.Hour
 			}
 			j.row.Estimate = *scoreCost(1, 1024, j.limit/5*2, false)
+			j.row.PriorPoints = j.row.Estimate.Points
+			j.row.Source = "timeout"
+			// Peers predict cost only. Preserve the configured backfill time bound.
+			for i, k := range keys(j) {
+				if i == 0 && k.timeout <= 0 {
+					continue
+				}
+				points := peers[k]
+				if len(points) < 5 {
+					continue
+				}
+				sorted := slices.Clone(points)
+				slices.Sort(sorted)
+				j.row.Source = []string{"profile_timeout", "profile", "class"}[i]
+				j.row.PeerSamples = len(sorted)
+				j.row.Estimate.Points = sorted[len(sorted)/2]
+				break
+			}
 			continue
 		}
+		j.row.Source = "exact"
 		points := make([]int, len(a))
 		j.limit = 0
 		for i, p := range a {
@@ -155,6 +204,7 @@ func predictShadow(jobs []*shadowJob) {
 		}
 		slices.Sort(points)
 		j.row.Estimate = ResourceCost{1, points[len(points)/2], false}
+		j.row.PriorPoints = j.row.Estimate.Points
 	}
 }
 
@@ -162,7 +212,6 @@ func predictShadow(jobs []*shadowJob) {
 // A delayed original job has precedence. Only backfill at actual claim ticks,
 // never at an invented opening during a gap in host observations.
 func replayShadow(ctx context.Context, jobs []*shadowJob) (ShadowReport, error) {
-	out := ShadowReport{Schema: "dva-queue-shadow/1", Slots: 3, Budget: 150, Rows: []ShadowRow{}}
 	slices.SortFunc(jobs, func(a, b *shadowJob) int {
 		if c := a.arrival.Compare(b.arrival); c != 0 {
 			return c
@@ -170,6 +219,30 @@ func replayShadow(ctx context.Context, jobs []*shadowJob) (ShadowReport, error) 
 		return strings.Compare(a.row.ID, b.row.ID)
 	})
 	predictShadow(jobs)
+	// Freeze the cohort and predictions before comparing the three variants.
+	for _, variant := range []string{"prior", "cost"} {
+		if _, err := runShadow(ctx, jobs, variant); err != nil {
+			return ShadowReport{}, err
+		}
+		for _, j := range jobs {
+			if variant == "prior" {
+				j.row.PriorMS = j.row.ShadowMS
+			} else {
+				j.row.CostOnlyMS = j.row.ShadowMS
+			}
+		}
+	}
+	return runShadow(ctx, jobs, "windows")
+}
+
+func runShadow(ctx context.Context, jobs []*shadowJob, variant string) (ShadowReport, error) {
+	points := func(j *shadowJob) int {
+		if variant == "prior" {
+			return j.row.PriorPoints
+		}
+		return j.row.Estimate.Points
+	}
+	out := ShadowReport{Schema: "dva-queue-shadow/1", Slots: 3, Budget: 150, Rows: []ShadowRow{}}
 	order := slices.Clone(jobs)
 	slices.SortStableFunc(order, func(a, b *shadowJob) int { return a.start.Compare(b.start) })
 	type running struct {
@@ -193,12 +266,12 @@ func replayShadow(ctx context.Context, jobs []*shadowJob) (ShadowReport, error) 
 			if len(active) >= out.Slots {
 				return false
 			}
-			cost := j.row.Estimate.Points
+			cost := points(j)
 			for _, r := range active {
 				if r.job.key.repo == j.key.repo {
 					return false
 				}
-				cost += r.job.row.Estimate.Points
+				cost += points(r.job)
 			}
 			if cost > out.Budget {
 				return false
@@ -230,10 +303,13 @@ func replayShadow(ctx context.Context, jobs []*shadowJob) (ShadowReport, error) 
 			if len(active) >= out.Slots || p.arrival.Add(5*time.Minute).After(now) {
 				break
 			}
-			if !started[p] && p.limit <= 10*time.Minute {
+			if !started[p] && p.limit <= 10*time.Minute && (variant != "windows" || !j.row.Window.blocks(now, p)) {
 				launch(p)
 			}
 		}
+	}
+	if variant != "windows" {
+		return out, nil
 	}
 	for _, j := range jobs {
 		r := j.row
