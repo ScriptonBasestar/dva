@@ -17,18 +17,14 @@ type trackerSecrets struct {
 	names   map[string]bool // declared secret by a tracker block
 	values  []string
 	problem string
-	// declared holds every value that a config gives to a variable, and references the names that
-	// a registered value refers to. See addReferenced.
-	declared   map[string][]string
-	references []string
-	// resolved says for each argument location whether some scope that runs it resolves its
-	// secrets. See addScopes.
-	resolved map[any]bool
+	// declared holds the different values that the configs give to each variable, before
+	// interpolation.
+	declared map[string][]string
 }
 
 const (
 	problemArguments = "the arguments of a command have a quote without an end, or are too long or too deeply nested"
-	problemReference = "a secret argument refers to a variable without a value, or to one that only a shell knows"
+	problemReference = "the value of a secret argument depends on where the command runs"
 )
 
 // sensitiveName matches the upper-case name of a variable or of a URL parameter that holds a
@@ -267,10 +263,10 @@ func (s *trackerSecrets) addConfig(c *config.Config) *config.Environment {
 		s.addVar(name, value)
 	}
 	visit := func(name, value string) {
-		s.declared[name] = append(s.declared[name], value)
-		if s.addVar(name, value) {
-			s.references = append(s.references, config.ReferencedNames(value)...)
+		if !slices.Contains(s.declared[name], value) {
+			s.declared[name] = append(s.declared[name], value)
 		}
+		s.addVar(name, value)
 		if resolved := load.env.Interpolate(value); resolved != value {
 			s.addVar(name, resolved)
 		}
@@ -288,28 +284,8 @@ func (s *trackerSecrets) addConfig(c *config.Config) *config.Environment {
 	return load.env
 }
 
-// addReferenced adds every declared value of the variables that a registered value refers to, and
-// of those that these refer to. A scope can get such a variable from a place that addScopes does
-// not follow: a CI step that runs dva passes its own environment, which then wins over each
-// declaration. Values of the process environment are left out, since HOME is no secret.
-func (s *trackerSecrets) addReferenced() {
-	seen := map[string]bool{}
-	for len(s.references) > 0 {
-		name := s.references[0]
-		s.references = s.references[1:]
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
-		for _, value := range s.declared[name] {
-			s.add(value)
-			s.references = append(s.references, config.ReferencedNames(value)...)
-		}
-	}
-}
-
 func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
-	s := &trackerSecrets{names: map[string]bool{}, declared: map[string][]string{}, resolved: map[any]bool{}}
+	s := &trackerSecrets{names: map[string]bool{}, declared: map[string][]string{}}
 	configs = withImportOwners(configs)
 	// All names first: one config can declare a name whose value only another one sets.
 	for _, c := range configs {
@@ -332,12 +308,6 @@ func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
 	}
 	for _, c := range configs {
 		s.addScopes(c, environments)
-	}
-	s.addReferenced()
-	for _, resolved := range s.resolved {
-		if !resolved && s.problem == "" {
-			s.problem = problemReference
-		}
 	}
 	slices.Sort(s.values)
 	s.values = slices.Compact(s.values)

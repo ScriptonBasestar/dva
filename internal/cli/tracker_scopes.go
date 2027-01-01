@@ -11,13 +11,6 @@ import (
 	"github.com/ScriptonBasestar/dva/internal/runner"
 )
 
-// commandArguments identifies the arguments of one command. The arguments of a stack tool are
-// identified by the pointer to its config.
-type commandArguments struct {
-	owner *config.Config
-	path  string
-}
-
 // withImportOwners returns configs followed by the configs that own what these import, without
 // repeats. An imported command, plan or provision profile runs in the environment of its owner.
 func withImportOwners(configs []*config.Config) []*config.Config {
@@ -55,9 +48,9 @@ func withImportOwners(configs []*config.Config) []*config.Config {
 //   - an entry of a plan: the variables of the plan (resolvePlanRuntime), the exports, then the
 //     vars that ResolvePlan gives to the entry.
 //
-// An argument can run in several scopes, such as with and without --env. Where a variable has no
-// value there is nothing to register, so a secret argument makes the list incomplete only when no
-// scope resolves it. Values from --var on the command line are not known here.
+// The list is incomplete when one of these scopes leaves a secret argument unresolved, even if
+// another scope resolves it: a run can get the value from its process environment or from --var.
+// See also addReferenced.
 //
 // The work is one reading of the arguments of a command for each environment, and of a stack tool
 // for each environment, profile and plan that runs it.
@@ -69,11 +62,11 @@ func (s *trackerSecrets) addScopes(c *config.Config, environments map[*config.Co
 		owner := entry.OwnerConfig(c)
 		// One entry at a time, as Find does: two entries can have a subcommand of the same path.
 		tree := runner.NewInteractionTree(map[string]*config.InteractionCommand{name: entry})
-		for path, command := range tree.List() {
+		for _, command := range tree.List() {
 			for _, base := range environments[owner] {
 				env := base.Clone()
 				s.mergeVars(env, command.Environment)
-				s.addArguments(env, commandArguments{c, path}, &config.InteractionCommand{DefaultArgs: command.DefaultArgs})
+				s.addArguments(env, &config.InteractionCommand{DefaultArgs: command.DefaultArgs})
 			}
 		}
 	}
@@ -154,7 +147,7 @@ func (s *trackerSecrets) addEntry(run *stackScope, vars, exports map[string]stri
 			if reflect.ValueOf(tool).Kind() != reflect.Pointer {
 				continue
 			}
-			s.addArguments(env, tool, tool)
+			s.addArguments(env, tool)
 		}
 	}
 	s.mergeVars(run.exported, exports)
@@ -168,25 +161,97 @@ func (s *trackerSecrets) mergeVars(env *config.Environment, vars map[string]stri
 	}
 }
 
-// addArguments adds the arguments that part holds as env resolves them, and records for key
-// whether env resolves every secret in them.
-func (s *trackerSecrets) addArguments(env *config.Environment, key, part any) {
-	resolved := true
-	visit := func(name, value string) {
-		// A shell replaces what has no value with nothing.
-		plain := strings.ReplaceAll(value, config.UnresolvedMark, "")
-		secret := s.addVar(name, plain)
-		if plain != value {
-			credentials, _ := urlCredentials(value)
-			resolved = resolved && !secret && len(credentials) == 0
-		}
-		// Once more, as the shell of a runner does with a value that holds a reference.
-		if again := env.Interpolate(plain); again != plain {
-			s.addVar(name, again)
+// addArguments adds the secret arguments of part as env resolves them. An argument that is itself
+// a reference, such as $ARGS, can hold any arguments, so each declared value of it is read too.
+func (s *trackerSecrets) addArguments(env *config.Environment, part any) {
+	for _, text := range s.readArguments(env, part) {
+		for word := range strings.FieldsSeq(text) {
+			if word = strings.TrimLeft(word, `"'(`); !strings.HasPrefix(word, "$") {
+				continue
+			}
+			for _, name := range config.ReferencedNames(word) {
+				for _, value := range s.declared[name] {
+					s.readArguments(env, &config.InteractionCommand{DefaultArgs: value})
+				}
+				s.checkLinks(env, name)
+			}
 		}
 	}
-	if !config.VisitDeclarations(part, env.InterpolateMarked, visit) {
+}
+
+// readArguments adds the secret arguments of part and returns their text as declared.
+func (s *trackerSecrets) readArguments(env *config.Environment, part any) (texts []string) {
+	// As declared first, which shows the references of each secret argument.
+	declared := func(text string) string {
+		texts = append(texts, text)
+		return text
+	}
+	complete := config.VisitDeclarations(part, declared, func(name, value string) {
+		secret := s.addVar(name, value)
+		if s.addMarked(name, env.InterpolateMarked(value)) || secret {
+			s.addReferenced(env, value)
+		}
+	})
+	// Then expanded, since a value can hold more arguments.
+	expanded := config.VisitDeclarations(part, env.InterpolateMarked, func(name, value string) {
+		s.addMarked(name, value)
+	})
+	if !complete || !expanded {
 		s.problem = problemArguments
 	}
-	s.resolved[key] = s.resolved[key] || resolved
+	return texts
+}
+
+// addMarked adds a result of InterpolateMarked and reports whether it is secret. A secret with an
+// unresolved part makes the list incomplete.
+func (s *trackerSecrets) addMarked(name, value string) bool {
+	credentials, _ := urlCredentials(value)
+	plain := strings.ReplaceAll(value, config.UnresolvedMark, "")
+	secret := s.addVar(name, plain) || len(credentials) > 0
+	if secret && plain != value {
+		s.problem = problemReference
+	}
+	return secret
+}
+
+// addReferenced adds every declared value of the variables in value, which is a secret argument. A
+// CI step or an environments.<name> can replace a variable of any scope with its own value.
+func (s *trackerSecrets) addReferenced(env *config.Environment, value string) {
+	for _, name := range config.ReferencedNames(value) {
+		for _, declared := range s.declared[name] {
+			s.add(declared, strings.ReplaceAll(env.InterpolateMarked(declared), config.UnresolvedMark, ""))
+		}
+		s.checkLinks(env, name)
+	}
+}
+
+// checkLinks makes the list incomplete when a declared value of name holds a further reference,
+// unless the whole chain is the same everywhere. Values are not combined across scopes.
+func (s *trackerSecrets) checkLinks(env *config.Environment, name string) {
+	if slices.ContainsFunc(s.declared[name], config.HasReference) && !s.sameEverywhere(env, name, map[string]bool{}) {
+		s.problem = problemReference
+	}
+}
+
+// sameEverywhere reports whether name and every variable behind it has one declared value at most,
+// without a shell expansion or a reference that env does not resolve.
+func (s *trackerSecrets) sameEverywhere(env *config.Environment, name string, seen map[string]bool) bool {
+	if seen[name] {
+		return true
+	}
+	seen[name] = true
+	if len(s.declared[name]) > 1 {
+		return false
+	}
+	for _, value := range s.declared[name] {
+		if strings.Contains(env.InterpolateMarked(value), config.UnresolvedMark) {
+			return false
+		}
+		for _, next := range config.ReferencedNames(value) {
+			if !s.sameEverywhere(env, next, seen) {
+				return false
+			}
+		}
+	}
+	return true
 }

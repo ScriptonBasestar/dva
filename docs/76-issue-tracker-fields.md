@@ -67,10 +67,10 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
 env 파일에서 같은 이름이 반복되면 덮인 값도 모두 모은다. `args`·`default_args`의 `NAME=value`·`--name value`와
 `{value: …}` 형태에도 같은 규칙을 적용하며, `--env=NAME=value`의 안쪽과 `--set=a=b,c=d`의 각 항목도 본다.
 인자는 실행기·셸·공백 기준으로 나눈 결과를 변수를 푼 뒤까지 모두 읽고, 목록은 공백으로 이은 형태도 읽는다. 명령이 든 단어는 다시 나눈다(4단계, 읽기당 1MiB).
-닫히지 않은 따옴표나 풀리지 않는 비밀 인자가 있거나 한도를 넘으면 비밀값 목록을 불완전한 것으로 본다. URL 매개변수도 값당 1MiB까지 읽는다. Jira의 `email_env` 값도 가린다.
+열린 따옴표가 있거나 한도를 넘으면 비밀값 목록은 불완전하다.
+비밀 인자는 범위마다 푼다. 한 범위라도 미해결 참조나 셸 확장이 있거나 범위마다 다를 수 있는 연쇄 참조가 있어도 불완전하다. URL 매개변수는 값당 1MiB까지 읽는다. Jira의 `email_env` 값도 가린다.
 
-`AUTH`는 `GIT_AUTHOR_NAME`에도, `KEY`는 `KEYBOARD`에도 맞는다. 비밀을 드러내는 쪽이 아니라 정보를
-덜 보내는 쪽의 실패이므로 변수 이름에는 예외 목록을 두지 않는다.
+`AUTH`는 `GIT_AUTHOR_NAME`에도, `KEY`는 `KEYBOARD`에도 맞는다. 정보를 덜 보낼 뿐이라 예외 목록은 없다.
 
 ## command 세부 규칙
 
