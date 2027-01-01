@@ -152,5 +152,5 @@ bd ignores the idempotency key, so two concurrent runs can create two issues.
 ## Review Attempts
 
 1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
-   every unit shard. Criterion 2 is covered. Open: `ce.sh` and `bd.sh` changed after the
+   every unit shard. Criterion 3 is covered. Open: `ce.sh` and `bd.sh` changed after the
    recorded exchanges, so both must be run again and recorded.
