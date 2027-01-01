@@ -43,7 +43,7 @@ Depends on TASK-648. Grades: implementation standard; independent review strong.
 
 - [x] The Jira adapter package exists | verify: `/usr/bin/grep -rq "^package jira$" internal/tracker/jira`
 - [x] Data Center uses REST v2 with Bearer PAT and wiki body; Cloud uses REST v3 with email plus API token and ADF body | verify: human — the httptest tests for both deployments pass in branch CI
-- [ ] find uses an exact label JQL query on /rest/api/3/search/jql (Cloud) or /rest/api/2/search (Data Center) and re-checks the marker; state maps from status category; Cloud confirms a create through reconcileIssues with the new id, Data Center through GET issue | verify: human — the find, confirmation and state mapping tests pass in branch CI, asserting the request paths and the reconcileIssues body
+- [x] find uses an exact label JQL query on /rest/api/3/search/jql (Cloud) or /rest/api/2/search (Data Center) and re-checks the marker; state maps from status category; Cloud confirms a create through reconcileIssues with the new id, Data Center through GET issue | verify: human — the find, confirmation and state mapping tests pass in branch CI, asserting the request paths and the reconcileIssues body
 - [ ] Reopen runs the configured reopen_transition; check requires BROWSE_PROJECTS and CREATE_ISSUES, ADD_COMMENTS only with a comment policy, and TRANSITION_ISSUES only with on_closed reopen | verify: human — the jira reopen and permission tests pass in branch CI
 - [x] USAGE.md documents the Jira permissions dva tracker check requires | verify: `/usr/bin/grep -q "TRANSITION_ISSUES" USAGE.md`
 
@@ -54,3 +54,9 @@ Depends on TASK-648. Grades: implementation standard; independent review strong.
    declaration; the transition id in the request body; refusal without BROWSE_PROJECTS or
    CREATE_ISSUES. The code also requires ADD_COMMENTS for reopen, which the criterion does not
    say.
+2. 2027-01-02: Closed the `find` clause with `TestCloudConfirmsACreateThroughReconcileIssues`
+   and `TestDataCenterConfirmsACreateThroughGetIssue`. `TestCheckNeedsEachPermission` and
+   `TestReopen` cover the reopen and permission behaviour. Still open: the criterion says
+   ADD_COMMENTS is required only with a comment policy, but the adapter doc, USAGE.md and the
+   code also require it for reopen. The wording needs a decision, so the card stays in review. Full develop CI passed in
+   GitHub Actions run 53155188061 (`423e7cad`).

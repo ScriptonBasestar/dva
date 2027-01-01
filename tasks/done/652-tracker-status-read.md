@@ -5,9 +5,12 @@ type: feature
 priority: P2
 effort: S
 exec-tier: standard
-status: review
+status: done
 depends-on: ["648-tracker-adapter-command.md", "650-tracker-ci-failure-report.md"]
 created: 2026-12-07
+quality-review: pass
+quality-reviewed-at: 2027-01-02
+quality-review-evidence: "Independent review PASS, integrated on develop 423e7cad. Full develop CI passed in GitHub Actions run 53155188061 (423e7cad)."
 ---
 
 ## Summary
@@ -34,7 +37,7 @@ Grades: implementation standard; independent review standard.
 
 - [x] dva tracker status supports --run, --fingerprint and --json | verify: `/usr/bin/grep -rq "fingerprint" internal/cli/tracker_status.go`
 - [x] Status uses the receipt's recorded id first and falls back to find by fingerprint | verify: human — the status lookup tests pass in branch CI
-- [ ] dva ci status without --with-tracker reads no config and no token variable; with it, it uses the tracker block owning the receipt's Root and shows id, url and open or closed per linked item, warning without changing the exit code when no block exists or when Root is outside the current checkout, its declared subprojects and the --root values | verify: human — the ci status tests pass in branch CI
+- [x] dva ci status without --with-tracker reads no config and no token variable; with it, it uses the tracker block owning the receipt's Root and shows id, url and open or closed per linked item, warning without changing the exit code when no block exists or when Root is outside the current checkout, its declared subprojects and the --root values | verify: human — the ci status tests pass in branch CI
 - [x] One item's adapter error is shown for that item and the others still render | verify: human — the partial-failure status test passes in branch CI
 - [x] USAGE.md documents dva tracker status and --with-tracker | verify: `/usr/bin/grep -q "with-tracker" USAGE.md`
 
@@ -43,3 +46,9 @@ Grades: implementation standard; independent review standard.
 1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
    every unit shard. Open: the item id in `ci status --with-tracker`; no token read without the
    flag; the missing-block case through the command.
+2. 2027-01-02: Closed the open clauses with `TestGapCIStatusShowsTheItemID`,
+   `TestGapCIStatusNeedsNoTokenWithoutTheFlag` and
+   `TestGapCIStatusWarnsOnceWithoutATrackerBlock`. That no token variable is read without the
+   flag also rests on `TestCIStatusReadsNoConfigWithoutTheFlag`: the variable names come only
+   from that config. Full develop CI passed in
+   GitHub Actions run 53155188061 (`423e7cad`).

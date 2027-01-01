@@ -5,9 +5,12 @@ type: feature
 priority: P2
 effort: S
 exec-tier: standard
-status: review
+status: done
 depends-on: ["648-tracker-adapter-command.md"]
 created: 2026-12-07
+quality-review: pass
+quality-reviewed-at: 2027-01-02
+quality-review-evidence: "Independent review PASS, integrated on develop 423e7cad. Full develop CI passed in GitHub Actions run 53155188061 (423e7cad)."
 ---
 
 ## Summary
@@ -39,10 +42,13 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 - [x] doctor reports failed checks and its exit code under default and --strict is unchanged by any tracker outcome | verify: human — the doctor report tests pass in branch CI
 - [x] Without include_message a validate message or doctor finding holding a known secret contributes no byte to the payload; with it, a message whose secret masking misses (masking disabled in the test) is replaced whole by `excerpt withheld` | verify: human — the validate and doctor payload tests pass in branch CI
 - [x] max_items_per_run caps sends and the overflow is listed as skipped: limit | verify: human — the limit tests pass in branch CI
-- [ ] The validate and doctor --json documents carry the tracker object without changing existing keys | verify: human — the JSON shape tests pass in branch CI
+- [x] The validate and doctor --json documents carry the tracker object without changing existing keys | verify: human — the JSON shape tests pass in branch CI
 
 ## Review Attempts
 
 1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
    every unit shard. Open: `dva validate` JSON with and without `--report` is not compared
    value by value.
+2. 2027-01-02: Closed the open clause with `TestGapValidateReportOnlyAddsTheTrackerObject`, which
+   compares the whole JSON document with and without `--report`. Full develop CI passed in
+   GitHub Actions run 53155188061 (`423e7cad`).
