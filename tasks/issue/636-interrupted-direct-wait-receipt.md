@@ -47,8 +47,9 @@ the device and admission waits, so every way a supervisor can end the run is cov
 | Supervisor exits, `dva` survives | `active`, which is correct; the total limit still ends the wait |
 
 No code gap was found. In the `stale` case `admission.outcome` keeps its last value, `waiting`, while `status` and
-`admission.liveness` both say `stale`, so the two cases stay distinguishable. `TestWaitingReceiptLiveness`
-releases the lock in-process; it does not kill a process.
+`admission.liveness` both say `stale`, so the two cases stay distinguishable. `TestInterruptedAdmissionOwner`
+kills a real child process (SIGKILL) during the lease wait and during the device-pressure wait, and checks
+`active` before and `stale` after. `TestWaitingReceiptLiveness` covers the lock release in-process.
 
 ## Completion Criteria
 
