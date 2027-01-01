@@ -182,6 +182,7 @@ Linux에서도 같은 절차로 해당 archive를 선택하고 `sha256sum -c`를
 기간·목적 제한 없이 [수동 정리](docs/ci-queue-prune.md)할 때는 `dva ci queue clear --scope all --plan`으로 현재 로컬 저장소의 대상을 확인한다.
 CI 실행은 단계별 상태 집계와 실패 정보를 표시한다. 실패한 실행의 터미널 로그는 마지막
 4096바이트까지 표시하고 전체 기록은 `log_path`로 찾는다. `dva ci logs` 요약은 마지막 N줄이다.
+`dva ci logs`는 256 MiB를 넘는 로그와 심볼릭 링크 등 일반 파일이 아닌 로그를 읽지 않고 오류로 끝난다.
 
 ### 고정 요청의 구문 확인
 

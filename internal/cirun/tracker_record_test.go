@@ -71,7 +71,7 @@ func TestRecordTrackerLeavesAnUnfinishedReceiptAlone(t *testing.T) {
 	}
 }
 
-func TestRecordTrackerWaitsForAnotherWriter(t *testing.T) {
+func TestRecordTrackerKeepsTheChangeOfAnotherWriter(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -85,16 +85,31 @@ func TestRecordTrackerWaitsForAnotherWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- RecordTracker(dir, trackerRecordRunID, TrackerRecord{}) }()
+	go func() {
+		done <- RecordTracker(dir, trackerRecordRunID, TrackerRecord{Items: []TrackerItem{{Fingerprint: "v1-aa", Outcome: "created"}}})
+	}()
 	select {
 	case err := <-done:
 		releaseLock(lock)
 		t.Fatalf("recorded while another writer held the lock, error = %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
+	// A receipt that was read before the lock was taken would lose this change.
+	report.Error = "changed by the other writer"
+	err = writeReport(dir, report)
 	releaseLock(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	got, err := ReadRun(context.Background(), dir, trackerRecordRunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Error != report.Error || got.Tracker == nil || len(got.Tracker.Items) != 1 {
+		t.Errorf("one change is lost: error = %q, tracker = %+v", got.Error, got.Tracker)
 	}
 }
 

@@ -112,4 +112,5 @@ DVA 자체 CI에서 출력한 `ci-metrics: measurement=…`의 ID로
 `dva ci full | head`처럼 읽는 쪽이 파이프를 닫아도 같다. 실행은 끝까지 진행해 결과를 기록하고, `dva ci`는
 콘솔에 쓰지 못했다고 stderr에 알린 뒤 0이 아닌 코드로 끝난다.
 `dva ci queue drain`은 stderr가 닫히면 종료 코드를 유지하고 오류를 결과 문서의 `detail`에 남긴다.
-전체 출력은 `dva ci logs <run-id>`로 확인한다.
+전체 출력은 `dva ci logs <run-id>`로 확인한다. 로그가 256 MiB를 넘거나 심볼릭 링크처럼 일반 파일이 아니면
+읽지 않고 오류로 끝난다.

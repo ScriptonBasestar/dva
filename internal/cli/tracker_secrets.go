@@ -80,9 +80,13 @@ func (s *trackerSecrets) addVar(name, value string) {
 	if s.names[name] || isSensitiveEnvName(name) {
 		s.add(value)
 	}
-	if credentials := urlCredentials(value); len(credentials) > 0 {
+	credentials, complete := urlCredentials(value)
+	if len(credentials) > 0 {
 		s.add(value)
 		s.add(credentials...)
+	}
+	if !complete {
+		s.problem = "a URL has too many secret parameters to read"
 	}
 }
 
@@ -90,9 +94,9 @@ func (s *trackerSecrets) addVar(name, value string) {
 // parameters of each URL in value, raw and percent-decoded. Parsers disagree on which @ ends the
 // userinfo, and a password can hold an unescaped @, /, ? or #, so every reading is returned. A
 // URL with an @ that gives no credential returns an empty string, which still marks value as
-// secret.
-func urlCredentials(value string) []string {
-	var out []string
+// secret. complete is false when the parameters went past maxParameterBytes.
+func urlCredentials(value string) (out []string, complete bool) {
+	budget := maxParameterBytes
 	add := func(text string) {
 		out = append(out, text)
 		if plain := percentDecoded(text); plain != text {
@@ -129,7 +133,7 @@ func urlCredentials(value string) []string {
 		if end := strings.IndexFunc(rest, unicode.IsSpace); end >= 0 {
 			rest = rest[:end]
 		}
-		for _, secret := range urlParameterSecrets(rest) {
+		for _, secret := range urlParameterSecrets(rest, &budget) {
 			add(secret)
 		}
 		last := strings.LastIndex(rest, "@")
@@ -157,12 +161,17 @@ func urlCredentials(value string) []string {
 			addUserinfo(tail, atSigns(tail))
 		}
 	}
-	return out
+	return out, budget >= 0
 }
 
+// maxParameterBytes bounds the readings of all secret parameters in one value. Each parameter is
+// read up to the next &, so without a bound ?token=a;token=a;... takes quadratic work.
+const maxParameterBytes = 1 << 20
+
 // urlParameterSecrets returns the values of the secret parameters in the query and the fragment
-// of rest, which starts after the scheme of a URL, in every reading of parameterReadings.
-func urlParameterSecrets(rest string) []string {
+// of rest, which starts after the scheme of a URL, in every reading of parameterReadings. It takes
+// their length from budget and stops when that is used up.
+func urlParameterSecrets(rest string, budget *int) []string {
 	start := strings.IndexAny(rest, "?#")
 	if start < 0 {
 		return nil
@@ -170,16 +179,19 @@ func urlParameterSecrets(rest string) []string {
 	var out []string
 	for tail := rest[start:]; ; {
 		separator := strings.IndexAny(tail, "?#&;")
-		if separator < 0 {
+		if separator < 0 || *budget < 0 {
 			return out
 		}
 		tail = tail[separator+1:]
-		name, long, found := strings.Cut(tail, "=")
-		if !found || strings.ContainsAny(name, "?#&;") || !isSensitiveParameter(percentDecoded(name)) {
+		end := strings.IndexAny(tail, "=?#&;")
+		if end < 0 || tail[end] != '=' || !isSensitiveParameter(percentDecoded(tail[:end])) {
 			continue
 		}
-		long, _, _ = strings.Cut(long, "&")
+		long, _, _ := strings.Cut(tail[end+1:], "&")
 		for _, text := range parameterReadings(long) {
+			if *budget -= len(text); *budget < 0 {
+				return out
+			}
 			if text == "" {
 				continue
 			}
@@ -244,8 +256,8 @@ func (s *trackerSecrets) addConfig(c *config.Config) {
 			s.addVar(name, resolved)
 		}
 	}
-	if !c.VisitDeclaredEnvironment(visit) {
-		s.problem = "a quote in the arguments of a command has no end"
+	if !c.VisitDeclaredEnvironment(load.env.Interpolate, visit) {
+		s.problem = "the arguments of a command have a quote without an end, or are too long or too deeply nested"
 	}
 	// Also the values that load.env lost to a later file or to the process environment: a step
 	// can read the file itself.

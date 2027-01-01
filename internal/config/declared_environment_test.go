@@ -3,12 +3,14 @@ package config
 import (
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
 func declaredEnvironment(c *Config) map[string]string {
 	got := map[string]string{}
-	c.VisitDeclaredEnvironment(func(name, value string) { got[name] = value })
+	c.VisitDeclaredEnvironment(strings.Clone, func(name, value string) { got[name] = value })
 	return got
 }
 
@@ -62,7 +64,7 @@ func TestVisitDeclaredEnvironmentCoversTheRestOfTheConfig(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Errorf("visited %v, want %v", got, want)
 	}
-	(*Config)(nil).VisitDeclaredEnvironment(func(string, string) { t.Error("a nil config declares nothing") })
+	(*Config)(nil).VisitDeclaredEnvironment(strings.Clone, func(string, string) { t.Error("a nil config declares nothing") })
 }
 
 func TestVisitDeclaredEnvironmentSplitsArgumentsLikeTheRunner(t *testing.T) {
@@ -81,11 +83,22 @@ func TestVisitDeclaredEnvironmentSplitsArgumentsLikeTheRunner(t *testing.T) {
 		{"comma list after a space", "--set a=b,c.password=d", []string{"a=b", "c.password=d"}, true},
 		{"comma in a value", "--env=TOKEN=one,two", []string{"TOKEN=one", "TOKEN=one,two"}, true},
 		{"comma in a later value", `--set=a=b,password=c\,d,e=f`, []string{`password=c\,d`, "password=c,d", "e=f"}, true},
+		{"escaped comma before an equals sign", `--set=password=c\,d=e`, []string{`password=c\,d=e`, "password=c,d=e"}, true},
+		{"escaped comma in a later pair", `--set=a=b,password=c\,d=e,f=g`, []string{`password=c\,d=e`, "password=c,d=e", "f=g"}, true},
+		{"escaped backslash before a comma", `--set=password=c\\,d=e`, []string{`password=c\`, "d=e"}, true},
+		{"escape for a shell", `--token=synthetic\&value1`, []string{"token=synthetic&value1", `token=synthetic\&value1`}, true},
+		{"operator of a shell", `--token=synthetic&run;--key=second|cat`, []string{"token=synthetic", "key=second", "token=synthetic&run;--key=second|cat"}, true},
+		{"quotes lost before a shell", `--token "synthetic-one synthetic-two"`, []string{"token=synthetic-one", "token=synthetic-one synthetic-two"}, true},
+		{"command in an argument", `-c "tool --api-token synthetic"`, []string{"api-token=synthetic"}, true},
+		{"assignment in an argument", `-c "export API_TOKEN=synthetic && run"`, []string{"API_TOKEN=synthetic"}, true},
+		{"assignment beside an operator", `-c "API_TOKEN=synthetic&&run"`, []string{"API_TOKEN=synthetic"}, true},
+		{"command in a command", `-c "sh -c 'tool --api-token synthetic'"`, []string{"api-token=synthetic"}, true},
+		{"quote without an end in an argument", `-c "tool --api-token 'synthetic"`, []string{"api-token=synthetic"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []string
 			c := &Config{Interaction: map[string]*InteractionCommand{"probe": {DefaultArgs: tc.args}}}
-			complete := c.VisitDeclaredEnvironment(func(name, value string) { got = append(got, name+"="+value) })
+			complete := c.VisitDeclaredEnvironment(strings.Clone, func(name, value string) { got = append(got, name+"="+value) })
 			if complete != tc.complete {
 				t.Errorf("complete = %t, want %t", complete, tc.complete)
 			}
@@ -95,6 +108,49 @@ func TestVisitDeclaredEnvironmentSplitsArgumentsLikeTheRunner(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The plugins of these three stack runners join the list with spaces for a shell.
+func TestVisitDeclaredEnvironmentReadsListsAsOneCommand(t *testing.T) {
+	for _, runner := range []string{"tilt", "sam", "serverless"} {
+		for _, tc := range []struct {
+			args     []any
+			complete bool
+		}{
+			{[]any{"--token synthetic-secret-1"}, true},
+			{[]any{"--token=synthetic-secret-1 --port=1"}, true},
+			{[]any{"--token='synthetic-secret-1", "x'"}, true},
+			{[]any{"--token=synthetic-secret-1", "--note='open"}, false},
+		} {
+			c := &Config{Stack: map[string]*LifecycleEntry{"api": {Runners: map[string]any{runner: map[string]any{"args": tc.args}}}}}
+			var got []string
+			complete := c.VisitDeclaredEnvironment(strings.Clone, func(name, value string) { got = append(got, name+"="+value) })
+			want := "token=synthetic-secret-1"
+			if complete != tc.complete || !slices.Contains(got, want) {
+				t.Errorf("%s %q: complete = %t, %q is missing from %q", runner, tc.args, complete, want, got)
+			}
+		}
+	}
+}
+
+func TestVisitCommandStopsAtItsBounds(t *testing.T) {
+	nested := "tool --token synthetic"
+	for range maxCommandDepth {
+		nested = strconv.Quote("-c " + nested)
+	}
+	for name, text := range map[string]string{
+		"depth":  nested,
+		"length": strings.Repeat("x", maxCommandBytes+1),
+		"values": "--set=" + strings.Repeat(`a=b\,`, 10_000),
+	} {
+		size := 0
+		if visitCommand(text, nil, strings.Clone, func(name, value string) { size += len(name) + len(value) }) {
+			t.Errorf("%s: a command past the bound was taken for complete", name)
+		}
+		if size > maxCommandBytes {
+			t.Errorf("%s: %d bytes were passed on", name, size)
+		}
 	}
 }
 

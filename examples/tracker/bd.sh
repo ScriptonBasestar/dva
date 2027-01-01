@@ -10,7 +10,7 @@ protocol=dva.tracker/v1
 operation=${1:-}
 priority=${2:-2}
 
-fail() { # kind, fixed message without quotes
+fail() { # kind, message without quotes, backslashes or control characters
   printf '{"protocol":"%s","error":{"kind":"%s","message":"%s"}}\n' "$protocol" "$1" "$2"
   exit 1
 }
@@ -78,7 +78,11 @@ case $operation in
     listed=$(bd list --all --label "$label" --limit 0 --json) || fail unavailable "bd list failed"
     issues=$(printf '%s' "$listed" | jq -ce --arg id "$id" '[.[] | select(.id == $id)]') ||
       fail protocol "bd list returned no list"
-    [ "$issues" != "[]" ] || fail invalid "the new bd issue does not have the fingerprint label"
+    if [ "$issues" = "[]" ]; then
+      # The message goes into JSON as it is, so only plain characters of the id are kept.
+      plain=$(printf '%s' "$id" | LC_ALL=C tr -cd 'A-Za-z0-9._-')
+      fail invalid "the new bd issue $plain does not have the fingerprint label"
+    fi
     reply_issues
     ;;
   comment)

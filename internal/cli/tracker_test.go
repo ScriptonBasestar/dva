@@ -520,6 +520,41 @@ func TestSensitiveNamesAreTheSameForVariablesAndParameters(t *testing.T) {
 	}
 }
 
+// The runner resolves a reference before it joins the arguments for a shell.
+func TestTrackerSecretsIncludeTheWordsOfAResolvedArgument(t *testing.T) {
+	c := trackerTestConfig(t, "", `environment: {SAMPLE: "synthetic-one synthetic-two", OPTIONS: "--api-token synthetic-three"}
+interaction:
+  probe: {run: "true", default_args: '--token "$SAMPLE" $OPTIONS'}
+`)
+	got := collectTrackerSecrets(c).values
+	for _, want := range []string{"synthetic-one", "synthetic-one synthetic-two", "synthetic-three"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%q is missing", want)
+		}
+	}
+}
+
+func TestTooManyURLParametersMakeTheSecretsIncomplete(t *testing.T) {
+	secrets := &trackerSecrets{}
+	secrets.addVar("SAMPLE_SITE", "https://host/?"+strings.Repeat("token=a;", 200))
+	if secrets.problem != "" {
+		t.Errorf("200 parameters are too many: %s", secrets.problem)
+	}
+	value := "https://host/?" + strings.Repeat("token=a;", 20_000)
+	credentials, complete := urlCredentials(value)
+	size := 0
+	for _, text := range credentials {
+		size += len(text)
+	}
+	if complete || size > 2*maxParameterBytes {
+		t.Errorf("complete = %t with %d bytes of readings", complete, size)
+	}
+	secrets.addVar("SAMPLE_SITE", value)
+	if secrets.problem == "" || !slices.Contains(secrets.values, value) {
+		t.Errorf("problem = %q, the whole value is secret = %t", secrets.problem, slices.Contains(secrets.values, value))
+	}
+}
+
 func TestQuoteWithoutAnEndMakesTheSecretsIncomplete(t *testing.T) {
 	c := trackerTestConfig(t, "", `interaction:
   probe: {run: "true", default_args: "--api-token 'synthetic-argument"}
@@ -606,7 +641,7 @@ func TestURLCredentials(t *testing.T) {
 		})
 	}
 	for _, value := range []string{"https://host/path", "user@example.com", "git@host:group/repo.git", ""} {
-		if got := urlCredentials(value); len(got) != 0 {
+		if got, complete := urlCredentials(value); len(got) != 0 || !complete {
 			t.Errorf("urlCredentials(%q) = %q", value, got)
 		}
 	}
