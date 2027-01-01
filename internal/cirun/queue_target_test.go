@@ -513,7 +513,7 @@ func TestTrackedEnvironmentIgnoresSubmittingBranch(t *testing.T) {
 	f.declareExample(t)
 	a := f.commit(t, f.dev, "a")
 	f.integrate(t, a)
-	reference := f.seedPending(t, IntakeRequest{Dir: f.dev, Head: a})
+	reference := f.recorded(t, IntakeRequest{Dir: f.dev, Head: a})
 	other := f.worktree(t, "other", a)
 	writeTreeFile(t, filepath.Join(other, ".env.example"), "DVA_TEST_PIN=other\n")
 	f.commit(t, other, "other")
