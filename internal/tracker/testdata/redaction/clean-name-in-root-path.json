@@ -1,0 +1,25 @@
+{
+  "why": "a directory name that is also a plain variable value (APP_NAME) is not a secret and stays readable",
+  "secrets": [
+    "SYNTHETIC-pw1"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "DEBUG=1 APP_NAME=payments-api: open /work/acme/payments-api/cmd/main.go",
+  "want": "DEBUG=1 APP_NAME=payments-api: open cmd/main.go"
+}

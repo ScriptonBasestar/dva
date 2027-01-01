@@ -1,0 +1,25 @@
+{
+  "why": "base64(token:x-oauth-basic): only the variant without the last character, at shift 0, occurs in the text",
+  "secrets": [
+    "SYNTHETIC-pw1"
+  ],
+  "paths": {
+    "root": [
+      "/work/acme/payments-api"
+    ],
+    "go_mod_cache": [
+      "/home/jdoe/go/pkg/mod"
+    ],
+    "go_path": [
+      "/home/jdoe/go"
+    ],
+    "temp": [
+      "/tmp"
+    ],
+    "home": [
+      "/home/jdoe"
+    ]
+  },
+  "input": "remote said: U1lOVEhFVElDLXB3MTp4LW9hdXRoLWJhc2lj",
+  "want": "remote said: [redacted]Tp4LW9hdXRoLWJhc2lj"
+}
