@@ -76,8 +76,9 @@ case $operation in
     id=$(printf '%s' "$created" | jq -er '.id | strings') || fail protocol "bd create returned no id"
     # Without the label, no later find would see the issue and each run would create one more.
     listed=$(bd list --all --label "$label" --limit 0 --json) || fail unavailable "bd list failed"
-    issues=$(printf '%s' "$listed" | jq -ce --arg id "$id" '[.[] | select(.id == $id)] | if length == 1 then . else empty end') ||
-      fail invalid "the new bd issue does not have the fingerprint label"
+    issues=$(printf '%s' "$listed" | jq -ce --arg id "$id" '[.[] | select(.id == $id)]') ||
+      fail protocol "bd list returned no list"
+    [ "$issues" != "[]" ] || fail invalid "the new bd issue does not have the fingerprint label"
     reply_issues
     ;;
   comment)
