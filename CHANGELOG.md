@@ -35,6 +35,8 @@ All notable changes to DVA are documented here.
   [판독](docs/ci-failure-analysis.md#waitdelay-expired로-실패한-단계)
 - `dva ci full | head`처럼 콘솔 파이프가 닫혀도 `dva ci`와 `dva ci queue drain`이 SIGPIPE로 중단되지 않고 결과를 기록합니다.
   [판독](docs/ci-failure-analysis.md#waitdelay-expired로-실패한-단계)
+- `ci.queue_target`에 `HEAD`를 쓰면 거절합니다. 대기 한도로 접수를 거절할 때도 환경 파일이 달라 대체하지
+  못한 요청을 표시합니다. [통합 브랜치 단위 대체](docs/ci-queue-target.md)
 
 ## [0.6.0] - 2026-12-22
 
