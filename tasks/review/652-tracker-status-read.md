@@ -34,6 +34,6 @@ Grades: implementation standard; independent review standard.
 
 - [x] dva tracker status supports --run, --fingerprint and --json | verify: `/usr/bin/grep -rq "fingerprint" internal/cli/tracker_status.go`
 - [ ] Status uses the receipt's recorded id first and falls back to find by fingerprint | verify: human — the status lookup tests pass in branch CI
-- [ ] dva ci status without --with-tracker reads no config and no token variable; with it, it uses the tracker block owning the receipt's Root and shows id, url and open or closed per linked item, warning without changing the exit code when no block exists | verify: human — the ci status tests pass in branch CI
+- [ ] dva ci status without --with-tracker reads no config and no token variable; with it, it uses the tracker block owning the receipt's Root and shows id, url and open or closed per linked item, warning without changing the exit code when no block exists or when Root is outside the current checkout, its declared subprojects and the --root values | verify: human — the ci status tests pass in branch CI
 - [ ] One item's adapter error is shown for that item and the others still render | verify: human — the partial-failure status test passes in branch CI
 - [x] USAGE.md documents dva tracker status and --with-tracker | verify: `/usr/bin/grep -q "with-tracker" USAGE.md`
