@@ -5,7 +5,7 @@ type: feature
 priority: P2
 effort: M
 exec-tier: strong
-status: todo
+status: review
 depends-on: ["647-tracker-config-preview.md"]
 created: 2026-12-07
 ---
@@ -56,9 +56,38 @@ Scope:
 Depends on TASK-647. Grades: implementation strong (protocol, process control and
 redaction boundaries); independent review strong.
 
+## Verification State
+
+Implemented on 2027-01-01. The checked criteria are the ones whose `verify:` command
+was run. The tests behind the unchecked criteria are written and compile under
+`go vet`, but **they have not been run**. `dva tracker check` was tried with the built
+binary against the testdata fake CLI. Find, create, comment, reopen, status and the
+engine have **never been executed**, because no command sends reports yet. The strong
+independent review is outstanding.
+
+Gaps in the contract, and the reading chosen:
+
+- The program name is never expanded, and validation allows `{id}` only in comment,
+  reopen and status. The [command detail rules](../../docs/76-issue-tracker-fields.md#command-세부-규칙)
+  hold this and the other protocol details.
+- The remote item type is `RemoteItem`, because `Item` already names the rendered item.
+- A failed create without a clear answer (`unavailable`, `protocol`) is followed by one
+  find. An open item found then counts as created, with a warning. Otherwise the error
+  stands and says that the item may have been created. Comment and reopen cannot be
+  verified this way and only say so.
+- A confirmation that fails itself leaves the result `created` with a "not confirmed"
+  warning. Only a missing item or a foreign fingerprint is `invalid`.
+- An `existing` closed item that find had already listed is a `protocol` error at once,
+  because another attempt would use the same key.
+- With several closed items, the newest by `created_at`, then `id`, is reopened or linked.
+- A reopen whose comment fails is an error that says the item was reopened.
+- stderr keeps its last 64 KiB for redaction. If the start was lost and less than 32 KiB
+  is left after redaction, it is withheld.
+- A provider without an adapter is an `invalid` error until its card adds one.
+
 ## Completion Criteria
 
-- [ ] internal/tracker declares the Adapter interface with check, find, create, comment, reopen and status | verify: `/usr/bin/grep -rq "type Adapter interface" internal/tracker`
+- [x] internal/tracker declares the Adapter interface with check, find, create, comment, reopen and status | verify: `/usr/bin/grep -rq "type Adapter interface" internal/tracker`
 - [ ] The engine follows the dedupe table of docs/76-issue-tracker-config.md for one open, several open, closed-only and no match, under both on_open and both on_closed values, and never calls a close operation | verify: human — the engine table tests pass in branch CI against the fake adapter
 - [ ] The idempotency key changes once the previous item is closed, so a recurrence after closing is never bound to the closed item; an existing: true create result is routed by state (open follows on_open, closed warns, recomputes the key and follows on_closed once); a confirmation that misses the new item is an invalid error | verify: human — the idempotency-key and existing-item engine tests pass in branch CI, including a fake find that hides closed items
 - [ ] check fails with protocol when the adapter does not declare find_states all, or declares lagged without a status operation; lagged adapters confirm through status | verify: human — the check contract tests pass in branch CI
@@ -66,4 +95,4 @@ redaction boundaries); independent review strong.
 - [ ] create and comment are never retried; find, status and check retry once on unavailable or rate_limited; each operation honours its timeout | verify: human — the retry and timeout tests pass in branch CI
 - [ ] The command adapter runs argv without a shell, passes title and body only on stdin, limits the child environment to PATH, HOME, LANG, command.env and command.secret_env, drops items whose fingerprint differs, and maps exit, JSON error and timeout to the documented kinds | verify: human — the command adapter tests pass in branch CI using the testdata fake CLI
 - [ ] dva tracker check exits non-zero for a missing block, a missing token variable and an auth failure, prints no token value, and performs no write | verify: human — the check command tests pass in branch CI
-- [ ] USAGE.md documents provider command and dva tracker check | verify: `/usr/bin/grep -q "dva tracker check" USAGE.md`
+- [x] USAGE.md documents provider command and dva tracker check | verify: `/usr/bin/grep -q "dva tracker check" USAGE.md`
