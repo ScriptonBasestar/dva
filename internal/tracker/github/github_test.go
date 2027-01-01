@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ScriptonBasestar/dva/internal/tracker"
 )
@@ -195,5 +197,53 @@ func TestFindReadsClosedItemsBeyondOnePage(t *testing.T) {
 	items, err := adapter.Find(t.Context(), request(""))
 	if err != nil || len(items) != 31 || items[30].ID != "31" || items[30].State != tracker.StateClosed {
 		t.Errorf("%d items, %v", len(items), err)
+	}
+}
+
+func TestStatusReadsTheIssue(t *testing.T) {
+	const call = "GET /repos/o/r/issues/7"
+	for state, want := range map[string]tracker.State{"open": tracker.StateOpen, "closed": tracker.StateClosed} {
+		f, adapter := newFake(t)
+		f.answers[call] = strings.Replace(openIssue, `"state":"open"`, `"state":"`+state+`"`, 1)
+		item, err := adapter.Status(t.Context(), request("7"))
+		if err != nil || item.ID != "7" || item.URL != "https://github.com/o/r/issues/7" || item.State != want || item.Fingerprint != "0123" ||
+			!item.CreatedAt.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) ||
+			!item.UpdatedAt.Equal(time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)) {
+			t.Errorf("%s: item = %+v, %v", state, item, err)
+		}
+		if !slices.Equal(f.calls, []string{call}) {
+			t.Errorf("%s: calls = %v", state, f.calls)
+		}
+	}
+}
+
+// keyRecorder keeps the idempotency key of a create and stops there.
+type keyRecorder struct {
+	tracker.Adapter
+	key string
+}
+
+func (k *keyRecorder) Create(_ context.Context, request tracker.Request) (tracker.RemoteItem, error) {
+	k.key = *request.IdempotencyKey
+	return tracker.RemoteItem{}, tracker.Errorf(tracker.KindInvalid, "recorded")
+}
+
+// One closed issue more than a default page of 30 holds.
+func TestIdempotencyKeyCoversEveryPage(t *testing.T) {
+	f, adapter := newFake(t)
+	var ids, issues []string
+	for n := 1; n <= 31; n++ {
+		ids = append(ids, fmt.Sprint(n))
+		issues = append(issues, fmt.Sprintf(`{"number":%d,"html_url":"https://github.com/o/r/issues/%d","state":"closed",
+"body":"dva-fingerprint: 0123"}`, n, n))
+	}
+	f.answers["GET /repos/o/r/issues?state=all&labels="+testLabel] = "[" + strings.Join(issues[:30], ",") + "]"
+	f.answers["GET /repos/o/r/issues?page=2"] = "[" + issues[30] + "]"
+	recorder := &keyRecorder{Adapter: adapter}
+	client := tracker.NewClient(recorder, tracker.NewRedactor(nil, tracker.Paths{}, false), 0)
+	item := tracker.Item{Fingerprint: "0123", Label: testLabel}
+	tracker.NewEngine(client, tracker.CheckResult{}, tracker.Policy{}).Report(t.Context(), item)
+	if want := item.IdempotencyKey(ids...); recorder.key != want {
+		t.Errorf("key = %q, want %q (%v)", recorder.key, want, f.calls)
 	}
 }

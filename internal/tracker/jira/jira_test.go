@@ -335,6 +335,10 @@ func TestReopen(t *testing.T) {
 			sent := f.bodies[run]
 			if err != nil || item.State != tracker.StateOpen || len(sent) != 1 {
 				t.Errorf("%s: %+v, %v, %v", name, item, err, sent)
+				continue
+			}
+			if ran, _ := sent[0]["transition"].(map[string]any); ran["id"] != "3" {
+				t.Errorf("%s: body = %v", name, sent[0])
 			}
 		} else if kindOf(err) == "" || slices.Contains(f.calls, run) {
 			t.Errorf("%s: %v, calls %v", name, err, f.calls)
@@ -387,5 +391,101 @@ func TestRemoteErrorTextIsNotTheMessage(t *testing.T) {
 	if !ok || failure.Kind != tracker.KindInvalid || strings.Contains(failure.Message, "no:") ||
 		strings.Contains(failure.Response, pair) || !strings.Contains(failure.Response, "[redacted]") {
 		t.Errorf("error = %#v", err)
+	}
+}
+
+func TestCheckNeedsEachPermission(t *testing.T) {
+	const browse, create, comment, transition = "BROWSE_PROJECTS", "CREATE_ISSUES", "ADD_COMMENTS", "TRANSITION_ISSUES"
+	for name, test := range map[string]struct {
+		comments, reopens bool
+		granted           []string
+		missing           string // empty for success
+	}{
+		"no browse":                       {false, false, []string{create, comment, transition}, browse},
+		"no create":                       {false, false, []string{browse, comment, transition}, create},
+		"comments without transition":     {true, false, []string{browse, create, comment}, ""},
+		"reopens without comment right":   {false, true, []string{browse, create, transition}, comment},
+		"reopens without transition":      {false, true, []string{browse, create, comment}, transition},
+		"comments and reopens, all given": {true, true, []string{browse, create, comment, transition}, ""},
+	} {
+		for _, cloud := range []bool{false, true} {
+			f, adapter := newFake(t, cloud, func(o *Options) { o.Comments, o.Reopens = test.comments, test.reopens })
+			api, consistency := "GET /rest/api/2", tracker.ConsistencyLagged
+			if cloud {
+				api, consistency = "GET /rest/api/3", tracker.ConsistencyImmediate
+			}
+			permissions := map[string]map[string]bool{}
+			for _, permission := range []string{browse, create, comment, transition} {
+				permissions[permission] = map[string]bool{"havePermission": slices.Contains(test.granted, permission)}
+			}
+			answer, err := json.Marshal(map[string]any{"permissions": permissions})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.answers[api+"/myself"] = []string{`{"displayName":"bot"}`}
+			f.answers[api+"/mypermissions"] = []string{string(answer)}
+			result, err := adapter.Check(t.Context(), request(""))
+			if test.missing != "" {
+				if kindOf(err) != tracker.KindAuth || !strings.Contains(err.Error(), "lacks "+test.missing+" in project OPS") {
+					t.Errorf("%s, cloud %v: %v", name, cloud, err)
+				}
+				continue
+			}
+			if err != nil || result.FindConsistency != consistency || !result.HasStatus {
+				t.Errorf("%s, cloud %v: %+v, %v", name, cloud, result, err)
+			}
+		}
+	}
+}
+
+// sendOne reports one new problem through the engine.
+func sendOne(t *testing.T, adapter tracker.Adapter) {
+	t.Helper()
+	client := tracker.NewClient(adapter, tracker.NewRedactor(nil, tracker.Paths{}, false), 0)
+	item := tracker.Item{Fingerprint: "0123", Label: testLabel, Title: "title", Body: "dva-fingerprint: 0123"}
+	results, _ := tracker.Send(t.Context(), client, tracker.Policy{}, "ops", []tracker.Item{item})
+	if len(results) != 1 {
+		t.Fatalf("results = %+v", results)
+	}
+	result := results[0]
+	if result.Outcome != tracker.OutcomeCreated || result.ID != "10" || result.Err != nil ||
+		strings.Contains(strings.Join(result.Warnings, " "), "not confirmed") {
+		t.Errorf("result = %+v", result)
+	}
+}
+
+const mayCreate = `{"permissions":{"BROWSE_PROJECTS":{"havePermission":true},"CREATE_ISSUES":{"havePermission":true}}}`
+
+func TestCloudConfirmsACreateThroughReconcileIssues(t *testing.T) {
+	f, adapter := newFake(t, true)
+	const search = "POST /rest/api/3/search/jql"
+	f.answers["GET /rest/api/3/myself"] = []string{`{"displayName":"bot"}`}
+	f.answers["GET /rest/api/3/mypermissions"] = []string{mayCreate}
+	f.answers["POST /rest/api/3/issue"] = []string{`{"id":"10","key":"OPS-10"}`}
+	f.answers[search] = []string{`{"issues":[]}`, `{"issues":[` + adfIssue("10", "new") + `]}`}
+	sendOne(t, adapter)
+	bodies := f.bodies[search]
+	if len(bodies) != 2 || bodies[0]["reconcileIssues"] != nil {
+		t.Fatalf("bodies = %v", bodies)
+	}
+	if ids, _ := bodies[1]["reconcileIssues"].([]any); len(ids) != 1 || ids[0] != float64(10) {
+		t.Errorf("reconcileIssues = %v", bodies[1]["reconcileIssues"])
+	}
+}
+
+func TestDataCenterConfirmsACreateThroughGetIssue(t *testing.T) {
+	f, adapter := newFake(t, false)
+	f.answers["GET /rest/api/2/myself"] = []string{`{"displayName":"bot"}`}
+	f.answers["GET /rest/api/2/mypermissions"] = []string{mayCreate}
+	f.answers["GET /rest/api/2/search"] = []string{`{"total":0,"issues":[]}`}
+	f.answers["POST /rest/api/2/issue"] = []string{`{"id":"10","key":"OPS-10"}`}
+	f.answers["GET /rest/api/2/issue/10"] = []string{wikiIssue("10", "new")}
+	sendOne(t, adapter)
+	want := []string{
+		"GET /rest/api/2/myself", "GET /rest/api/2/mypermissions", "GET /rest/api/2/search",
+		"POST /rest/api/2/issue", "GET /rest/api/2/issue/10",
+	}
+	if !slices.Equal(f.calls, want) {
+		t.Errorf("calls = %v", f.calls)
 	}
 }

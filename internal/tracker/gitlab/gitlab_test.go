@@ -1,12 +1,14 @@
 package gitlab
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,5 +187,55 @@ func TestFindReadsClosedItemsBeyondOnePage(t *testing.T) {
 	items, err := adapter.Find(t.Context(), request(""))
 	if err != nil || len(items) != 21 || items[20].ID != "21" || items[20].State != tracker.StateClosed {
 		t.Errorf("%d items, %v", len(items), err)
+	}
+}
+
+func TestStatusReadsTheIssue(t *testing.T) {
+	const call = "GET " + project + "/issues/7"
+	for state, want := range map[string]tracker.State{"opened": tracker.StateOpen, "closed": tracker.StateClosed} {
+		f, adapter := newFake(t)
+		f.answers[call] = strings.Replace(openIssue, `"state":"opened"`, `"state":"`+state+`"`, 1)
+		item, err := adapter.Status(t.Context(), request("7"))
+		if err != nil || item.ID != "7" || item.URL != "https://gitlab.example.com/group/sample/-/issues/7" ||
+			item.State != want || item.Fingerprint != "0123" {
+			t.Errorf("%s: item = %+v, %v", state, item, err)
+		}
+		if !slices.Equal(f.calls, []string{call}) {
+			t.Errorf("%s: calls = %v", state, f.calls)
+		}
+	}
+}
+
+// keyRecorder keeps the idempotency key of a create and stops there.
+type keyRecorder struct {
+	tracker.Adapter
+	key string
+}
+
+func (k *keyRecorder) Create(_ context.Context, request tracker.Request) (tracker.RemoteItem, error) {
+	k.key = *request.IdempotencyKey
+	return tracker.RemoteItem{}, tracker.Errorf(tracker.KindInvalid, "recorded")
+}
+
+// One closed issue more than a default page of 20 holds.
+func TestIdempotencyKeyCoversEveryPage(t *testing.T) {
+	f, adapter := newFake(t)
+	var ids, issues []string
+	for n := 1; n <= 21; n++ {
+		ids = append(ids, fmt.Sprint(n))
+		issues = append(issues, fmt.Sprintf(`{"iid":%d,"web_url":"https://gitlab.example.com/group/sample/-/issues/%d","state":"closed",
+"description":"dva-fingerprint: 0123"}`, n, n))
+	}
+	first := "GET " + project + "/issues?labels=" + testLabel
+	f.answers[first] = "[" + strings.Join(issues[:20], ",") + "]"
+	f.next[first] = "2"
+	f.answers[first+"&page=2"] = "[" + issues[20] + "]"
+	f.next[first+"&page=2"] = ""
+	recorder := &keyRecorder{Adapter: adapter}
+	client := tracker.NewClient(recorder, tracker.NewRedactor(nil, tracker.Paths{}, false), 0)
+	item := tracker.Item{Fingerprint: "0123", Label: testLabel}
+	tracker.NewEngine(client, tracker.CheckResult{}, tracker.Policy{}).Report(t.Context(), item)
+	if want := item.IdempotencyKey(ids...); recorder.key != want {
+		t.Errorf("key = %q, want %q (%v)", recorder.key, want, f.calls)
 	}
 }
