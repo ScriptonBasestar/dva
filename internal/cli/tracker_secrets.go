@@ -32,7 +32,7 @@ const (
 )
 
 // sensitiveName matches the upper-case name of a variable or of a URL parameter that holds a
-// credential. docs/76-issue-tracker-fields.md owns this list. PASS covers PASSWORD and
+// credential. docs/76-issue-tracker-secret-names.md owns this list. PASS covers PASSWORD and
 // PASSPHRASE. PAT and SIG count only as a whole word, so PATH and DESIGN are no match.
 var sensitiveName = regexp.MustCompile(
 	`TOKEN|SECRET|PASS|PWD|KEY|CREDENTIAL|AUTH|DSN|WEBHOOK|JWT|SIGNATURE|(^|[^A-Z0-9])(PAT|SIG)([^A-Z0-9]|$)`)

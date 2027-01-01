@@ -55,7 +55,7 @@ fingerprint의 signature 입력으로 쓰지만 해시만 나가고, 원문은 �
 - `token_env`·`command.secret_env`·`tracker.secret_env`에 이름을 적은 변수 값.
 - sops로 복호화한 env 입력 값 전부. DVA는 sops 파일 안에서 비밀인 값과 아닌 값을 구분하지
   않는다.
-- [비밀 이름 규칙](76-issue-tracker-fields.md#비밀-이름-규칙)에 맞는 변수 값과 userinfo·비밀 매개변수가 있는 URL 값.
+- [비밀 이름 규칙](76-issue-tracker-secret-names.md#비밀-이름-규칙)에 맞는 변수 값과 userinfo·비밀 매개변수가 있는 URL 값.
   DVA 프로세스 환경, 해석된 env 입력(`env_file`·sops), 설정이 선언한 모든 변수(CI 단계·check·OCI 포함)에 적용한다.
 
 env 입력을 하나라도 읽지 못하면 목록이 불완전하므로 발췌를 모두 뺀다. CI에서 제외한

@@ -966,7 +966,7 @@ dva tracker preview validate --json  # {redaction, notes[], items[]}
 - 비밀값 목록은 **현재** 설정과 환경에서 만듭니다(첫 줄의 `redaction uses current values`). 실행 당시에만 있던
   값은 알 수 없습니다. env 입력을 읽지 못했거나 다른 체크아웃의 실행이면 발췌를 모두 뺍니다.
 - `TOKEN`·`SECRET`·`PASS`·`KEY` 등이 든 이름의 변수와 계정 정보·비밀 매개변수가 든 URL은 자동으로 가립니다
-  ([이름 규칙](docs/76-issue-tracker-fields.md#비밀-이름-규칙)). 다른 이름은 `tracker.secret_env: [NAME]`에 적습니다.
+  ([이름 규칙](docs/76-issue-tracker-secret-names.md#비밀-이름-규칙)). 다른 이름은 `tracker.secret_env: [NAME]`에 적습니다.
 - 8바이트보다 짧은 비밀값은 가리지 않고 `note:`로 경고합니다.
 - `limits.max_items_per_run`(기본 5)을 넘는 항목은 `skipped: limit`로 표시합니다.
 - `dva ci --project`로 실행한 기록은 그 서브프로젝트의 `tracker` 블록을 씁니다. 블록이 없으면 루트 값을 물려받지 않고 실패합니다.
