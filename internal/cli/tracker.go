@@ -38,6 +38,7 @@ var trackerCmd = &cobra.Command{
   dva tracker preview ci <run-id>   the items a recorded failed run would report
   dva tracker preview validate      the items the current validation problems would report
   dva tracker preview doctor        the items the current failing doctor checks would report
+  dva tracker status                whether the linked items are open or closed
 
 dva ci <profile> --report sends the failures of a run, and --report=preview only shows them.`,
 }

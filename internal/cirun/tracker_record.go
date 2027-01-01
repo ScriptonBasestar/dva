@@ -27,6 +27,10 @@ type TrackerItem struct {
 	Outcome     string `json:"outcome"`
 	ID          string `json:"id,omitempty"`
 	URL         string `json:"url,omitempty"`
+	// State and LookupError are filled by `dva ci status --with-tracker` for its output.
+	// They are read from the tracker then, and no receipt keeps them.
+	State       string        `json:"state,omitempty"`
+	LookupError *TrackerError `json:"lookup_error,omitempty"`
 }
 
 // TrackerError is one tracker failure, already redacted.

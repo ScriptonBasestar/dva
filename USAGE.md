@@ -1030,6 +1030,28 @@ dva ci full --report=preview    # 접속 없이 보낼 내용과 fingerprint만 
   `--budget`, 그리고 `--wait` 없는 `--queue`와는 함께 쓸 수 없습니다. `--queue --wait`가 실행 전에 시간 초과해
   요청을 비동기로 넘기면 그 요청은 보고하지 않습니다.
 
+### 연결된 항목의 상태 (`dva tracker status`, `--with-tracker`)
+
+보고한 항목이 열려 있는지 닫혔는지 읽습니다. 트래커와 receipt에는 아무것도 쓰지 않습니다.
+
+```bash
+dva tracker status                          # 이 checkout과 서브프로젝트의 receipt에 남은 항목
+dva tracker status --run <run-id>           # 한 실행의 항목
+dva tracker status --fingerprint v1-<24자>  # 문제 하나
+dva ci status --with-tracker                # 실행 기록에 항목 상태를 붙임
+```
+
+- receipt에 남은 id를 먼저 읽고(`status` 작업), id가 없거나 그 id의 항목이 아니면 fingerprint로 찾습니다.
+  `--run`의 실행에 남은 항목이 없으면 실패한 단계의 fingerprint를 계산하므로 다른 머신이 만든 항목도 찾습니다.
+- 상태는 `open`·`closed`·`not_found` 중 하나이고, 마지막 전송 결과(`last_outcome`)를 함께 보여 줍니다.
+- `dva tracker status`는 `tracker` 블록이 없거나 조회가 실패하면 0이 아닌 코드로 끝납니다. 실패는 그 항목에만
+  표시하고 나머지 항목은 계속 보여 줍니다. 목록은 `max_items_per_run`개까지입니다.
+- `dva ci status`는 `--with-tracker`가 없으면 설정과 비밀값을 읽지 않고 마지막 전송 결과만 보여 줍니다.
+  `--with-tracker`는 receipt의 `Root`에 있는 **현재** `dva.yml`로 조회하므로, 다른 checkout의 기록이 섞여 있으면
+  그 checkout에 선언한 트래커 명령이 실행됩니다. 대상을 좁히려면 `--root`를 함께 씁니다.
+- `--with-tracker`는 항목에 `state`(조회 실패는 `lookup_error`)를 붙이고 종료 코드는 바꾸지 않습니다. 블록이 없는
+  root는 경고 한 줄만 냅니다. 전체 조회는 60초까지입니다.
+
 ### Integration Tools
 
 | Command | Description |
@@ -1061,6 +1083,7 @@ dva ssh up -v /workspace          # --volume: 마운트할 볼륨 (기본값 $HO
 | `dva validate` | dva.yml 스키마 + 시맨틱 검증 (`dva config validate`도 지원) |
 | `dva doctor` | 환경 사전조건 및 설정 문제 진단 (`--fix` 자동 수정) |
 | `dva tracker check` | 트래커 설정과 인증 확인 (쓰기 없음) |
+| `dva tracker status` | 보고한 항목의 열림·닫힘 조회 (쓰기 없음) |
 | `dva tracker preview ci <run-id>\|validate\|doctor` | 실패를 이슈 트래커 항목으로 미리 보기 (전송 없음) |
 | `dva ci <profile> --report[=preview]` | CI 실패를 이슈 트래커에 보고 (판정은 불변) |
 | `dva completion [bash\|zsh\|fish\|powershell]` | 셸 자동완성 스크립트 생성 |

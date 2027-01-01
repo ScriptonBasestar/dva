@@ -485,19 +485,26 @@ func init() {
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
 	addReportFlag(ciCmd, &ciReport)
 	var roots []string
-	var delta, activeOnly bool
+	var delta, activeOnly, withTracker bool
 	status := &cobra.Command{
 		Use: "status", Short: "List CI run receipts on this machine", Args: cobra.NoArgs,
-		Long: "List local CI receipts, including active executions. Interrupted runs without a lock are stale. With --delta pass the accumulated versions JSON object on stdin ({} initially).",
+		Long: "List local CI receipts, including active executions. Interrupted runs without a lock are stale. With --delta pass the accumulated versions JSON object on stdin ({} initially). With --with-tracker, each receipt that reported to a tracker is read with the current config at its root, which runs the tracker command declared there.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateCIStatus(roots, activeOnly, delta); err != nil {
 				return err
+			}
+			// Without --with-tracker no config and no secret is read.
+			show := func(reports []cirun.Report) {
+				if withTracker {
+					attachTrackerStatus(cmd, reports)
+				}
 			}
 			if activeOnly {
 				reports, err := cirun.ActiveForRoots("", roots)
 				if err != nil {
 					return err
 				}
+				show(reports)
 				return output.PrintJSON(reports)
 			}
 			if !delta {
@@ -505,6 +512,7 @@ func init() {
 				if err != nil {
 					return err
 				}
+				show(result.Reports)
 				return output.PrintJSON(result.Reports)
 			}
 			const maxInput = 16 << 20
@@ -520,9 +528,11 @@ func init() {
 			if err != nil {
 				return err
 			}
+			show(result.Reports)
 			return output.PrintJSON(result)
 		},
 	}
+	status.Flags().BoolVar(&withTracker, "with-tracker", false, "Ask the tracker whether each reported item is open or closed, using the current config at the receipt's root")
 	status.Flags().StringArrayVar(&roots, "root", nil, "Absolute request or execution root (repeatable)")
 	status.Flags().BoolVar(&activeOnly, "active-only", false, "Return nonterminal or unknown receipts for --root, caching verified terminal file identities")
 	status.Flags().BoolVar(&delta, "delta", false, "Read prior versions from stdin and emit changed receipts and added and removed versions")

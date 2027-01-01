@@ -5,7 +5,7 @@ type: feature
 priority: P2
 effort: S
 exec-tier: standard
-status: todo
+status: review
 depends-on: ["648-tracker-adapter-command.md", "650-tracker-ci-failure-report.md"]
 created: 2026-12-07
 ---
@@ -32,8 +32,8 @@ Grades: implementation standard; independent review standard.
 
 ## Completion Criteria
 
-- [ ] dva tracker status supports --run, --fingerprint and --json | verify: `/usr/bin/grep -rq "fingerprint" internal/cli/tracker_status.go`
+- [x] dva tracker status supports --run, --fingerprint and --json | verify: `/usr/bin/grep -rq "fingerprint" internal/cli/tracker_status.go`
 - [ ] Status uses the receipt's recorded id first and falls back to find by fingerprint | verify: human — the status lookup tests pass in branch CI
 - [ ] dva ci status without --with-tracker reads no config and no token variable; with it, it uses the tracker block owning the receipt's Root and shows id, url and open or closed per linked item, warning without changing the exit code when no block exists | verify: human — the ci status tests pass in branch CI
 - [ ] One item's adapter error is shown for that item and the others still render | verify: human — the partial-failure status test passes in branch CI
-- [ ] USAGE.md documents dva tracker status and --with-tracker | verify: `/usr/bin/grep -q "with-tracker" USAGE.md`
+- [x] USAGE.md documents dva tracker status and --with-tracker | verify: `/usr/bin/grep -q "with-tracker" USAGE.md`

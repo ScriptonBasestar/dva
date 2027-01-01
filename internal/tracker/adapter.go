@@ -105,6 +105,9 @@ func (e *Error) Error() string {
 	return text
 }
 
+// Missing says that the tracker has no item of this problem under the id it was asked for.
+func (e *Error) Missing() bool { return e.Kind == KindNotFound || e.mismatch }
+
 // Errorf returns an Error whose message holds only DVA's own words.
 func Errorf(kind ErrorKind, format string, args ...any) *Error {
 	return &Error{Kind: kind, Message: fmt.Sprintf(format, args...)}

@@ -264,8 +264,7 @@ func (r *report) confirm(ctx context.Context, created RemoteItem) {
 	if r.check.FindConsistency == ConsistencyLagged {
 		_, err = r.client.Status(ctx, r.item, created.ID)
 		if err != nil {
-			failure := asError(err)
-			missing = failure.Kind == KindNotFound || failure.mismatch
+			missing = asError(err).Missing()
 		}
 	} else {
 		var items []RemoteItem
@@ -332,6 +331,18 @@ func newest(closed []RemoteItem) RemoteItem {
 		}
 		return compareIDs(a.ID, b.ID)
 	})
+}
+
+// Current is the item the next report of a problem would act on: the oldest open one, or else
+// the newest closed one. The warnings name other open items. items must not be empty.
+func Current(items []RemoteItem) (RemoteItem, []string) {
+	open, closed := split(items)
+	if len(open) == 0 {
+		return newest(closed), nil
+	}
+	r := &report{}
+	item := r.oldest(open)
+	return item, r.result.Warnings
 }
 
 // compareIDs orders two decimal ids by value and any other pair by bytes.
