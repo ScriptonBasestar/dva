@@ -56,7 +56,7 @@ Scope:
 Depends on TASK-647. Grades: implementation strong (protocol, process control and
 redaction boundaries); independent review strong.
 
-## Verification State
+## Implementation Notes
 
 Implemented on 2027-01-01. The checked criteria are the ones whose `verify:` command
 was run. The tests behind the unchecked criteria are written and compile under
