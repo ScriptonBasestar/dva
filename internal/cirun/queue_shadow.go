@@ -54,6 +54,14 @@ func observedCost(r Report) *ResourceCost {
 }
 
 type ShadowRow struct {
+	SuccessOnlyMS  int64         `json:"success_only_runtime_ms"`
+	PredictedMS    int64         `json:"predicted_runtime_ms"`
+	Failures       int           `json:"failure_samples"`
+	Early          int           `json:"early_failure_samples"`
+	WindowMS       int64         `json:"window_wait_ms"`
+	FailureOnlyMS  int64         `json:"failure_only_wait_ms"`
+	ScoreOnlyMS    int64         `json:"score_only_wait_ms"`
+	Score          float64       `json:"backfill_score,omitempty"`
 	ID             string        `json:"request_id"`
 	Class          string        `json:"actual_class"`
 	SubmittedClass string        `json:"submitted_class"`
@@ -63,6 +71,8 @@ type ShadowRow struct {
 	Window         *shadowTick   `json:"claim_window,omitempty"`
 	Samples        int           `json:"samples"`
 	Observed       *ResourceCost `json:"observed_cost,omitempty"`
+	FirstWaitMS    int64         `json:"first_claim_wait_ms"`
+	RuntimeMS      int64         `json:"runtime_ms"`
 	ActualMS       int64         `json:"actual_wait_ms"`
 	PriorPoints    int           `json:"prior_points"`
 	PriorMS        int64         `json:"prior_wait_ms"`
@@ -99,8 +109,20 @@ type shadowJob struct {
 	arrival, start, end time.Time
 	success             bool
 	limit               time.Duration
+	predicted           float64 // minutes, with failure correction
 	bounds              ProfileLimits
 	row                 ShadowRow
+}
+
+// A claim can be released before execution without incrementing Attempts.
+// An older/truncated log may only have the start of the bound receipt.
+func shadowStart(r QueueRequestRecord, report Report) time.Time {
+	for i := len(r.DrainAttempts) - 1; i >= 0; i-- {
+		if a := r.DrainAttempts[i]; a.Reason == RequestRunning {
+			return a.At
+		}
+	}
+	return report.StartedAt
 }
 
 // QueueShadow releases the store lock before reading immutable receipt snapshots.
@@ -126,11 +148,15 @@ func (s RequestStore) QueueShadow(ctx context.Context) (ShadowReport, error) {
 			missing++
 			continue
 		}
+		start := shadowStart(r, report)
+		if start.Before(r.FirstClaimedAt) || !start.Before(r.FinishedAt) {
+			continue
+		}
 		limit, _ := time.ParseDuration(r.Estimate.Timeout)
-		j := &shadowJob{key: shadowKey{r.CommonDir, r.RelPath, r.Subproject, r.Profile, r.Fresh}, arrival: r.RequestedAt, start: r.FirstClaimedAt, end: r.FinishedAt, success: r.State == RequestPass, limit: limit}
+		j := &shadowJob{key: shadowKey{r.CommonDir, r.RelPath, r.Subproject, r.Profile, r.Fresh}, arrival: r.RequestedAt, start: start, end: r.FinishedAt, success: r.State == RequestPass, limit: limit}
 		j.bounds.Timeout = limit
 		j.bounds.WaitTimeout, _ = time.ParseDuration(r.Estimate.WaitTimeout)
-		j.row = ShadowRow{ID: r.ID, Class: r.EffectiveEstimate().Class, SubmittedClass: r.Estimate.Class, Observed: observedCost(report), ActualMS: j.start.Sub(j.arrival).Milliseconds()}
+		j.row = ShadowRow{ID: r.ID, Class: r.EffectiveEstimate().Class, SubmittedClass: r.Estimate.Class, Observed: observedCost(report), FirstWaitMS: r.FirstClaimedAt.Sub(j.arrival).Milliseconds(), RuntimeMS: j.end.Sub(start).Milliseconds(), ActualMS: start.Sub(j.arrival).Milliseconds()}
 		jobs = append(jobs, j)
 	}
 	coverage := attachShadowWindows(ctx, filepath.Join(filepath.Dir(s.Dir), "resource-admission"), jobs)
@@ -141,12 +167,14 @@ func (s RequestStore) QueueShadow(ctx context.Context) (ShadowReport, error) {
 	return result, err
 }
 
-// Only successes already finished at submission can predict this request.
+// Cost uses measured successes. Duration also uses measured failures.
 // Keep the most recent eight observations per checkout and invocation.
 func predictShadow(jobs []*shadowJob) {
 	finished := slices.Clone(jobs)
 	slices.SortStableFunc(finished, func(a, b *shadowJob) int { return a.end.Compare(b.end) })
 	history := map[shadowKey][]*shadowJob{}
+	failures := map[shadowKey][]time.Duration{}
+	durations := map[durationGroup][]time.Duration{}
 	type peerKey struct {
 		class, profile string
 		fresh          bool
@@ -160,22 +188,35 @@ func predictShadow(jobs []*shadowJob) {
 		for len(finished) > 0 && !finished[0].end.After(j.arrival) {
 			p := finished[0]
 			finished = finished[1:]
-			if p.success && p.row.Observed != nil && p.row.Observed.Measured {
-				a := append(history[p.key], p)
-				history[p.key] = a[max(0, len(a)-8):]
-				if p.key.profile != "" && p.row.knownClass() {
-					for i, k := range keys(p) {
-						if i == 0 && k.timeout <= 0 {
-							continue
-						}
-						points := append(peers[k], p.row.Observed.Points)
-						peers[k] = points[max(0, len(points)-32):]
+			if p.row.Observed == nil || !p.row.Observed.Measured {
+				continue
+			}
+			if !p.success {
+				a := append(failures[p.key], p.end.Sub(p.start))
+				failures[p.key] = a[max(0, len(a)-8):]
+				continue
+			}
+			if p.row.knownClass() && p.bounds.Timeout > 0 {
+				g := p.durationGroup()
+				a := append(durations[g], p.end.Sub(p.start))
+				durations[g] = a[max(0, len(a)-32):]
+			}
+			a := append(history[p.key], p)
+			history[p.key] = a[max(0, len(a)-8):]
+			if p.key.profile != "" && p.row.knownClass() {
+				for i, k := range keys(p) {
+					if i == 0 && k.timeout <= 0 {
+						continue
 					}
+					points := append(peers[k], p.row.Observed.Points)
+					peers[k] = points[max(0, len(points)-32):]
 				}
 			}
 		}
 		a := history[j.key]
 		j.row.Samples = len(a)
+		j.row.Early = 0
+		j.row.Score = 0
 		if len(a) == 0 {
 			if j.limit <= 0 {
 				j.limit = time.Hour
@@ -199,6 +240,7 @@ func predictShadow(jobs []*shadowJob) {
 				j.row.Estimate.Points = sorted[len(sorted)/2]
 				break
 			}
+			j.predictDuration(failures[j.key], durations[j.durationGroup()])
 			continue
 		}
 		j.row.Source = "exact"
@@ -211,6 +253,7 @@ func predictShadow(jobs []*shadowJob) {
 		slices.Sort(points)
 		j.row.Estimate = ResourceCost{1, points[len(points)/2], false}
 		j.row.PriorPoints = j.row.Estimate.Points
+		j.predictDuration(failures[j.key], nil)
 	}
 }
 
@@ -225,20 +268,27 @@ func replayShadow(ctx context.Context, jobs []*shadowJob) (ShadowReport, error) 
 		return strings.Compare(a.row.ID, b.row.ID)
 	})
 	predictShadow(jobs)
-	// Freeze the cohort and predictions before comparing the three variants.
-	for _, variant := range []string{"prior", "cost"} {
+	// Freeze the cohort and predictions before comparing the variants.
+	for _, variant := range []string{"prior", "cost", "windows", "failures", "score"} {
 		if _, err := runShadow(ctx, jobs, variant); err != nil {
 			return ShadowReport{}, err
 		}
 		for _, j := range jobs {
-			if variant == "prior" {
+			switch variant {
+			case "prior":
 				j.row.PriorMS = j.row.ShadowMS
-			} else {
+			case "cost":
 				j.row.CostOnlyMS = j.row.ShadowMS
+			case "windows":
+				j.row.WindowMS = j.row.ShadowMS
+			case "failures":
+				j.row.FailureOnlyMS = j.row.ShadowMS
+			case "score":
+				j.row.ScoreOnlyMS = j.row.ShadowMS
 			}
 		}
 	}
-	return runShadow(ctx, jobs, "windows")
+	return runShadow(ctx, jobs, "combined")
 }
 
 func runShadow(ctx context.Context, jobs []*shadowJob, variant string) (ShadowReport, error) {
@@ -305,16 +355,37 @@ func runShadow(ctx context.Context, jobs []*shadowJob, variant string) (ShadowRe
 		if !now.Equal(tick) || next < len(order) && !order[next].start.After(now) {
 			continue
 		}
+		if len(active) >= out.Slots {
+			continue
+		}
+		if variant == "score" || variant == "combined" {
+			for _, c := range rankedShadow(jobs, started, now, j.row.Window, variant == "combined") {
+				if launch(c.job) && variant == "combined" {
+					c.job.row.Score = c.score
+				}
+				if len(active) >= out.Slots {
+					break
+				}
+			}
+			continue
+		}
 		for _, p := range jobs {
 			if len(active) >= out.Slots || p.arrival.Add(5*time.Minute).After(now) {
 				break
 			}
-			if !started[p] && (variant == "prior" || p.row.knownClass()) && p.limit <= 10*time.Minute && (variant != "windows" || !j.row.Window.blocks(now, p)) {
+			if started[p] || (variant != "prior" && !p.row.knownClass()) {
+				continue
+			}
+			minutes := p.limit.Minutes()
+			if variant == "failures" {
+				minutes = p.predicted
+			}
+			if minutes <= 10 && (variant == "prior" || variant == "cost" || !j.row.Window.blocks(now, p)) {
 				launch(p)
 			}
 		}
 	}
-	if variant != "windows" {
+	if variant != "combined" {
 		return out, nil
 	}
 	for _, j := range jobs {

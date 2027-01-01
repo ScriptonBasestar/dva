@@ -30,7 +30,9 @@ func TestShadowReceipt(t *testing.T) {
 	id := strings.Repeat("c", 32)
 	r.State, r.Attempts, r.Receipt = RequestPass, 1, filepath.Join(dir, id+".json")
 	r.FirstClaimedAt = r.RequestedAt.Add(time.Hour)
-	r.FinishedAt = r.FirstClaimedAt.Add(41 * time.Second)
+	last := r.FirstClaimedAt.Add(2 * time.Hour)
+	r.DrainAttempts = []DrainAttempt{{At: r.FirstClaimedAt, Reason: RequestRunning}, {At: r.FirstClaimedAt.Add(time.Minute), Reason: "load"}, {At: last, Reason: RequestRunning}}
+	r.FinishedAt = last.Add(41 * time.Second)
 	lock, err := s.lock(true)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +63,7 @@ func TestShadowReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := s.QueueShadow(context.Background())
-		if err != nil || len(got.Rows) != 1 || got.Rows[0].Class != "light" || got.Rows[0].SubmittedClass != "heavy" || got.Rows[0].ActualMS != 3600000 || got.Rows[0].ShadowMS != 3600000 || !reflect.DeepEqual(got.Rows[0].Observed, saved.ResourceCost) {
+		if err != nil || len(got.Rows) != 1 || got.Rows[0].Class != "light" || got.Rows[0].SubmittedClass != "heavy" || got.Rows[0].FirstWaitMS != 3600000 || got.Rows[0].RuntimeMS != 41000 || got.Rows[0].ActualMS != 10800000 || got.Rows[0].ShadowMS != 10800000 || !reflect.DeepEqual(got.Rows[0].Observed, saved.ResourceCost) {
 			t.Fatalf("%+v %v", got, err)
 		}
 		after, err := s.List(true)
@@ -95,12 +97,12 @@ func TestShadowReplay(t *testing.T) {
 	}
 	prior := job("a", "x", 0, 0)
 	early := job("b", "x", 0, 2)
-	trigger := job("c", "y", 3, 10)
+	trigger := job("c", "y", 3, 20)
 	backfill := job("d", "x", 4, 30)
 	same := job("e", "x", 4, 40)
 	cold := job("f", "z", 4, 50)
 	out, err := replayShadow(context.Background(), []*shadowJob{cold, same, trigger, prior, early, backfill})
-	if err != nil || early.row.Samples != 0 || backfill.row.Samples != 2 || backfill.row.Estimate.Points != 27 || backfill.row.ShadowMS != 360000 || same.row.ShadowMS != 1560000 || cold.row.ShadowMS != cold.row.ActualMS || out.Earlier != 2 || out.Later != 0 || out.ShadowMean >= out.ActualMean {
+	if err != nil || early.row.Samples != 0 || backfill.row.Samples != 2 || backfill.row.Estimate.Points != 27 || backfill.row.ShadowMS != 960000 || same.row.ShadowMS != 1560000 || cold.row.ShadowMS != cold.row.ActualMS || out.Earlier != 2 || out.Later != 0 || out.ShadowMean >= out.ActualMean {
 		t.Fatalf("%+v %v", out, err)
 	}
 	// Three simultaneous cold starts would exceed 150 points.
@@ -177,7 +179,7 @@ func TestShadowWindowVetoOnlyBackfill(t *testing.T) {
 	makeJob := func(repo string, delay time.Duration) *shadowJob {
 		return &shadowJob{key: shadowKey{repo: repo}, arrival: at, start: at.Add(delay), end: at.Add(delay + time.Minute), limit: time.Minute, row: ShadowRow{SubmittedClass: "light", ActualMS: delay.Milliseconds()}}
 	}
-	a, b := makeJob("a", 6*time.Minute), makeJob("b", 20*time.Minute)
+	a, b := makeJob("a", 18*time.Minute), makeJob("b", 20*time.Minute)
 	c := matchShadowWindows([]resourceadmission.Hour{{Drain: &resourceadmission.DrainStats{Samples: []resourceadmission.IdleSample{{At: a.start, Current: "load"}}}}}, []*shadowJob{a, b})
 	_, err := replayShadow(context.Background(), []*shadowJob{a, b})
 	if err != nil || c.Legacy != 1 || a.row.ShadowMS != a.row.ActualMS || b.row.ShadowMS != b.row.ActualMS || b.row.CostOnlyMS != a.row.ActualMS || b.row.PriorMS != a.row.ActualMS {
@@ -190,13 +192,13 @@ func TestShadowSubmissionClassOnly(t *testing.T) {
 		submitted, actual string
 		want              int64
 	}{
-		{"heavy", "light", 1200000}, {"heavy", "heavy", 1200000}, {"light", "heavy", 360000}, {"", "light", 1200000},
+		{"heavy", "light", 1200000}, {"heavy", "heavy", 1200000}, {"light", "heavy", 1080000}, {"", "light", 1200000},
 	} {
 		at := time.Unix(1000, 0)
-		anchor := &shadowJob{key: shadowKey{repo: "anchor"}, arrival: at, start: at.Add(6 * time.Minute), end: at.Add(7 * time.Minute), limit: time.Minute, row: ShadowRow{Window: &shadowTick{Gate: "start", Window: &resourceadmission.DrainWindow{Mode: modeFocus}}}}
+		anchor := &shadowJob{key: shadowKey{repo: "anchor"}, arrival: at, start: at.Add(18 * time.Minute), end: at.Add(19 * time.Minute), limit: time.Minute, row: ShadowRow{Window: &shadowTick{Gate: "start", Window: &resourceadmission.DrainWindow{Mode: modeFocus}}}}
 		candidate := &shadowJob{key: shadowKey{repo: "candidate"}, arrival: at, start: at.Add(20 * time.Minute), end: at.Add(21 * time.Minute), limit: time.Minute, row: ShadowRow{SubmittedClass: tc.submitted, Class: tc.actual}}
 		_, err := replayShadow(context.Background(), []*shadowJob{anchor, candidate})
-		if err != nil || candidate.row.ShadowMS != tc.want || candidate.row.PriorMS != 360000 {
+		if err != nil || candidate.row.ShadowMS != tc.want || candidate.row.PriorMS != 1080000 {
 			t.Fatalf("%+v %+v %v", tc, candidate.row, err)
 		}
 	}
