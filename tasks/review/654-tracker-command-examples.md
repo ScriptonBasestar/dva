@@ -48,80 +48,89 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 ## Completion Criteria
 
 - [x] The CE example creates issues with origin-key set to the idempotency key | verify: `/usr/bin/grep -rq "origin-key" examples/tracker` (observed: 2027-01-01)
-- [ ] The CE wrapper's find returns the archived first card as closed, its check declares find_states all and a find_consistency value, it maps "existing": true to the response item, and a recurrence after the first card is archived creates a second card | verify: human — the recorded scratch-board exchange in the card Outcome section
+- [x] The CE wrapper's find returns the archived first card as closed, its check declares find_states all and a find_consistency value, it maps "existing": true to the response item, and a recurrence after the first card is archived creates a second card | verify: human — the recorded scratch-board exchange in the card Outcome section
 - [x] Every shipped example passes dva validate | verify: human — dva validate on each examples/tracker file, output recorded in the card
-- [ ] Each shipped example was exercised against the installed tool, with tool version and exchange recorded, and each omitted tool has a recorded reason | verify: human — read the card Outcome section
+- [x] Each shipped example was exercised against the installed tool, with tool version and exchange recorded, and each omitted tool has a recorded reason | verify: human — read the card Outcome section
 
 ## Outcome
 
-Recorded 2027-01-01.
+Recorded 2027-01-01. `ce.sh` and `bd.sh` changed after the first recording, so every
+exchange below was run again on the files of commit `5dc636af`. The first recording is in
+this file's history.
 
 ### Tools
 
 | Tool | Version | Result |
 |---|---|---|
-| CE task board | ce 0.12.0 (commit `87a04ea8`) | `examples/tracker/ce.yml` + `ce.sh` |
+| CE task board | ce 0.12.0 (commit `c23b05bd`) | `examples/tracker/ce.yml` + `ce.sh` |
 | bd (beads) | bd 1.3.4 (`7ef2fd05e`) | `examples/tracker/bd.yml` + `bd.sh` |
-| task_manager | not installed | No example: not on `PATH` on the verification host, so neither `--help` nor an exchange could be checked |
+| task_manager | prints no version | No example: its `task new` has no input for a card body |
 
-Both wrappers need jq (verified with 1.8.2).
+Both wrappers need jq (verified with 1.8.2). DVA was the installed build of `e94954b5`.
+
+The first recording called task_manager "not installed". It is installed, under a longer
+name. Without a body input, a create would take two steps, and a failure between them would
+leave a card that every later find matches but that has no report in it. `ce task new` takes
+the body in the same call. Its `task new --origin-key` returned the same card with
+`existing: true` on a replay. Its `task list --origin-key` printed an empty status both
+before and after the card was resolved. How it treats an archived card was not observed.
 
 ### Method
 
-Each tool ran in a throwaway `git init` repository under `tmp/`, with a synthetic
-git identity and no remote. CE listed that directory's `tasks/` with zero cards,
-and `bd where` reported a database inside it, before the first write.
+Each tool ran in a throwaway `git init` repository outside this checkout, with a synthetic
+git identity and no remote. CE listed that directory's `tasks/` with zero cards, and
+`bd where` reported a database inside it, before the first write.
 
-`dva validate` on the shipped files, with the binary from `make build`:
+`dva validate` on the shipped files:
 
 ```text
-$ DVA_FILE=examples/tracker/ce.yml ./bin/dva validate
+$ DVA_FILE=examples/tracker/ce.yml dva validate
 {"config_file":"examples/tracker/ce.yml","errors":[],"suppressed":[],"valid":true,"warnings":[]}
 exit=0
-$ DVA_FILE=examples/tracker/bd.yml ./bin/dva validate
+$ DVA_FILE=examples/tracker/bd.yml dva validate
 {"config_file":"examples/tracker/bd.yml","errors":[],"suppressed":[],"valid":true,"warnings":[]}
 exit=0
 ```
 
-The scratch copies validated too. `dva tracker check` on each copy passed with
-`find_states: all`, `find_consistency: immediate` and the status operation
-present; this is the only tracker operation DVA itself ran.
+`dva tracker check` on each copy passed with `find_states: all` and
+`find_consistency: immediate`. Each copy then got one unknown top-level key, so that
+`dva validate --report` had a problem to send. `<fp>` below is its fingerprint,
+`v1-d8cd88528db3e8a39aaf4b26`.
 
-Sending (`--report`) was not implemented then, so the other operations were piped into
-the wrappers by hand. Requests were built from a `dva tracker preview validate`
-item of a synthetic configuration. `<fp>` below is its fingerprint,
-`v1-72ef70d287d0979d43eaacfa`. Every response had `protocol: dva.tracker/v1`;
-the table shows `items` or the error kind.
+Rows marked DVA went through the `dva` command. The others were piped into the wrapper by
+hand with only `PATH`, `HOME` and `LANG` set, as DVA does. Every response had
+`protocol: dva.tracker/v1`.
 
 "Hostile" text means quotes, `$(...)`, backticks, Korean, CRLF, a verify
 binding, a criteria heading, an unclosed HTML comment and code fence, and a
-foreign fingerprint and `origin-key:` line.
+foreign fingerprint and `origin-key:` line. No command in it ran.
 
 ### CE exchange
 
 | Step | Result |
 |---|---|
-| find | `[]` |
-| create, key `<fp>:0` | `ISSUE-001` open, `existing: false` |
-| same create again | `ISSUE-001` open, `existing: true` |
-| find, comment, status | `ISSUE-001` open |
+| DVA `validate --report` | created `ISSUE-001` |
+| find | `ISSUE-001` open |
+| DVA `validate --report` again | commented on `ISSUE-001` |
+| create, key `<fp>:0` again | `ISSUE-001` open, `existing: true` |
+| comment (hostile), status | `ISSUE-001` open |
+| DVA `tracker status --fingerprint` | `ISSUE-001` open |
 | `ce task resolve ... fixed`, find | `ISSUE-001` closed |
 | `ce task archive`, find | `ISSUE-001` closed |
 | create, key `<fp>:0`, after archive | `ISSUE-001` closed, `existing: true` |
-| create, key `<fp>:d48fcbb3dcd0`, hostile | `ISSUE-002` open, `existing: false` |
-| find | `ISSUE-002` open, `ISSUE-001` closed |
-| comment on `ISSUE-002`, hostile | `ISSUE-002` open |
 | comment on archived `ISSUE-001` | error `invalid` |
+| DVA `validate --report`, after archive | created `ISSUE-002` |
+| find | `ISSUE-002` open, `ISSUE-001` closed |
+| create, new key, hostile | `ISSUE-003` open, `existing: false` |
 | status of an unknown id | error `not_found` |
 | find in a directory without `tasks/` | error `unavailable` |
 
-After the run, `ce task validate --all` and `ce task gate` passed on the scratch
-board. A separate probe board showed that a promoted issue card is reported as
-open.
+After the run, `ce task validate --all` and `ce task gate` passed on the scratch board.
 
 CE limits: `ce` has no comment command, so `ce.sh` appends a section to the card
 file, and two comments at the same moment can lose one. There is no reopen. A
-promoted issue stays open until the issue card is resolved or archived. The
+promoted issue stays open until the issue card is resolved or archived (seen in the first
+recording, not repeated). The
 request body is stored as a block quote with `<!--` and `| verify` altered,
 because `ce task new` refuses them.
 
@@ -129,28 +138,32 @@ because `ce task new` refuses them.
 
 | Step | Result |
 |---|---|
-| find | `[]` |
-| create, key `<fp>:0`, hostile | new issue `A` open |
-| find, comment (hostile), status | `A` open |
+| DVA `validate --report` | created issue `A` |
+| find | `A` open |
+| DVA `validate --report` again | commented on `A` |
+| comment (hostile), status | `A` open |
+| DVA `tracker status --fingerprint` | `A` open |
 | `bd close`, find | `A` closed |
 | reopen | `A` open |
-| `bd close`, then create with the recurrence key | new issue `B` open |
+| `bd close`, then DVA `validate --report` | created issue `B` |
 | find | `B` open, `A` closed |
+| create, hostile title and body | new issue `C` open |
 | status of an unknown id, a partial id, an id without the label | error `not_found` |
+| find in a directory without a database | error `unavailable` |
 
 The stored title, description and comment kept the hostile text as data.
 bd ignores the idempotency key, so two concurrent runs can create two issues.
 
 ### Not verified
 
-- `find`, `create`, `comment`, `reopen` and `status` ran with the shell's full
-  environment. Only `check` ran with the `PATH`, `HOME` and `LANG` that DVA passes.
-- No end-to-end report through DVA, because sending was not implemented when these were recorded.
-- `go test` was not run (blocked on this host by policy). This includes
-  `TestExamplesValidateAgainstSchema`, which also loads the two new files.
+- Two runs at the same moment, for either tool.
+- `reopen` of the bd example through DVA; it was called by hand.
 
 ## Review Attempts
 
 1. 2027-01-01: Independent read-only audit against develop `e94954b5`, whose full CI run passed
    every unit shard. Criterion 3 is covered. Open: `ce.sh` and `bd.sh` changed after the
    recorded exchanges, so both must be run again and recorded.
+2. 2027-01-01: Ran both changed wrappers again on scratch boards, this time also through
+   `dva validate --report`, and replaced the Outcome section. Corrected the reason for having
+   no task_manager example.
