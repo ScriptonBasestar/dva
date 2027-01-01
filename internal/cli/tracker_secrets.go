@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"cmp"
+	"maps"
 	"net/url"
 	"os"
 	"regexp"
@@ -17,14 +19,16 @@ type trackerSecrets struct {
 	names   map[string]bool // declared secret by a tracker block
 	values  []string
 	problem string
-	// declared holds the different values that the configs give to each variable, before
-	// interpolation.
-	declared map[string][]string
+	// declared holds the names that a config gives a value of its own, and references the names
+	// that are the whole value of a secret variable.
+	declared   map[string]bool
+	references []string
 }
 
 const (
 	problemArguments = "the arguments of a command have a quote without an end, or are too long or too deeply nested"
-	problemReference = "the value of a secret argument depends on where the command runs"
+	problemArgument  = "an argument of a command holds a variable reference or a shell expansion"
+	problemReference = "a secret variable holds a reference that can have another value when a command runs"
 )
 
 // sensitiveName matches the upper-case name of a variable or of a URL parameter that holds a
@@ -32,6 +36,9 @@ const (
 // PASSPHRASE. PAT and SIG count only as a whole word, so PATH and DESIGN are no match.
 var sensitiveName = regexp.MustCompile(
 	`TOKEN|SECRET|PASS|PWD|KEY|CREDENTIAL|AUTH|DSN|WEBHOOK|JWT|SIGNATURE|(^|[^A-Z0-9])(PAT|SIG)([^A-Z0-9]|$)`)
+
+// plainReference matches a value that is one $NAME or ${NAME}.
+var plainReference = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})$`)
 
 var nameWord = regexp.MustCompile(`[A-Z]+`)
 
@@ -256,17 +263,13 @@ func percentDecoded(text string) string {
 }
 
 // addConfig adds what c itself passes to a child: its env inputs and every variable it declares.
-// It returns the environment that c gives to everything it runs.
-func (s *trackerSecrets) addConfig(c *config.Config) *config.Environment {
+func (s *trackerSecrets) addConfig(c *config.Config) {
 	load := newOwnedConfigEnvironment(c)
 	for name, value := range load.env.Vars {
 		s.addVar(name, value)
 	}
 	visit := func(name, value string) {
-		if !slices.Contains(s.declared[name], value) {
-			s.declared[name] = append(s.declared[name], value)
-		}
-		s.addVar(name, value)
+		s.addDeclared(name, value)
 		if resolved := load.env.Interpolate(value); resolved != value {
 			s.addVar(name, resolved)
 		}
@@ -281,11 +284,72 @@ func (s *trackerSecrets) addConfig(c *config.Config) *config.Environment {
 	if load.report.Incomplete() || len(c.UnsealedEnvTargets(load.report)) > 0 {
 		s.problem = "an environment input could not be read"
 	}
-	return load.env
+}
+
+// addDeclared adds a variable or an argument as it is declared. Only this text decides whether the
+// list is complete: what a reference resolves to can differ for each command, stack entry, plan
+// and CI step. An argument has an empty name when it holds a reference.
+func (s *trackerSecrets) addDeclared(name, value string) {
+	secret := s.addVar(name, value)
+	target := ""
+	if match := plainReference.FindStringSubmatch(value); match != nil {
+		target = match[1] + match[2]
+	}
+	// NAME: ${NAME} only passes the variable on.
+	if target == "" || target != name {
+		s.declared[name] = true
+	}
+	switch {
+	case !config.HasReference(value):
+	case name == "":
+		s.problem = problemArgument
+	case secret && target != "":
+		s.references = append(s.references, target)
+	case secret:
+		s.problem = cmp.Or(s.problem, problemReference)
+	}
+}
+
+// addReferences adds the process variables that secret variables refer to. The list is incomplete
+// when a config declares such a name too or when it is not set.
+func (s *trackerSecrets) addReferences() {
+	for _, name := range s.references {
+		value, set := os.LookupEnv(name)
+		s.add(value)
+		if s.declared[name] || !set {
+			s.problem = cmp.Or(s.problem, problemReference)
+		}
+	}
+}
+
+// withImportOwners returns configs followed by the configs that own what these import, without
+// repeats. An imported command, plan or provision profile runs in the environment of its owner.
+func withImportOwners(configs []*config.Config) []*config.Config {
+	var out []*config.Config
+	seen := map[*config.Config]bool{}
+	for queue := slices.Clone(configs); len(queue) > 0; {
+		c := queue[0]
+		queue = queue[1:]
+		if c == nil || seen[c] {
+			continue
+		}
+		seen[c] = true
+		out = append(out, c)
+		for _, name := range slices.Sorted(maps.Keys(c.Interaction)) {
+			queue = append(queue, c.Interaction[name].OwnerConfig(c))
+		}
+		for _, name := range slices.Sorted(maps.Keys(c.Plans)) {
+			queue = append(queue, c.Plans[name].OwnerConfig(c))
+		}
+		for _, name := range slices.Sorted(maps.Keys(c.Provision.Profiles)) {
+			queue = append(queue, c.Provision.ProfileOwner(name, c))
+		}
+	}
+	return out
 }
 
 func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
-	s := &trackerSecrets{names: map[string]bool{}, declared: map[string][]string{}}
+	s := &trackerSecrets{names: map[string]bool{}, declared: map[string]bool{}}
 	configs = withImportOwners(configs)
 	// All names first: one config can declare a name whose value only another one sets.
 	for _, c := range configs {
@@ -297,18 +361,15 @@ func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
 		name, value, _ := strings.Cut(entry, "=")
 		s.addVar(name, value)
 	}
-	environments := map[*config.Config][]*config.Environment{}
 	for _, c := range configs {
-		environments[c] = append(environments[c], s.addConfig(c))
+		s.addConfig(c)
 		// A CI step can read an excluded file itself. Both are collected, since a reference can
 		// resolve to another value without that file.
 		if full := c.WithCIExcludedEnvFiles(); full != c {
-			environments[c] = append(environments[c], s.addConfig(full))
+			s.addConfig(full)
 		}
 	}
-	for _, c := range configs {
-		s.addScopes(c, environments)
-	}
+	s.addReferences()
 	slices.Sort(s.values)
 	s.values = slices.Compact(s.values)
 	return s

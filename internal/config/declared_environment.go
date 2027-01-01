@@ -40,28 +40,29 @@ func entriesOf(key string) entryKind {
 // uses one of the environmentFields or argumentFields names is covered without a change here.
 // An argument counts as a variable in the forms NAME=value, --name=value and --name value, also
 // inside another one (--env=NAME=value) and in a comma-separated list (--set=a=b,c=d). An
-// argument with a URL is passed with an empty name. secret_targets is not read: it holds the
-// names of targets, never a value. Values are as declared, before interpolation, and the order
-// is not defined. Arguments are read in every way that visitCommand knows, and again after expand
+// argument with a URL is passed with an empty name, and so is the whole text of an argument field
+// that HasReference. secret_targets is not read: it holds the names of targets, never a value. Values
+// are as declared, before interpolation, and the order is not defined. Arguments are read in every way that visitCommand knows, and again after expand
 // has replaced the references in them: a value can hold spaces that split it in a shell. The
 // result is false when one of those readings could not be finished, so that a value can be missing.
-//
-// expand knows one scope, but a command, a stack entry and a plan each add variables of their own.
-// A caller that needs the values of an execution visits that part with VisitDeclarations.
 func (c *Config) VisitDeclaredEnvironment(expand func(string) string, visit func(name, value string)) bool {
-	return VisitDeclarations(c, expand, visit)
+	return visitEnvironment(reflect.ValueOf(c), otherEntries, expand, visit)
 }
 
-// VisitDeclarations is VisitDeclaredEnvironment for one part of a config: a pointer to any config
-// type.
-func VisitDeclarations(part any, expand func(string) string, visit func(name, value string)) bool {
-	return visitEnvironment(reflect.ValueOf(part), otherEntries, expand, visit)
+// HasReference reports whether text can hold a variable reference or a shell expansion.
+func HasReference(text string) bool {
+	return strings.ContainsAny(text, "$`")
 }
 
 // visitEnvironment walks v, whose entries are of the given kind. It returns false when the
 // arguments of a command could not be read to the end.
 func visitEnvironment(v reflect.Value, kind entryKind, expand func(string) string, visit func(name, value string)) bool {
 	complete := true
+	if kind == argumentEntries {
+		if text := fmt.Sprint(v.Interface()); HasReference(text) {
+			visit("", text)
+		}
+	}
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if !v.IsNil() {
