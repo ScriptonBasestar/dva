@@ -38,32 +38,42 @@ func entriesOf(key string) entryKind {
 // wherever it is declared: root, CI steps and checks, OCI steps, commands, stack entries and
 // their runners, plans, sites. It walks the config types by field name, so a new location that
 // uses one of the environmentFields or argumentFields names is covered without a change here.
-// An argument counts as a variable in the forms NAME=value, --name=value and --name value, and
-// an argument with a URL is passed with an empty name. secret_targets is not read: it holds the
+// An argument counts as a variable in the forms NAME=value, --name=value and --name value, also
+// inside another one (--env=NAME=value) and in a comma-separated list (--set=a=b,c=d). An
+// argument with a URL is passed with an empty name. secret_targets is not read: it holds the
 // names of targets, never a value. Values are as declared, before interpolation, and the order
-// is not defined.
-func (c *Config) VisitDeclaredEnvironment(visit func(name, value string)) {
-	visitEnvironment(reflect.ValueOf(c), otherEntries, visit)
+// is not defined. The result is false when an argument string has a quote without an end, so
+// that its values are not known for certain.
+func (c *Config) VisitDeclaredEnvironment(visit func(name, value string)) bool {
+	return visitEnvironment(reflect.ValueOf(c), otherEntries, visit)
 }
 
-// visitEnvironment walks v, whose entries are of the given kind.
-func visitEnvironment(v reflect.Value, kind entryKind, visit func(name, value string)) {
+// visitEnvironment walks v, whose entries are of the given kind. It returns false when an
+// argument string could not be split.
+func visitEnvironment(v reflect.Value, kind entryKind, visit func(name, value string)) bool {
+	complete := true
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if !v.IsNil() {
-			visitEnvironment(v.Elem(), kind, visit)
+			complete = visitEnvironment(v.Elem(), kind, visit)
 		}
 	case reflect.Struct:
 		for i := range v.NumField() {
 			// Unexported fields hold load state, such as the owner of an imported plan.
 			if field := v.Type().Field(i); field.IsExported() {
 				key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
-				visitEnvironment(v.Field(i), entriesOf(key), visit)
+				complete = visitEnvironment(v.Field(i), entriesOf(key), visit) && complete
 			}
 		}
 	case reflect.String:
 		if kind == argumentEntries {
-			visitArguments(strings.Fields(v.String()), visit)
+			var arguments []string
+			arguments, complete = SplitCommand(v.String())
+			visitArguments(arguments, visit)
+			// A shell also ends an argument at a line break, which SplitCommand does not.
+			if strings.ContainsAny(v.String(), "\r\n") {
+				visitArguments(strings.Fields(v.String()), visit)
+			}
 		}
 	case reflect.Map:
 		for entries := v.MapRange(); entries.Next(); {
@@ -80,7 +90,7 @@ func visitEnvironment(v reflect.Value, kind entryKind, visit func(name, value st
 					}
 				})
 			}
-			visitEnvironment(entries.Value(), entriesOf(name), visit)
+			complete = visitEnvironment(entries.Value(), entriesOf(name), visit) && complete
 		}
 	case reflect.Slice, reflect.Array:
 		var arguments []string
@@ -96,12 +106,13 @@ func visitEnvironment(v reflect.Value, kind entryKind, visit func(name, value st
 			if kind == variableEntries {
 				visitNamedEntry(v.Index(i), visit)
 			}
-			visitEnvironment(v.Index(i), otherEntries, visit)
+			complete = visitEnvironment(v.Index(i), otherEntries, visit) && complete
 		}
 		if kind == argumentEntries {
 			visitArguments(arguments, visit)
 		}
 	}
+	return complete
 }
 
 // valueFields are the keys that hold the value in the long form of a variable.
@@ -162,13 +173,53 @@ func visitNamedEntry(v reflect.Value, visit func(name, value string)) {
 	}
 }
 
+// maxNestedPairs is how deep visitPairs follows the value of a pair that is a pair itself:
+// --set=name=value is two deep, and one more is for a wrapper of it.
+const maxNestedPairs = 3
+
+// visitPairs calls visit for every NAME=value in text. A comma can end a value or belong to it,
+// so a value is passed cut at the next comma, cut before the next pair, and, for the first
+// pair, whole.
+func visitPairs(text string, visit func(name, value string)) {
+	for range maxNestedPairs {
+		_, inner, found := strings.Cut(text, "=")
+		if !found {
+			return
+		}
+		segments := strings.Split(text, ",")
+		for i, segment := range segments {
+			name, value, found := strings.Cut(segment, "=")
+			if !found {
+				continue
+			}
+			readings := []string{value}
+			end := i + 1
+			for end < len(segments) && !strings.Contains(segments[end], "=") {
+				end++
+			}
+			if end > i+1 {
+				long := strings.Join(append([]string{value}, segments[i+1:end]...), ",")
+				// Helm writes a comma inside a value as \,
+				readings = append(readings, long, strings.ReplaceAll(long, `\,`, ","))
+			}
+			if i == 0 {
+				readings = append(readings, inner)
+			}
+			for _, reading := range readings {
+				visit(strings.TrimSpace(name), reading)
+			}
+		}
+		text = inner
+	}
+}
+
 func visitArguments(arguments []string, visit func(name, value string)) {
 	unquote := func(text string) string { return strings.Trim(text, `"'`) }
 	for i, argument := range arguments {
 		argument = unquote(argument)
 		option := strings.TrimLeft(argument, "-")
-		if name, value, found := strings.Cut(option, "="); found {
-			visit(name, unquote(value))
+		if strings.Contains(option, "=") {
+			visitPairs(option, func(name, value string) { visit(name, unquote(value)) })
 		} else if option != argument && i+1 < len(arguments) {
 			visit(option, unquote(arguments[i+1]))
 		}

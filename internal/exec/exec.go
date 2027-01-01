@@ -256,34 +256,7 @@ func buildCommandLine(env *config.Environment, cmd string, args []string, shell 
 
 // SplitCommand splits a command string respecting quotes.
 func SplitCommand(cmd string) []string {
-	var parts []string
-	var current strings.Builder
-	inQuote := false
-	quoteChar := byte(0)
-
-	for i := 0; i < len(cmd); i++ {
-		ch := cmd[i]
-		if inQuote {
-			if ch == quoteChar {
-				inQuote = false
-			} else {
-				current.WriteByte(ch)
-			}
-		} else if ch == '\'' || ch == '"' {
-			inQuote = true
-			quoteChar = ch
-		} else if ch == ' ' || ch == '\t' {
-			if current.Len() > 0 {
-				parts = append(parts, current.String())
-				current.Reset()
-			}
-		} else {
-			current.WriteByte(ch)
-		}
-	}
-	if current.Len() > 0 {
-		parts = append(parts, current.String())
-	}
+	parts, _ := config.SplitCommand(cmd)
 	return parts
 }
 

@@ -495,6 +495,40 @@ func TestURLWithOrdinaryParametersIsNotSecret(t *testing.T) {
 	}
 }
 
+func TestSensitiveNamesAreTheSameForVariablesAndParameters(t *testing.T) {
+	for _, name := range []string{
+		"token", "client_secret", "userpass", "db_pwd", "masterkey", "sharedkey", "subscriptionkey", "oauth",
+		"credential", "sentry_dsn", "webhook", "jwt", "x-signature", "pat", "github_pat", "sig", "authorization", "monkeytoken",
+	} {
+		if !isSensitiveEnvName(name) || !isSensitiveParameter(name) {
+			t.Errorf("%s: variable = %t, parameter = %t, want both", name, isSensitiveEnvName(name), isSensitiveParameter(name))
+		}
+	}
+	for _, name := range []string{"path", "design", "page", "signal"} {
+		if isSensitiveEnvName(name) || isSensitiveParameter(name) {
+			t.Errorf("%s was taken for a secret name", name)
+		}
+	}
+	// The differences between the two are deliberate.
+	if isSensitiveEnvName("PWD") || !isSensitiveParameter("pwd") {
+		t.Error("PWD is a directory as a variable and a password as a parameter")
+	}
+	for word := range ordinaryWords {
+		if !isSensitiveEnvName(word) || isSensitiveParameter(strings.ToLower(word)) || isSensitiveParameter("sort_"+word) {
+			t.Errorf("%s must be ordinary only as a parameter", word)
+		}
+	}
+}
+
+func TestQuoteWithoutAnEndMakesTheSecretsIncomplete(t *testing.T) {
+	c := trackerTestConfig(t, "", `interaction:
+  probe: {run: "true", default_args: "--api-token 'synthetic-argument"}
+`)
+	if got := collectTrackerSecrets(c); got.problem == "" || !slices.Contains(got.values, "synthetic-argument") {
+		t.Errorf("problem = %q, values hold the argument = %t", got.problem, slices.Contains(got.values, "synthetic-argument"))
+	}
+}
+
 func TestTrackerSecretsIncludeReplacedLinesAndArguments(t *testing.T) {
 	dir := trackerTestConfig(t, "", `env_file: [local.env]
 interaction:
@@ -549,6 +583,8 @@ func TestURLCredentials(t *testing.T) {
 		{"query compound", "https://host/?api_key=synthetic-one&X-Amz-Signature=synthetic-two", []string{"synthetic-one", "synthetic-two"}, nil},
 		{"query with an escaped name", "https://host/?access%5Ftoken=synthetic+token", []string{"synthetic+token", "synthetic token"}, nil},
 		{"query second separator", "https://host/?a=1;pwd=synthetic;tail&b=2", []string{"synthetic", "synthetic;tail"}, nil},
+		{"query list before a fragment", "https://host/?token=synthetic%2Da,b#frag", []string{"synthetic%2Da", "synthetic%2Da,b", "synthetic-a,b", "synthetic%2Da,b#frag"}, nil},
+		{"query with many separators", "https://host/?token=" + strings.Repeat("s,", 40) + "end#frag", []string{strings.Repeat("s,", 40) + "end"}, nil},
 		{"fragment token", "https://host/cb#access_token=" + token, []string{token}, nil},
 		{"query beside userinfo", "https://u:synthetic-pw@host/?sig=synthetic-sig", []string{"synthetic-pw", "synthetic-sig"}, nil},
 		{"registry with a port", "https://registry.example.com:8443/@scope/pkg", nil, []string{"registry.example.com"}},

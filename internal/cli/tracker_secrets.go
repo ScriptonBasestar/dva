@@ -19,19 +19,27 @@ type trackerSecrets struct {
 	problem string
 }
 
-// docs/76-issue-tracker-fields.md owns this list. PASS covers PASSWORD and PASSPHRASE. PAT
-// counts only as a whole word, so PATH is not a match.
-var sensitiveEnvName = regexp.MustCompile(
-	`TOKEN|SECRET|PASS|PWD|KEY|CREDENTIAL|AUTH|DSN|WEBHOOK|(^|[^A-Z0-9])PAT([^A-Z0-9]|$)`)
+// sensitiveName matches the upper-case name of a variable or of a URL parameter that holds a
+// credential. docs/76-issue-tracker-fields.md owns this list. PASS covers PASSWORD and
+// PASSPHRASE. PAT and SIG count only as a whole word, so PATH and DESIGN are no match.
+var sensitiveName = regexp.MustCompile(
+	`TOKEN|SECRET|PASS|PWD|KEY|CREDENTIAL|AUTH|DSN|WEBHOOK|JWT|SIGNATURE|(^|[^A-Z0-9])(PAT|SIG)([^A-Z0-9]|$)`)
+
+var nameWord = regexp.MustCompile(`[A-Z]+`)
+
+// ordinaryWords hold a word of sensitiveName by chance. They are common in the query of a URL
+// and count there only as a whole word: monkey is ordinary, monkeytoken is not.
+var ordinaryWords = map[string]bool{
+	"AUTHOR": true, "AUTHORS": true, "COMPASS": true, "DONKEY": true, "HOCKEY": true,
+	"KEYBOARD": true, "KEYBOARDS": true, "KEYNOTE": true, "KEYWORD": true, "KEYWORDS": true,
+	"MONKEY": true, "MONKEYS": true, "PASSAGE": true, "PASSENGER": true, "PASSENGERS": true,
+	"TURKEY": true,
+}
 
 var (
 	urlScheme = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://`)
 	// urlPort is what follows the first colon when it is host:port and not user:password.
 	urlPort = regexp.MustCompile(`^[0-9]+[/?#]`)
-	// secretParameter matches the lower-case name of a URL parameter that holds a credential.
-	// The short words count only as a whole word, so author, design and monkey are no match.
-	secretParameter = regexp.MustCompile(`password|passwd|passphrase|pwd|token|secret|credential|signature|` +
-		`(api|access|private|signing|account|client|auth)key|(^|[^a-z])(key|auth|authorization|sig|pass)([^a-z]|$)`)
 )
 
 // minTokenUsername is the length from which a URL username beside a real password is taken for
@@ -46,7 +54,18 @@ var placeholderPasswords = map[string]bool{
 
 func isSensitiveEnvName(name string) bool {
 	name = strings.ToUpper(name)
-	return name != "PWD" && name != "OLDPWD" && sensitiveEnvName.MatchString(name)
+	return name != "PWD" && name != "OLDPWD" && sensitiveName.MatchString(name)
+}
+
+// isSensitiveParameter reports whether a URL parameter holds a credential. It uses the rule for
+// variables, except that pwd is a password here and that ordinaryWords are left out.
+func isSensitiveParameter(name string) bool {
+	return sensitiveName.MatchString(nameWord.ReplaceAllStringFunc(strings.ToUpper(name), func(word string) string {
+		if ordinaryWords[word] {
+			return ""
+		}
+		return word
+	}))
 }
 
 func (s *trackerSecrets) add(values ...string) {
@@ -68,9 +87,10 @@ func (s *trackerSecrets) addVar(name, value string) {
 }
 
 // urlCredentials returns what a tool could print on its own from the userinfo and the secret
-// parameters of each URL in value, raw and percent-decoded. Parsers disagree on which @ ends the userinfo, and a password
-// can hold an unescaped @, /, ? or #, so every reading is returned. A URL with an @ that gives no
-// credential returns an empty string, which still marks value as secret.
+// parameters of each URL in value, raw and percent-decoded. Parsers disagree on which @ ends the
+// userinfo, and a password can hold an unescaped @, /, ? or #, so every reading is returned. A
+// URL with an @ that gives no credential returns an empty string, which still marks value as
+// secret.
 func urlCredentials(value string) []string {
 	var out []string
 	add := func(text string) {
@@ -141,8 +161,7 @@ func urlCredentials(value string) []string {
 }
 
 // urlParameterSecrets returns the values of the secret parameters in the query and the fragment
-// of rest, which starts after the scheme of a URL. A value is read up to the next & and up to
-// the first character that can also end it: a second separator, a fragment, a list or a quote.
+// of rest, which starts after the scheme of a URL, in every reading of parameterReadings.
 func urlParameterSecrets(rest string) []string {
 	start := strings.IndexAny(rest, "?#")
 	if start < 0 {
@@ -156,15 +175,11 @@ func urlParameterSecrets(rest string) []string {
 		}
 		tail = tail[separator+1:]
 		name, long, found := strings.Cut(tail, "=")
-		if !found || strings.ContainsAny(name, "?#&;") || !secretParameter.MatchString(strings.ToLower(percentDecoded(name))) {
+		if !found || strings.ContainsAny(name, "?#&;") || !isSensitiveParameter(percentDecoded(name)) {
 			continue
 		}
 		long, _, _ = strings.Cut(long, "&")
-		short := long
-		if end := strings.IndexAny(short, ";#,\"'"); end >= 0 {
-			short = short[:end]
-		}
-		for _, text := range []string{long, short} {
+		for _, text := range parameterReadings(long) {
 			if text == "" {
 				continue
 			}
@@ -174,6 +189,29 @@ func urlParameterSecrets(rest string) []string {
 			}
 		}
 	}
+}
+
+// maxParameterCuts bounds the readings of one parameter value.
+const maxParameterCuts = 16
+
+// parameterReadings returns value, which ends at the next &, whole and cut at each character
+// that can also end it: a second separator, a fragment, a list or a quote. Only the first
+// maxParameterCuts cuts are returned, but always the one at the fragment.
+func parameterReadings(value string) []string {
+	out := []string{value}
+	for at, char := range value {
+		if !strings.ContainsRune(";#,\"'", char) {
+			continue
+		}
+		if len(out) > maxParameterCuts {
+			if fragment := strings.IndexByte(value, '#'); fragment >= at {
+				out = append(out, value[:fragment])
+			}
+			break
+		}
+		out = append(out, value[:at])
+	}
+	return out
 }
 
 func atSigns(text string) []int {
@@ -206,7 +244,9 @@ func (s *trackerSecrets) addConfig(c *config.Config) {
 			s.addVar(name, resolved)
 		}
 	}
-	c.VisitDeclaredEnvironment(visit)
+	if !c.VisitDeclaredEnvironment(visit) {
+		s.problem = "a quote in the arguments of a command has no end"
+	}
 	// Also the values that load.env lost to a later file or to the process environment: a step
 	// can read the file itself.
 	load.report.VisitLoaded(visit)

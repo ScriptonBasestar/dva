@@ -65,6 +65,39 @@ func TestVisitDeclaredEnvironmentCoversTheRestOfTheConfig(t *testing.T) {
 	(*Config)(nil).VisitDeclaredEnvironment(func(string, string) { t.Error("a nil config declares nothing") })
 }
 
+func TestVisitDeclaredEnvironmentSplitsArgumentsLikeTheRunner(t *testing.T) {
+	for _, tc := range []struct {
+		name, args string
+		want       []string
+		complete   bool
+	}{
+		{"quoted value", `--token "synthetic one two"`, []string{"token=synthetic one two"}, true},
+		{"quote inside an option", `--token='synthetic one'`, []string{"token=synthetic one"}, true},
+		{"line break", "--a b\n--token=synthetic", []string{"token=synthetic"}, true},
+		{"quote without an end", `--token "synthetic one`, []string{"token=synthetic one"}, false},
+		{"nested pair", "--env=API_TOKEN=synthetic --build-arg=NPM_TOKEN=second", []string{"API_TOKEN=synthetic", "NPM_TOKEN=second"}, true},
+		{"nested pair after a space", "--env API_TOKEN=synthetic", []string{"API_TOKEN=synthetic"}, true},
+		{"comma list", "--set=a=b,c.password=d", []string{"a=b", "c.password=d"}, true},
+		{"comma list after a space", "--set a=b,c.password=d", []string{"a=b", "c.password=d"}, true},
+		{"comma in a value", "--env=TOKEN=one,two", []string{"TOKEN=one", "TOKEN=one,two"}, true},
+		{"comma in a later value", `--set=a=b,password=c\,d,e=f`, []string{`password=c\,d`, "password=c,d", "e=f"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			c := &Config{Interaction: map[string]*InteractionCommand{"probe": {DefaultArgs: tc.args}}}
+			complete := c.VisitDeclaredEnvironment(func(name, value string) { got = append(got, name+"="+value) })
+			if complete != tc.complete {
+				t.Errorf("complete = %t, want %t", complete, tc.complete)
+			}
+			for _, want := range tc.want {
+				if !slices.Contains(got, want) {
+					t.Errorf("%q is missing from %q", want, got)
+				}
+			}
+		})
+	}
+}
+
 func TestVisitDeclaredEnvironmentReadsArgumentsAndLongForms(t *testing.T) {
 	got := declaredEnvironment(&Config{
 		Interaction: map[string]*InteractionCommand{"probe": {DefaultArgs: "--first-token 'one' --second-token=two"}},
