@@ -27,8 +27,9 @@ const trackerStateNotFound = "not_found"
 
 var trackerFingerprintFormat = regexp.MustCompile(`^v1-[0-9a-f]{24}$`)
 
-// listTrackerRuns returns the receipts of the roots. Tests replace it.
-var listTrackerRuns = func(roots []string) ([]cirun.Report, error) {
+// listCIReports returns the receipts of the roots, or of the host without one. Tests replace it:
+// the receipt store of a host cannot be moved.
+var listCIReports = func(roots []string) ([]cirun.Report, error) {
 	result, err := cirun.StatusForRoots("", roots, nil)
 	return result.Reports, err
 }
@@ -220,7 +221,7 @@ func showTrackerStatus(ctx context.Context, cmd *cobra.Command, c *config.Config
 			// Nothing here reported it. Another machine may have.
 			links = []trackerLink{{root: c.FileDir(), item: cirun.TrackerItem{Fingerprint: fingerprint}}}
 		}
-	} else if len(links) == 0 {
+	} else if runID == "" && len(links) == 0 {
 		if err := trackerConfigured(c); err != nil {
 			return err
 		}
@@ -293,7 +294,7 @@ func trackerRecordedLinks(c *config.Config, owners map[string]*config.Config, re
 		}
 		roots = append(roots, dir)
 	}
-	runs, err := listTrackerRuns(roots)
+	runs, err := listCIReports(roots)
 	if err != nil {
 		return nil, err
 	}

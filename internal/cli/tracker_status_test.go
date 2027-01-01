@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,14 @@ func setFakeItem(t *testing.T, state, id, value string) {
 	if err := os.WriteFile(filepath.Join(state, id), []byte(value+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// stubCIReports keeps tests away from the receipts of this host.
+func stubCIReports(t *testing.T, reports ...cirun.Report) {
+	t.Helper()
+	old := listCIReports
+	t.Cleanup(func() { listCIReports = old })
+	listCIReports = func([]string) ([]cirun.Report, error) { return reports, nil }
 }
 
 // linkedRun is a failed run whose receipt names one item per id.
@@ -156,11 +165,9 @@ func TestTrackerStatusFailsWithoutAccess(t *testing.T) {
 func TestTrackerStatusListsTheReceiptsNewestIDFirst(t *testing.T) {
 	c, state := fakeTrackerConfig(t, "ok", "")
 	setFakeItem(t, state, "1", "open")
-	old := listTrackerRuns
-	t.Cleanup(func() { listTrackerRuns = old })
 	older, newer := linkedRun(c.FileDir(), "1", "3"), linkedRun(c.FileDir(), "")
 	newer.FinishedAt = older.FinishedAt.Add(1)
-	listTrackerRuns = func([]string) ([]cirun.Report, error) { return []cirun.Report{older, newer}, nil }
+	stubCIReports(t, older, newer)
 
 	report, err := runTrackerStatus(t, c, "", "")
 
@@ -177,13 +184,14 @@ func TestTrackerStatusListsTheReceiptsNewestIDFirst(t *testing.T) {
 
 func TestTrackerStatusNeedsATrackerBlock(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte("version: \"1\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte(trackerTestCI), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := config.Load(dir, config.ForCI())
 	if err != nil {
 		t.Fatal(err)
 	}
+	stubCIReports(t)
 
 	_, err = runTrackerStatus(t, c, "", statusFingerprintA)
 
@@ -196,7 +204,7 @@ func TestCIStatusWithTrackerAddsTheState(t *testing.T) {
 	c, state := fakeTrackerConfig(t, "ok", "")
 	setFakeItem(t, state, "1", "closed")
 	without := t.TempDir()
-	if err := os.WriteFile(filepath.Join(without, "dva.yml"), []byte("version: \"1\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(without, "dva.yml"), []byte(trackerTestCI), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	reports := []cirun.Report{
@@ -234,5 +242,71 @@ func TestCIStatusWithTrackerKeepsALookupErrorOnItsItem(t *testing.T) {
 	}
 	if strings.Contains(item.LookupError.Message, fakeTrackerToken) {
 		t.Error("the error holds the token")
+	}
+}
+
+// A child run without a failed step has nothing to look up, and the block of the root is not asked.
+func TestTrackerStatusOfARunWithoutFailuresSucceeds(t *testing.T) {
+	c, state := fakeTrackerConfig(t, "ok", "")
+	run := failedTrackerRun(c.FileDir())
+	run.Status, run.Steps = "passed", nil
+	stubTrackerRun(t, run, "", nil)
+
+	report, err := runTrackerStatus(t, c, trackerTestRunID, "")
+
+	if err != nil || len(report.Items) != 0 {
+		t.Fatalf("report = %+v, err = %v", report, err)
+	}
+	if _, err := os.Stat(filepath.Join(state, "calls")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the tracker was contacted: %v", err)
+	}
+}
+
+// Without --with-tracker, ci status reads no config: a broken one changes nothing and the
+// tracker of a good one is not run.
+func TestCIStatusReadsNoConfigWithoutTheFlag(t *testing.T) {
+	c, state := fakeTrackerConfig(t, "ok", "")
+	setFakeItem(t, state, "1", "open")
+	broken := t.TempDir()
+	if err := os.WriteFile(filepath.Join(broken, "dva.yml"), []byte("tracker: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, _, err := ciCmd.Find([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flag := status.Flags().Lookup("with-tracker")
+	var stderr bytes.Buffer
+	status.SetErr(&stderr)
+	t.Cleanup(func() {
+		status.SetErr(nil)
+		_ = flag.Value.Set("false")
+		flag.Changed = false
+	})
+	run := func() (string, error) {
+		stubCIReports(t, linkedRun(c.FileDir(), "1"), linkedRun(broken, "1"))
+		withEnvPolicyGlobals(t, nil, true)
+		var err error
+		out := captureStdout(t, func() { err = status.RunE(status, nil) })
+		return out, err
+	}
+
+	out, err := run()
+	if err != nil || strings.Contains(out, `"state"`) || stderr.Len() != 0 {
+		t.Fatalf("err = %v, out = %s, stderr = %s", err, out, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(state, "calls")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the tracker was contacted: %v", err)
+	}
+
+	if err := status.Flags().Set("with-tracker", "true"); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run()
+	if err != nil || !strings.Contains(out, `"state"`) {
+		t.Fatalf("err = %v, out = %s", err, out)
+	}
+	if n := strings.Count(stderr.String(), "warning: no status for the items of "); n != 1 {
+		t.Errorf("%d warnings:\n%s", n, stderr.String())
 	}
 }

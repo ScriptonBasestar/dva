@@ -508,12 +508,12 @@ func init() {
 				return output.PrintJSON(reports)
 			}
 			if !delta {
-				result, err := cirun.StatusForRoots("", roots, nil)
+				reports, err := listCIReports(roots)
 				if err != nil {
 					return err
 				}
-				show(result.Reports)
-				return output.PrintJSON(result.Reports)
+				show(reports)
+				return output.PrintJSON(reports)
 			}
 			const maxInput = 16 << 20
 			raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxInput+1))

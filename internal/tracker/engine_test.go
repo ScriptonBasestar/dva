@@ -429,3 +429,19 @@ func TestStderrExcerpt(t *testing.T) {
 		t.Errorf("excerpt = %+v", e)
 	}
 }
+
+func TestCurrent(t *testing.T) {
+	at := func(day int) time.Time { return time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC) }
+	item := func(id string, state State, day int) RemoteItem {
+		return RemoteItem{ID: id, State: state, CreatedAt: at(day), UpdatedAt: at(day)}
+	}
+
+	got, warnings := Current([]RemoteItem{item("3", StateOpen, 3), item("1", StateClosed, 1), item("2", StateOpen, 2)})
+	if got.ID != "2" || len(warnings) != 1 {
+		t.Errorf("open: item = %+v, warnings = %v", got, warnings)
+	}
+	got, warnings = Current([]RemoteItem{item("1", StateClosed, 1), item("2", StateClosed, 2)})
+	if got.ID != "2" || len(warnings) != 0 {
+		t.Errorf("closed: item = %+v, warnings = %v", got, warnings)
+	}
+}
