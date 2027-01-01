@@ -186,18 +186,19 @@ func (v *trackerValidation) jira(p *TrackerJiraConfig) {
 }
 
 func (v *trackerValidation) command(p *TrackerCommandConfig) {
-	v.argv("tracker.command.check", p.Check, true)
-	v.argv("tracker.command.find", p.Find, true)
-	v.argv("tracker.command.create", p.Create, true)
-	v.argv("tracker.command.comment", p.Comment, false)
-	v.argv("tracker.command.reopen", p.Reopen, false)
-	v.argv("tracker.command.status", p.Status, false)
+	v.argv("tracker.command.check", p.Check, true, false)
+	v.argv("tracker.command.find", p.Find, true, false)
+	v.argv("tracker.command.create", p.Create, true, false)
+	v.argv("tracker.command.comment", p.Comment, false, true)
+	v.argv("tracker.command.reopen", p.Reopen, false, true)
+	v.argv("tracker.command.status", p.Status, false, true)
 	v.envNames("tracker.command.env", p.Env)
 	v.envNames("tracker.command.secret_env", p.SecretEnv)
 	v.timeout("tracker.command.timeout", p.Timeout)
 }
 
-func (v *trackerValidation) argv(field string, argv []string, required bool) {
+// argv checks one command. hasID says that the operation is about an existing item.
+func (v *trackerValidation) argv(field string, argv []string, required, hasID bool) {
 	if len(argv) == 0 {
 		if required {
 			v.add(field, "is required")
@@ -206,6 +207,13 @@ func (v *trackerValidation) argv(field string, argv []string, required bool) {
 	}
 	if strings.TrimSpace(argv[0]) == "" {
 		v.add(field+".0", "must name a program")
+	}
+	if slices.ContainsFunc(trackerPlaceholders, func(p string) bool { return strings.Contains(argv[0], p) }) {
+		// An id comes from the tracker: it must not choose the program.
+		v.add(field+".0", "must not hold a placeholder")
+	}
+	if !hasID && slices.ContainsFunc(argv, func(arg string) bool { return strings.Contains(arg, "{id}") }) {
+		v.add(field, "has no {id}: only comment, reopen and status are about an existing item")
 	}
 	for i, arg := range argv {
 		for _, placeholder := range trackerPlaceholderPattern.FindAllString(arg, -1) {

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -188,6 +189,27 @@ func (t *TrackerConfig) MaxItemsPerRun() int {
 		return DefaultTrackerMaxItems
 	}
 	return *t.Limits.MaxItemsPerRun
+}
+
+// OperationTimeout returns the timeout of the selected provider, 0 when it is not declared. The
+// block must have passed ValidateTracker.
+func (t *TrackerConfig) OperationTimeout() time.Duration {
+	value := ""
+	switch {
+	case t.Provider == TrackerProviderGitHub && t.GitHub != nil:
+		value = t.GitHub.Timeout
+	case t.Provider == TrackerProviderGitLab && t.GitLab != nil:
+		value = t.GitLab.Timeout
+	case t.Provider == TrackerProviderJira && t.Jira != nil:
+		value = t.Jira.Timeout
+	case t.Provider == TrackerProviderCommand && t.Command != nil:
+		value = t.Command.Timeout
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return 0
+	}
+	return d
 }
 
 // OnOpenPolicy returns dedupe.on_open or its default.

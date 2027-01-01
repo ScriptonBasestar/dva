@@ -26,6 +26,10 @@ const (
 	maxMessageBytes = 512
 	maxLogLines     = 200
 	maxLogBytes     = 16 << 10
+	maxStderrBytes  = 4 << 10
+	// minCutStderrBytes is what must be left of a stderr whose beginning is lost. A secret cut
+	// in half there is not recognised, so it has to stay far from the part that is shown.
+	minCutStderrBytes = 32 << 10
 )
 
 // Paths are the known paths of the machine. Every spelling of a path is listed: the original
@@ -107,17 +111,19 @@ func (r *Redactor) LogExcerpt(log string, lines int) Excerpt {
 	}
 	text := strings.Trim(r.redact(log), "\n")
 	all := strings.Split(text, "\n")
-	tail := strings.Join(all[max(0, len(all)-min(lines, maxLogLines)):], "\n")
-	if len(tail) > maxLogBytes {
-		tail = tail[len(tail)-maxLogBytes:]
-		if _, rest, found := strings.Cut(tail, "\n"); found && rest != "" {
-			tail = rest
-		}
-		for tail != "" && !utf8.RuneStart(tail[0]) {
-			tail = tail[1:]
-		}
-	}
+	tail := tailBytes(strings.Join(all[max(0, len(all)-min(lines, maxLogLines)):], "\n"), maxLogBytes)
 	return r.release(tail, len(tail) < len(text))
+}
+
+// StderrExcerpt returns the end of a child's stderr, redacted, at most 4 KiB. cut says that the
+// beginning of stderr was already lost.
+func (r *Redactor) StderrExcerpt(stderr string, cut bool) Excerpt {
+	text := strings.Trim(r.redact(stderr), "\n")
+	if cut && len(text) < minCutStderrBytes {
+		return Excerpt{Text: Withheld, Withheld: true}
+	}
+	tail := tailBytes(text, maxStderrBytes)
+	return r.release(tail, cut || len(tail) < len(text))
 }
 
 // release is the fail-closed gate: the exact bytes that would leave are checked, and one finding
@@ -326,6 +332,21 @@ func patternSpans(text string) []span {
 		}
 	}
 	return spans
+}
+
+// tailBytes returns at most the last limit bytes of s, from the start of a line if it can.
+func tailBytes(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	s = s[len(s)-limit:]
+	if _, rest, found := strings.Cut(s, "\n"); found && rest != "" {
+		s = rest
+	}
+	for s != "" && !utf8.RuneStart(s[0]) {
+		s = s[1:]
+	}
+	return s
 }
 
 // cutBytes returns at most limit bytes of s without splitting a character.

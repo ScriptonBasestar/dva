@@ -408,6 +408,7 @@ func buildManifest(c *config.Config) *Manifest {
 				"down":   {Type: "mutation", Effects: []string{"local_write:snapshot_checkout", "local_write:compare_record", "process_stop"}},
 			}},
 			"tracker": {Type: "config", Subcommands: map[string]ManifestCmd{
+				"check": {Type: "query", Effects: []string{"remote_read", "process_start"}},
 				"preview": {Type: "config", Subcommands: map[string]ManifestCmd{
 					"ci":       {Type: "query"},
 					"validate": {Type: "query"},

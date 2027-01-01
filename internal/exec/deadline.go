@@ -95,6 +95,22 @@ func supervise(d *deadline.Deadline, c *exec.Cmd) error {
 	// A nested DVA inherits exactly the caller's deadline: min() composes in
 	// the child, and no configuration layer can move it.
 	c.Env = deadline.Environ(c.Env, d)
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	signals := make(chan os.Signal, 4)
+	notifySignals(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
+	terminated, err := waitGroup(ctx, c, signals)
+	if terminated {
+		return fmt.Errorf("%w (command: %s)", context.Cause(ctx), strings.Join(c.Args, " "))
+	}
+	return err
+}
+
+// waitGroup runs c as the leader of its own process group until c exits or ctx ends. Nothing is
+// left in the group either way. terminated reports that ctx ended first.
+func waitGroup(ctx context.Context, c *exec.Cmd, signals <-chan os.Signal) (terminated bool, err error) {
 	procgroup.Configure(c)
 	if c.WaitDelay == 0 {
 		// A background descendant holding output pipes must not keep Wait
@@ -103,14 +119,8 @@ func supervise(d *deadline.Deadline, c *exec.Cmd) error {
 		// which the wait branch below treats as the success it is.
 		c.WaitDelay = time.Second
 	}
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
-	}
-	signals := make(chan os.Signal, 4)
-	notifySignals(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(signals)
 	if err := c.Start(); err != nil {
-		return err
+		return false, err
 	}
 	pid := c.Process.Pid
 	waited := make(chan error, 1)
@@ -123,14 +133,14 @@ func supervise(d *deadline.Deadline, c *exec.Cmd) error {
 			// and a descendant still held an output pipe; that descendant
 			// was just swept, so the command succeeded.
 			if errors.Is(err, exec.ErrWaitDelay) && c.ProcessState != nil && c.ProcessState.Success() {
-				return nil
+				return false, nil
 			}
-			return err
+			return false, err
 		case sig := <-signals:
 			procgroup.Signal(pid, sig)
 		case <-ctx.Done():
 			procgroup.Terminate(pid, waited)
-			return fmt.Errorf("%w (command: %s)", context.Cause(ctx), strings.Join(c.Args, " "))
+			return true, nil
 		}
 	}
 }

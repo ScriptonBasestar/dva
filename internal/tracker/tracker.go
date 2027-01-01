@@ -2,8 +2,10 @@
 // comment and the stable fingerprint that identifies it.
 //
 // What may leave the host is an allowlist of format-checked fields plus redacted excerpts that
-// fail closed (docs/76-issue-tracker-redaction.md). The package reads no configuration and
-// contacts nothing: callers map their results to a Problem.
+// fail closed (docs/76-issue-tracker-redaction.md). The package reads no configuration:
+// callers map their results to a Problem.
+//
+// Send reports items through an Adapter (docs/76-issue-tracker-adapters.md).
 package tracker
 
 import (
@@ -89,8 +91,15 @@ type Item struct {
 	Comment     string
 }
 
-// IdempotencyKey is the key of the first create attempt, made when no item exists yet.
-func (i Item) IdempotencyKey() string { return i.Fingerprint + ":0" }
+// IdempotencyKey identifies one create attempt, made when closedIDs were the only items found.
+// It changes once the previous item is closed, so a recurrence is never bound to that item.
+func (i Item) IdempotencyKey(closedIDs ...string) string {
+	if len(closedIDs) == 0 {
+		return i.Fingerprint + ":0"
+	}
+	sum := sha256.Sum256([]byte(strings.Join(slices.Sorted(slices.Values(closedIDs)), "\n")))
+	return i.Fingerprint + ":" + hex.EncodeToString(sum[:])[:12]
+}
 
 var (
 	hexRun     = regexp.MustCompile(`[0-9A-Fa-f]{7,}`)
@@ -256,10 +265,11 @@ func (r *Renderer) excerpts(p Problem) []string {
 	return lines
 }
 
-// Operation is a tracker operation that acts on one item.
+// Operation is a tracker operation.
 type Operation string
 
 const (
+	OperationCheck   Operation = "check"
 	OperationFind    Operation = "find"
 	OperationCreate  Operation = "create"
 	OperationComment Operation = "comment"
@@ -280,17 +290,21 @@ type Request struct {
 	Labels         []string  `json:"labels"`
 	Title          *string   `json:"title"`
 	Body           *string   `json:"body"`
+
+	// CreatedID is set on the find that confirms a create. An adapter whose search is complete
+	// only for named items (Jira reconcileIssues) passes it on. It is not part of the document.
+	CreatedID string `json:"-"`
 }
 
-// Request builds the document for an operation. id names an existing item: find and create take
-// none.
+// Request builds the document for an operation. id names an existing item: check, find and
+// create take none.
 func (i Item) Request(operation Operation, id string) Request {
 	request := Request{
 		Protocol: Protocol, Operation: operation,
 		ProjectKey: i.ProjectKey, Fingerprint: i.Fingerprint, Label: i.Label,
 	}
 	switch operation {
-	case OperationFind:
+	case OperationCheck, OperationFind:
 	case OperationCreate:
 		key := i.IdempotencyKey()
 		request.IdempotencyKey, request.Labels = &key, i.Labels

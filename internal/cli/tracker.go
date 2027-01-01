@@ -21,7 +21,6 @@ import (
 const (
 	trackerPreviewNotice = "redaction uses current values"
 	trackerResultPreview = "preview"
-	trackerResultLimit   = "skipped: limit"
 )
 
 // The run store has no override for its directory, so tests replace the readers.
@@ -32,14 +31,15 @@ var (
 
 var trackerCmd = &cobra.Command{
 	Use:   "tracker",
-	Short: "Show what DVA would report to an issue tracker",
+	Short: "Check the issue tracker and show what DVA would report to it",
 	Long: `Work with the tracker: block of dva.yml.
 
+  dva tracker check                 whether the tracker answers and accepts the credentials
   dva tracker preview ci <run-id>   the items a recorded failed run would report
   dva tracker preview validate      the items the current validation problems would report
   dva tracker preview doctor        the items the current failing doctor checks would report
 
-Sending is not implemented yet: no command contacts a tracker.`,
+Sending is not implemented yet: no command writes to a tracker.`,
 }
 
 var trackerPreviewCmd = &cobra.Command{
@@ -98,6 +98,7 @@ func init() {
 	registerCommands(trackerPreviewCmd, outputTextDoc, trackerPreviewCICmd, trackerPreviewValidateCmd, trackerPreviewDoctorCmd)
 	setGroupParentBehavior(trackerPreviewCmd)
 	registerCommands(trackerCmd, outputGroup, trackerPreviewCmd)
+	registerCommands(trackerCmd, outputTextDoc, trackerCheckCmd)
 	setGroupParentBehavior(trackerCmd)
 	registerCommands(rootCmd, outputGroup, trackerCmd)
 }
@@ -141,26 +142,11 @@ func trackerConfigured(c *config.Config) error {
 
 // render fills the report with one item per distinct problem.
 func (r *trackerPreviewReport) render(c *config.Config, options tracker.Options, secrets *trackerSecrets, roots []string, problems []tracker.Problem) {
-	options.ProjectKey = c.Tracker.ProjectKey
-	options.Version = config.Version
-	options.Labels = c.Tracker.Labels
-	redactor := tracker.NewRedactor(secrets.values, tracker.LocalPaths(roots...), secrets.problem != "")
-	if secrets.problem != "" {
-		r.note("excerpts are withheld: %s", secrets.problem)
-	}
-	for _, warning := range redactor.Warnings() {
-		r.note("%s", warning)
-	}
-	renderer := tracker.NewRenderer(options, redactor)
-	seen := map[string]bool{}
-	for _, problem := range problems {
-		item := renderer.Render(problem)
-		if seen[item.Fingerprint] {
-			continue
-		}
-		seen[item.Fingerprint] = true
+	batch := prepareTrackerReport(c, options, secrets, roots, problems)
+	r.Notes = append(r.Notes, batch.notes...)
+	for i, item := range batch.items {
 		result := trackerResultPreview
-		if len(r.Items) >= c.Tracker.MaxItemsPerRun() {
+		if i >= batch.limit {
 			result = trackerResultLimit
 		}
 		r.Items = append(r.Items, trackerPreviewItem{
