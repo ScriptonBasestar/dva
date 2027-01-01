@@ -20,6 +20,6 @@
       "/home/jdoe"
     ]
   },
-  "input": "header U1lOVEhFVElDLXB3LTE6eC1vYXV0aC1iYXNpYw== sent",
-  "want": "header [redacted]E6eC1vYXV0aC1iYXNpYw== sent"
+  "input": "header U1lOVEhFVElDLXB3LTFAcmVnaXN0cnkudGVzdA== sent",
+  "want": "header [redacted]FAcmVnaXN0cnkudGVzdA== sent"
 }
