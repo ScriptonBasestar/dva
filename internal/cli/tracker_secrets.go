@@ -28,6 +28,10 @@ var (
 	urlScheme = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://`)
 	// urlPort is what follows the first colon when it is host:port and not user:password.
 	urlPort = regexp.MustCompile(`^[0-9]+[/?#]`)
+	// secretParameter matches the lower-case name of a URL parameter that holds a credential.
+	// The short words count only as a whole word, so author, design and monkey are no match.
+	secretParameter = regexp.MustCompile(`password|passwd|passphrase|pwd|token|secret|credential|signature|` +
+		`(api|access|private|signing|account|client|auth)key|(^|[^a-z])(key|auth|authorization|sig|pass)([^a-z]|$)`)
 )
 
 // minTokenUsername is the length from which a URL username beside a real password is taken for
@@ -63,8 +67,8 @@ func (s *trackerSecrets) addVar(name, value string) {
 	}
 }
 
-// urlCredentials returns what a tool could print on its own from the userinfo of each URL in
-// value, raw and percent-decoded. Parsers disagree on which @ ends the userinfo, and a password
+// urlCredentials returns what a tool could print on its own from the userinfo and the secret
+// parameters of each URL in value, raw and percent-decoded. Parsers disagree on which @ ends the userinfo, and a password
 // can hold an unescaped @, /, ? or #, so every reading is returned. A URL with an @ that gives no
 // credential returns an empty string, which still marks value as secret.
 func urlCredentials(value string) []string {
@@ -105,6 +109,9 @@ func urlCredentials(value string) []string {
 		if end := strings.IndexFunc(rest, unicode.IsSpace); end >= 0 {
 			rest = rest[:end]
 		}
+		for _, secret := range urlParameterSecrets(rest) {
+			add(secret)
+		}
 		last := strings.LastIndex(rest, "@")
 		if last < 0 {
 			continue
@@ -131,6 +138,42 @@ func urlCredentials(value string) []string {
 		}
 	}
 	return out
+}
+
+// urlParameterSecrets returns the values of the secret parameters in the query and the fragment
+// of rest, which starts after the scheme of a URL. A value is read up to the next & and up to
+// the first character that can also end it: a second separator, a fragment, a list or a quote.
+func urlParameterSecrets(rest string) []string {
+	start := strings.IndexAny(rest, "?#")
+	if start < 0 {
+		return nil
+	}
+	var out []string
+	for tail := rest[start:]; ; {
+		separator := strings.IndexAny(tail, "?#&;")
+		if separator < 0 {
+			return out
+		}
+		tail = tail[separator+1:]
+		name, long, found := strings.Cut(tail, "=")
+		if !found || strings.ContainsAny(name, "?#&;") || !secretParameter.MatchString(strings.ToLower(percentDecoded(name))) {
+			continue
+		}
+		long, _, _ = strings.Cut(long, "&")
+		short := long
+		if end := strings.IndexAny(short, ";#,\"'"); end >= 0 {
+			short = short[:end]
+		}
+		for _, text := range []string{long, short} {
+			if text == "" {
+				continue
+			}
+			out = append(out, text)
+			if plain, err := url.QueryUnescape(text); err == nil && strings.Contains(text, "+") {
+				out = append(out, plain)
+			}
+		}
+	}
 }
 
 func atSigns(text string) []int {

@@ -11,49 +11,169 @@ var environmentFields = map[string]bool{
 	"environment": true, "env": true, "vars": true, "exports": true, "inputs": true, "set": true,
 }
 
+// argumentFields are the config keys whose entries are command arguments. Build arguments use
+// the same keys with the map form of a variable.
+var argumentFields = map[string]bool{"args": true, "default_args": true}
+
+// entryKind says what the entries of a config value are.
+type entryKind int
+
+const (
+	otherEntries entryKind = iota
+	variableEntries
+	argumentEntries
+)
+
+func entriesOf(key string) entryKind {
+	switch {
+	case environmentFields[key]:
+		return variableEntries
+	case argumentFields[key]:
+		return argumentEntries
+	}
+	return otherEntries
+}
+
 // VisitDeclaredEnvironment calls visit for every variable that the config declares with a value,
 // wherever it is declared: root, CI steps and checks, OCI steps, commands, stack entries and
 // their runners, plans, sites. It walks the config types by field name, so a new location that
-// uses one of the environmentFields names is covered without a change here. Values are as
-// declared, before interpolation, and the order is not defined.
+// uses one of the environmentFields or argumentFields names is covered without a change here.
+// An argument counts as a variable in the forms NAME=value, --name=value and --name value, and
+// an argument with a URL is passed with an empty name. secret_targets is not read: it holds the
+// names of targets, never a value. Values are as declared, before interpolation, and the order
+// is not defined.
 func (c *Config) VisitDeclaredEnvironment(visit func(name, value string)) {
-	visitEnvironment(reflect.ValueOf(c), false, visit)
+	visitEnvironment(reflect.ValueOf(c), otherEntries, visit)
 }
 
-// visitEnvironment walks v. variables is true when v is the value of an environmentFields key.
-func visitEnvironment(v reflect.Value, variables bool, visit func(name, value string)) {
+// visitEnvironment walks v, whose entries are of the given kind.
+func visitEnvironment(v reflect.Value, kind entryKind, visit func(name, value string)) {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if !v.IsNil() {
-			visitEnvironment(v.Elem(), variables, visit)
+			visitEnvironment(v.Elem(), kind, visit)
 		}
 	case reflect.Struct:
 		for i := range v.NumField() {
 			// Unexported fields hold load state, such as the owner of an imported plan.
 			if field := v.Type().Field(i); field.IsExported() {
 				key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
-				visitEnvironment(v.Field(i), environmentFields[key], visit)
+				visitEnvironment(v.Field(i), entriesOf(key), visit)
 			}
+		}
+	case reflect.String:
+		if kind == argumentEntries {
+			visitArguments(strings.Fields(v.String()), visit)
 		}
 	case reflect.Map:
 		for entries := v.MapRange(); entries.Next(); {
 			name := fmt.Sprint(entries.Key().Interface())
-			if value, ok := scalarText(entries.Value()); ok && variables {
+			if value, ok := scalarText(entries.Value()); ok && kind != otherEntries {
 				visit(name, value)
-			} else {
-				visitEnvironment(entries.Value(), environmentFields[name], visit)
+				continue
 			}
+			if kind != otherEntries {
+				// The long form of a variable: NAME: {value: x}.
+				visitFields(entries.Value(), func(key, value string) {
+					if valueFields[key] {
+						visit(name, value)
+					}
+				})
+			}
+			visitEnvironment(entries.Value(), entriesOf(name), visit)
 		}
 	case reflect.Slice, reflect.Array:
+		var arguments []string
 		for i := range v.Len() {
 			// The list form of a variable is NAME=value. A bare name declares no value.
 			if text, ok := scalarText(v.Index(i)); ok {
-				if name, value, found := strings.Cut(text, "="); found && variables {
+				if name, value, found := strings.Cut(text, "="); found && kind == variableEntries {
 					visit(name, value)
 				}
+				arguments = append(arguments, text)
 				continue
 			}
-			visitEnvironment(v.Index(i), false, visit)
+			if kind == variableEntries {
+				visitNamedEntry(v.Index(i), visit)
+			}
+			visitEnvironment(v.Index(i), otherEntries, visit)
+		}
+		if kind == argumentEntries {
+			visitArguments(arguments, visit)
+		}
+	}
+}
+
+// valueFields are the keys that hold the value in the long form of a variable.
+var valueFields = map[string]bool{"value": true, "default": true, "values": true}
+
+// visitFields calls visit for every scalar field of a map or struct, and for every scalar item
+// of a list field.
+func visitFields(v reflect.Value, visit func(key, value string)) {
+	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			return
+		}
+		v = v.Elem()
+	}
+	field := func(key string, v reflect.Value) {
+		for v.Kind() == reflect.Interface && !v.IsNil() {
+			v = v.Elem()
+		}
+		if text, ok := scalarText(v); ok {
+			visit(key, text)
+		} else if v.Kind() == reflect.Slice {
+			for i := range v.Len() {
+				if text, ok := scalarText(v.Index(i)); ok {
+					visit(key, text)
+				}
+			}
+		}
+	}
+	switch v.Kind() {
+	case reflect.Map:
+		for entries := v.MapRange(); entries.Next(); {
+			field(fmt.Sprint(entries.Key().Interface()), entries.Value())
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Type().Field(i); f.IsExported() {
+				key, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+				field(key, v.Field(i))
+			}
+		}
+	}
+}
+
+// visitNamedEntry reads the list form {name: NAME, value: x}.
+func visitNamedEntry(v reflect.Value, visit func(name, value string)) {
+	name := ""
+	var values []string
+	visitFields(v, func(key, value string) {
+		switch {
+		case key == "name":
+			name = value
+		case valueFields[key]:
+			values = append(values, value)
+		}
+	})
+	for _, value := range values {
+		visit(name, value)
+	}
+}
+
+func visitArguments(arguments []string, visit func(name, value string)) {
+	unquote := func(text string) string { return strings.Trim(text, `"'`) }
+	for i, argument := range arguments {
+		argument = unquote(argument)
+		option := strings.TrimLeft(argument, "-")
+		if name, value, found := strings.Cut(option, "="); found {
+			visit(name, unquote(value))
+		} else if option != argument && i+1 < len(arguments) {
+			visit(option, unquote(arguments[i+1]))
+		}
+		if strings.Contains(argument, "://") {
+			visit("", argument)
 		}
 	}
 }

@@ -486,6 +486,36 @@ func TestTrackerSecretsURLUserinfoAndDeclaredNames(t *testing.T) {
 	}
 }
 
+func TestURLWithOrdinaryParametersIsNotSecret(t *testing.T) {
+	secrets := &trackerSecrets{}
+	secrets.addVar("SAMPLE_SITE", "https://host/list?author=someone&design=modern&monkey=capuchin&page=2#keyboard")
+	secrets.addVar("SAMPLE_SITE", "https://host/list?token=")
+	if len(secrets.values) != 0 {
+		t.Errorf("values = %q, want none", secrets.values)
+	}
+}
+
+func TestTrackerSecretsIncludeReplacedLinesAndArguments(t *testing.T) {
+	dir := trackerTestConfig(t, "", `env_file: [local.env]
+interaction:
+  probe: {run: "true", default_args: "--api-token synthetic-argument"}
+`).FileDir()
+	text := "DVA_TEST_SAMPLE_SECRET=synthetic-first\nDVA_TEST_SAMPLE_SECRET=synthetic-last\n"
+	if err := os.WriteFile(filepath.Join(dir, "local.env"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := collectTrackerSecrets(c).values
+	for _, want := range []string{"synthetic-first", "synthetic-last", "synthetic-argument"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is missing", want)
+		}
+	}
+}
+
 func TestURLCredentials(t *testing.T) {
 	const token = "synthetic0token"
 	for _, tc := range []struct {
@@ -515,6 +545,12 @@ func TestURLCredentials(t *testing.T) {
 		{"escaped token", "https://synthetic%2Dtoken@host", []string{"synthetic%2Dtoken", "synthetic-token"}, nil},
 		{"long username", "https://synthetic-user-1:synthetic-pw@host", []string{"synthetic-user-1", "synthetic-pw"}, nil},
 		{"ordinary username", "postgres://synthetic-user1:synthetic-pw@db/app", []string{"synthetic-pw"}, []string{"synthetic-user1"}},
+		{"query token", "https://host/hook?id=7&token=synthetic%2Dtoken&x=1", []string{"synthetic%2Dtoken", "synthetic-token"}, []string{"7", "1"}},
+		{"query compound", "https://host/?api_key=synthetic-one&X-Amz-Signature=synthetic-two", []string{"synthetic-one", "synthetic-two"}, nil},
+		{"query with an escaped name", "https://host/?access%5Ftoken=synthetic+token", []string{"synthetic+token", "synthetic token"}, nil},
+		{"query second separator", "https://host/?a=1;pwd=synthetic;tail&b=2", []string{"synthetic", "synthetic;tail"}, nil},
+		{"fragment token", "https://host/cb#access_token=" + token, []string{token}, nil},
+		{"query beside userinfo", "https://u:synthetic-pw@host/?sig=synthetic-sig", []string{"synthetic-pw", "synthetic-sig"}, nil},
 		{"registry with a port", "https://registry.example.com:8443/@scope/pkg", nil, []string{"registry.example.com"}},
 		{"registry without a port", "https://registry.example.com/@scope/pkg", nil, []string{"registry.example.com/"}},
 	} {

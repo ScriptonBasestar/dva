@@ -64,3 +64,26 @@ func TestVisitDeclaredEnvironmentCoversTheRestOfTheConfig(t *testing.T) {
 	}
 	(*Config)(nil).VisitDeclaredEnvironment(func(string, string) { t.Error("a nil config declares nothing") })
 }
+
+func TestVisitDeclaredEnvironmentReadsArgumentsAndLongForms(t *testing.T) {
+	got := declaredEnvironment(&Config{
+		Interaction: map[string]*InteractionCommand{"probe": {DefaultArgs: "--first-token 'one' --second-token=two"}},
+		Jobs: map[string]JobConfig{"build": {
+			SecretTargets: []string{"NOT_A=value"},
+			Inputs:        map[string]JobInput{"JOB_INPUT": {Default: "three"}},
+		}},
+		Stack: map[string]*LifecycleEntry{"api": {Runners: map[string]any{
+			"listed": map[string]any{"args": []any{"-e", "FOURTH=four", "--fifth", "five", "last"}},
+			"mapped": map[string]any{"args": map[string]any{"SIXTH": "six"}},
+			"nested": map[string]any{"env": map[string]any{"SEVENTH": map[string]any{"value": "seven", "note": "n"}}},
+			"named":  map[string]any{"env": []any{map[string]any{"name": "EIGHTH", "value": "eight"}}},
+		}}},
+	})
+	want := map[string]string{
+		"first-token": "one", "second-token": "two", "JOB_INPUT": "three", "e": "FOURTH=four", "FOURTH": "four",
+		"fifth": "five", "SIXTH": "six", "SEVENTH": "seven", "EIGHTH": "eight",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("visited %v, want %v", got, want)
+	}
+}

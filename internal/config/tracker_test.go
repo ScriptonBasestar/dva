@@ -361,6 +361,10 @@ func TestTrackerDefaults(t *testing.T) {
 	if got := cfg.Tracker.SecretEnvNames(); !slices.Contains(got, "SAMPLE_PIN") || len(got) != 2 {
 		t.Errorf("SecretEnvNames() = %v, want the token variable and SAMPLE_PIN", got)
 	}
+	jira := mustLoadTracker(t, trackerJiraBlock, nil)
+	if got := jira.Tracker.SecretEnvNames(); !slices.Contains(got, "DVA_TRACKER_EMAIL") {
+		t.Errorf("SecretEnvNames() = %v, want the Jira account email", got)
+	}
 	cfg.Tracker.SecretEnv = []string{"synthetic pasted value"}
 	problems := fmt.Sprint(cfg.ValidateTracker())
 	if !strings.Contains(problems, "tracker.secret_env.0") || strings.Contains(problems, "pasted") {
@@ -375,9 +379,10 @@ func TestSopsEnvValuesReturnsOnlyEncryptedEntries(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		FileName: "env_file:\n  - {path: plain.env}\n  - {path: sealed.env, sops_source: sealed.enc.env}\n",
+		// The first value of A is replaced, but it is still a value of the sealed file.
 		// The second sealed value is interpolated, so both of its spellings are secret.
 		"plain.env":  "TRACKER_TEST_PLAIN=visible-value\n",
-		"sealed.env": "TRACKER_TEST_A=synthetic-one\nTRACKER_TEST_B=x-${TRACKER_TEST_A}\n",
+		"sealed.env": "TRACKER_TEST_A=synthetic-old\nTRACKER_TEST_A=synthetic-one\nTRACKER_TEST_B=x-${TRACKER_TEST_A}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -390,7 +395,7 @@ func TestSopsEnvValuesReturnsOnlyEncryptedEntries(t *testing.T) {
 	env := cfg.EnvFileScope()
 	got := cfg.SopsEnvValues(ApplyEnvFiles(cfg.EnvFile, dir, env), env)
 	slices.Sort(got)
-	want := []string{"synthetic-one", "x-${TRACKER_TEST_A}", "x-synthetic-one"}
+	want := []string{"synthetic-old", "synthetic-one", "x-${TRACKER_TEST_A}", "x-synthetic-one"}
 	if !slices.Equal(got, want) {
 		t.Errorf("SopsEnvValues() = %q, want %q", got, want)
 	}

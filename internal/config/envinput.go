@@ -117,6 +117,9 @@ type EnvInputEntry struct {
 	// vars holds this entry's parsed assignments while the report is being built.
 	// They are merged only if the whole report turns out loadable.
 	vars map[string]string
+	// replaced holds the values that a later line of the same file replaced. Nothing runs with
+	// them, but they are as secret as the value that won.
+	replaced []envAssignment
 }
 
 // Reason renders this entry's stable explanation, or "" when it did not fail. It
@@ -240,7 +243,7 @@ func InspectEnvFiles(envFileConfig any, basePath string, env *Environment) *EnvI
 		}
 
 		digest := sha256.New()
-		vars, line, err := parseEnvFileStrict(io.TeeReader(handle, digest))
+		vars, replaced, line, err := parseEnvFileStrict(io.TeeReader(handle, digest))
 		_ = handle.Close()
 		if err != nil {
 			entry.Status = EnvInputFailed
@@ -259,6 +262,7 @@ func InspectEnvFiles(envFileConfig any, basePath string, env *Environment) *EnvI
 		entry.parsedDigest = fmt.Sprintf("%x", digest.Sum(nil))
 		entry.Status = EnvInputLoaded
 		entry.vars = vars
+		entry.replaced = replaced
 		report.Entries = append(report.Entries, entry)
 	}
 

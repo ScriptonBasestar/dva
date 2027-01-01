@@ -229,7 +229,8 @@ func (t *TrackerConfig) OnClosedPolicy() string {
 }
 
 // SecretEnvNames returns the variable names whose values are secret: the token variable of
-// every declared provider block, command.secret_env and tracker.secret_env, in any merged layer.
+// every declared provider block, the Jira account email, command.secret_env and
+// tracker.secret_env, in any merged layer.
 func (t *TrackerConfig) SecretEnvNames() []string {
 	if t == nil {
 		return nil
@@ -248,6 +249,7 @@ func (t *TrackerConfig) SecretEnvNames() []string {
 	}
 	if t.Jira != nil {
 		add(t.Jira.TokenEnv)
+		add(t.Jira.EmailEnv)
 	}
 	if t.Command != nil {
 		names = append(names, t.Command.SecretEnv...)

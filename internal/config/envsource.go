@@ -209,7 +209,8 @@ func (c *Config) UnsealedEnvTargets(r *EnvInputReport) []string {
 }
 
 // VisitLoaded calls visit for every variable of every loaded env file, before interpolation. It
-// includes values that the environment lost to a later file or to the process environment.
+// includes values that the environment lost to a later line, a later file or the process
+// environment.
 func (r *EnvInputReport) VisitLoaded(visit func(name, value string)) {
 	if r == nil {
 		return
@@ -220,6 +221,9 @@ func (r *EnvInputReport) VisitLoaded(visit func(name, value string)) {
 		}
 		for name, value := range e.vars {
 			visit(name, value)
+		}
+		for _, earlier := range e.replaced {
+			visit(earlier.name, earlier.value)
 		}
 	}
 }
@@ -244,6 +248,15 @@ func (c *Config) SopsEnvValues(r *EnvInputReport, env *Environment) []string {
 			out = append(out, value)
 			if env != nil && env.Vars[key] != value {
 				out = append(out, env.Vars[key])
+			}
+		}
+		for _, earlier := range e.replaced {
+			out = append(out, earlier.value)
+			if env == nil {
+				continue
+			}
+			if resolved := env.Interpolate(earlier.value); resolved != earlier.value {
+				out = append(out, resolved)
 			}
 		}
 	}

@@ -134,8 +134,11 @@ func normalizeEnvFileConfig(config any) []EnvFileConfig {
 // line with a non-nil error means the scanner itself failed (a read fault).
 // Before TASK-248 an unrecognized line was silently skipped, which let a typo
 // like `PORT 8080` reach the runtime as a missing variable instead of an error.
-func parseEnvFileStrict(f io.Reader) (map[string]string, int, error) {
-	vars := make(map[string]string)
+//
+// The last assignment of a name wins. replaced holds the earlier ones, for a caller that must
+// know every value of the file.
+func parseEnvFileStrict(f io.Reader) (vars map[string]string, replaced []envAssignment, line int, err error) {
+	vars = make(map[string]string)
 	scanner := bufio.NewScanner(f)
 	lineNo := 0
 
@@ -150,7 +153,7 @@ func parseEnvFileStrict(f io.Reader) (map[string]string, int, error) {
 
 		matches := envLineRegex.FindStringSubmatch(line)
 		if matches == nil {
-			return nil, lineNo, fmt.Errorf("invalid dotenv syntax at line %d", lineNo)
+			return nil, nil, lineNo, fmt.Errorf("invalid dotenv syntax at line %d", lineNo)
 		}
 
 		key := matches[1]
@@ -164,6 +167,9 @@ func parseEnvFileStrict(f io.Reader) (map[string]string, int, error) {
 			}
 		}
 		value = unquoteEnvValue(value)
+		if earlier, ok := vars[key]; ok && earlier != value {
+			replaced = append(replaced, envAssignment{name: key, value: earlier})
+		}
 		vars[key] = value
 	}
 
@@ -174,13 +180,16 @@ func parseEnvFileStrict(f io.Reader) (map[string]string, int, error) {
 			// scanner fault would surface as "malformed at line 0", which reads
 			// as a corrupt file and sends the reader looking for a syntax error
 			// that is not there — the line is well formed, just too long.
-			return nil, lineNo + 1, fmt.Errorf("%w: line %d exceeds the %d-byte limit",
+			return nil, nil, lineNo + 1, fmt.Errorf("%w: line %d exceeds the %d-byte limit",
 				ErrDotenvLineTooLong, lineNo+1, MaxDotenvLineBytes)
 		}
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
-	return vars, 0, nil
+	return vars, replaced, 0, nil
 }
+
+// envAssignment is one NAME=value line of an env file.
+type envAssignment struct{ name, value string }
 
 func unquoteEnvValue(value string) string {
 	// Single quotes: no escape sequences
@@ -230,7 +239,7 @@ func interpolateEnvVars(env *Environment) {
 // map is discarded here, at the package boundary, rather than trusted not to
 // leak on the far side of it.
 func ValidateDotenvStream(f *os.File) (count int, line int, err error) {
-	vars, line, err := parseEnvFileStrict(f)
+	vars, _, line, err := parseEnvFileStrict(f)
 	if err != nil {
 		return 0, line, err
 	}
