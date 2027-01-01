@@ -74,6 +74,7 @@ func TestCIReportContactsNothing(t *testing.T) {
 		"unlisted":      {mode: reportSend, profile: "commit", want: "tracker: profile not listed in tracker events"},
 		"interrupted":   {mode: reportSend, profile: "full", interrupted: true, want: "tracker: interrupted"},
 		"shared":        {mode: reportSend, profile: "full", change: func(r *cirun.Report) { r.SharedRun = "other" }, want: "received from another run"},
+		"joined":        {mode: reportSend, profile: "full", change: func(r *cirun.Report) { r.Queue = &cirun.QueueObservation{Role: "joined"} }, want: "received from another run"},
 		"succeeded":     {mode: reportSend, profile: "full", change: func(r *cirun.Report) { r.Status, r.Steps = "succeeded", nil }},
 		"busy":          {mode: reportSend, profile: "full", change: func(r *cirun.Report) { r.Status = "busy" }},
 		"canceled run":  {mode: reportSend, profile: "full", change: func(r *cirun.Report) { r.Status = "canceled" }},
