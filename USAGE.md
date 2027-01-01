@@ -964,7 +964,7 @@ dva tracker preview validate --json  # {redaction, notes[], items[]}
   표시로 바꿉니다. 그 뒤에도 비밀값이나 로컬 경로·사용자 이름이 발견되면 발췌 전체가 `excerpt withheld`가 됩니다.
 - 비밀값 목록은 **현재** 설정과 환경에서 만듭니다(첫 줄의 `redaction uses current values`). 실행 당시에만 있던
   값은 알 수 없습니다. env 입력을 읽지 못했거나 다른 체크아웃의 실행이면 발췌를 모두 뺍니다.
-- `TOKEN`·`SECRET`·`PASS`·`KEY` 등이 든 이름의 변수와 계정 정보가 든 URL은 자동으로 가립니다
+- `TOKEN`·`SECRET`·`PASS`·`KEY` 등이 든 이름의 변수와 계정 정보·비밀 매개변수가 든 URL은 자동으로 가립니다
   ([이름 규칙](docs/76-issue-tracker-fields.md#비밀-이름-규칙)). 다른 이름은 `tracker.secret_env: [NAME]`에 적습니다.
 - 8바이트보다 짧은 비밀값은 가리지 않고 `note:`로 경고합니다.
 - `limits.max_items_per_run`(기본 5)을 넘는 항목은 `skipped: limit`로 표시합니다.
@@ -1075,7 +1075,7 @@ dva ci full --report=preview    # 접속 없이 보낼 내용과 fingerprint만 
   이유(`tracker.skipped`)는 그 명령의 출력에만 있습니다.
 - 트래커 오류는 `tracker: error: <kind>: <message>`로만 알립니다. CI 판정, 종료 코드, receipt 상태는 바뀌지 않습니다.
 - 전송은 receipt 저장과 CI 락 해제 뒤에 하며 프로필 `timeout`에 포함하지 않습니다. 작업 하나는 `timeout`(기본
-  15초), 한 실행 전체는 60초까지입니다.
+  15초), 한 실행 전체는 60초까지입니다. `--json` 출력도 전송이 끝난 뒤에 나오므로 그만큼 늦어질 수 있습니다.
 - 성공, busy, 조건 생략, 취소(fail-fast 포함)는 실패가 아닙니다. 신호로 중단했거나 다른 실행의 판정을 받은
   경우에도 보내지 않습니다. `--step` 선택 실행은 고른 원래 프로필로 셉니다.
 - 비밀값은 실행 전후의 설정·환경과 단계에 준 환경에서 모읍니다.
@@ -1101,8 +1101,8 @@ dva doctor --report=preview     # 접속 없이 보낼 내용과 fingerprint만 
   `dva.yml`을 읽지 못하면 아무것도 보내지 않습니다.
 - 결과는 stderr의 `tracker:` 줄로 알리고, `--json` 문서에는 `tracker` 객체 `{skipped?, items?, errors?}`가
   추가됩니다. 보낼 문제가 없으면 객체가 없습니다.
-- 이름에 비밀값이나 로컬 경로가 든 검사는 이름을 비워 fingerprint를 만듭니다. 그래서 같아진 문제는 항목 하나로
-  합치고 그 수를 알립니다.
+- 이름에 비밀값이나 로컬 경로가 든 검사는 이름을 비워 보내고, fingerprint는 그 부분을 가린 이름으로 만듭니다.
+  가린 부분만 다른 문제는 항목 하나로 합치고 그 수를 알립니다.
 - `--report`를 쓸 때는 인자를 받지 않습니다. `--report preview`는 전송으로 해석되므로 거부합니다.
 
 ### 연결된 항목의 상태 (`dva tracker status`, `--with-tracker`)

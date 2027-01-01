@@ -115,6 +115,14 @@ If you're new to DVA, start with [`basic.yml`](basic.yml) - it contains the esse
   - **[.sb/dva/testing.yml](modules/.sb/dva/testing.yml)** - Testing framework module
   - Use when: Large projects with shared configurations across teams
 
+### 🐞 Issue Tracker Reports
+
+- **[tracker/](tracker/)** - Report CI failures to a tracker through `provider: command`
+  - **[ce.yml](tracker/ce.yml)** with `ce.sh` - CE task board
+  - **[bd.yml](tracker/bd.yml)** with `bd.sh` - bd (beads)
+  - Use when: Your tracker has a CLI and no built-in provider
+  - Guide: [`../docs/76-issue-tracker-adapters.md`](../docs/76-issue-tracker-adapters.md)
+
 ### 🔄 Configuration Migration
 
 - **[docs/42-migration-and-compatibility.md](../docs/42-migration-and-compatibility.md)** - stack/plans migration and compatibility notes

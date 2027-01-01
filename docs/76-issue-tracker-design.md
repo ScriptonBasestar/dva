@@ -119,7 +119,7 @@ receipt의 마지막 전송 결과뿐이다.
 | e | validate·doctor 보고 | `--report`, 문제 단위 fingerprint |
 | f | 상태 읽기 | `dva tracker status`, `dva ci status --with-tracker` |
 | g | Jira 내장 | Cloud·Data Center REST, JQL label 조회 |
-| h | command 예시 | CE·bd·task_manager 설정 예시, 설치된 도구로 검증 |
+| h | command 예시 | CE·bd 설정 예시, 설치된 도구로 검증 |
 
 a→b가 선행이다. c·d·e·g·h는 b 뒤에 서로 독립적이고, f는 d가 receipt에 남긴 `tracker` 필드를
 읽으므로 d 뒤다. d는 c 없이도 `command`로 끝까지 검증할 수 있다.

@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 어댑터와 command 프로토콜
 
-상태: **채택(2026-12-07)**. Jira도 구현했다. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
+상태: **채택(2026-12-07)**, 구현 완료. 전체 설계는 [이슈 트래커 연동 설계](76-issue-tracker-design.md),
 설정·fingerprint는 [설정과 dedupe](76-issue-tracker-config.md)가 소유한다.
 
 ## 어댑터 계약
@@ -32,8 +32,8 @@ dedupe 엔진(조회 → 생성·댓글·재오픈 결정)은 공통 코드 하�
 redaction한 메시지를 결과에 남긴다.
 
 **timeout과 재시도**: 작업마다 context deadline(기본 15초, `timeout`으로 1~60초)을 둔다. `find`·
-`status`·`check`만 `unavailable`·`rate_limited`에 한 번 재시도한다. `create`·`comment`는 멱등이
-아니므로 재시도하지 않고, 결과가 불명확하면 `find`로 다시 확인해 보고한다.
+`status`·`check`만 `unavailable`·`rate_limited`에 한 번 재시도한다. `create`·`comment`는 재시도하지 않는다.
+결과가 불명확하면 `create`만 `find`로 다시 확인한다.
 
 **멱등성**: 엔진은 `create` 전에 항상 `find`한다. `idempotency_key`는 fingerprint가 아니라
 "이 조회 결과에서 한 번의 생성 시도"를 식별한다.
@@ -69,7 +69,6 @@ push 권한이 없는 토큰의 label을 조용히 버린다). 생성 확인(`im
 | Jira | REST v2(Data Center)·v3(Cloud) | DC PAT(Bearer), Cloud 이메일+API 토큰 | Data Center 자체 호스팅 | 2차(g) |
 | CE task board | `ce task new issue` CLI | 로컬 파일 | 로컬 | command 예시(h) |
 | bd (beads) | CLI | 로컬 | 로컬 | command 예시(h) |
-| task_manager | CLI | 도구 소유 | 도구 소유 | command 예시(h) |
 
 기준: (1) 공개·버전 고정된 표준 인터페이스, (2) 환경 변수 토큰만으로 인증, (3) self-hosted
 배포가 있어 SaaS 없이 폐쇄망에서 동작, (4) 라이선스와 SSO 환경에서 발급 가능한 토큰,
@@ -143,7 +142,7 @@ tracker:
 - 종료 0과 stdout의 JSON 객체 하나(최대 1 MiB)가 성공이다. `find`는 0개 이상, `comment`·
   `reopen`·`status`·`create`는 정확히 1개를 돌려준다. `check`는 `items` 대신
   `"check": {"principal": "...", "find_states": "all", "find_consistency": "immediate"}`를
-  돌려준다. `fingerprint`가 요청과 다른 항목은 버린다. `create` 항목은
+  돌려준다. `fingerprint`가 요청과 다른 항목은 버리고, 없으면 `protocol` 오류다. `create` 항목은
   `existing`(bool)을 가질 수 있다.
 - 실패는 0이 아닌 종료다. stdout에 `{"protocol": "dva.tracker/v1", "error": {"kind": "auth",
   "message": "..."}}`가 있으면 그 종류를 쓰고, 없으면 `unavailable`로 분류한다. stderr는

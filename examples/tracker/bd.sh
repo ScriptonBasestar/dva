@@ -73,7 +73,11 @@ case $operation in
     labels=$(printf '%s' "$request" | jq -er '.labels | join(",")') || fail protocol "request has no labels"
     created=$(printf '%s\n' "$body" | bd create --title "$title" --body-file - \
       --labels "$labels" --type bug --priority "$priority" --json) || fail unavailable "bd create failed"
-    issues=$(printf '%s' "$created" | jq -ce '[.]') || fail protocol "bd create returned no issue"
+    id=$(printf '%s' "$created" | jq -er '.id | strings') || fail protocol "bd create returned no id"
+    # Without the label, no later find would see the issue and each run would create one more.
+    listed=$(bd list --all --label "$label" --limit 0 --json) || fail unavailable "bd list failed"
+    issues=$(printf '%s' "$listed" | jq -ce --arg id "$id" '[.[] | select(.id == $id)] | if length == 1 then . else empty end') ||
+      fail invalid "the new bd issue does not have the fingerprint label"
     reply_issues
     ;;
   comment)

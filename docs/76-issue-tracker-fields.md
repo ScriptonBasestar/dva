@@ -25,7 +25,9 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
 | DVA 버전 | `^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$` |
 
 `scope`와 `subject`는 형식이 맞아도 [남은 비밀값 검사](76-issue-tracker-redaction.md#심층-방어)를
-거친다. 단계·검사 이름에 알려진 비밀값이나 경로가 들어 있으면 그 필드를 비운다.
+거친다. 단계·검사 이름에 알려진 비밀값이나 경로가 들어 있거나 비밀값 목록이 불완전하면 그 필드를
+비운다. 이때 fingerprint는 비운 값 대신 비밀값을 가린 이름으로 계산한다. 가린 부분만 다른 항목은 하나로 합쳐진다.
+라벨도 같은 검사를 거치고, `project_key`에 알려진 비밀값이 있으면 `invalid` 오류로 아무것도 보내지 않는다.
 
 ### 스키마 경로
 
@@ -57,6 +59,12 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
     `x-oauth-token`·`x-token-auth`·`oauth2`·`oauth2accesstoken`·`api_token`·`x`)이거나, 이름이 16바이트
     이상이면 토큰으로 본다. 실제 비밀번호 옆의 더 짧은 이름(`postgres`)은 평범한 텍스트라 가리지 않는다.
     `/`·`?`·`#`가 든 이름과 `host:8443/…`의 host는 사용자 이름으로 보지 않는다.
+
+- URL의 query·fragment에 비밀 매개변수(`token`·`password`·`secret`·`api_key`·`sig` 등)가 있다.
+  값 전체와 매개변수 값을 원문과 디코딩한 값으로 가린다. 매개변수 이름은 위 변수 이름 규칙보다 좁게 본다.
+
+env 파일에서 같은 이름이 반복되면 덮인 값도 모두 모은다. `args`·`default_args`의 `NAME=value`·`--name value`와
+`{value: …}` 형태에도 같은 규칙을 적용한다. Jira의 `email_env` 값도 가린다.
 
 `AUTH`는 `GIT_AUTHOR_NAME`에도, `KEY`는 `KEYBOARD`에도 맞는다. 비밀을 드러내는 쪽이 아니라 정보를
 덜 보내는 쪽의 실패이므로 예외 목록을 두지 않는다.

@@ -40,7 +40,8 @@ fingerprint의 signature 입력으로 쓰지만 해시만 나가고, 원문은 �
 - **메시지 발췌**: 단계 `error`·validate 메시지·doctor finding의 첫 줄(512바이트).
 - **로그 발췌**: CI 실행 로그의 마지막 N줄(설계 문서 "로그 발췌").
 
-발췌는 먼저 일반 텍스트로 만든다(ANSI·제어 문자 제거, CR → LF, 깨진 UTF-8 교정). 발췌마다 순서는 redaction(전체 텍스트에 [심층 방어](#심층-방어) 가림과 I2·I3) → 자르기·크기
+발췌는 먼저 일반 텍스트로 만든다(ANSI·제어 문자와 보이지 않는 서식 문자(Cf) 제거, CR·U+2028·U+2029 → LF, 깨진 UTF-8 교정).
+`dva-fingerprint:` 표시는 dedupe가 읽지 못하게 바꾼다. 발췌마다 순서는 redaction(전체 텍스트에 [심층 방어](#심층-방어) 가림과 I2·I3) → 자르기·크기
 제한 → 남은 비밀값 검사다. 자르기 전에 가리므로 자른 경계가 비밀값 가운데에 떨어져도 조각이
 드러나지 않는다. 검사가 8바이트 이상인 알려진 비밀값(여러 줄 값이면 8바이트 이상인 줄)이나
 알려진 경로·사용자 이름을 하나라도 찾으면 그 발췌 전체를 빼고 그 자리에 `excerpt withheld`만
@@ -54,8 +55,11 @@ fingerprint의 signature 입력으로 쓰지만 해시만 나가고, 원문은 �
 - `token_env`·`command.secret_env`·`tracker.secret_env`에 이름을 적은 변수 값.
 - sops로 복호화한 env 입력 값 전부. DVA는 sops 파일 안에서 비밀인 값과 아닌 값을 구분하지
   않는다.
-- [비밀 이름 규칙](76-issue-tracker-fields.md#비밀-이름-규칙)에 맞는 변수 값과 userinfo가 있는 URL 값.
+- [비밀 이름 규칙](76-issue-tracker-fields.md#비밀-이름-규칙)에 맞는 변수 값과 userinfo·비밀 매개변수가 있는 URL 값.
   DVA 프로세스 환경, 해석된 env 입력(`env_file`·sops), 설정이 선언한 모든 변수(CI 단계·check·OCI 포함)에 적용한다.
+
+env 입력을 하나라도 읽지 못하면 목록이 불완전하므로 발췌를 모두 뺀다. CI에서 제외한
+(`include_in_ci: false`) env 파일이 깨진 경우도 같다.
 
 일반 `env_file` 값(`DEBUG=1`, `APP_NAME=…`)은 대상이 아니다. 여러 줄 값은 줄마다 다룬다.
 

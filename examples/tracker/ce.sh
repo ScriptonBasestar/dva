@@ -29,13 +29,20 @@ case $fingerprint in
 esac
 
 [ -d tasks ] || fail unavailable "no task board in the config root"
+# ce reads the board of the whole repository, so its paths would not match ./tasks here.
+[ -z "$(git rev-parse --show-prefix 2>/dev/null)" ] ||
+  fail unavailable "the config root is not the root of its git repository"
+
+temporary=
+trap '[ -z "$temporary" ] || rm -f "$temporary"' EXIT
+trap 'exit 1' HUP INT TERM
 
 # The request body as a block quote, without what ce task new refuses in a body.
 body_text() {
   printf '%s' "$request" | jq -er '
     .body | strings
     | gsub("\r\n?"; "\n")
-    | gsub("[\\x00-\\x08\\x0B-\\x1F\\x7F]"; "")
+    | explode | map(select(. == 9 or . == 10 or (. >= 32 and . < 127) or . > 159)) | implode
     | gsub("<!--"; "<! --")
     | gsub("\\|(?<rest>\\s*verify)"; "¦" + .rest; "i")
     | split("\n") | map("> " + .) | join("\n")'
@@ -126,7 +133,8 @@ case $operation in
       case $key in "$fingerprint":*) ;; *) continue ;; esac
       [ "$id" != - ] || fail protocol "a matching card has no id"
       state=$(card_state "$path") || fail protocol "a matching card has a state this adapter does not know"
-      items="$items$(item "$id" "$state")
+      line=$(item "$id" "$state") || fail unavailable "jq failed"
+      items="$items$line
 "
     done <<EOF
 $cards
@@ -138,11 +146,13 @@ EOF
     # ce takes the title only as an argument. The body goes through stdin.
     title=$(field title) || fail protocol "request has no title"
     body=$(body_text) || fail protocol "request has no body"
+    # ce does not say whether it refused the card or failed after writing it. unavailable makes
+    # DVA look for the card again.
     # severity and discovered-in are required on every call, replays included.
     created=$(printf '%s\n' "$body" | ce task new issue \
       --title "$title" --slug "dva-$fingerprint" \
       --severity "$severity" --discovered-in "dva tracker" \
-      --origin-key "$key" --body-file - --json) || fail invalid "ce task new refused the card"
+      --origin-key "$key" --body-file - --json) || fail unavailable "ce task new failed"
     path=$(printf '%s' "$created" | jq -er '.path | strings') || fail protocol "ce task new returned no path"
     listing=$(list_live) || fail unavailable "ce task list failed"
     state=$(card_state "$path") || fail protocol "the card has a state this adapter does not know"
@@ -159,19 +169,18 @@ EOF
     text=$(body_text) || fail protocol "request has no body"
     # Replace the file in one rename. The temporary name does not end in .md.
     temporary=$(mktemp "$card.XXXXXX") || fail unavailable "cannot write to the task board"
-    if ! { cp -p "$card" "$temporary" &&
+    line=$(item "$wanted" "$state") || fail unavailable "jq failed"
+    { cp -p "$card" "$temporary" &&
       printf '\n## Tracker comment\n\n%s\n' "$text" >>"$temporary" &&
-      mv "$temporary" "$card"; }; then
-      rm -f "$temporary"
-      fail unavailable "cannot write to the task board"
-    fi
-    reply "$(item "$wanted" "$state")"
+      mv "$temporary" "$card"; } || fail unavailable "cannot write to the task board"
+    reply "$line"
     ;;
   status)
     find_card
     listing=$(list_live) || fail unavailable "ce task list failed"
     state=$(card_state "$card") || fail protocol "the card has a state this adapter does not know"
-    reply "$(item "$wanted" "$state")"
+    line=$(item "$wanted" "$state") || fail unavailable "jq failed"
+    reply "$line"
     ;;
   *)
     fail invalid "unknown operation"
