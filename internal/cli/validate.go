@@ -49,9 +49,22 @@ when a devcontainer: section is declared and enabled) instead of only reporting 
 suggestion_ignore max_matches limits into a failing
 exit code; without it those are reported but do not fail validation.
 
+With events.validate enabled in the tracker block of dva.yml, --report sends one item per error,
+and per warning with include_warnings; --report=preview only shows them. No tracker outcome
+changes the exit code.
+
 See USAGE.md's "config validate" section for the full list of semantic checks.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		c := loadConfigForValidate()
+		mode, _ := cmd.Flags().GetString("report")
+		if err := checkReportArgs(cmd, mode, args); err != nil {
+			return err
+		}
+		reporting := cmd.Flags().Changed("report")
+		var unloadable func()
+		if reporting {
+			unloadable = func() { noteUnreportable(cmd) }
+		}
+		c := loadConfigForValidate(unloadable)
 		report := newValidateReport(c)
 
 		// Hard errors are collected, not returned, so one malformed entry does not hide
@@ -165,11 +178,20 @@ See USAGE.md's "config validate" section for the full list of semantic checks.`,
 		}
 		report.addSuppressions(suppressed)
 
-		if err := failValidation(&report, dedupeErrors(hard)); err != nil {
-			return err
+		hard = dedupeErrors(hard)
+		// Runs once on every path, before a --json document that carries its outcome.
+		send := func() {
+			if reporting {
+				report.Tracker = reportValidateProblems(cmd, c, mode, parseValidateErrors(validationFailure(hard)), report.Warnings)
+			}
+		}
+		if len(hard) > 0 {
+			send()
+			return failValidation(&report, hard)
 		}
 
 		if validateStrict && (len(driftWarnings) > 0 || hasActionableWarning(semanticDiagnostics) || len(collisionWarnings) > 0 || len(suppressed.overbroad) > 0) {
+			send()
 			return report.fail(fmt.Errorf("config warnings detected; review warnings above (optional AI help: am run dva-improve)"))
 		}
 
@@ -200,12 +222,14 @@ See USAGE.md's "config validate" section for the full list of semantic checks.`,
 		}
 
 		if jsonOutput {
+			send()
 			return output.PrintJSON(report)
 		}
 		// The suffix is not optional and has no flag to turn it off. It is what lets every
 		// ignore surface above exist: an ignored finding stays counted, so "valid" never
 		// silently means "valid once N findings were hidden" (docs/56 §6-4).
 		fmt.Printf("✅ dva.yml is valid%s\n", suppressed.summarySuffix())
+		send()
 		return nil
 	},
 }
@@ -214,8 +238,8 @@ See USAGE.md's "config validate" section for the full list of semantic checks.`,
 // fails on a stack-entry shape problem, loads it again recording those problems instead
 // (config.CollectEntryProblems) so the rest of the diagnostics still run. A file that
 // cannot be parsed at all, or fails a check the lenient load does not defer, exits
-// through mustLoadConfig's path exactly as before.
-func loadConfigForValidate() *config.Config {
+// through mustLoadConfig's path exactly as before, after unloadable when the caller gives one.
+func loadConfigForValidate(unloadable func()) *config.Config {
 	c, err := loadConfig()
 	if err == nil {
 		return c
@@ -223,6 +247,9 @@ func loadConfigForValidate() *config.Config {
 	cfg = nil
 	lenient, lenientErr := config.Load(".", config.CollectEntryProblems())
 	if lenientErr != nil {
+		if unloadable != nil {
+			unloadable()
+		}
 		return mustLoadConfig()
 	}
 	cfg = lenient

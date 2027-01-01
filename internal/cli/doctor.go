@@ -70,12 +70,26 @@ By default a built-in check that fails is advisory: it prints [FAIL] but the exi
 code stays 0, because most built-ins diagnose transient or environmental state
 (Docker not running) rather than the configuration. Pass --strict to make every
 failing check count toward the exit code, so CI fails when, for example, the
-compose files do not parse.`,
+compose files do not parse.
+
+With events.doctor enabled in the tracker block of dva.yml, --report sends one item per failing
+check, and --report=preview only shows them. No tracker outcome changes the exit code.`,
 	Example: `  dva doctor          # Check environment prerequisites (Docker, compose files, .env, ...)
   dva doctor --fix    # Automatically resolve fixable issues
   dva doctor --json   # JSON output
-  dva doctor --strict # Count every failing check toward the exit code`,
+  dva doctor --strict # Count every failing check toward the exit code
+  dva doctor --report # Send the failing checks to the configured tracker`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		mode, _ := cmd.Flags().GetString("report")
+		if err := checkReportArgs(cmd, mode, args); err != nil {
+			return err
+		}
+		reporting := cmd.Flags().Changed("report")
+		if reporting {
+			if _, err := loadConfig(); err != nil {
+				noteUnreportable(cmd)
+			}
+		}
 		c := mustLoadConfig()
 
 		results := runDoctorChecks(c)
@@ -84,21 +98,32 @@ compose files do not parse.`,
 			applyDoctorFixes(results)
 		}
 
+		verdict := doctorExitError(results, doctorStrict)
 		if jsonOutput {
-			if err := output.PrintJSON(map[string]any{"checks": results}); err != nil {
+			document := map[string]any{"checks": results}
+			if reporting {
+				if record := reportDoctorProblems(cmd, c, mode, results); record != nil {
+					document["tracker"] = record
+				}
+			}
+			if err := output.PrintJSON(document); err != nil {
 				return err
 			}
-			return doctorExitError(results, doctorStrict)
+			return verdict
 		}
 
 		printDoctorResults(results)
-		return doctorExitError(results, doctorStrict)
+		if reporting {
+			reportDoctorProblems(cmd, c, mode, results)
+		}
+		return verdict
 	},
 }
 
 func init() {
 	doctorCmd.Flags().BoolVar(&doctorFix, "fix", false, "Automatically fix issues that can be resolved")
 	doctorCmd.Flags().BoolVar(&doctorStrict, "strict", false, "Count every failing check toward the exit code (built-in checks are advisory by default)")
+	addReportFlag(doctorCmd, new(string))
 	doctorCmd.GroupID = "project"
 	registerCommands(rootCmd, outputJSONDoc, doctorCmd)
 }

@@ -40,7 +40,8 @@ var trackerCmd = &cobra.Command{
   dva tracker preview doctor        the items the current failing doctor checks would report
   dva tracker status                whether the linked items are open or closed
 
-dva ci <profile> --report sends the failures of a run, and --report=preview only shows them.`,
+dva ci <profile> --report, dva validate --report and dva doctor --report send what failed, and
+--report=preview only shows it.`,
 }
 
 var trackerPreviewCmd = &cobra.Command{
@@ -78,7 +79,7 @@ var trackerPreviewValidateCmd = &cobra.Command{
 tracker.events.validate.include_warnings is true.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return previewTrackerValidate(cmd, loadConfigForValidate())
+		return previewTrackerValidate(cmd, loadConfigForValidate(nil))
 	},
 }
 
@@ -331,24 +332,12 @@ func previewTrackerValidate(cmd *cobra.Command, c *config.Config) error {
 	report := newTrackerPreview()
 	report.noteDisabled("validate", event.Enabled)
 
-	now := time.Now()
-	var problems []tracker.Problem
-	for _, problem := range trackerValidateErrors(c) {
-		problems = append(problems, tracker.Problem{
-			Source: tracker.SourceValidate, Status: "error",
-			SchemaPath: problem.Path, Message: problem.Message, OccurredAt: now,
-		})
-	}
+	var warnings []validateWarning
 	if enabled(event.IncludeWarnings) {
-		for _, warning := range trackerValidateWarnings(c) {
-			problems = append(problems, tracker.Problem{
-				Source: tracker.SourceValidate, Status: "warning",
-				Category: warning.Category, Message: warning.Message, OccurredAt: now,
-			})
-		}
+		warnings = trackerValidateWarnings(c)
 	}
 	report.render(c, tracker.Options{IncludeMessage: enabled(event.IncludeMessage)},
-		collectTrackerSecrets(c), []string{c.FileDir()}, problems)
+		trackerTreeSecrets(c), []string{c.FileDir()}, trackerValidateProblems(trackerValidateErrors(c), warnings))
 	return report.write(cmd)
 }
 
@@ -414,17 +403,7 @@ func previewTrackerDoctor(cmd *cobra.Command, c *config.Config) error {
 	report.noteDisabled("doctor", event.Enabled)
 
 	report.note("checks that can use the network are left out: docker, compose config, tunnels and declared commands")
-	now := time.Now()
-	var problems []tracker.Problem
-	for _, result := range runOfflineDoctorChecks(c) {
-		if !result.Passed {
-			problems = append(problems, tracker.Problem{
-				Source: tracker.SourceDoctor, Status: "failed",
-				Check: result.Name, Message: result.Finding, OccurredAt: now,
-			})
-		}
-	}
 	report.render(c, tracker.Options{IncludeMessage: enabled(event.IncludeMessage)},
-		collectTrackerSecrets(c), []string{c.FileDir()}, problems)
+		trackerTreeSecrets(c), []string{c.FileDir()}, trackerDoctorProblems(runOfflineDoctorChecks(c)))
 	return report.write(cmd)
 }

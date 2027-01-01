@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/config"
 	"github.com/ScriptonBasestar/dva/internal/output"
 )
@@ -37,6 +38,9 @@ type validateReport struct {
 	// machine consumer reading `"warnings": []` has to be able to tell "nothing to report"
 	// apart from "everything was ignored" (docs/56 §6-4).
 	Suppressed []validateSuppression `json:"suppressed"`
+
+	// Tracker is what --report did. It is absent without the flag and with nothing to report.
+	Tracker *cirun.TrackerRecord `json:"tracker,omitempty"`
 }
 
 type validateSuppression struct {

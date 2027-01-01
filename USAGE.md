@@ -931,7 +931,8 @@ dva compare down layout                        # 전부 내림, 마지막에 sha
 
 실패한 CI 실행, `dva validate`의 문제, `dva doctor`의 실패한 검사를 이슈 트래커 항목으로 만들면 어떤
 제목·라벨·본문이 되는지 보여 줍니다. 트래커에 접속하지 않으며 토큰이 없어도 됩니다.
-CI 실패를 실제로 보내려면 [`--report`](#실패를-트래커에-보고하기)를 씁니다.
+실제로 보내려면 [CI](#실패를-트래커에-보고하기)나 [validate·doctor](#검증진단-문제를-트래커에-보고하기)의
+`--report`를 씁니다.
 
 ```yaml
 tracker:
@@ -1030,6 +1031,28 @@ dva ci full --report=preview    # 접속 없이 보낼 내용과 fingerprint만 
   `--budget`, 그리고 `--wait` 없는 `--queue`와는 함께 쓸 수 없습니다. `--queue --wait`가 실행 전에 시간 초과해
   요청을 비동기로 넘기면 그 요청은 보고하지 않습니다.
 
+### 검증·진단 문제를 트래커에 보고하기
+
+`dva validate --report`는 오류마다, `dva doctor --report`는 통과하지 못한 검사마다 항목 하나를 보냅니다.
+`tracker.events.validate`·`doctor`가 `enabled: true`여야 하며, 꺼져 있거나 `--report`가 없으면 접속하지 않습니다.
+
+```bash
+dva validate --report           # 전송
+dva doctor --report=preview     # 접속 없이 보낼 내용과 fingerprint만 출력
+```
+
+- `validate`의 경고는 `include_warnings: true`일 때만 보냅니다. 억제한 항목은 보내지 않습니다.
+- `doctor --fix`가 고친 검사는 보내지 않습니다. advisory 검사의 실패는 exit 0이어도 보냅니다.
+- 오류 메시지와 검사 결과 문장은 `include_message: true`일 때만 보냅니다. 비밀값은 루트와 선언한 모든
+  서브프로젝트에서 모으며, 하나라도 읽지 못하면 발췌를 모두 뺍니다.
+- 종료 코드는 트래커 결과와 무관합니다(`--strict` 포함). 트래커 블록이 없거나 잘못됐으면 `tracker: error:` 줄만 냅니다.
+  `dva.yml`을 읽지 못하면 아무것도 보내지 않습니다.
+- 결과는 stderr의 `tracker:` 줄로 알리고, `--json` 문서에는 `tracker` 객체 `{skipped?, items?, errors?}`가
+  추가됩니다. 보낼 문제가 없으면 객체가 없습니다.
+- 이름에 비밀값이나 로컬 경로가 든 검사는 이름을 비워 fingerprint를 만듭니다. 그래서 같아진 문제는 항목 하나로
+  합치고 그 수를 알립니다.
+- `--report`를 쓸 때는 인자를 받지 않습니다. `--report preview`는 전송으로 해석되므로 거부합니다.
+
 ### 연결된 항목의 상태 (`dva tracker status`, `--with-tracker`)
 
 보고한 항목이 열려 있는지 닫혔는지 읽습니다. 트래커와 receipt에는 아무것도 쓰지 않습니다.
@@ -1086,6 +1109,7 @@ dva ssh up -v /workspace          # --volume: 마운트할 볼륨 (기본값 $HO
 | `dva tracker status` | 보고한 항목의 열림·닫힘 조회 (쓰기 없음) |
 | `dva tracker preview ci <run-id>\|validate\|doctor` | 실패를 이슈 트래커 항목으로 미리 보기 (전송 없음) |
 | `dva ci <profile> --report[=preview]` | CI 실패를 이슈 트래커에 보고 (판정은 불변) |
+| `dva validate\|doctor --report[=preview]` | 검증·진단 문제를 이슈 트래커에 보고 (종료 코드는 불변) |
 | `dva completion [bash\|zsh\|fish\|powershell]` | 셸 자동완성 스크립트 생성 |
 
 #### provision

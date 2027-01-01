@@ -20,6 +20,8 @@ import (
 // --report of dva ci. The run is over when the report starts, and nothing here returns an
 // error: no tracker outcome can change the verdict, the exit code or the receipt status.
 
+const trackerEventDisabled = "event disabled in dva.yml"
+
 // trackerReportLogLimit bounds the run log read for an excerpt.
 const trackerReportLogLimit = 16 << 20
 
@@ -92,7 +94,7 @@ func trackerCIGate(c *config.Config, profile string) (skip string, err error) {
 	}
 	event := c.Tracker.CIFailureEvent()
 	if !enabled(event.Enabled) {
-		return "event disabled in dva.yml", nil
+		return trackerEventDisabled, nil
 	}
 	if !slices.Contains(event.Profiles, profile) {
 		return "profile not listed in tracker events", nil
@@ -149,9 +151,7 @@ func (r *ciReporter) report(cmd *cobra.Command, run *cirun.Report, interrupted b
 		return
 	}
 	if r.invalid != nil {
-		message := strings.ReplaceAll(r.invalid.Error(), "\n", "; ")
-		out.line("error: %s: %s", tracker.KindInvalid, message)
-		run.Tracker = &cirun.TrackerRecord{Errors: []cirun.TrackerError{{Kind: string(tracker.KindInvalid), Message: message}}}
+		run.Tracker = trackerInvalidRecord(r.invalid, out)
 		return
 	}
 	problems := trackerCIProblems(*run)
@@ -172,24 +172,7 @@ func (r *ciReporter) report(cmd *cobra.Command, run *cirun.Report, interrupted b
 
 	options := trackerCIOptions(r.owner.Tracker.CIFailureEvent(), run.ID, problems, out.line)
 	batch := prepareTrackerReport(r.owner, options, r.currentSecrets(), append(slices.Clone(r.roots), run.Root), problems)
-	for _, note := range batch.notes {
-		out.line("%s", note)
-	}
-	var results []tracker.Result
-	if r.preview {
-		results = r.previewResults(batch, out)
-	} else {
-		// The run's context is over, and its deadline does not cover the report.
-		ctx, stop := signal.NotifyContext(compareContext(cmd), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-		defer stop()
-		var check tracker.CheckResult
-		results, check = batch.send(ctx)
-		for _, warning := range check.Warnings {
-			out.line("warning: %s", warning)
-		}
-	}
-
-	record := trackerRecord(batch, results, out)
+	record := trackerRecord(batch, sendTrackerBatch(cmd, batch, r.preview, out), out)
 	run.Tracker = &record
 	// The receipt keeps what was sent, so a preview does not replace or add to it.
 	if r.preview {
@@ -200,8 +183,27 @@ func (r *ciReporter) report(cmd *cobra.Command, run *cirun.Report, interrupted b
 	}
 }
 
-// previewResults prints what would be sent. It contacts nothing.
-func (r *ciReporter) previewResults(batch *trackerReport, out *trackerSummary) []tracker.Result {
+// sendTrackerBatch writes the notes of the batch and returns one result per item. A preview
+// prints the items and contacts nothing.
+func sendTrackerBatch(cmd *cobra.Command, batch *trackerReport, preview bool, out *trackerSummary) []tracker.Result {
+	for _, note := range batch.notes {
+		out.line("%s", note)
+	}
+	if preview {
+		return previewTrackerResults(batch, out)
+	}
+	// The command's own context may be over, and its deadline does not cover the report.
+	ctx, stop := signal.NotifyContext(compareContext(cmd), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	results, check := batch.send(ctx)
+	for _, warning := range check.Warnings {
+		out.line("warning: %s", warning)
+	}
+	return results
+}
+
+// previewTrackerResults prints what would be sent. It contacts nothing.
+func previewTrackerResults(batch *trackerReport, out *trackerSummary) []tracker.Result {
 	results := make([]tracker.Result, len(batch.items))
 	for i, item := range batch.items {
 		results[i] = tracker.Result{Outcome: trackerResultPreview}

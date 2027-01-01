@@ -5,7 +5,7 @@ type: feature
 priority: P2
 effort: S
 exec-tier: standard
-status: todo
+status: review
 depends-on: ["648-tracker-adapter-command.md"]
 created: 2026-12-07
 ---
@@ -33,8 +33,8 @@ Depends on TASK-648. Grades: implementation standard; independent review standar
 
 ## Completion Criteria
 
-- [ ] doctor accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/doctor.go`
-- [ ] validate accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/validate.go`
+- [x] doctor accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/doctor.go`
+- [x] validate accepts --report and --report=preview | verify: `/usr/bin/grep -q "\"report\"" internal/cli/validate.go`
 - [ ] validate reports errors, reports warnings only with include_warnings, and never reports suppressed warnings | verify: human — the validate report tests pass in branch CI
 - [ ] doctor reports failed checks and its exit code under default and --strict is unchanged by any tracker outcome | verify: human — the doctor report tests pass in branch CI
 - [ ] Without include_message a validate message or doctor finding holding a known secret contributes no byte to the payload; with it, a message whose secret masking misses (masking disabled in the test) is replaced whole by `excerpt withheld` | verify: human — the validate and doctor payload tests pass in branch CI

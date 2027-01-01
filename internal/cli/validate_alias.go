@@ -23,4 +23,5 @@ func addValidateFlags(cmd *cobra.Command) {
 	// process that registers both (validateStrict predates that lesson).
 	cmd.Flags().Bool("show-ignored", false, "List every finding that dva.yml's ignore lists suppressed")
 	cmd.Flags().Bool("suggest-ignore", false, "Print the current suggestions as a suggestion_ignore: block to paste into dva.yml")
+	addReportFlag(cmd, new(string))
 }

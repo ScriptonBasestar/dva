@@ -8,6 +8,8 @@ All notable changes to DVA are documented here.
 ### Added
 - `dva ci <profile> --report`가 실패한 단계를 설정한 이슈 트래커에 중복 없이 보고합니다. `--report=preview`는 전송하지 않고,
   판정과 종료 코드는 바뀌지 않습니다. [사용법](USAGE.md#실패를-트래커에-보고하기)
+- `dva validate --report`와 `dva doctor --report`가 문제마다 항목 하나를 설정한 이슈 트래커에 보고합니다. 종료 코드는
+  바뀌지 않습니다. [사용법](USAGE.md#검증진단-문제를-트래커에-보고하기)
 - `dva tracker status`와 `dva ci status --with-tracker`로 보고한 항목이 열려 있는지 닫혔는지 확인합니다.
   [사용법](USAGE.md#연결된-항목의-상태-dva-tracker-status---with-tracker)
 - `tracker` 블록과 `dva tracker preview`로 실패를 이슈 트래커 항목으로 전송 없이 미리 봅니다.

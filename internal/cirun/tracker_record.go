@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 )
 
-// TrackerRecord is what `dva ci --report` did in the issue tracker. What was sent
-// is added to the receipt after the run, and nothing in it decides the verdict or the exit
-// code. The types are plain because cirun does not import the tracker package.
+// TrackerRecord is what --report did in the issue tracker. What `dva ci` sent is added
+// to the receipt after the run; dva validate and dva doctor only print it. Nothing in it
+// decides a verdict or an exit code. The types are plain because cirun does not import the
+// tracker package.
 type TrackerRecord struct {
-	// Skipped says why nothing was reported for this run. It appears only in the
+	// Skipped says why nothing was reported. It appears only in the
 	// command's own output, as a preview does: a receipt records a send alone.
 	Skipped string         `json:"skipped,omitempty"`
 	Items   []TrackerItem  `json:"items,omitempty"`

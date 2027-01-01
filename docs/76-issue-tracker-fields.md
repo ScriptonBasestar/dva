@@ -1,6 +1,6 @@
 # 이슈 트래커 연동: 필드 형식과 근거
 
-상태: **채택(2026-12-07)**. 설정·검증·`preview`·`check`와 `command` 어댑터를 구현했고, `--report`는 `ci`만 구현했다. 무엇이 나가는지는 [텍스트 처리 계약](76-issue-tracker-redaction.md)이,
+상태: **채택(2026-12-07)**. 설정·검증·`preview`·`check`·`--report`와 `command` 어댑터를 구현했다. 무엇이 나가는지는 [텍스트 처리 계약](76-issue-tracker-redaction.md)이,
 fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)가 소유한다. 이 문서는 그
 필드들의 형식과 계약의 근거를 소유한다.
 
