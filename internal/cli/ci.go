@@ -488,7 +488,7 @@ func init() {
 	var delta, activeOnly, withTracker bool
 	status := &cobra.Command{
 		Use: "status", Short: "List CI run receipts on this machine", Args: cobra.NoArgs,
-		Long: "List local CI receipts, including active executions. Interrupted runs without a lock are stale. With --delta pass the accumulated versions JSON object on stdin ({} initially). With --with-tracker, each receipt that reported to a tracker is read with the current config at its root, which runs the tracker command declared there.",
+		Long: "List local CI receipts, including active executions. Interrupted runs without a lock are stale. With --delta pass the accumulated versions JSON object on stdin ({} initially). With --with-tracker, each receipt that reported to a tracker is read with the current config at its root, which runs the tracker command declared there. That happens only for the current checkout, its declared subprojects and the --root values; any other root is skipped with a warning.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateCIStatus(roots, activeOnly, delta); err != nil {
 				return err
@@ -496,7 +496,7 @@ func init() {
 			// Without --with-tracker no config and no secret is read.
 			show := func(reports []cirun.Report) {
 				if withTracker {
-					attachTrackerStatus(cmd, reports)
+					attachTrackerStatus(cmd, roots, reports)
 				}
 			}
 			if activeOnly {
@@ -532,7 +532,7 @@ func init() {
 			return output.PrintJSON(result)
 		},
 	}
-	status.Flags().BoolVar(&withTracker, "with-tracker", false, "Ask the tracker whether each reported item is open or closed, using the current config at the receipt's root")
+	status.Flags().BoolVar(&withTracker, "with-tracker", false, "Ask the tracker whether each reported item is open or closed, for runs of this checkout, its subprojects and --root")
 	status.Flags().StringArrayVar(&roots, "root", nil, "Absolute request or execution root (repeatable)")
 	status.Flags().BoolVar(&activeOnly, "active-only", false, "Return nonterminal or unknown receipts for --root, caching verified terminal file identities")
 	status.Flags().BoolVar(&delta, "delta", false, "Read prior versions from stdin and emit changed receipts and added and removed versions")

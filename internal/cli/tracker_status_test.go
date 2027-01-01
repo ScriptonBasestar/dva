@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -210,11 +211,12 @@ func TestCIStatusWithTrackerAddsTheState(t *testing.T) {
 	reports := []cirun.Report{
 		linkedRun(c.FileDir(), "1"), linkedRun(without, "1"), linkedRun(without, "1"), failedTrackerRun(c.FileDir()),
 	}
+	withEnvPolicyGlobals(t, c, true)
 	var stderr bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetErr(&stderr)
 
-	attachTrackerStatus(cmd, reports)
+	attachTrackerStatus(cmd, []string{without}, reports)
 
 	if item := reports[0].Tracker.Items[0]; item.State != "closed" || item.URL == "" || item.LookupError != nil {
 		t.Errorf("item = %+v, stderr:\n%s", item, stderr.String())
@@ -230,11 +232,12 @@ func TestCIStatusWithTrackerAddsTheState(t *testing.T) {
 func TestCIStatusWithTrackerKeepsALookupErrorOnItsItem(t *testing.T) {
 	c, _ := fakeTrackerConfig(t, "auth", "")
 	reports := []cirun.Report{linkedRun(c.FileDir(), "1")}
+	withEnvPolicyGlobals(t, c, true)
 	var stderr bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetErr(&stderr)
 
-	attachTrackerStatus(cmd, reports)
+	attachTrackerStatus(cmd, nil, reports)
 
 	item := reports[0].Tracker.Items[0]
 	if item.State != "" || item.LookupError == nil || item.LookupError.Kind != "auth" {
@@ -242,6 +245,93 @@ func TestCIStatusWithTrackerKeepsALookupErrorOnItsItem(t *testing.T) {
 	}
 	if strings.Contains(item.LookupError.Message, fakeTrackerToken) {
 		t.Error("the error holds the token")
+	}
+}
+
+// attachOneRoot asks for the state of the items of one receipt and returns the first item.
+func attachOneRoot(t *testing.T, run cirun.Report, roots ...string) (cirun.TrackerItem, string) {
+	t.Helper()
+	var stderr bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetErr(&stderr)
+	reports := []cirun.Report{run}
+	attachTrackerStatus(cmd, roots, reports)
+	return reports[0].Tracker.Items[0], stderr.String()
+}
+
+func wantNoTrackerCall(t *testing.T, state string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(state, "calls")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the tracker command ran: %v", err)
+	}
+}
+
+// A receipt can name any directory, and reading it would run the command declared there.
+func TestCIStatusWithTrackerSkipsAForeignRoot(t *testing.T) {
+	current, _ := fakeTrackerConfig(t, "ok", "")
+	foreign, state := fakeTrackerConfig(t, "ok", "")
+	setFakeItem(t, state, "1", "open")
+	withEnvPolicyGlobals(t, current, true)
+	// --root selects a queued run by its request root, which says nothing about its Root.
+	queued := linkedRun(foreign.FileDir(), "1")
+	queued.Request = &cirun.RequestObservation{ID: "request", Root: current.FileDir()}
+
+	reports := []cirun.Report{linkedRun(foreign.FileDir(), "1"), queued}
+	var stderr bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetErr(&stderr)
+	attachTrackerStatus(cmd, []string{current.FileDir()}, reports)
+
+	for _, run := range reports {
+		if item := run.Tracker.Items[0]; item.State != "" || item.LookupError != nil {
+			t.Errorf("item = %+v", item)
+		}
+	}
+	if n := strings.Count(stderr.String(), "warning: no status for the items of "); n != 1 || !strings.Contains(stderr.String(), foreign.FileDir()) {
+		t.Errorf("stderr:\n%s", stderr.String())
+	}
+	wantNoTrackerCall(t, state)
+
+	// The same root runs once the user names it, also through a symlink.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(foreign.FileDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	item, warnings := attachOneRoot(t, queued, link)
+	if item.State != "open" {
+		t.Errorf("item = %+v, stderr:\n%s", item, warnings)
+	}
+	if calls := readFake(t, state, "calls"); calls == "" {
+		t.Error("the tracker command did not run")
+	}
+}
+
+func TestCIStatusWithTrackerSkipsARootItCannotResolve(t *testing.T) {
+	current, state := fakeTrackerConfig(t, "ok", "")
+	withEnvPolicyGlobals(t, current, true)
+	missing := filepath.Join(t.TempDir(), "gone")
+
+	// "." is the current directory of this process, which is no receipt's business.
+	for _, root := range []string{missing, "."} {
+		item, warnings := attachOneRoot(t, linkedRun(root, "1"), root)
+		if item.State != "" || item.LookupError != nil || !strings.Contains(warnings, "skipped, ") {
+			t.Errorf("root %q: item = %+v, stderr:\n%s", root, item, warnings)
+		}
+	}
+	wantNoTrackerCall(t, state)
+}
+
+func TestCIStatusWithTrackerReadsADeclaredSubproject(t *testing.T) {
+	child, state := fakeTrackerConfig(t, "ok", "")
+	setFakeItem(t, state, "1", "closed")
+	// The directories of t.TempDir are siblings.
+	parent, _ := fakeTrackerConfig(t, "ok", "subprojects:\n  child:\n    path: ../"+filepath.Base(child.FileDir())+"\n")
+	withEnvPolicyGlobals(t, parent, true)
+
+	item, warnings := attachOneRoot(t, linkedRun(child.FileDir(), "1"))
+
+	if item.State != "closed" {
+		t.Errorf("item = %+v, stderr:\n%s", item, warnings)
 	}
 }
 
@@ -267,6 +357,8 @@ func TestTrackerStatusOfARunWithoutFailuresSucceeds(t *testing.T) {
 func TestCIStatusReadsNoConfigWithoutTheFlag(t *testing.T) {
 	c, state := fakeTrackerConfig(t, "ok", "")
 	setFakeItem(t, state, "1", "open")
+	foreign, foreignState := fakeTrackerConfig(t, "ok", "")
+	setFakeItem(t, foreignState, "1", "open")
 	broken := t.TempDir()
 	if err := os.WriteFile(filepath.Join(broken, "dva.yml"), []byte("tracker: [\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -275,17 +367,20 @@ func TestCIStatusReadsNoConfigWithoutTheFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flag := status.Flags().Lookup("with-tracker")
+	flag, rootFlag := status.Flags().Lookup("with-tracker"), status.Flags().Lookup("root")
 	var stderr bytes.Buffer
 	status.SetErr(&stderr)
 	t.Cleanup(func() {
 		status.SetErr(nil)
 		_ = flag.Value.Set("false")
 		flag.Changed = false
+		_ = rootFlag.Value.(pflag.SliceValue).Replace(nil)
+		rootFlag.Changed = false
 	})
 	run := func() (string, error) {
-		stubCIReports(t, linkedRun(c.FileDir(), "1"), linkedRun(broken, "1"))
-		withEnvPolicyGlobals(t, nil, true)
+		stderr.Reset()
+		stubCIReports(t, linkedRun(c.FileDir(), "1"), linkedRun(broken, "1"), linkedRun(foreign.FileDir(), "1"))
+		withEnvPolicyGlobals(t, c, true)
 		var err error
 		out := captureStdout(t, func() { err = status.RunE(status, nil) })
 		return out, err
@@ -295,9 +390,8 @@ func TestCIStatusReadsNoConfigWithoutTheFlag(t *testing.T) {
 	if err != nil || strings.Contains(out, `"state"`) || stderr.Len() != 0 {
 		t.Fatalf("err = %v, out = %s, stderr = %s", err, out, stderr.String())
 	}
-	if _, err := os.Stat(filepath.Join(state, "calls")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the tracker was contacted: %v", err)
-	}
+	wantNoTrackerCall(t, state)
+	wantNoTrackerCall(t, foreignState)
 
 	if err := status.Flags().Set("with-tracker", "true"); err != nil {
 		t.Fatal(err)
@@ -306,7 +400,24 @@ func TestCIStatusReadsNoConfigWithoutTheFlag(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"state"`) {
 		t.Fatalf("err = %v, out = %s", err, out)
 	}
-	if n := strings.Count(stderr.String(), "warning: no status for the items of "); n != 1 {
+	if n := strings.Count(stderr.String(), "warning: no status for the items of "); n != 2 {
 		t.Errorf("%d warnings:\n%s", n, stderr.String())
+	}
+	wantNoTrackerCall(t, foreignState)
+
+	for _, root := range []string{broken, foreign.FileDir()} {
+		if err := status.Flags().Set("root", root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = run(); err != nil {
+		t.Fatal(err)
+	}
+	// The broken config is now read, and reported as what it is.
+	if n := strings.Count(stderr.String(), "warning: no status for the items of "); n != 1 || strings.Contains(stderr.String(), "skipped, ") {
+		t.Errorf("stderr:\n%s", stderr.String())
+	}
+	if calls := readFake(t, foreignState, "calls"); calls == "" {
+		t.Error("--root did not reach the tracker")
 	}
 }

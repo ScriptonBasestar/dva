@@ -67,9 +67,9 @@ dva ci status --with-tracker          # receipt에 연결된 이슈 상태를 �
 필요하다). `check`가 실패하면 아무것도 보내지 않고 `error`로 보고하며, 경고는 출력에만 남긴다.
 
 `dva ci status`는 원래 현재 설정·비밀값을 읽지 않는다. `--with-tracker`를 줄 때만 receipt의
-`Root`에 있는 **현재** 설정에서 소유 규칙([병합과 소유](76-issue-tracker-config.md#병합과-소유))으로
+`Root`(현재 checkout·서브프로젝트·`--root`만)에 있는 **현재** 설정에서 소유 규칙([병합과 소유](76-issue-tracker-config.md#병합과-소유))으로
 `tracker` 블록을 고르고 토큰 변수를 읽는다. 블록이 없으면 경고 한 줄만 낸다. 기본 출력은
-receipt에 기록된 마지막 전송 결과만 보여 준다.
+receipt의 마지막 전송 결과뿐이다.
 
 ## 실패 의미론
 

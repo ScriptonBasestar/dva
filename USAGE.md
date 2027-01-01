@@ -1070,8 +1070,10 @@ dva ci status --with-tracker                # 실행 기록에 항목 상태를 
 - `dva tracker status`는 `tracker` 블록이 없거나 조회가 실패하면 0이 아닌 코드로 끝납니다. 실패는 그 항목에만
   표시하고 나머지 항목은 계속 보여 줍니다. 목록은 `max_items_per_run`개까지입니다.
 - `dva ci status`는 `--with-tracker`가 없으면 설정과 비밀값을 읽지 않고 마지막 전송 결과만 보여 줍니다.
-  `--with-tracker`는 receipt의 `Root`에 있는 **현재** `dva.yml`로 조회하므로, 다른 checkout의 기록이 섞여 있으면
-  그 checkout에 선언한 트래커 명령이 실행됩니다. 대상을 좁히려면 `--root`를 함께 씁니다.
+  `--with-tracker`는 receipt의 `Root`에 있는 **현재** `dva.yml`로 조회하며 거기에 선언한 트래커 명령을 실행합니다.
+  그래서 `Root`가 현재 checkout, 선언한 서브프로젝트, `--root`로 준 경로인 실행만 조회합니다. 그 밖의 경로와
+  확인할 수 없는 경로는 설정을 읽지 않고 상태를 비운 채 root마다 경고 한 줄을 냅니다. `--root`가 요청 root로
+  고른 실행도 `Root`가 위 경로가 아니면 조회하지 않습니다.
 - `--with-tracker`는 항목에 `state`(조회 실패는 `lookup_error`)를 붙이고 종료 코드는 바꾸지 않습니다. 블록이 없는
   root는 경고 한 줄만 냅니다. 전체 조회는 60초까지입니다.
 

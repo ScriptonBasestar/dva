@@ -283,18 +283,7 @@ func showTrackerStatus(ctx context.Context, cmd *cobra.Command, c *config.Config
 // trackerRecordedLinks returns one link per owner and fingerprint from the receipts of c and of
 // its declared subprojects, newest first. The id is the newest one any receipt recorded.
 func trackerRecordedLinks(c *config.Config, owners map[string]*config.Config, report *trackerStatusReport) ([]trackerLink, error) {
-	roots := []string{c.FileDir()}
-	for _, name := range slices.Sorted(maps.Keys(c.Subprojects)) {
-		dir := c.Subprojects[name].Path
-		if dir == "" {
-			continue
-		}
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(c.FileDir(), dir)
-		}
-		roots = append(roots, dir)
-	}
-	runs, err := listCIReports(roots)
+	runs, err := listCIReports(trackerProjectDirs(c))
 	if err != nil {
 		return nil, err
 	}
@@ -328,6 +317,22 @@ func trackerRecordedLinks(c *config.Config, owners map[string]*config.Config, re
 		}
 	}
 	return links, nil
+}
+
+// trackerProjectDirs returns the directory of c and of each declared subproject.
+func trackerProjectDirs(c *config.Config) []string {
+	dirs := []string{c.FileDir()}
+	for _, name := range slices.Sorted(maps.Keys(c.Subprojects)) {
+		dir := c.Subprojects[name].Path
+		if dir == "" {
+			continue
+		}
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(c.FileDir(), dir)
+		}
+		dirs = append(dirs, dir)
+	}
+	return dirs
 }
 
 // trackerRunLinks returns the items one run recorded. For a run that recorded none, they are the
@@ -413,10 +418,56 @@ func (r *trackerStatusReport) write(cmd *cobra.Command) error {
 	return err
 }
 
+// trackerStatusScope says which receipt roots `ci status --with-tracker` may read. Reading the
+// block of a root ends in running the tracker command declared there, and a receipt can name any
+// directory, so only the current checkout, its declared subprojects and the --root values do.
+type trackerStatusScope struct {
+	allowed []string // with symlinks resolved
+	outside string   // why any other directory is skipped
+}
+
+func newTrackerStatusScope(roots []string) *trackerStatusScope {
+	s := &trackerStatusScope{outside: "not the current checkout, a declared subproject or a --root"}
+	dirs := slices.Clone(roots)
+	if c, err := loadConfig(config.ForCI()); err != nil {
+		s.outside = "not a --root, and the current config cannot be loaded: " + strings.ReplaceAll(err.Error(), "\n", "; ")
+	} else {
+		dirs = append(dirs, trackerProjectDirs(c)...)
+	}
+	for _, dir := range dirs {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			continue
+		}
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			s.allowed = append(s.allowed, resolved)
+		}
+	}
+	return s
+}
+
+// resolve returns the directory to read for the root of a receipt. A path that cannot be
+// resolved has no identity to compare, so it is skipped.
+func (s *trackerStatusScope) resolve(root string) (string, error) {
+	// A relative path would be read against the current directory.
+	if !filepath.IsAbs(root) {
+		return "", errors.New("skipped, the path is not absolute")
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", errors.New("skipped, the path cannot be resolved")
+	}
+	if !slices.Contains(s.allowed, resolved) {
+		return "", errors.New("skipped, " + s.outside)
+	}
+	return resolved, nil
+}
+
 // attachTrackerStatus adds the state of each linked item to the receipts being shown. The block
-// is that of the current config at each receipt's Root. Nothing here changes the exit code: a
+// is that of the current config at each receipt's Root, for the roots that trackerStatusScope
+// allows; roots holds the --root values. Nothing here changes the exit code: a skipped root or a
 // missing block is one warning line and a failed lookup stays on its item.
-func attachTrackerStatus(cmd *cobra.Command, reports []cirun.Report) {
+func attachTrackerStatus(cmd *cobra.Command, roots []string, reports []cirun.Report) {
 	out := &trackerSummary{w: cmd.ErrOrStderr()}
 	signalCtx, finish, err := lifecycleCommandContext(cmd, nil)
 	if err != nil {
@@ -429,6 +480,7 @@ func attachTrackerStatus(cmd *cobra.Command, reports []cirun.Report) {
 		lookup *trackerLookup
 	}
 	owners := map[string]*owner{}
+	var scope *trackerStatusScope // made for the first receipt that reported
 	type answer struct {
 		item    *tracker.RemoteItem
 		failure *tracker.Error
@@ -452,11 +504,16 @@ func attachTrackerStatus(cmd *cobra.Command, reports []cirun.Report) {
 		if o == nil {
 			o = &owner{}
 			owners[run.Root] = o
-			c, err := trackerConfigAt(run.Root)
-			if err != nil {
-				out.line("warning: no status for the items of %s: %s", run.Root, strings.ReplaceAll(err.Error(), "\n", "; "))
+			if scope == nil {
+				scope = newTrackerStatusScope(roots)
 			}
-			o.config = c
+			dir, err := scope.resolve(run.Root)
+			if err == nil {
+				o.config, err = trackerConfigAt(dir)
+			}
+			if err != nil {
+				out.line("warning: no status for the items of %q: %s", run.Root, strings.ReplaceAll(err.Error(), "\n", "; "))
+			}
 		}
 		if o.config == nil {
 			continue
