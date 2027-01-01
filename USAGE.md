@@ -1055,6 +1055,8 @@ dva tracker check --json   # {provider, project_key, principal, find_states, fin
   전달되지 않으므로 DVA를 실행하는 셸에 설정합니다.
 - 블록이 없거나 잘못됐을 때, `secret_env` 변수가 없을 때, 인증이 거부됐을 때는 0이 아닌 코드로 끝납니다.
 - 명령이 쓴 메시지와 stderr는 비밀값을 가린 뒤 보여 줍니다. 비밀값 목록을 다 만들지 못했으면 `excerpt withheld`로 바꿉니다.
+- 바로 쓸 수 있는 예시가 [CE task board](examples/tracker/ce.yml)와 [bd(beads)](examples/tracker/bd.yml)에 있습니다.
+  필요한 도구와 제한 사항은 각 파일의 머리말을 확인합니다.
 
 ### 실패를 트래커에 보고하기
 

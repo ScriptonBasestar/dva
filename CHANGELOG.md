@@ -20,6 +20,8 @@ All notable changes to DVA are documented here.
   권한(GitHub push, GitLab Planner 이상)을 확인합니다. [사용법](USAGE.md#트래커-연결-확인-dva-tracker-check)
 - `tracker.provider: jira`로 Jira Cloud(REST v3)와 Data Center(REST v2)에 직접 연결하고, `dva tracker check`가 정책에
   필요한 프로젝트 권한을 확인합니다. [사용법](USAGE.md#트래커-연결-확인-dva-tracker-check)
+- CE task board와 bd(beads)를 `provider: command`로 연결하는 예시를 더했습니다.
+  [CE 예시](examples/tracker/ce.yml), [bd 예시](examples/tracker/bd.yml)
 - 대체된 선택 검사의 최초 요청 ID로 [후속 결과](docs/ci-queue-successor.md)를 확인합니다.
 - `dva ci queue classify`로 고정된 CI 요청의 구문을 실행이나 접수 없이 JSON으로 확인합니다.
   [고정 요청의 구문 확인](USAGE.md#고정-요청의-구문-확인)

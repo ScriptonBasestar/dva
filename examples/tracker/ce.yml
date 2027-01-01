@@ -1,0 +1,28 @@
+# CE task board as a DVA tracker (provider: command).
+#
+# Copy the tracker block into the dva.yml of the repository that holds the board
+# (./tasks), and put ce.sh next to that file or adjust the paths below.
+# Needs ce and jq on PATH. Verified with ce 0.12.0 and jq 1.8.2.
+#
+# - The issue card is the item. `promoted` counts as open: resolve the issue card
+#   when the work is done, or a recurrence only adds to the old card.
+# - ce has no comment command. ce.sh appends a "Tracker comment" section to the
+#   card file; commit board changes as you do for other cards.
+# - The create argument after `create` is the card severity
+#   (critical, high, medium or low).
+# - No reopen: a recurrence after the card is resolved or archived makes a new card.
+version: "0.6.0"
+
+tracker:
+  project_key: my-project # change: one namespace per repository
+  provider: command
+  command:
+    check: [sh, ce.sh, check]
+    find: [sh, ce.sh, find]
+    create: [sh, ce.sh, create, medium]
+    comment: [sh, ce.sh, comment]
+    status: [sh, ce.sh, status]
+  events:
+    validate:
+      enabled: true
+      include_message: true

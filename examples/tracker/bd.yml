@@ -1,0 +1,29 @@
+# bd (beads) as a DVA tracker (provider: command).
+#
+# Copy the tracker block into the dva.yml of a repository with a bd database,
+# and put bd.sh next to that file or adjust the paths below.
+# Needs bd and jq on PATH. Verified with bd 1.3.4 and jq 1.8.2.
+#
+# - The item is a bd issue with the label dva-fp-<fingerprint>. Deleting or
+#   purging a closed issue makes a recurrence create a new one.
+# - bd has no idempotency key. Two runs at the same time can create two issues.
+# - A custom bd status is an error. Add it to the map in bd.sh first.
+# - The create argument after `create` is the bd priority (0-4, 0 is highest).
+version: "0.6.0"
+
+tracker:
+  project_key: my-project # change: one namespace per repository
+  provider: command
+  command:
+    check: [sh, bd.sh, check]
+    find: [sh, bd.sh, find]
+    create: [sh, bd.sh, create, "2"]
+    comment: [sh, bd.sh, comment]
+    reopen: [sh, bd.sh, reopen]
+    status: [sh, bd.sh, status]
+  # dedupe:
+  #   on_closed: reopen # default: new
+  events:
+    validate:
+      enabled: true
+      include_message: true
