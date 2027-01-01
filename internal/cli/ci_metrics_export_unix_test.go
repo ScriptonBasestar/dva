@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,14 +22,23 @@ import (
 
 const metricsExitHelperEnv = "DVA_METRICS_EXIT_HELPER"
 
-// metricsExitHelper runs the real entry point and the real export. Only the run and the
-// receipt directory, named by the helper variable, are stand-ins.
+// metricsExitHelper runs the real entry point and the real export. Only the run, the drain and
+// the receipt directory, named by the helper variable, are stand-ins.
 func metricsExitHelper(state string) {
 	runCI = func(_ context.Context, opts cirun.Options) (cirun.Report, error) {
 		if opts.ProfileName == "dev" {
 			return cirun.Report{ID: "fixture", Status: "failed"}, errors.New("step check failed")
 		}
 		return cirun.Report{ID: "fixture", Status: "succeeded"}, nil
+	}
+	queueDrain = func(_ context.Context, opts cirun.DrainOptions) cirun.DrainDocument {
+		doc := cirun.DrainDocument{State: cirun.DrainIdle}
+		if opts.SchedulePath != "" {
+			doc.State = cirun.DrainWorktreeRetained
+		}
+		doc.ExitCode = cirun.DrainStateExit(doc.State)
+		doc.Processed.Ran = 1
+		return doc
 	}
 	exportMetrics = func(ctx context.Context, opts cirun.MetricsExportOptions) (cirun.MetricsExportResult, error) {
 		opts.StateDir = state
@@ -52,10 +62,17 @@ func TestFailedMetricsDeliveryKeepsTheExitCode(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	for _, tc := range []struct {
-		profile, verdict string
-		exitCode         int
-	}{{"commit", "CI fixture: succeeded", 0}, {"dev", "CI fixture: failed", 1}} {
-		t.Run(tc.profile, func(t *testing.T) {
+		name     string
+		args     []string
+		verdict  string
+		exitCode int
+	}{
+		{"succeeded run", []string{"commit"}, "CI fixture: succeeded", 0},
+		{"failed run", []string{"dev"}, "CI fixture: failed", 1},
+		{"idle drain", []string{"queue", "drain"}, "drain idle", 0},
+		{"blocked drain", []string{"queue", "drain", "--schedule", "/schedule"}, "drain worktree_retained", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			dir, state := t.TempDir(), t.TempDir()
 			write := func(path, text string) {
 				t.Helper()
@@ -72,7 +89,7 @@ func TestFailedMetricsDeliveryKeepsTheExitCode(t *testing.T) {
 			finished := time.Now().Add(time.Hour)
 			id := strings.Repeat("a", 32)
 			receipt, err := json.Marshal(cirun.Report{
-				ID: id, Root: "/repo", Profile: tc.profile, Status: "succeeded",
+				ID: id, Root: "/repo", Profile: "commit", Status: "succeeded",
 				FinishedAt: finished, Duration: time.Second,
 			})
 			if err != nil {
@@ -87,7 +104,8 @@ func TestFailedMetricsDeliveryKeepsTheExitCode(t *testing.T) {
 				t.Helper()
 				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestFailedMetricsDeliveryKeepsTheExitCode$", "--", "ci", tc.profile)
+				args := append([]string{"-test.run=^TestFailedMetricsDeliveryKeepsTheExitCode$", "--", "ci"}, tc.args...)
+				cmd := exec.CommandContext(ctx, os.Args[0], args...)
 				cmd.Dir = dir
 				cmd.Env = []string{
 					"PATH=" + os.Getenv("PATH"),
@@ -122,6 +140,9 @@ func TestFailedMetricsDeliveryKeepsTheExitCode(t *testing.T) {
 			line, rest, _ := strings.Cut(got[start:], "\n")
 			if !strings.Contains(line, "HTTP status 500") || got[:start]+rest != plain {
 				t.Errorf("output with a failed delivery:\n%s\nwithout settings:\n%s", got, plain)
+			}
+			if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, receipt) {
+				t.Errorf("receipt after a failed delivery = %q (%v), want %q", after, err, receipt)
 			}
 		})
 	}

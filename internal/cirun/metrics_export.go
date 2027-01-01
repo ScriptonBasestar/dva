@@ -21,7 +21,14 @@ const (
 	metricsPreviewLines = 20
 	metricsPostTimeout  = 30 * time.Second
 	metricsRetryDelay   = 5 * time.Minute
+
+	// MetricsExportGrace is how long ExportMetrics can outlast its context. An export that
+	// stopped in time uses it to record the delay before the next attempt.
+	MetricsExportGrace = time.Second
 )
+
+// Test seam: no local file can stand in for one on an unreachable mount.
+var loadMetricsConfig = LoadMetricsExportConfig
 
 // MetricsExportOptions selects what one export sends.
 type MetricsExportOptions struct {
@@ -47,9 +54,16 @@ type MetricsExportResult struct {
 }
 
 // ExportMetrics sends the finished runs the configured destination has not received. It only
-// reads receipts, so its outcome cannot change one.
-func ExportMetrics(ctx context.Context, opts MetricsExportOptions) (result MetricsExportResult, err error) {
-	cfg, err := LoadMetricsExportConfig()
+// reads receipts, so its outcome cannot change one. It returns within MetricsExportGrace of
+// the end of ctx, even if the settings or the receipts are on a mount that does not answer.
+func ExportMetrics(ctx context.Context, opts MetricsExportOptions) (MetricsExportResult, error) {
+	return callWithin(ctx, MetricsExportGrace, func() (MetricsExportResult, error) {
+		return runMetricsExport(ctx, opts)
+	})
+}
+
+func runMetricsExport(ctx context.Context, opts MetricsExportOptions) (result MetricsExportResult, err error) {
+	cfg, err := loadMetricsConfig()
 	if err != nil {
 		return result, err
 	}

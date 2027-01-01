@@ -44,7 +44,7 @@ func exportFinishedRuns(cmd *cobra.Command) {
 	// The command's own context has ended, and its signal handling with it.
 	ctx, stop := signal.NotifyContext(context.WithoutCancel(compareContext(cmd)), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, metricsExportBudget)
+	ctx, cancel := context.WithTimeout(ctx, metricsExportBudget-cirun.MetricsExportGrace)
 	defer cancel()
 	ctx, unbind := limit.Bound(ctx)
 	defer unbind()

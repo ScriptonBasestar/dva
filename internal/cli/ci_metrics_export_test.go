@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -46,6 +47,25 @@ func TestQueueDrainExportsAfterItsVerdict(t *testing.T) {
 		if err := runQueueDrain(cmd); err != nil || calls != tc.want {
 			t.Errorf("%s: %d exports (%v), want %d", tc.name, calls, err, tc.want)
 		}
+	}
+}
+
+func TestAutomaticExportStaysWithinItsBudget(t *testing.T) {
+	old := exportMetrics
+	t.Cleanup(func() { exportMetrics = old })
+	t.Setenv(config.CIParentRunEnv, "")
+	calls := 0
+	exportMetrics = func(ctx context.Context, opts cirun.MetricsExportOptions) (cirun.MetricsExportResult, error) {
+		calls++
+		end, ok := ctx.Deadline()
+		if !ok || time.Until(end) > metricsExportBudget-cirun.MetricsExportGrace || !opts.Automatic {
+			t.Errorf("deadline %v (set %t), options %+v", end, ok, opts)
+		}
+		return cirun.MetricsExportResult{}, nil
+	}
+	exportFinishedRuns(&cobra.Command{})
+	if calls != 1 {
+		t.Errorf("%d exports, want 1", calls)
 	}
 }
 
