@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -56,13 +57,21 @@ type MetricsExportResult struct {
 // ExportMetrics sends the finished runs the configured destination has not received. It only
 // reads receipts, so its outcome cannot change one. It returns within MetricsExportGrace of
 // the end of ctx, even if the settings or the receipts are on a mount that does not answer.
+// The result counts the acknowledged runs also when it gives up.
 func ExportMetrics(ctx context.Context, opts MetricsExportOptions) (MetricsExportResult, error) {
-	return callWithin(ctx, MetricsExportGrace, func() (MetricsExportResult, error) {
-		return runMetricsExport(ctx, opts)
+	var progress atomic.Pointer[MetricsExportResult]
+	result, err := callWithin(ctx, MetricsExportGrace, func() (MetricsExportResult, error) {
+		return runMetricsExport(ctx, opts, func(r MetricsExportResult) { progress.Store(&r) })
 	})
+	// An abandoned export returns no result of its own.
+	if sent := progress.Load(); err != nil && sent != nil {
+		result = *sent
+	}
+	return result, err
 }
 
-func runMetricsExport(ctx context.Context, opts MetricsExportOptions) (result MetricsExportResult, err error) {
+// runMetricsExport calls sent with the counts so far after each acknowledged batch.
+func runMetricsExport(ctx context.Context, opts MetricsExportOptions, sent func(MetricsExportResult)) (result MetricsExportResult, err error) {
 	cfg, err := loadMetricsConfig()
 	if err != nil {
 		return result, err
@@ -111,14 +120,16 @@ func runMetricsExport(ctx context.Context, opts MetricsExportOptions) (result Me
 				return result, failed(err)
 			}
 		}
+		// Counted before the ledger write, which can fail or stall after the store has the runs.
+		result.Runs += len(batch.Runs)
+		result.Samples += len(samples)
+		result.Skipped += len(batch.Skipped)
+		sent(result)
 		if len(done) > 0 {
 			if err := outbox.MarkSent(done); err != nil {
 				return result, err
 			}
 		}
-		result.Runs += len(batch.Runs)
-		result.Samples += len(samples)
-		result.Skipped += len(batch.Skipped)
 		if !batch.More || opts.Automatic {
 			return result, nil
 		}

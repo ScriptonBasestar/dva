@@ -22,6 +22,9 @@ const (
 	maxMetricsLedger = 32 << 20
 )
 
+// Test seam: no local file can stand in for one on an unreachable mount.
+var createMetricsLedger = truncatePrivateFile
+
 // ErrMetricsBusy means another process is exporting. Its caller skips: the receipts stay on
 // disk, so the next export finds them.
 var ErrMetricsBusy = errors.New("another metrics export is running")
@@ -274,7 +277,7 @@ func (o *MetricsOutbox) save() error {
 		return err
 	}
 	path := filepath.Join(o.state, metricsLedgerName)
-	f, err := truncatePrivateFile(path + ".tmp")
+	f, err := createMetricsLedger(path + ".tmp")
 	if err != nil {
 		return fmt.Errorf("write metrics ledger: %w", err)
 	}

@@ -177,7 +177,9 @@ func TestMetricsExportCancellationDoesNotDelayOthers(t *testing.T) {
 	writeMetricsRun(t, state, metricsRunFirst, "/repo", "succeeded", now)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ExportMetrics(ctx, MetricsExportOptions{StateDir: state, Automatic: true}); !errors.Is(err, context.Canceled) {
+	// Called without the time limit: on a loaded host it could leave the lock held for the next export.
+	_, err := runMetricsExport(ctx, MetricsExportOptions{StateDir: state, Automatic: true}, func(MetricsExportResult) {})
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled export = %v", err)
 	}
 	if got := exportMetrics(t, MetricsExportOptions{StateDir: state, Automatic: true}); got.Runs != 1 {

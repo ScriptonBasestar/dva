@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -90,14 +91,56 @@ func (s *stalledFile) wait() error {
 	return errors.New("released")
 }
 
-func TestMetricsExportLeavesStalledSettings(t *testing.T) {
-	old := loadMetricsConfig
-	t.Cleanup(func() { loadMetricsConfig = old })
+// The bubble's clock moves only while every goroutine waits, so neither the host's load nor
+// real file calls change the measured wait.
+func TestMetricsExportGivesUpAfterTheGrace(t *testing.T) {
+	oldLoad, oldCreate := loadMetricsConfig, createMetricsLedger
+	t.Cleanup(func() { loadMetricsConfig, createMetricsLedger = oldLoad, oldCreate })
+	cfg := MetricsExportConfig{URL: "https://metrics.invalid"}
+	for name, stall := range map[string]func(*stalledFile){
+		"settings": func(s *stalledFile) {
+			loadMetricsConfig = func() (MetricsExportConfig, error) { return cfg, s.wait() }
+		},
+		"receipt directory": func(s *stalledFile) {
+			loadMetricsConfig = func() (MetricsExportConfig, error) { return cfg, nil }
+			createMetricsLedger = func(string) (*os.File, error) { return nil, s.wait() }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := metricsState(t)
+			synctest.Test(t, func(t *testing.T) {
+				stalled := newStalledFile(t)
+				stall(stalled)
+				start := time.Now()
+				_, err := ExportMetrics(stalled, MetricsExportOptions{StateDir: state, Automatic: true})
+				if waited := time.Since(start); waited != MetricsExportGrace || !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("gave up after %v: %v, want %v", waited, err, MetricsExportGrace)
+				}
+			})
+		})
+	}
+}
+
+func TestAbandonedMetricsExportCountsSentRuns(t *testing.T) {
+	old := createMetricsLedger
+	t.Cleanup(func() { createMetricsLedger = old })
+	server := newMetricsServer(t)
+	now := time.Now()
+	writeMetricsConfig(t, `{"provider":"victoriametrics","url":"`+server.URL+`"}`, 0o600, now.Add(-time.Hour))
+	state := metricsState(t)
+	writeMetricsRun(t, state, metricsRunFirst, "/repo", "succeeded", now)
 	stalled := newStalledFile(t)
-	loadMetricsConfig = func() (MetricsExportConfig, error) { return MetricsExportConfig{}, stalled.wait() }
-	_, err := ExportMetrics(stalled, MetricsExportOptions{StateDir: metricsState(t), Automatic: true})
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("export with stalled settings = %v", err)
+	writes := 0
+	createMetricsLedger = func(path string) (*os.File, error) {
+		// The first write records the starting point, the second the delivered run.
+		if writes++; writes == 2 {
+			return nil, stalled.wait()
+		}
+		return old(path)
+	}
+	got, err := ExportMetrics(stalled, MetricsExportOptions{StateDir: state})
+	if got.Runs != 1 || !errors.Is(err, context.DeadlineExceeded) || server.received() == "" {
+		t.Errorf("abandoned export = %+v (%v), want the sent run counted", got, err)
 	}
 }
 
@@ -120,7 +163,7 @@ func TestMetricsExportLeavesAStalledCA(t *testing.T) {
 	// Writing the delay can outlast the real grace on a loaded host, and the CA read's own limit
 	// of 30 seconds must not pass for the caller's.
 	_, err := callWithin(stalled, 20*time.Second, func() (MetricsExportResult, error) {
-		return runMetricsExport(stalled, MetricsExportOptions{StateDir: state, Automatic: true})
+		return runMetricsExport(stalled, MetricsExportOptions{StateDir: state, Automatic: true}, func(MetricsExportResult) {})
 	})
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "ca_file") {
 		t.Fatalf("export with a stalled ca_file = %v", err)
