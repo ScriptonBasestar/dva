@@ -108,7 +108,8 @@ func printMetricsExport(w io.Writer, r cirun.MetricsExportResult) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %d runs (%d samples) to %s; left out %d, unreadable %d\n", verb, r.Runs, r.Samples, r.Destination, r.Skipped, r.Unreadable)
 	for _, line := range r.Preview {
-		b.WriteString(line + "\n")
+		b.WriteString(line)
+		b.WriteByte('\n')
 	}
 	if more := r.Samples - len(r.Preview); r.DryRun && more > 0 {
 		fmt.Fprintf(&b, "... %d more samples\n", more)
