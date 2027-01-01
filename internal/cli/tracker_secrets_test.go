@@ -51,7 +51,7 @@ interaction:
   web: {tilt: {args: ["--set=a=b,$PAIRS"]}}
 `, problemArgument},
 		{"a build argument", nil, `stack:
-  web: {runners: {docker: {build: {args: {SAMPLE: $B}}}}}
+  web: {runners: {custom: {build: {args: {SAMPLE: $B}}}}}
 `, problemArgument},
 		{"a command as an argument", nil, `interaction:
   probe: {run: "true", default_args: "$(synthetic-tool args)"}
