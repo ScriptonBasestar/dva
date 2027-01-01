@@ -117,8 +117,8 @@ type shadowJob struct {
 // A claim can be released before execution without incrementing Attempts.
 // An older/truncated log may only have the start of the bound receipt.
 func shadowStart(r QueueRequestRecord, report Report) time.Time {
-	for i := len(r.DrainAttempts) - 1; i >= 0; i-- {
-		if a := r.DrainAttempts[i]; a.Reason == RequestRunning {
+	for _, a := range slices.Backward(r.DrainAttempts) {
+		if a.Reason == RequestRunning {
 			return a.At
 		}
 	}
