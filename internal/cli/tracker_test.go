@@ -226,7 +226,9 @@ func TestTrackerPreviewDropsAPartlyReadLog(t *testing.T) {
 }
 
 func TestTrackerSecretsIncludeFilesExcludedFromCI(t *testing.T) {
-	dir := trackerTestConfig(t, "", "env_file:\n  - ci.env\n  - {path: local.env, include_in_ci: false}\n").FileDir()
+	// Neither file decides the variable: ci.env replaces local.env, and the process replaces both.
+	t.Setenv("DVA_TEST_SAMPLE_SECRET", "synthetic-process-value")
+	dir := trackerTestConfig(t, "", "env_file:\n  - {path: local.env, include_in_ci: false}\n  - ci.env\n").FileDir()
 	for name, value := range map[string]string{"ci.env": "synthetic-ci-value", "local.env": "synthetic-local-value"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("DVA_TEST_SAMPLE_SECRET="+value+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -237,7 +239,7 @@ func TestTrackerSecretsIncludeFilesExcludedFromCI(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := collectTrackerSecrets(c).values
-	for _, want := range []string{"synthetic-ci-value", "synthetic-local-value"} {
+	for _, want := range []string{"synthetic-process-value", "synthetic-ci-value", "synthetic-local-value"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s is missing", want)
 		}
@@ -500,6 +502,8 @@ func TestURLCredentials(t *testing.T) {
 		},
 		{"multi-host list", "kafka://a:synthetic-one@h1,b:synthetic-two@h2/topic", []string{"synthetic-one", "synthetic-two"}, []string{"a", "b"}},
 		{"comma in a later password", "kafka://a:synthetic-one@h1,b:synthetic,two@h2", []string{"synthetic-one", "synthetic,two"}, nil},
+		{"tokens of a multi-host list", "nats://synthetic0first@h1:4222," + token + "@h2:4222", []string{"synthetic0first", token}, nil},
+		{"placeholder on a later host", "nats://h1:4222," + token + ":x-oauth-basic@h2:4222", []string{token}, nil},
 		{"list separated by spaces", "http://h0 http://a:synthetic-one@h1 http://b:synthetic-two@h2", []string{"synthetic-one", "synthetic-two"}, nil},
 		{"token only", "https://" + token + "@host:8443/path", []string{token}, nil},
 		{"token and later at sign", "https://" + token + "@host/path?x=a@b", []string{token}, []string{token + "@host/path?x=a"}},

@@ -208,6 +208,22 @@ func (c *Config) UnsealedEnvTargets(r *EnvInputReport) []string {
 	return out
 }
 
+// VisitLoaded calls visit for every variable of every loaded env file, before interpolation. It
+// includes values that the environment lost to a later file or to the process environment.
+func (r *EnvInputReport) VisitLoaded(visit func(name, value string)) {
+	if r == nil {
+		return
+	}
+	for _, e := range r.Entries {
+		if e.Status != EnvInputLoaded {
+			continue
+		}
+		for name, value := range e.vars {
+			visit(name, value)
+		}
+	}
+}
+
 // SopsEnvValues returns the values that came from entries with a sops_source: the parsed
 // value and the one env holds after interpolation. DVA cannot tell a secret from a plain
 // value inside a sops file, so a caller that masks secrets must treat all of them as one.

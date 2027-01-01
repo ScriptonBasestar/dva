@@ -3,7 +3,7 @@ package tracker
 import (
 	"encoding/base64"
 	"encoding/json"
-	"math/rand/v2"
+	"math/rand"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -94,12 +94,12 @@ var propertyEncodings = []struct {
 }
 
 func TestNoSecretInOutboundExcerpt(t *testing.T) {
-	random := rand.New(rand.NewPCG(647, 1))
+	random := rand.New(rand.NewSource(647))
 	text := func(alphabet string, length int) string {
 		runes := []rune(alphabet)
 		var out strings.Builder
 		for range length {
-			out.WriteRune(runes[random.IntN(len(runes))])
+			out.WriteRune(runes[random.Intn(len(runes))])
 		}
 		return out.String()
 	}
@@ -108,18 +108,18 @@ func TestNoSecretInOutboundExcerpt(t *testing.T) {
 		aroundAlphabet = "abc XYZ/:=\"'\\%.-\n"
 	)
 	for range 3000 {
-		secret := strings.TrimSpace(text(secretAlphabet, 8+random.IntN(40)))
+		secret := strings.TrimSpace(text(secretAlphabet, 8+random.Intn(40)))
 		if len(secret) < minSecretBytes {
 			continue
 		}
 		value := secret
-		for range 1 + random.IntN(2) {
-			value = propertyEncodings[random.IntN(len(propertyEncodings))].encode(value)
+		for range 1 + random.Intn(2) {
+			value = propertyEncodings[random.Intn(len(propertyEncodings))].encode(value)
 		}
-		input := text(aroundAlphabet, random.IntN(40)) + value + text(aroundAlphabet, random.IntN(40))
+		input := text(aroundAlphabet, random.Intn(40)) + value + text(aroundAlphabet, random.Intn(40))
 		redactor := NewRedactor([]string{secret}, Paths{}, false)
 		requireClean(t, redactor.MessageExcerpt(input), secret)
-		requireClean(t, redactor.LogExcerpt(input, 1+random.IntN(5)), secret)
+		requireClean(t, redactor.LogExcerpt(input, 1+random.Intn(5)), secret)
 	}
 }
 

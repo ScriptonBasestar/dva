@@ -50,7 +50,7 @@ fingerprint 규칙은 [설정과 dedupe](76-issue-tracker-config.md#fingerprint)
   모든 층에서 선언한 이름의 값을 가린다.
 - 이름과 관계없이 값에 userinfo가 있는 URL이 있다(`postgres://app:…@db/app`). 값 전체와 다음 부분을
   원문과 percent-decoding한 값으로 각각 가린다. 쉼표·공백으로 이은 URL은 하나씩 본다.
-  scheme 없이 쉼표로 이은 호스트 목록(`kafka://u:…@h1,u2:…@h2`)의 비밀번호도 각각 가린다.
+  scheme 없이 쉼표로 이은 호스트 목록(`kafka://u:…@h1,u2:…@h2`)의 비밀번호와 토큰에도 아래 규칙을 호스트마다 적용한다.
   - **비밀번호**: 첫 `:` 뒤부터 각 `@`까지를 모두 후보로 본다. 파서마다 userinfo의 끝을 다르게 읽고
     비밀번호에 이스케이프 안 된 `@`·`/`·`#`가 있을 수 있어서다. 경로에만 `@`가 있는 URL도 비밀값이 된다.
   - **사용자 이름**: 비밀번호가 없거나, 비었거나, 토큰 자리 표시(`x-oauth-basic`·`x-access-token`·

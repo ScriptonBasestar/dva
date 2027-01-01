@@ -75,32 +75,8 @@ func urlCredentials(value string) []string {
 			out = append(out, plain)
 		}
 	}
-	schemes := urlScheme.FindAllStringIndex(value, -1)
-	for i, scheme := range schemes {
-		rest := value[scheme[1]:]
-		if end := strings.IndexFunc(rest, unicode.IsSpace); end >= 0 {
-			rest = rest[:end]
-		}
-		last := strings.LastIndex(rest, "@")
-		if last < 0 {
-			continue
-		}
-		out = append(out, "")
-		// Each @ up to the next URL, and the last one of all: a password can hold "://" too.
-		segment := rest
-		if i+1 < len(schemes) {
-			segment = rest[:min(len(rest), schemes[i+1][0]-scheme[1])]
-		}
-		var ends []int
-		for at, char := range segment {
-			if char == '@' {
-				ends = append(ends, at)
-			}
-		}
-		if len(ends) == 0 || ends[len(ends)-1] != last {
-			ends = append(ends, last)
-		}
-
+	// addUserinfo reads rest, which starts with a userinfo, once for each @ in ends.
+	addUserinfo := func(rest string, ends []int) {
 		colon := strings.Index(rest, ":")
 		username, tokenUsername := "", false
 		if colon >= 0 {
@@ -122,6 +98,28 @@ func urlCredentials(value string) []string {
 		if tokenUsername && !strings.ContainsAny(username, "/?#") {
 			add(username)
 		}
+	}
+	schemes := urlScheme.FindAllStringIndex(value, -1)
+	for i, scheme := range schemes {
+		rest := value[scheme[1]:]
+		if end := strings.IndexFunc(rest, unicode.IsSpace); end >= 0 {
+			rest = rest[:end]
+		}
+		last := strings.LastIndex(rest, "@")
+		if last < 0 {
+			continue
+		}
+		out = append(out, "")
+		// Each @ up to the next URL, and the last one of all: a password can hold "://" too.
+		segment := rest
+		if i+1 < len(schemes) {
+			segment = rest[:min(len(rest), schemes[i+1][0]-scheme[1])]
+		}
+		ends := atSigns(segment)
+		if len(ends) == 0 || ends[len(ends)-1] != last {
+			ends = append(ends, last)
+		}
+		addUserinfo(rest, ends)
 		// A multi-host URL repeats the userinfo without the scheme: kafka://u:p@h1,u2:p2@h2. A
 		// password can hold a comma, so each comma only adds readings.
 		for tail := segment; ; {
@@ -129,12 +127,17 @@ func urlCredentials(value string) []string {
 			if _, tail, found = strings.Cut(tail, ","); !found {
 				break
 			}
-			_, password, _ := strings.Cut(tail, ":")
-			for at, char := range password {
-				if char == '@' {
-					add(password[:at])
-				}
-			}
+			addUserinfo(tail, atSigns(tail))
+		}
+	}
+	return out
+}
+
+func atSigns(text string) []int {
+	var out []int
+	for at, char := range text {
+		if char == '@' {
+			out = append(out, at)
 		}
 	}
 	return out
@@ -154,12 +157,16 @@ func (s *trackerSecrets) addConfig(c *config.Config) {
 	for name, value := range load.env.Vars {
 		s.addVar(name, value)
 	}
-	c.VisitDeclaredEnvironment(func(name, value string) {
+	visit := func(name, value string) {
 		s.addVar(name, value)
 		if resolved := load.env.Interpolate(value); resolved != value {
 			s.addVar(name, resolved)
 		}
-	})
+	}
+	c.VisitDeclaredEnvironment(visit)
+	// Also the values that load.env lost to a later file or to the process environment: a step
+	// can read the file itself.
+	load.report.VisitLoaded(visit)
 	s.add(c.SopsEnvValues(load.report, load.env)...)
 	if load.report.Incomplete() || len(c.UnsealedEnvTargets(load.report)) > 0 {
 		s.problem = "an environment input could not be read"
@@ -180,8 +187,8 @@ func collectTrackerSecrets(configs ...*config.Config) *trackerSecrets {
 	}
 	for _, c := range configs {
 		s.addConfig(c)
-		// A CI step can read an excluded file itself. Both are collected, since a later file
-		// replaces the value that CI used.
+		// A CI step can read an excluded file itself. Both are collected, since a reference can
+		// resolve to another value without that file.
 		if full := c.WithCIExcludedEnvFiles(); full != c {
 			s.addConfig(full)
 		}

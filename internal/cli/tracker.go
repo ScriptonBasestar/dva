@@ -176,9 +176,9 @@ func (r *trackerPreviewReport) write(cmd *cobra.Command) error {
 		return writeResult(cmd, r)
 	}
 	var b strings.Builder
-	b.WriteString(r.Redaction + "\n")
+	fmt.Fprintln(&b, r.Redaction)
 	for _, note := range r.Notes {
-		b.WriteString("note: " + note + "\n")
+		fmt.Fprintf(&b, "note: %s\n", note)
 	}
 	if len(r.Items) == 0 {
 		b.WriteString("nothing to report\n")
