@@ -116,8 +116,8 @@ func normalize(text string) string {
 	return cutBytes(text, maxMessageBytes)
 }
 
-// Fingerprint identifies a failure across machines. The arguments are the rendered fields and
-// the normalised signature.
+// Fingerprint identifies a failure across machines. The arguments are the field values, masked
+// where they cannot be shown, and the normalised signature.
 func Fingerprint(projectKey string, source Source, scope, subject, signature string) string {
 	sum := sha256.Sum256([]byte(strings.Join(
 		[]string{"v1", projectKey, string(source), scope, subject, signature}, "\x00")))
@@ -148,17 +148,19 @@ func NewRenderer(options Options, redactor *Redactor) *Renderer {
 // Render turns a problem into an item.
 func (r *Renderer) Render(p Problem) Item {
 	item := Item{
-		ProjectKey: matching(projectKeyFormat, r.options.ProjectKey),
+		ProjectKey: r.cleared(matching(projectKeyFormat, r.options.ProjectKey)),
 		Source:     p.Source,
-		Scope:      r.cleared(scopeOf(p)),
-		Subject:    r.cleared(subjectOf(p)),
+		Scope:      r.name(scopeOf(p), p.Source != SourceCI),
+		Subject:    r.name(subjectOf(p), ownSubject(p)),
 		Status:     statusOf(p),
 		ExitCode:   exitCodeOf(p),
 	}
-	item.Fingerprint = Fingerprint(item.ProjectKey, item.Source, item.Scope, item.Subject, r.signature(p, item.Status))
+	item.Fingerprint = Fingerprint(item.ProjectKey, item.Source,
+		r.identity(scopeOf(p), rawScope(p)), r.identity(subjectOf(p), rawSubject(p)), r.signature(p, item.Status))
 	item.Label = Label(item.Fingerprint)
 	for _, label := range slices.Concat(r.options.Labels, p.Labels, []string{item.Label}) {
-		if labelFormat.MatchString(label) && !slices.Contains(item.Labels, label) {
+		allowed := label == item.Label || labelFormat.MatchString(label) && r.redactor.check.passes(label)
+		if allowed && !slices.Contains(item.Labels, label) {
 			item.Labels = append(item.Labels, label)
 		}
 	}
@@ -189,7 +191,26 @@ func (r *Renderer) Render(p Problem) Item {
 	return item
 }
 
-// cleared empties a name that is well-formed but holds a known secret or path.
+// name returns a field as it may leave the host. With an incomplete list of secrets the check
+// cannot vouch for a name from the configuration, so only DVA's own words are shown.
+func (r *Renderer) name(field string, own bool) string {
+	if r.redactor.withhold && !own {
+		return ""
+	}
+	return r.cleared(field)
+}
+
+// identity returns the fingerprint input for a name. It is the field itself when nothing known
+// is in it, so an incomplete list of secrets does not change the fingerprint. A name that cannot
+// be shown counts with its secrets masked, which keeps two such names apart.
+func (r *Renderer) identity(field, raw string) string {
+	if raw == "" || field != "" && r.redactor.check.passes(field) {
+		return field
+	}
+	return "hidden:" + r.redactor.redact(raw)
+}
+
+// cleared empties a well-formed value that holds a known secret or path.
 func (r *Renderer) cleared(field string) string {
 	if !r.redactor.check.passes(field) {
 		return ""

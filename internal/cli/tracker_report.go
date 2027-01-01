@@ -73,6 +73,10 @@ func openTracker(c *config.Config, redactor *tracker.Redactor) (*tracker.Client,
 	if !ok {
 		return nil, tracker.Errorf(tracker.KindInvalid, "tracker.provider %s is not implemented yet", c.Tracker.Provider)
 	}
+	// The key is part of every request, and the message must not repeat it.
+	if !redactor.AllowsKey(c.Tracker.ProjectKey) {
+		return nil, tracker.Errorf(tracker.KindInvalid, "tracker.project_key holds a known secret value and is not sent")
+	}
 	adapter, err := open(c)
 	if err != nil {
 		return nil, err

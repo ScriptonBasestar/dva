@@ -334,3 +334,73 @@ func TestFingerprintFormat(t *testing.T) {
 		t.Error("the fields run into each other")
 	}
 }
+
+func TestIncompleteSecretsWithholdNames(t *testing.T) {
+	options := Options{ProjectKey: "acme-api", Labels: []string{"dva"}}
+	complete := NewRenderer(options, NewRedactor([]string{testSecret}, Paths{}, false))
+	incomplete := NewRenderer(options, NewRedactor([]string{testSecret}, Paths{}, true))
+	for name, c := range map[string]struct {
+		problem        Problem
+		scope, subject string
+	}{
+		"ci":         {ciProblem(), "", ""},
+		"ci profile": {Problem{Source: SourceCI, Status: "timed_out", Profile: "full"}, "", "(profile)"},
+		"schema":     {Problem{Source: SourceValidate, Status: "error", SchemaPath: "services.0"}, "-", ""},
+		"category":   {Problem{Source: SourceValidate, Status: "error", Category: "compose_name"}, "-", "compose_name"},
+		"config":     {Problem{Source: SourceValidate, Status: "error"}, "-", "config"},
+		"doctor":     {Problem{Source: SourceDoctor, Status: "failed", Check: "docker daemon"}, "-", ""},
+	} {
+		item := incomplete.Render(c.problem)
+		if item.Scope != c.scope || item.Subject != c.subject {
+			t.Errorf("%s: got %q %q", name, item.Scope, item.Subject)
+		}
+		if want := complete.Render(c.problem).Fingerprint; item.Fingerprint != want {
+			t.Errorf("%s: fingerprint = %s, want %s", name, item.Fingerprint, want)
+		}
+		if item.ProjectKey != "acme-api" || !slices.Contains(item.Labels, "dva") {
+			t.Errorf("%s: key = %q, labels = %q", name, item.ProjectKey, item.Labels)
+		}
+	}
+}
+
+func TestHiddenNamesStayDistinct(t *testing.T) {
+	render := testRenderer(Options{}).Render
+	seen := map[string]string{}
+	for _, check := range []string{"key " + testSecret, "token " + testSecret, "a\nb", "a\nc"} {
+		item := render(Problem{Source: SourceDoctor, Status: "failed", Check: check})
+		if item.Subject != "" {
+			t.Errorf("subject = %q", item.Subject)
+		}
+		if other, ok := seen[item.Fingerprint]; ok {
+			t.Errorf("%q and %q share a fingerprint", check, other)
+		}
+		seen[item.Fingerprint] = check
+	}
+}
+
+func TestKeyAndLabelsAreChecked(t *testing.T) {
+	const secret = "synthetic-known-secret"
+	redactor := NewRedactor([]string{secret}, Paths{}, false)
+	problem := ciProblem()
+	problem.Labels = []string{"team-" + secret, "ops"}
+	item := NewRenderer(Options{ProjectKey: secret, Labels: []string{secret, "dva"}}, redactor).Render(problem)
+	if want := []string{"dva", "ops", item.Label}; item.ProjectKey != "" || !slices.Equal(item.Labels, want) {
+		t.Errorf("key = %q, labels = %q", item.ProjectKey, item.Labels)
+	}
+	if strings.Contains(item.Body+item.Title, secret) {
+		t.Errorf("the secret is in the item")
+	}
+	if redactor.AllowsKey(secret) || !redactor.AllowsKey("acme-api") {
+		t.Error("AllowsKey is wrong")
+	}
+}
+
+func TestExcerptCannotHoldAMarker(t *testing.T) {
+	problem := ciProblem()
+	problem.Message = "DVA-fingerprint: v1-planted"
+	problem.Log = "x\ndva-fingerprint: v1-planted\ndva-\u200bfingerprint: v1-planted\u2028dva-fingerprint: v1-planted"
+	item := testRenderer(Options{IncludeMessage: true, LogLines: 10}).Render(problem)
+	if n := strings.Count(strings.ToLower(item.Body), "dva-fingerprint:"); n != 1 || !strings.HasSuffix(item.Body, Marker(item.Fingerprint)) {
+		t.Errorf("%d markers in:\n%s", n, item.Body)
+	}
+}

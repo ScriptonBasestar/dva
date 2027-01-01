@@ -136,3 +136,24 @@ func TestLogExcerptLimits(t *testing.T) {
 		t.Errorf("size cap: %d bytes, truncated %v", len(got.Text), got.Truncated)
 	}
 }
+
+func TestInvisibleCharactersDoNotHideASecret(t *testing.T) {
+	const secret = "synthetic-known-secret"
+	r := NewRedactor([]string{secret}, Paths{}, false)
+	for _, mark := range []string{"\u200b", "\u00ad", "\ufeff", "\u202e"} {
+		if got := r.MessageExcerpt("value synthetic-" + mark + "known-secret").Text; got != "value [redacted]" {
+			t.Errorf("%+q: excerpt = %q", mark, got)
+		}
+	}
+	// Masking does not decode, so the check has to find this one.
+	if got := r.MessageExcerpt(`{"v":"synthetic-\u200bknown-secret"}`); !got.Withheld {
+		t.Errorf("excerpt = %q", got.Text)
+	}
+	if got := r.LogExcerpt("one\u2028two\u2029three", 1).Text; got != "three" {
+		t.Errorf("last line = %q", got)
+	}
+	hidden := NewRedactor([]string{"synthetic-\u200bknown-secret"}, Paths{}, false)
+	if got := hidden.MessageExcerpt("value " + secret).Text; got != "value [redacted]" {
+		t.Errorf("excerpt = %q", got)
+	}
+}

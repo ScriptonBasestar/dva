@@ -157,7 +157,7 @@ func (a *commandAdapter) items(ctx context.Context, request Request) ([]RemoteIt
 	}
 	items := make([]RemoteItem, 0, len(*response.Items))
 	for _, raw := range *response.Items {
-		item, err := decodeItem(raw, request.Fingerprint)
+		item, err := decodeItem(raw, request)
 		if err != nil {
 			return nil, err
 		}
@@ -166,8 +166,10 @@ func (a *commandAdapter) items(ctx context.Context, request Request) ([]RemoteIt
 	return items, nil
 }
 
-// decodeItem reads an item of another fingerprint only as far as needed to drop it.
-func decodeItem(raw json.RawMessage, fingerprint string) (RemoteItem, error) {
+// decodeItem reads an item of another fingerprint only as far as needed to drop it, or to name it
+// when create returned it. An item without a fingerprint is refused: dropped, it would look like
+// "no items" and be created again.
+func decodeItem(raw json.RawMessage, request Request) (RemoteItem, error) {
 	malformed := Errorf(KindProtocol, "an item does not have the documented shape")
 	var owner struct {
 		Fingerprint string `json:"fingerprint"`
@@ -175,8 +177,25 @@ func decodeItem(raw json.RawMessage, fingerprint string) (RemoteItem, error) {
 	if err := json.Unmarshal(raw, &owner); err != nil {
 		return RemoteItem{}, malformed
 	}
-	if owner.Fingerprint != fingerprint {
-		return RemoteItem{Fingerprint: owner.Fingerprint}, nil
+	if owner.Fingerprint != request.Fingerprint {
+		foreign := RemoteItem{Fingerprint: owner.Fingerprint}
+		if request.Operation == OperationCreate {
+			var where struct {
+				ID  string `json:"id"`
+				URL string `json:"url"`
+			}
+			// A field of another type stays empty, and the client drops an unusable id.
+			_ = json.Unmarshal(raw, &where)
+			foreign.ID, foreign.URL = where.ID, where.URL
+		}
+		if owner.Fingerprint != "" {
+			return foreign, nil
+		}
+		failure := Errorf(KindProtocol, "an item has no fingerprint")
+		if request.Operation == OperationCreate {
+			failure.Item = &foreign
+		}
+		return RemoteItem{}, failure
 	}
 	var fields commandItem
 	if err := json.Unmarshal(raw, &fields); err != nil {

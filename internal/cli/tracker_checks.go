@@ -125,7 +125,7 @@ func reportCheckProblems(cmd *cobra.Command, c *config.Config, mode string, on, 
 	}
 	batch := prepareTrackerReport(c, tracker.Options{IncludeMessage: enabled(includeMessage)},
 		trackerTreeSecrets(c), []string{c.FileDir()}, problems)
-	// A name that holds a secret or a path is emptied, so distinct checks can end up alike.
+	// Names that differ only in a masked secret or path, and equal findings, end up alike.
 	if merged := len(problems) - len(batch.items); merged > 0 {
 		out.line("%s", fmt.Sprintf("%d problem(s) share the fingerprint of another and are reported with it", merged))
 	}

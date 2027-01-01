@@ -43,6 +43,8 @@ func TestCommandFindResponses(t *testing.T) {
 		"none":                {0, head + `"items":[]}`, "", 0},
 		"one":                 {0, head + `"items":[{"id":"5","state":"open",` + own + `}]}`, "", 1},
 		"foreign is not read": {0, head + `"items":[{"id":7,"created_at":"odd","fingerprint":"v1-other"}]}`, "", 0},
+		"no fingerprint":      {0, head + `"items":[{"id":"7","state":"open"}]}`, KindProtocol, 0},
+		"null fingerprint":    {0, head + `"items":[{"id":"7","state":"open","fingerprint":null}]}`, KindProtocol, 0},
 		"null items":          {0, head + `"items":null}`, KindProtocol, 0},
 		"missing items":       {0, head + `"check":null}`, KindProtocol, 0},
 		"numeric id":          {0, head + `"items":[{"id":5,"state":"open",` + own + `}]}`, KindProtocol, 0},
@@ -114,5 +116,29 @@ func TestExpandArgvRunsOnce(t *testing.T) {
 	got := expandArgv([]string{"{id}", "--id={id}", "{project_key}"}, Request{ID: &id, ProjectKey: "{label}", Label: "dva-fp-x"})
 	if want := []string{"{id}", "--id={project_key}", "{label}"}; !slices.Equal(got, want) {
 		t.Errorf("argv = %q, want %q", strings.Join(got, " "), want)
+	}
+}
+
+func TestCommandCreateNamesAnItemWithAnotherFingerprint(t *testing.T) {
+	for name, field := range map[string]string{"other": `,"fingerprint":"v1-other"`, "missing": ""} {
+		for id, want := range map[string]string{"7": "7", "--delete": "", testSecret: ""} {
+			answer := `{"protocol":"dva.tracker/v1","items":[{"id":"` + id + `","url":"https://tracker.example/7","state":"open"` + field + `}]}`
+			adapter, _ := stubCommand(t, ProcessResult{Stdout: []byte(answer)})
+			client := NewClient(adapter, NewRedactor([]string{testSecret}, Paths{}, false), 0)
+			_, err := client.create(t.Context(), engineItem().Request(OperationCreate, ""))
+			failure, ok := errors.AsType[*Error](err)
+			if !ok || failure.Kind != KindProtocol {
+				t.Fatalf("%s: error = %v", name, err)
+			}
+			if want == "" {
+				if failure.Item != nil {
+					t.Errorf("%s: an unusable id was reported", name)
+				}
+				continue
+			}
+			if failure.Item == nil || failure.Item.ID != want || failure.Item.URL != "https://tracker.example/7" {
+				t.Errorf("%s: item = %+v", name, failure.Item)
+			}
+		}
 	}
 }

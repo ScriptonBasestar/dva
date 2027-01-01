@@ -89,6 +89,38 @@ func subjectOf(p Problem) string {
 	return ""
 }
 
+// rawScope and rawSubject return the names before their format is checked.
+func rawScope(p Problem) string {
+	if p.Source != SourceCI || p.Subproject == "" {
+		return p.Profile
+	}
+	return p.Profile + "@" + p.Subproject
+}
+
+func rawSubject(p Problem) string {
+	switch p.Source {
+	case SourceCI:
+		return p.Step
+	case SourceValidate:
+		if p.SchemaPath != "" {
+			return "schema:" + p.SchemaPath
+		}
+		return p.Category
+	}
+	return p.Check
+}
+
+// ownSubject reports whether the subject is a word of DVA and not a name from the configuration.
+func ownSubject(p Problem) bool {
+	switch p.Source {
+	case SourceCI:
+		return p.Step == ""
+	case SourceValidate:
+		return p.SchemaPath == "" || subjectOf(p) == "schema:(other)"
+	}
+	return false
+}
+
 func unprintable(r rune) bool { return !unicode.IsPrint(r) }
 
 func statusOf(p Problem) string {

@@ -89,12 +89,14 @@ type Error struct {
 	Stderr   string
 	// StderrCut says that Stderr lost its beginning. Keep at least 64 KiB, or it is withheld.
 	StderrCut bool
-	// Item is the item the failure is about. An adapter sets it when create made an item whose
-	// fingerprint label is missing, so that the report can name that item.
+	// Item is the item the failure is about. It is set when create returned an item that does not
+	// carry the fingerprint or its label, so that the report can name that item.
 	Item *RemoteItem
 
 	// mismatch marks a single-item answer about an item of another fingerprint.
 	mismatch bool
+	// notStarted marks an operation that the end of the run prevented, so it wrote nothing.
+	notStarted bool
 }
 
 func (e *Error) Error() string {
@@ -107,6 +109,9 @@ func (e *Error) Error() string {
 
 // Missing says that the tracker has no item of this problem under the id it was asked for.
 func (e *Error) Missing() bool { return e.Kind == KindNotFound || e.mismatch }
+
+// maybeWritten says that a failed write leaves open whether the tracker carried it out.
+func (e *Error) maybeWritten() bool { return e.Kind.unclear() && !e.notStarted }
 
 // Errorf returns an Error whose message holds only DVA's own words.
 func Errorf(kind ErrorKind, format string, args ...any) *Error {

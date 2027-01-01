@@ -106,7 +106,11 @@ func (c *Client) one(ctx context.Context, retry bool, operation func(context.Con
 			return RemoteItem{}, err
 		}
 		if len(items) == 0 {
-			return RemoteItem{}, &Error{Kind: KindProtocol, Message: "the returned item has another fingerprint", mismatch: true}
+			failure := &Error{Kind: KindProtocol, Message: "the returned item has another fingerprint", mismatch: true}
+			if request.Operation == OperationCreate {
+				failure.Item = &answer
+			}
+			return RemoteItem{}, failure
 		}
 		if request.ID != nil && items[0].ID != *request.ID {
 			return RemoteItem{}, Errorf(KindProtocol, "the returned item has another id")
@@ -118,6 +122,12 @@ func (c *Client) one(ctx context.Context, retry bool, operation func(context.Con
 // call runs one operation under its timeout. Only reads retry, once: a repeated write could
 // repeat its effect.
 func call[T any](ctx context.Context, c *Client, retry bool, operation func(context.Context) (T, error)) (T, error) {
+	if ctx.Err() != nil {
+		var none T
+		failure := runEnded(ctx)
+		failure.notStarted = true
+		return none, failure
+	}
 	for {
 		attempt, cancel := context.WithTimeout(ctx, c.timeout)
 		result, err := operation(attempt)

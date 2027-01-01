@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -37,8 +38,11 @@ func newLeakCheck(secrets []string, paths Paths) *leakCheck {
 		}
 	}
 	for _, secret := range secrets {
-		for _, line := range strings.FieldsFunc(secret, func(r rune) bool { return r == '\n' || r == '\r' }) {
-			for _, value := range []string{line, strings.TrimSpace(line)} {
+		for _, line := range strings.FieldsFunc(secret, func(r rune) bool {
+			return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029'
+		}) {
+			shown := visible(line)
+			for _, value := range []string{line, strings.TrimSpace(line), shown, strings.TrimSpace(shown)} {
 				if len(value) >= checkMinimum && strings.TrimSpace(value) != "" {
 					keep(&c.secrets, "s", value)
 				}
@@ -52,9 +56,11 @@ func newLeakCheck(secrets []string, paths Paths) *leakCheck {
 			if !strings.HasPrefix(path, "/") && !drive || drive && len(path) == 2 {
 				continue
 			}
-			keep(&c.paths, "p", path)
-			if i == 0 {
-				keep(&c.users, "u", path[strings.LastIndexByte(path, '/')+1:])
+			for _, path := range []string{path, visible(path)} {
+				keep(&c.paths, "p", path)
+				if user := path[strings.LastIndexByte(path, '/')+1:]; i == 0 && user != "" {
+					keep(&c.users, "u", user)
+				}
 			}
 		}
 	}
@@ -68,9 +74,12 @@ func (c *leakCheck) passes(text string) bool {
 }
 
 func (c *leakCheck) inspect(text string, depth int, left *int64) bool {
-	*left -= int64(len(text)+1) * int64(len(c.secrets)+len(c.paths)+len(c.users)+1)
-	if *left < 0 || c.finds(text) {
-		return false
+	// Decoding can bring back an invisible character that splits a value.
+	for _, form := range slices.Compact([]string{text, visible(text)}) {
+		*left -= int64(len(form)+1) * int64(len(c.secrets)+len(c.paths)+len(c.users)+1)
+		if *left < 0 || c.finds(form) {
+			return false
+		}
 	}
 	if depth == 0 {
 		return true
@@ -81,6 +90,23 @@ func (c *leakCheck) inspect(text string, depth int, left *int64) bool {
 		}
 	}
 	return true
+}
+
+// visible returns text without the format characters that show nothing, such as a zero-width
+// space. Invalid bytes stay as they are.
+func visible(text string) string {
+	if !strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Cf, r) }) {
+		return text
+	}
+	out := make([]byte, 0, len(text))
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		if !unicode.Is(unicode.Cf, r) {
+			out = append(out, text[i:i+size]...)
+		}
+		i += size
+	}
+	return string(out)
 }
 
 func (c *leakCheck) finds(text string) bool {

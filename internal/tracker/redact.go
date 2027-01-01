@@ -98,7 +98,7 @@ type Excerpt struct {
 // MessageExcerpt returns the first line of text, redacted, at most 512 bytes.
 func (r *Redactor) MessageExcerpt(text string) Excerpt {
 	line, _, _ := strings.Cut(strings.TrimSpace(r.redact(text)), "\n")
-	line = strings.TrimRight(line, " \t")
+	line = withoutMarker(strings.TrimRight(line, " \t"))
 	cut := cutBytes(line, maxMessageBytes)
 	return r.release(cut, len(cut) < len(line))
 }
@@ -109,7 +109,7 @@ func (r *Redactor) LogExcerpt(log string, lines int) Excerpt {
 	if lines <= 0 {
 		return Excerpt{}
 	}
-	text := strings.Trim(r.redact(log), "\n")
+	text := strings.Trim(withoutMarker(r.redact(log)), "\n")
 	all := strings.Split(text, "\n")
 	tail := tailBytes(strings.Join(all[max(0, len(all)-min(lines, maxLogLines)):], "\n"), maxLogBytes)
 	return r.release(tail, len(tail) < len(text))
@@ -125,6 +125,18 @@ func (r *Redactor) StderrExcerpt(stderr string, cut bool) Excerpt {
 	tail := tailBytes(text, maxStderrBytes)
 	return r.release(tail, cut || len(tail) < len(text))
 }
+
+var markerPattern = regexp.MustCompile(`(?i)dva-fingerprint:`)
+
+// withoutMarker breaks a marker in free text. Some trackers find the item of a problem by the
+// marker line of its body, and a log that prints one could name another problem.
+func withoutMarker(text string) string {
+	return markerPattern.ReplaceAllString(text, "dva-fingerprint :")
+}
+
+// AllowsKey reports whether a project key can be sent. It is false for a key that holds a known
+// secret.
+func (r *Redactor) AllowsKey(key string) bool { return r.check.passes(key) }
 
 // release is the fail-closed gate: the exact bytes that would leave are checked, and one finding
 // or an unfinished check replaces all of them.
@@ -169,13 +181,20 @@ func (r *Redactor) redact(text string) string {
 
 var terminalSequence = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\^_])`)
 
-// plainText drops terminal sequences and control characters and repairs UTF-8 before anything is
-// searched. A colour code inside a secret would otherwise hide it, and the JSON encoder would
-// change invalid bytes after the check had seen them.
+// plainText drops terminal sequences, control characters and invisible format characters and
+// repairs UTF-8 before anything is searched. A colour code or a zero-width space inside a secret
+// would otherwise hide it, and the JSON encoder would change invalid bytes after the check had
+// seen them. The Unicode line and paragraph separators become line breaks.
 func plainText(text string) string {
 	text = strings.ToValidUTF8(text, "\uFFFD")
+	text = strings.Map(func(c rune) rune {
+		if unicode.Is(unicode.Cf, c) {
+			return -1
+		}
+		return c
+	}, text)
 	text = terminalSequence.ReplaceAllString(text, "")
-	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n").Replace(text)
 	return strings.Map(func(c rune) rune {
 		if c != '\n' && c != '\t' && unicode.IsControl(c) {
 			return -1

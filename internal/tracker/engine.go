@@ -160,7 +160,7 @@ func (r *report) reopen(ctx context.Context, target RemoteItem) {
 	r.about(target)
 	if _, err := r.client.reopen(ctx, r.item, target.ID); err != nil {
 		r.fail(err)
-		if r.result.Err.Kind.unclear() {
+		if r.result.Err.maybeWritten() {
 			r.warn("the item may have been reopened")
 		}
 		return
@@ -176,7 +176,7 @@ func (r *report) reopen(ctx context.Context, target RemoteItem) {
 func (r *report) comment(ctx context.Context, id string) bool {
 	if _, err := r.client.comment(ctx, r.item, id); err != nil {
 		r.fail(err)
-		if r.result.Err.Kind.unclear() {
+		if r.result.Err.maybeWritten() {
 			r.warn("the comment may have been added")
 		}
 		return false
@@ -237,7 +237,7 @@ func (r *report) attempt(ctx context.Context, closed []RemoteItem) (RemoteItem, 
 // recheck looks for the item of a create that failed without a clear answer.
 func (r *report) recheck(ctx context.Context, cause error) {
 	r.fail(cause)
-	if !r.result.Err.Kind.unclear() {
+	if !r.result.Err.maybeWritten() {
 		return
 	}
 	items, err := r.client.Find(ctx, r.item, "")

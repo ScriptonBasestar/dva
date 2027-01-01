@@ -445,3 +445,15 @@ func TestCurrent(t *testing.T) {
 		t.Errorf("closed: item = %+v, warnings = %v", got, warnings)
 	}
 }
+
+func TestNoWriteWarningWhenTheRunEndedBefore(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	f := &fakeAdapter{onFind: func(int) ([]RemoteItem, error) {
+		cancel()
+		return nil, nil
+	}}
+	results, _ := Send(ctx, testClient(f), Policy{}, "acme-api", []Item{engineItem()})
+	if r := results[0]; r.Outcome != OutcomeError || len(r.Warnings) != 0 || f.count(OperationCreate) != 0 || f.count(OperationFind) != 1 {
+		t.Errorf("result = %+v, calls = %v", r, f.calls)
+	}
+}
