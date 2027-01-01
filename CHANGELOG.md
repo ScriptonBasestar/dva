@@ -29,6 +29,8 @@ All notable changes to DVA are documented here.
 - `dva ci --queue` 접수가 Git 프로세스를 덜 시작합니다. 판정과 기록은 같습니다.
 
 ### Fixed
+- 저장소의 `affected-test`가 Go 작업자를 2개 사용하여 전체 선택이 6분 한도를 넘지 않게 합니다.
+  [통합 대상](docs/ci-commit-pilot.md#표준-진입점과-통합-대상)
 - `--queue --head <commit>` 요청을 작업 트리가 아니라 요청한 commit의 설정으로 판정합니다.
   [설정 입력](docs/ci-queue-requests.md#설정-입력)
 - 콘솔이 출력을 읽지 않아도 통과한 CI 단계가 `WaitDelay expired`로 실패하지 않습니다.

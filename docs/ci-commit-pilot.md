@@ -25,6 +25,8 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 저장소는 `ci.contract: standard`를 채택한다. `dev`, `commit`, `integrate`, `full`을
 직접 선언하고 `core`, `audit`, `affected` 등은 선택 프로필로 유지한다.
 `dva ci integrate`와 `affected`는 `ci.checks.affected-test`를 공유한다.
+이 단계는 `core`의 `test`처럼 `GOMAXPROCS=2`, `-p=2`를 선언한다. 생략하면 기본값 1로 모든
+패키지가 차례로 실행되어 전체 선택이 6분 한도를 넘는다. 호스트 정책의 상한이 더 작으면 그 값이 적용된다.
 `affected`는 [비동기 큐 전용](ci-queue-standard-result.md)이다. 후보와 비교 기준의
 전체 SHA를 사용한다. 선택 피드백은 다음과 같이 요청한다.
 

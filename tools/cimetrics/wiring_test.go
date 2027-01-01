@@ -131,6 +131,9 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 		if duration(candidate.Timeout) < 6*time.Minute {
 			t.Errorf("%s needs the 5m package timeout plus build overhead", name)
 		}
+		if env := candidate.Steps[0].Environment; env["GOMAXPROCS"] != "2" || env["GOFLAGS"] != "-p=2" {
+			t.Errorf("%s must run a full selection with two Go workers, got %v", name, env)
+		}
 	}
 	for _, name := range []string{"dev", "core", "full", "audit"} {
 		profile := resolve(name)

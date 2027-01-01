@@ -99,6 +99,9 @@ ci:
   contract: standard
   checks:
     affected-test:
+      # Two Go workers, as in core/test. Without this DVA defaults both to 1 and a
+      # full ./... selection runs package by package past the 6m profile limit.
+      environment: {GOMAXPROCS: "2", GOFLAGS: "-p=2"}
       run: |
         set -eu
         packages=$(go run ./tools/affectedtests --base "${DVA_BASE:?DVA_BASE=<source-ref> is required}")
