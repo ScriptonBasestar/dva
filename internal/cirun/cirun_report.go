@@ -230,6 +230,7 @@ type Attestation struct {
 }
 
 type Report struct {
+	ResourceCost                       *ResourceCost
 	SharedRun                          string
 	Provenance                         *ReceiptProvenance
 	Admission                          *AdmissionObservation
@@ -268,6 +269,7 @@ type Report struct {
 
 func (r Report) MarshalJSON() ([]byte, error) {
 	type wire struct {
+		ResourceCost     *ResourceCost           `json:"resource_cost,omitempty"`
 		SharedRun        string                  `json:"shared_run,omitempty"`
 		Provenance       *ReceiptProvenance      `json:"provenance,omitempty"`
 		Admission        *AdmissionObservation   `json:"admission,omitempty"`
@@ -306,7 +308,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 		value := r.Duration.String()
 		duration = &value
 	}
-	return json.Marshal(wire{SharedRun: r.SharedRun,
+	return json.Marshal(wire{ResourceCost: r.ResourceCost, SharedRun: r.SharedRun,
 		Provenance: r.Provenance, Admission: r.Admission, Observability: r.Observability, NativeStages: r.NativeStages,
 		ID: r.ID, Contract: r.Contract, ContractRevision: r.ContractRevision, Entrypoint: r.Entrypoint, Scope: r.Scope,
 		Satisfied: r.Satisfied, Root: r.Root, Profile: r.Profile, Subproject: r.Subproject, Status: r.Status,
@@ -318,6 +320,7 @@ func (r Report) MarshalJSON() ([]byte, error) {
 
 func (r *Report) UnmarshalJSON(data []byte) error {
 	type wire struct {
+		ResourceCost     *ResourceCost           `json:"resource_cost,omitempty"`
 		SharedRun        string                  `json:"shared_run,omitempty"`
 		Provenance       *ReceiptProvenance      `json:"provenance,omitempty"`
 		Admission        *AdmissionObservation   `json:"admission,omitempty"`
@@ -367,7 +370,7 @@ func (r *Report) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	*r = Report{SharedRun: in.SharedRun, Provenance: in.Provenance, Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID,
+	*r = Report{ResourceCost: in.ResourceCost, SharedRun: in.SharedRun, Provenance: in.Provenance, Admission: in.Admission, Observability: in.Observability, NativeStages: in.NativeStages, ID: in.ID,
 		Contract: in.Contract, ContractRevision: in.ContractRevision, Entrypoint: in.Entrypoint, Scope: in.Scope, Satisfied: in.Satisfied,
 		Root: in.Root, Profile: in.Profile, Subproject: in.Subproject, Status: in.Status, LogPath: in.LogPath, Error: in.Error,
 		SkipReason: in.SkipReason, StartedAt: in.StartedAt, FinishedAt: in.FinishedAt, Duration: d, Steps: in.Steps,

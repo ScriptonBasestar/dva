@@ -424,6 +424,7 @@ func buildManifest(c *config.Config) *Manifest {
 					"result":    {Type: "query"},
 					"explain":   {Type: "query"},
 					"summary":   {Type: "query"},
+					"shadow":    {Type: "query"},
 					"window":    {Type: "query"},
 					"classify":  {Type: "query"},
 					"cancel":    {Type: "mutation", Effects: []string{"local_write:queue_requests"}},

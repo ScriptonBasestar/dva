@@ -754,7 +754,16 @@ func executionProfile(opts Options) config.CIProfile {
 }
 
 func writeReport(state string, r Report) error {
+	// Annotate only the persisted copy. Scheduling and verdicts never consume this field.
+	if r.Request != nil && !r.FinishedAt.IsZero() {
+		r.ResourceCost = observedCost(r)
+	}
 	b, e := json.MarshalIndent(r, "", "  ")
+	// Keep an otherwise readable receipt within readResultReceipt's size limit.
+	if len(b) > 4<<20 && r.ResourceCost != nil {
+		r.ResourceCost = nil
+		b, e = json.MarshalIndent(r, "", "  ")
+	}
 	if e != nil {
 		return e
 	}

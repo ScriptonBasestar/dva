@@ -27,6 +27,8 @@ func TestCICommandEffects(t *testing.T) {
 		{"queue list --sources --all --runtime codex --json", "read-only"},
 		{"queue list --review --max-rows 2 --llm", "read-only"},
 		{"queue summary --json", "read-only"},
+		{"queue shadow --json", "read-only"},
+		{"queue shadow --queue", "unknown"},
 		{"queue summary --llm --pretty", "read-only"},
 		{"queue list --sources --host mst --output json --full --compact -q", "read-only"},
 		{"queue list --review --summary --max-rows 3 --compact", "read-only"},

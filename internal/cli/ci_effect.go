@@ -51,7 +51,7 @@ func ciEffectKind(args []string) string {
 			return "queue-mutation"
 		case "drain":
 			return "execution"
-		case "list", "summary", "show", "explain", "result", "window":
+		case "list", "summary", "shadow", "show", "explain", "result", "window":
 			if queueReadArgs(cmd, tail) {
 				return "read-only"
 			}
@@ -173,7 +173,7 @@ func queueReadArgs(cmd *cobra.Command, args []string) bool {
 			args = args[2:]
 		}
 		return len(args) == 2 && args[0] == "--execution-timeout" && windowDuration.MatchString(args[1])
-	case "summary":
+	case "summary", "shadow":
 		return len(args) == 0
 	case "list":
 		seen := map[string]bool{}
