@@ -184,9 +184,10 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			applyCIContractEvidence(admissionAttempt, opts)
 			// Waiting may be the only receipt. Resolve clone identity before the
 			// first write, without creating step event directories before admission.
-			if repositoryID, err := RepositoryLocalID(parent, root); err == nil {
+			if repositoryID, name, err := repositoryIdentity(parent, root); err == nil {
 				admissionAttempt.Observability = newObservability("")
 				admissionAttempt.Observability.RepositoryLocalID = repositoryID
+				admissionAttempt.Observability.RepositoryName = name
 			}
 			report = *admissionAttempt
 			if rootErr = writeReport(admissionState, report); rootErr != nil {
@@ -437,8 +438,10 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	report.Observability = prepareObservability(state, id, opts.ProfileName, opts.Profile)
 	if admissionAttempt != nil && admissionAttempt.Observability != nil {
 		report.Observability.RepositoryLocalID = admissionAttempt.Observability.RepositoryLocalID
-	} else if repositoryID, err := RepositoryLocalID(ctx, root); err == nil {
+		report.Observability.RepositoryName = admissionAttempt.Observability.RepositoryName
+	} else if repositoryID, name, err := repositoryIdentity(ctx, root); err == nil {
 		report.Observability.RepositoryLocalID = repositoryID
+		report.Observability.RepositoryName = name
 	}
 	stopMonitor := func() {}
 	if grant != nil {

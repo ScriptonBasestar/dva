@@ -87,6 +87,7 @@ func runQueueDrain(cmd *cobra.Command) error {
 		PolicyPath: policyPath, PolicyError: policyErr, SchedulePath: queueDrainSchedule,
 		YieldAt: yieldAt, FitBeforeYield: fit, DryRun: dryRun, Output: console,
 	})
+	interrupted := ctx.Err() != nil
 	stop()
 	if err := console.Finish(); err != nil {
 		// The exit code reports the drain, so the console error goes to the detail.
@@ -95,7 +96,11 @@ func runQueueDrain(cmd *cobra.Command) error {
 		}
 		doc.Detail += "write drain console output: " + err.Error()
 	}
-	return printRequestDocument(cmd.OutOrStdout(), doc, queueDrainLine(doc), doc.ExitCode)
+	err := printRequestDocument(cmd.OutOrStdout(), doc, queueDrainLine(doc), doc.ExitCode)
+	if doc.Processed.Ran > 0 && !interrupted && !dryRun {
+		exportAfterRun(cmd)
+	}
+	return err
 }
 
 func init() {

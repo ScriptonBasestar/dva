@@ -28,13 +28,28 @@ func gitCommonDirectory(ctx context.Context, root string) (string, error) {
 
 // RepositoryLocalID identifies a local clone and its linked worktrees only.
 func RepositoryLocalID(ctx context.Context, root string) (string, error) {
+	id, _, err := repositoryIdentity(ctx, root)
+	return id, err
+}
+
+// repositoryIdentity also returns the clone's directory name, which its linked worktrees
+// share. The name is for display: two clones can have the same one.
+func repositoryIdentity(ctx context.Context, root string) (id, name string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	dir, err := gitCommonDirectory(ctx, root)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return localCloneID(dir), nil
+	return localCloneID(dir), cloneName(dir), nil
+}
+
+// cloneName is the work tree's directory for <name>/.git and the name of a bare <name>.git.
+func cloneName(dir string) string {
+	if filepath.Base(dir) == ".git" {
+		return filepath.Base(filepath.Dir(dir))
+	}
+	return strings.TrimSuffix(filepath.Base(dir), ".git")
 }
 
 func localCloneID(dir string) string {

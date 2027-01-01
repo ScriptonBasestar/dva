@@ -20,6 +20,7 @@ type Observability struct {
 	ExecutorRevision                 string              `json:"executor_revision"`
 	ExecutorRevisionSource           string              `json:"executor_revision_source"`
 	RepositoryLocalID                string              `json:"repository_local_id,omitempty"`
+	RepositoryName                   string              `json:"repository_name,omitempty"`
 	Schema                           string              `json:"schema"`
 	Host                             string              `json:"host,omitempty"`
 	OS                               string              `json:"os"`

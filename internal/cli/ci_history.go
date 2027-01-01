@@ -98,6 +98,22 @@ func ciQueryCommand(stats bool, readStatus func(string) ([]cirun.Report, error))
 	return cmd
 }
 
+// parseSince returns the time a duration such as 24h or 7d before now.
+func parseSince(since string, now time.Time) (time.Time, error) {
+	if days, ok := strings.CutSuffix(since, "d"); ok {
+		n, err := strconv.ParseUint(days, 10, 32)
+		if err != nil {
+			return time.Time{}, errors.New("--since expects a duration such as 24h or 7d")
+		}
+		since = fmt.Sprintf("%dh", n*24)
+	}
+	d, err := time.ParseDuration(since)
+	if err != nil || d <= 0 {
+		return time.Time{}, errors.New("--since expects a positive duration such as 24h or 7d")
+	}
+	return now.Add(-d), nil
+}
+
 func resolveHistoryQuery(cmd *cobra.Command, q cirun.HistoryQuery, since string, now time.Time) (cirun.HistoryQuery, error) {
 	f := cmd.Flags()
 	if f.Changed("root") && f.Changed("repository-local-id") {
@@ -117,18 +133,11 @@ func resolveHistoryQuery(cmd *cobra.Command, q cirun.HistoryQuery, since string,
 		return q, errors.New("--limit must be between 1 and 10000")
 	}
 	if since != "" {
-		if days, ok := strings.CutSuffix(since, "d"); ok {
-			n, err := strconv.ParseUint(days, 10, 32)
-			if err != nil {
-				return q, errors.New("--since expects a duration such as 24h or 7d")
-			}
-			since = fmt.Sprintf("%dh", n*24)
+		at, err := parseSince(since, now)
+		if err != nil {
+			return q, err
 		}
-		d, err := time.ParseDuration(since)
-		if err != nil || d <= 0 {
-			return q, errors.New("--since expects a positive duration such as 24h or 7d")
-		}
-		q.Since = now.Add(-d)
+		q.Since = at
 	}
 	if q.Root == "" && (q.RepositoryID == "" || q.RepositoryID == "current") {
 		cwd, err := os.Getwd()

@@ -27,6 +27,7 @@ Gradle worker·테스트 fork·JVM heap은 아직 이 계약으로 자동 매핑
 common directory를 공유하는 worktree의 신규 receipt를 찾는다. 또는 receipt의
 `repository_local_id`를 직접 지정한다. ID는 로컬 common directory의 해시로, 다른
 clone·장비나 경로 이동 이후 동일성을 보장하지 않으며 입력 동등성의 증거가 아니다.
+`repository_name`은 clone 디렉터리의 이름이며 표시용이다. 서로 다른 clone이 같은 이름을 가질 수 있다.
 Git 조회가 불가능한 기록에는 ID가 없다. 이 과거 기록은 같은 프로필의 소속 미확인
 건수로 표시하며 현재 저장소의 기록으로 추정하지 않는다. `--root`와 이 선택자는
 함께 쓸 수 없다. selector를 생략한 `dva ci history`는 기존 history 프로필을 실행한다.

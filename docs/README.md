@@ -54,7 +54,7 @@
 - [native child CI 구성](ci-child-composition-proposal.md), [검증 기록](ci-child-composition-evidence.md)
 - [CI 실패 분석](ci-failure-analysis.md), [reseal 오류 분류 결함](reseal-error-classification.md)
 - [CI 트러블슈팅 기록](ci-troubleshooting.md), [실행 메트릭 수집](ci-metrics.md), [수집안 분석](ci-metrics-proposal.md)
-- [CI 실행 관측](ci-execution-observability.md)
+- [CI 실행 관측](ci-execution-observability.md), [Grafana로 CI 메트릭 보내기](ci-metrics-export.md)
 - [Native CI stage observations](ci-native-stages.md)
 - [로컬 자원 입장](ci-resource-admission.md)
 - [CI 대기열 (`dva ci --queue --wait`)](ci-queue.md), [비동기 CI 요청](ci-queue-requests.md),

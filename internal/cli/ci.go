@@ -422,6 +422,9 @@ var ciCmd = &cobra.Command{
 			// The verdict is on screen before a slow tracker is waited for.
 			reporter.report(cmd, &report, interrupted)
 		}
+		if report.ID != "" && !interrupted && !dryRun {
+			exportAfterRun(cmd)
+		}
 		return runErr
 	},
 }
