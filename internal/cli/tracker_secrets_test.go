@@ -33,6 +33,12 @@ interaction:
 		{"a URL with a scheme from a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${SCHEME}://app:${B}@db.example.com'}\n", problemReference},
 		{"a URL with a start from a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${BASE}app:${B}@db.example.com'}\n", problemReference},
 		{"a URL with a secret parameter from a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${BASE}?token=$B'}\n", problemReference},
+		{"a secret parameter after a query from a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${BASE}&token=$B'}\n", problemReference},
+		{"a secret parameter right after a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${BASE}token=$B'}\n", problemReference},
+		{"a query without a URL", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: 'token=$B'}\n", problemReference},
+		{"a parameter with a name from a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${BASE}?$NAME=$B'}\n", problemReference},
+		{"a parameter with a name in braces", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '${BASE}?${NAME}=$B'}\n", problemReference},
+		{"an ordinary option after a variable", map[string]string{"B": "synthetic-step"}, "environment: {SAMPLE: '$OPTS -Dmode=$B'}\n", ""},
 		{"a URL with a host from a variable", map[string]string{"B": "app:synthetic-step@db.example.com"}, "environment: {SAMPLE: 'http://$B/'}\n", problemReference},
 		{"a URL without a reference", nil, "environment: {SAMPLE: 'https://db.example.com/?page=2'}\n", ""},
 		{"a command in a profile", nil, `environment: {API_TOKEN: synthetic-literal}

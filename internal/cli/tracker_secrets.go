@@ -311,14 +311,19 @@ func (s *trackerSecrets) addDeclared(name, value string) {
 	}
 }
 
-// resemblesURL reports whether value, which holds a reference, can become a URL with a
-// credential: a reference can stand for the scheme (${SCHEME}://app:$B@db), for everything
-// before the username or the query (${BASE}app:$B@db, $BASE?token=$B) or for the userinfo itself
-// (http://$HOST/). A value made only of references, such as $A$B, is not recognized.
+// variableParameter matches a parameter whose name ends in a reference: $NAME=, ${NAME}=, $(x)=.
+var variableParameter = regexp.MustCompile("(\\$[A-Za-z_][A-Za-z0-9_]*|[})`])=")
+
+// resemblesURL reports whether value, which holds a reference, can be a part of a URL with a
+// credential. A reference can stand for the scheme (${SCHEME}://app:$B@db), for everything before
+// the username (${BASE}app:$B@db) or for the userinfo itself (http://$HOST/). It can also hold the
+// start of the query (${BASE}&token=$B), so value is read as if it began inside one. Without
+// "://", "@" or such a parameter in its text, as in $A$B, value is not recognized.
 func resemblesURL(value string) bool {
 	budget := maxParameterBytes
 	return strings.Contains(value, "://") || strings.Contains(value, "@") ||
-		len(urlParameterSecrets(value, &budget)) > 0 || budget < 0
+		variableParameter.MatchString(value) ||
+		len(urlParameterSecrets("?"+value, &budget)) > 0 || budget < 0
 }
 
 // addReferences adds the process variables that secret variables refer to. The list is incomplete
