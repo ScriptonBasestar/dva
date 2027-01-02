@@ -66,6 +66,16 @@ jobs:
           export -f run_test
           timeout --kill-after=30s 10m bash -c run_test | tee tmp/ci/test.jsonl
 
+      - name: Show failed tests
+        if: failure()
+        shell: bash
+        run: |
+          jq -rR 'fromjson? | select(.Action=="output" and .Test!=null) | [.Test,.Output] | @json' tmp/ci/test.jsonl > tmp/ci/out.txt
+          jq -rR 'fromjson? | select(.Action=="fail" and .Test!=null) | .Test' tmp/ci/test.jsonl | head -8 | while read -r name; do
+            text=$(jq -r --arg n "$name" 'select(.[0]==$n) | .[1]' tmp/ci/out.txt | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')
+            echo "::error title=$name::$text"
+          done
+
       - name: Preserve test progress
         if: always()
         uses: actions/upload-artifact@v7
