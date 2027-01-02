@@ -71,3 +71,33 @@ func TestDirectPressureReadmission(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectPressureReadmissionStopsOnBusyRoot(t *testing.T) {
+	f := newQueueFixture(t)
+	t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+	held, err := acquire(f.state, f.root, strings.Repeat("a", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.release()
+	old := devicePressurePoll
+	devicePressurePoll = time.Millisecond
+	t.Cleanup(func() { devicePressurePoll = old })
+	var probes atomic.Int32
+	pressureProbe = func(context.Context) (string, bool) {
+		switch probes.Add(1) {
+		case 2, 6:
+			return "low disk", false
+		default:
+			return "", false
+		}
+	}
+	opts := f.options("true")
+	opts.ProfileName = "dev"
+	opts.Profile.Admission.WaitTimeout = "3s"
+	_, err = RunDirect(t.Context(), opts, f.request(f.root, time.Second).Key)
+	var busy *BusyError
+	if !errors.As(err, &busy) || probes.Load() != 5 || f.executions(t) != 0 {
+		t.Fatalf("expected busy after second lease, probes=%d err=%v", probes.Load(), err)
+	}
+}

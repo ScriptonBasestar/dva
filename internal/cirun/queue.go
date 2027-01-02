@@ -327,6 +327,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 		}
 	}
 	var waited time.Duration
+	readmitted := false
 	for {
 		if req.Schedule != nil {
 			if reason, err := waitForGate(waitCtx, req.Schedule, heavy, limit); err != nil {
@@ -351,12 +352,18 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 			opts.directWait.cleanupUncertain = true
 			break
 		}
+		// A lock conflict after pressure recovery must not acquire a third
+		// lease or drop a release error joined with BusyError.
+		if readmitted {
+			break
+		}
 		// Only the original local error survives a clean release and receipt write.
 		// Re-enter this flight once, retaining the wait deadline and input check.
 		if w := opts.directWait; w != nil && w.attempts == 1 && w.pressureHold != nil &&
 			retErr == w.pressureHold && waitCtx.Err() == nil && !report.CleanupUncertain &&
 			len(report.Steps) == 0 && report.Admission != nil && report.Admission.Outcome == "completed" {
 			_, _ = fmt.Fprintf(queueWarnings(opts), "ci released admission before first step: %v; waiting once more (receipt %s)\n", retErr, report.ID)
+			readmitted = true
 			report, retErr = Report{}, nil
 			continue
 		}
