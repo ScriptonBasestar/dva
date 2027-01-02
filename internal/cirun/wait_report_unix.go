@@ -116,7 +116,7 @@ func (w *WaitReporter) admit(ctx context.Context) (time.Time, error) {
 	if w == nil || w.admission == nil {
 		return time.Time{}, nil
 	}
-	defer w.admission.Close()
+	defer func() { _ = w.admission.Close() }()
 	if w.start.IsZero() {
 		return time.Time{}, errors.New("supervised admission requires a wait interval")
 	}
