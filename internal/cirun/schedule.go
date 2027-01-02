@@ -85,13 +85,15 @@ type ScheduleWindow struct {
 
 // ScheduleLoad holds the start conditions. MaxLoad5PerCPU applies in load
 // windows only. The swap ceiling applies in every window except for
-// verified idle heavy work and explicitly enabled light pressure recovery.
+// verified idle heavy work and explicitly enabled pressure recovery. Heavy
+// recovery also needs a drain's proof that the host stopped swapping out.
 type ScheduleLoad struct {
 	MaxWarningLightSwapBytes   *int64   `json:"max_warning_light_swap_bytes,omitempty"`
 	MaxLoad5PerCPU             float64  `json:"max_load5_per_cpu"`
 	MaxLightLoad5PerCPU        *float64 `json:"max_light_load5_per_cpu,omitempty"`
 	MaxSwapUsedBytes           int64    `json:"max_swap_used_bytes"`
 	AllowLightPressureRecovery bool     `json:"allow_light_pressure_recovery,omitempty"`
+	AllowHeavySwapRecovery     bool     `json:"allow_heavy_swap_recovery,omitempty"`
 }
 
 // Window modes. focus holds heavy work only; other work still starts there.
@@ -205,6 +207,9 @@ func (s *Schedule) validate() error {
 	if maxSwap := s.Load.MaxWarningLightSwapBytes; maxSwap != nil && (!s.Load.AllowLightPressureRecovery || *maxSwap <= s.Load.MaxSwapUsedBytes) {
 		return errors.New("load.max_warning_light_swap_bytes requires allow_light_pressure_recovery and must exceed max_swap_used_bytes")
 	}
+	if s.Load.AllowHeavySwapRecovery && !s.Load.AllowLightPressureRecovery {
+		return errors.New("load.allow_heavy_swap_recovery requires allow_light_pressure_recovery")
+	}
 	if s.Load.MaxSwapUsedBytes <= 0 {
 		return errors.New("load.max_swap_used_bytes must be positive")
 	}
@@ -277,6 +282,7 @@ func wallInstant(day time.Time, minute int, loc *time.Location) time.Time {
 type HostSample struct {
 	idleMode       string
 	stableWarning  bool
+	stableSwap     bool
 	Load5          float64
 	CPUs           int
 	SwapUsed       int64
@@ -363,7 +369,10 @@ func (s *Schedule) gate(now time.Time, heavy bool, limit time.Duration, host Hos
 	// and swapout checks. Ordinary queue queries never carry that proof.
 	cappedIdle := heavy && s.asyncDrain && host.idleMode == mode && s.FocusHeavyWorkers > 0 && s.FocusHeavyWorkers <= 2 &&
 		host.pressureReason != nil
-	if host.SwapUsed >= s.Load.MaxSwapUsedBytes && !cappedIdle {
+	// Only a drain's calmWindow sets stableSwap. The balance is then residue
+	// of earlier pressure, and the checks below still judge the present.
+	calmSwap := heavy && host.stableSwap && s.calmCandidate(host)
+	if host.SwapUsed >= s.Load.MaxSwapUsedBytes && !cappedIdle && !calmSwap {
 		if heavy || !s.Load.AllowLightPressureRecovery || host.pressureReason == nil {
 			d.preclaimHold = holdSwap
 			d.Reason = fmt.Sprintf("swap used %d bytes is not below %d", host.SwapUsed, s.Load.MaxSwapUsedBytes)

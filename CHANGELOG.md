@@ -6,6 +6,9 @@ All notable changes to DVA are documented here.
 ## [Unreleased]
 
 ### Added
+- 일정 파일에 `load.allow_heavy_swap_recovery`를 켜면 macOS의 비동기 대기열이 스왑 사용량이 한도 이상이어도 새로 내보내는
+  스왑이 없고 메모리 압력이 정상이면 heavy 검사를 시작합니다. 기본값은 꺼짐이고
+  `load.allow_light_pressure_recovery`가 필요합니다. [사용법](docs/ci-queue-aging.md#스왑-잔량만-남은-장비의-heavy-실행)
 - 장비 설정 파일을 두면 끝난 CI 실행과 단계의 시간을 Grafana가 읽는 VictoriaMetrics로 보냅니다. `dva ci metrics-export`로 직접
   보내거나 `--dry-run`으로 미리 봅니다. 전송 실패는 판정과 종료 코드를 바꾸지 않습니다. [사용법](docs/ci-metrics-export.md)
 - `dva ci <profile> --report`가 실패한 단계를 설정한 이슈 트래커에 중복 없이 보고합니다. `--report=preview`는 전송하지 않고,

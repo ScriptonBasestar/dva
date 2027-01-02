@@ -598,6 +598,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		return d.revert(rec, admissionReason(DrainLoadHigh), note, DrainLoadHigh, host.Err)
 	}
 	host.stableWarning = host.stableWarning && dc.class == "light" && dc.limitedLight
+	host.stableSwap = host.stableSwap && heavy
 	if state, reason := drainRefusal(d.sched, queueNow(), heavy, pick.Remaining, host, pick.shortLight); state != "" {
 		d.completeLease(ctx, lease)
 		d.removeTree(ctx, h)
@@ -647,7 +648,10 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 	if host.stableWarning {
 		d.doc.WarningLightRequest = rec.ID
 	}
-	d.warning = nil
+	if host.stableSwap && d.activeIdle == nil && host.SwapUsed >= d.sched.Load.MaxSwapUsedBytes {
+		d.doc.SwapHeavyRequest = rec.ID
+	}
+	d.warning, d.calm = nil, nil
 	return d.execute(ctx, h, rec, running, dc, lease, flight, profileDigest, note)
 }
 

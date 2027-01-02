@@ -135,6 +135,7 @@ type DrainDocument struct {
 	IdleCandidateReason   string              `json:"idle_candidate_reason,omitempty"`
 	ShortTurns            []ShortTurnDecision `json:"short_turns,omitempty"`
 	WarningLightRequest   string              `json:"warning_light_request,omitempty"`
+	SwapHeavyRequest      string              `json:"swap_heavy_request,omitempty"`
 	State                 string              `json:"state"`
 	StopReason            string              `json:"stop_reason,omitempty"`
 	Detail                string              `json:"detail,omitempty"`
@@ -334,6 +335,7 @@ type drainer struct {
 	scanOmitted           bool
 	idleReady, activeIdle *idleProof
 	warning               *warningWindow
+	calm                  *calmWindow
 	backfill              backfillTurn
 	opts                  DrainOptions
 	paths                 drainPaths

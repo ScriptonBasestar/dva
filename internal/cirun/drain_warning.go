@@ -3,7 +3,6 @@ package cirun
 import (
 	"context"
 	"math"
-	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -35,15 +34,7 @@ func warningSwapouts(ctx context.Context, used int64) (uint64, bool) {
 	if reason, _ := classifyDevicePressure(sample); reason != memoryWarning {
 		return 0, false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/vm_stat")
-	cmd.Env = []string{"LC_ALL=C"}
-	out, err := cmd.Output()
-	if err != nil || ctx.Err() != nil {
-		return 0, false
-	}
-	return parseSwapouts(string(out))
+	return readSwapouts(ctx)
 }
 
 func parseSwapouts(out string) (uint64, bool) {
@@ -103,6 +94,12 @@ func (d *drainer) liveSample(ctx context.Context) HostSample {
 		h.stableWarning = d.warning.observe(ctx, d.sched, queueNow(), h)
 		if !h.stableWarning {
 			d.warning = nil
+		}
+	}
+	if d.calm != nil {
+		h.stableSwap = d.calm.observe(ctx, d.sched, queueNow(), h)
+		if !h.stableSwap {
+			d.calm = nil
 		}
 	}
 	return h

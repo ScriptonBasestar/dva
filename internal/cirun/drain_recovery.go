@@ -200,6 +200,7 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	}
 	var samples recoverySamples
 	var warning warningWindow
+	var calm calmWindow
 	for {
 		select {
 		case <-ctx.Done():
@@ -295,6 +296,16 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			if !heavy && warning.observe(ctx, d.sched, now, host) && ctx.Err() == nil {
 				d.warning = &warning
 				return true
+			}
+			// The recheck is spent once per drain. Keep observing while the
+			// swap is calm but CPU or the window still refuses heavy work.
+			if heavy && calm.observe(ctx, d.sched, now, host) && ctx.Err() == nil {
+				host.stableSwap = true
+				if d.sched.gate(now, true, 0, host, false).Start {
+					d.calm = &calm
+					return true
+				}
+				host.stableSwap = false
 			}
 			if samples.observeClass(d.sched, now, host, heavy, shortLight) {
 				return ctx.Err() == nil

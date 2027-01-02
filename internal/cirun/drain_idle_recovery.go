@@ -66,15 +66,7 @@ func idleCounters(ctx context.Context, used int64) (uint64, bool) {
 	if reason, _ := classifyDevicePressure(sample); reason != "" {
 		return 0, false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/vm_stat")
-	cmd.Env = []string{"LC_ALL=C"}
-	out, err := cmd.Output()
-	if err != nil || ctx.Err() != nil {
-		return 0, false
-	}
-	return parseSwapouts(string(out))
+	return readSwapouts(ctx)
 }
 
 // A single iostat process spans the bounded recovery, including any

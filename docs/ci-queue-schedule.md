@@ -41,6 +41,8 @@
   필수 측정 실패가 있으면 보류한다. 증가율은 같은 프로세스에 비교할 표본이 있을 때만
   판단한다. 첫 표본에서는 현재 상태를 사용한다. CPU 한도와 heavy 조건은 그대로다.
   새 키를 쓰기 전에 DVA를 갱신한다.
+- `load.allow_heavy_swap_recovery`의 기본값은 `false`이고 `load.allow_light_pressure_recovery`가 필요하다.
+  켜면 비동기 처리기가 새 스왑 쓰기가 멈춘 것을 확인한 heavy를 [한도 이상에서도 시작](ci-queue-aging.md#스왑-잔량만-남은-장비의-heavy-실행)한다.
 - 기간 값은 모두 양수 Go duration이다.
   - `grace`: 중단 유예. 2.75s 이상이며 유효 한도에만 들어간다.
   - `try_wait`: 열린 창 밖 입장 시도 한 번의 대기. 자원 정책 `aging_interval`보다 2s 이상 짧아야 한다.
@@ -57,7 +59,7 @@
 | heavy 요청이 `focus` 창 안 | 보류 |
 | heavy 요청의 지금 + 유효 한도가 다음 `focus` 시작을 넘음 | 보류 |
 | 호스트 부하를 읽을 수 없음 | 보류 |
-| swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류. light 복구·[유휴 실행](ci-queue-aging.md) 예외 |
+| swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류. light 복구·[heavy 잔량 확인과 유휴 실행](ci-queue-aging.md) 예외 |
 | heavy의 현재 장치 압박(macOS·Linux) | 스왑 한도 미만이어도 메모리 경고, 디스크·프로세스 여유 부족, 급격한 스왑 증가, 압박 조회 오류면 보류 |
 | `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` | heavy 보류. light는 선택 한도 `max_light_load5_per_cpu`(기본 한도 이상)를 우선 적용 |
 | 그 밖 | 시작 |
