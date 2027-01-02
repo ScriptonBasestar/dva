@@ -69,16 +69,21 @@ func TestCIListJSONCommandDoesNotExecuteChecks(t *testing.T) {
 		t.Fatal(runErr)
 	}
 	var result struct {
-		Schema              string          `json:"schema"`
-		Contract            string          `json:"contract"`
-		ContractRevision    string          `json:"contract_revision"`
-		RequiredEntrypoints []string        `json:"required_entrypoints"`
-		OptionalProfiles    []string        `json:"optional_profiles"`
-		Checks              []string        `json:"checks"`
-		Definition          json.RawMessage `json:"standard_definition"`
+		ScopeProfiles        []string          `json:"scope_profiles"`
+		CompatibilityAliases map[string]string `json:"compatibility_aliases"`
+		Schema               string            `json:"schema"`
+		Contract             string            `json:"contract"`
+		ContractRevision     string            `json:"contract_revision"`
+		RequiredEntrypoints  []string          `json:"required_entrypoints"`
+		OptionalProfiles     []string          `json:"optional_profiles"`
+		Checks               []string          `json:"checks"`
+		Definition           json.RawMessage   `json:"standard_definition"`
 	}
 	if err := json.Unmarshal([]byte(data), &result); err != nil {
 		t.Fatalf("decode --list response %q: %v", data, err)
+	}
+	if !slices.Equal(result.ScopeProfiles, []string{"quick", "full"}) || result.CompatibilityAliases["push"] != "dev" {
+		t.Fatalf("scope and event alias discovery: %#v", result)
 	}
 	if result.Schema != "dva-ci-list/1" || result.Contract != config.StandardCIContract || result.ContractRevision != config.StandardCIContractRevision {
 		t.Fatalf("unexpected CI list response: %#v", result)

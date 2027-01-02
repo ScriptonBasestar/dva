@@ -52,7 +52,7 @@ const ciSupervisorEnv = "DVA_CI_SUPERVISOR"
 
 func ciHelpLong() string {
 	var b strings.Builder
-	b.WriteString("Without a profile, show help.\n\nUse --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands.\n--list defaults to JSON and supports compact agent output.\n\nWhen ci.contract is standard, these four entrypoints are required:\n")
+	b.WriteString("Without a profile, show help.\n\nUse --list --json to inspect available entrypoints, optional profiles, and reusable checks without running commands.\n--list defaults to JSON and supports compact agent output.\n\nChoose a check by scope (quick, static, affected, full). See scope_profiles in --list.\nGit events (commit, push, merge) describe when a hook needs evidence. A hook may reuse an existing result.\nCompatibility aliases resolve explicit CLI calls only. They do not install or trigger hooks.\n\nWhen ci.contract is standard, these four entrypoints are required:\n")
 	allIndependent := true
 	for _, entrypoint := range config.StandardCIEntrypoints() {
 		fmt.Fprintf(&b, "  %s — %s. %s", entrypoint.Name, entrypoint.Purpose, entrypoint.Description)
