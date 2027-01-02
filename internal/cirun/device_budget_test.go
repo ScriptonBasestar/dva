@@ -32,6 +32,16 @@ func TestDirectBudgetPlan(t *testing.T) {
 	if d := DirectPlan("full", p); d.Wait != "" || d.Execution != "" || d.Total != "2m" {
 		t.Fatal(d)
 	}
+	push := config.CIProfile{Timeout: "55s"}
+	for _, name := range []string{"push", "push.selection.0123456789abcdef0123456789abcdef"} {
+		if d := DirectPlan(name, push); d.Wait != "5m" || d.Execution != "55s" || d.Total != "5m55s" {
+			t.Fatal(d)
+		}
+	}
+	push.Admission = p.Admission
+	if d := DirectPlan("push", push); d.Wait != "2m" || d.Execution != "55s" || d.Total != "2m55s" {
+		t.Fatal(d)
+	}
 	for _, tc := range []struct{ w, e, total string }{
 		{"5m", "6m", "10m0s"}, {"2000000h", "2000000h", "10m0s"}, {"0s", "1m", ""}, {"2m", "bad", ""},
 	} {
@@ -42,7 +52,7 @@ func TestDirectBudgetPlan(t *testing.T) {
 }
 
 func TestDirectWaitPressureExpiry(t *testing.T) {
-	for _, profile := range []string{"commit", "dev"} {
+	for _, profile := range []string{"commit", "dev", "push"} {
 		t.Run(profile, func(t *testing.T) { checkPressureExpiry(t, profile) })
 	}
 }
@@ -71,9 +81,9 @@ func checkPressureExpiry(t *testing.T, profile string) {
 	}
 	var signal strings.Builder
 	ReportCheckFailure(&signal, r, err)
-	if profile == "commit" {
+	if profile != "dev" {
 		if signal.Len() != 0 {
-			t.Fatalf("commit signaled %q", signal.String())
+			t.Fatalf("%s signaled %q", profile, signal.String())
 		}
 		return
 	}
