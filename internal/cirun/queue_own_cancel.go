@@ -24,6 +24,10 @@ func localCancelSession(key string) string {
 }
 
 func (r QueueRequestRecord) ownedPending() bool {
+	// Purpose governs verification, not ownership. A successor may carry
+	// another session's work even when it has no direct joins.
 	return r.CancelSession != "" && r.CancelSession == localCancelSession(r.Key) &&
-		r.QueuePurpose == "optional" && r.Executor == "" && r.FederationScope == "" && r.InterruptBy == "" && r.replaceableHistory()
+		r.State == RequestPending && r.LeaseClaim == "" && r.InterruptBy == "" &&
+		r.Executor == "" && r.FederationScope == "" && r.LiveJoins != nil && *r.LiveJoins == 0 &&
+		r.FirstQueuedAt.IsZero() && !r.CoverageBaseBound && r.ContinuesFailure == ""
 }

@@ -4,6 +4,7 @@ package cirun
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -67,6 +68,9 @@ func TestIntegrationRouteCapacityAndCleanInputs(t *testing.T) {
 }
 
 func TestIntegrationRouteLockedAdmission(t *testing.T) {
+	t.Setenv("CI", "")
+	t.Setenv("CLAUDE_SESSION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "submitter")
 	f, route := routeFixture(t)
 	rec, refusal, err := prepareQueueRequest(t.Context(), IntakeRequest{Dir: f.root, Profile: "integrate", Head: route.Head, Base: route.Base, QueueIntent: QueueIntent{QueuePurpose: "required"}}, nil)
 	if err != nil || refusal != nil {
@@ -93,9 +97,17 @@ func TestIntegrationRouteLockedAdmission(t *testing.T) {
 		t.Fatalf("durable request: %+v %v", rows, err)
 	}
 	route.RemoteLimit = 1
+	t.Setenv("CODEX_THREAD_ID", "observer")
 	observed, err := f.store.RouteIntegration(t.Context(), route)
 	if err != nil || observed.Decision != "local" || observed.RequestID != rows[0].ID {
 		t.Fatalf("existing request: %+v %v", observed, err)
+	}
+	if _, err := f.store.CancelOwnSession(observed.RequestID, ""); !errors.Is(err, ErrRequestNotCancellable) {
+		t.Fatalf("lookup granted cancellation: %v", err)
+	}
+	t.Setenv("CODEX_THREAD_ID", "submitter")
+	if got, err := f.store.CancelOwnSession(observed.RequestID, ""); err != nil || got.State != RequestCancelled {
+		t.Fatalf("route submitter could not cancel: %+v %v", got, err)
 	}
 }
 

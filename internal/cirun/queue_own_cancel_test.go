@@ -8,7 +8,7 @@ import (
 )
 
 func TestCancelOwnSession(t *testing.T) {
-	for _, tc := range []string{"own", "foreign", "legacy", "shared", "required", "user", "claimed", "retry", "joined", "running", "ambiguous"} {
+	for _, tc := range []string{"own", "foreign", "legacy", "shared", "required", "user", "fresh", "claimed", "retry", "joined", "running", "ambiguous", "inherited", "covered"} {
 		t.Run(tc, func(t *testing.T) {
 			t.Setenv("CI", "")
 			t.Setenv("CODEX_THREAD_ID", "one")
@@ -20,6 +20,8 @@ func TestCancelOwnSession(t *testing.T) {
 			switch tc {
 			case "required", "user":
 				rec.QueuePurpose = tc
+			case "fresh":
+				rec.Fresh = true
 			case "legacy":
 				t.Setenv("CODEX_THREAD_ID", "")
 			case "shared":
@@ -43,24 +45,31 @@ func TestCancelOwnSession(t *testing.T) {
 					t.Fatalf("repeat: %v", err)
 				}
 				t.Setenv("CODEX_THREAD_ID", "one")
-			case "claimed", "retry", "joined", "running":
-				switch tc {
-				case "claimed":
-					r.FirstClaimedAt = r.RequestedAt
-				case "retry":
-					r.Attempts = 1
-				case "joined":
-					*r.LiveJoins = 1
-				case "running":
-					r.State = RequestRunning
+			case "claimed", "retry", "joined", "running", "inherited", "covered":
+				_, err := s.update(r.ID, func(row *QueueRequestRecord) error {
+					switch tc {
+					case "claimed":
+						row.LeaseClaim = "active"
+					case "retry":
+						row.Attempts = 1
+						row.RetryQueuedAt = row.RequestedAt
+					case "joined":
+						*row.LiveJoins = 1
+					case "running":
+						row.State = RequestRunning
+					case "inherited":
+						row.FirstQueuedAt = row.RequestedAt
+					case "covered":
+						row.CoverageBaseBound = true
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
 				}
-				if r.ownedPending() {
-					t.Fatal("ineligible history allowed")
-				}
-				return
 			}
 			got, err := s.CancelOwnSession(r.ID, "")
-			if tc == "own" {
+			if tc == "own" || tc == "required" || tc == "user" || tc == "fresh" || tc == "retry" {
 				if err != nil || got.State != RequestCancelled {
 					t.Fatalf("cancel: %v", err)
 				}
@@ -69,7 +78,11 @@ func TestCancelOwnSession(t *testing.T) {
 			if !errors.Is(err, ErrRequestNotCancellable) {
 				t.Fatalf("expected refusal, got %v", err)
 			}
-			if _, err := s.Cancel(r.ID, ""); err != nil {
+			if tc == "running" || tc == "claimed" {
+				if _, err := s.Cancel(r.ID, ""); !errors.Is(err, ErrRequestNotCancellable) {
+					t.Fatalf("operator cancelled active request: %v", err)
+				}
+			} else if _, err := s.Cancel(r.ID, ""); err != nil {
 				t.Fatal(err)
 			}
 		})

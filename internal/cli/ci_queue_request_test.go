@@ -301,6 +301,10 @@ func writeStoreRecord(t *testing.T, dir string, rec cirun.QueueRequestRecord) {
 }
 
 func TestQueueCancelDocumentAndRefusal(t *testing.T) {
+	t.Setenv("CODEX_THREAD_ID", "another-session")
+	old := ciQueueCancelConfirmed
+	t.Cleanup(func() { ciQueueCancelConfirmed = old })
+	ciQueueCancelConfirmed = false
 	dir := filepath.Join(t.TempDir(), "requests")
 	stubQueue(t, func() (cirun.RequestStore, error) { return cirun.RequestStore{Dir: dir}, nil }, cirun.IntakeResult{})
 	writeStoreRecord(t, dir, cirun.QueueRequestRecord{
@@ -310,6 +314,12 @@ func TestQueueCancelDocumentAndRefusal(t *testing.T) {
 	cmd := &cobra.Command{Use: "queue"}
 	var err error
 	data := captureStdout(t, func() { err = runQueueCancel(cmd, testRequestID) })
+	if exitCodeOf(t, err) != 2 || decodeDocument(t, data)["reason"] != "cancel_refused" {
+		t.Fatalf("agent missing confirmation %s, %v", data, err)
+	}
+	output.ResetStdoutDocument()
+	ciQueueCancelConfirmed = true
+	data = captureStdout(t, func() { err = runQueueCancel(cmd, testRequestID) })
 	doc := decodeDocument(t, data)
 	if err != nil || doc["state"] != "cancelled" || doc["request_id"] != testRequestID || doc["exit_code"] != 0.0 {
 		t.Fatalf("cancel %s, %v", data, err)
