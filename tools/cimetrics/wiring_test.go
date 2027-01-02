@@ -172,10 +172,14 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 			t.Errorf("%s: missing vet/archcheck or lost audit freshness", name)
 		}
 	}
-	for _, name := range []string{"dev", "commit"} {
+	// Managed feedback waits for capacity before starting its execution clock.
+	for name, execution := range map[string]time.Duration{"dev": 20 * time.Second, "commit": 15 * time.Second} {
 		p := resolve(name)
-		if p.Admission == nil || duration(p.Timeout)+duration(p.Admission.WaitTimeout) > 30*time.Second {
-			t.Errorf("%s exceeds the local interactive budget", name)
+		if p.Admission == nil || duration(p.Admission.WaitTimeout) != 5*time.Minute {
+			t.Errorf("%s needs a separate five-minute admission window", name)
+		}
+		if duration(p.Timeout) != execution {
+			t.Errorf("%s execution budget = %s, want %s", name, p.Timeout, execution)
 		}
 	}
 	// Count even parallel steps serially. A slow analyzer must not consume the
