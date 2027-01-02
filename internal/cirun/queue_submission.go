@@ -15,6 +15,9 @@ import (
 // QueueSubmission is advisory. Never use it to grant access, build a key,
 // select a worker, or determine whether a request may be cancelled.
 type QueueSubmission struct {
+	// The caller's validated interval, before combining landed checks.
+	RequestedBase    string `json:"requested_base,omitempty"`
+	RequestedHead    string `json:"requested_head,omitempty"`
 	PurposeReference string `json:"purpose_reference_hash,omitempty"`
 	QueueIntent
 	At                time.Time `json:"at"`
@@ -153,6 +156,9 @@ func (s *QueueSubmission) checkPurposeReference(raw string) error {
 func queueSubmission(ctx context.Context, rec QueueRequestRecord) QueueSubmission {
 	s := submissionOrigin(os.Getenv)
 	s.QueueIntent = rec.QueueIntent
+	if plan := rec.rangePlan; plan != nil {
+		s.RequestedBase, s.RequestedHead = plan.originalBase, plan.originalHead
+	}
 	s.Version, s.Revision = config.Version, config.ResolvedCommit().Value
 	s.RepositoryLocalID = localCloneID(rec.CommonDir)
 	s.WorktreeID = fmt.Sprintf("%x", sha256.Sum256([]byte(rec.Top)))

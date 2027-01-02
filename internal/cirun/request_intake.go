@@ -132,10 +132,19 @@ func RequestStateExit(state string) int {
 // result with the same key. It starts no step. A refusal is a result with its
 // reason and exit code; the error is only for an internal failure.
 func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeRequest) (IntakeResult, error) {
+	for attempt := 0; ; attempt++ {
+		result, err := submitQueueRequestOnce(ctx, store, in)
+		if !errors.Is(err, errCumulativeChanged) || attempt >= 3 || ctx.Err() != nil {
+			return result, err
+		}
+	}
+}
+
+func submitQueueRequestOnce(ctx context.Context, store RequestStore, in IntakeRequest) (IntakeResult, error) {
 	if in.Priority == "urgent" && !in.ManualUrgent {
 		return rejected(ReasonInvalidRequest, errors.New("urgent requires an interactive terminal")), nil
 	}
-	rec, result, err := prepareQueueRequest(ctx, in, nil)
+	rec, result, err := store.prepareCumulative(ctx, in)
 	if err != nil || result != nil {
 		return derefResult(result), err
 	}
@@ -709,7 +718,9 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		return fail(rejected(ReasonInvalidRequest, errors.New("invalid queue policy")))
 	}
 	rec.QueuePolicy = policy
-	rec.BaseIndependent = (transfer || in.QueuePurpose == "optional") && policy == "latest-pending" && rec.Executor == "" && rec.FederationScope == "" && profile.QueueBaseIndependent != nil && *profile.QueueBaseIndependent
+	// A required cumulative interval always binds its endpoints. A profile
+	// can still allow optional feedback to ignore the comparison base.
+	rec.BaseIndependent = (transfer && profile.QueueRequiredPolicy != "cumulative" || in.QueuePurpose == "optional") && policy == "latest-pending" && rec.Executor == "" && rec.FederationScope == "" && profile.QueueBaseIndependent != nil && *profile.QueueBaseIndependent
 	latest := policy == "latest-pending" || policy == "latest-only"
 	allowSeries := policy != "all" && (latest || (profile.QueueAllowSeries != nil && *profile.QueueAllowSeries) ||
 		(wantsSupersede && profile.Purpose == "feedback"))
@@ -755,6 +766,11 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		if wantsExpiry && policy != "all" && !transfer && implicit && branch != "" {
 			rec.QueueExpireAfter = *profile.QueueExpireAfter
 		}
+	}
+	if transfer && profile.QueueRequiredPolicy == "cumulative" && in.Policy == "" && (!rec.targetGroup() || rec.Base == "") {
+		// Pre-landing and baseless requests retain exact identity.
+		rec.QueuePolicy, rec.ReplacementOff = "all", replacementOffProtected
+		rec.SupersedeBranch, rec.PendingTarget, rec.RequiredProfile, rec.RequiredContract = "", "", "", ""
 	}
 	if latest && rec.replacementEnabled() && !in.NoDebounce {
 		rec.QueueDebounce, _ = time.ParseDuration(profile.QueueDebounce)

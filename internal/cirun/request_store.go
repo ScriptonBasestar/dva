@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,15 +62,16 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
-	expandedCapacity   bool   // Local admission snapshot only. Never serialized or part of the execution key.
-	StagedInput        bool   `json:"staged_input,omitempty"` // absent on legacy checkout-only requests
-	StagedTree         string `json:"staged_tree,omitempty"`
-	StagedParent       string `json:"staged_parent,omitempty"`
-	CancelSession      string `json:"cancel_session,omitempty"`
-	ExpectedGeneration int64  `json:"expected_generation,omitempty"`
-	Executor           string `json:"executor,omitempty"`
-	ExpectedKey        string `json:"expected_verification_key,omitempty"`
-	FederationScope    string `json:"federation_scope,omitempty"`
+	rangePlan          *landedRangePlan // Intake only, never stored.
+	expandedCapacity   bool             // Local admission snapshot only. Never serialized or part of the execution key.
+	StagedInput        bool             `json:"staged_input,omitempty"` // absent on legacy checkout-only requests
+	StagedTree         string           `json:"staged_tree,omitempty"`
+	StagedParent       string           `json:"staged_parent,omitempty"`
+	CancelSession      string           `json:"cancel_session,omitempty"`
+	ExpectedGeneration int64            `json:"expected_generation,omitempty"`
+	Executor           string           `json:"executor,omitempty"`
+	ExpectedKey        string           `json:"expected_verification_key,omitempty"`
+	FederationScope    string           `json:"federation_scope,omitempty"`
 	// Evidence required for successor success, including optional latest-pending.
 	RequiredProfile  string `json:"required_profile_sha256,omitempty"`
 	RequiredContract string `json:"required_contract,omitempty"`
@@ -467,6 +469,12 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 	records, err := s.readAll()
 	if err != nil {
 		return submitResult{}, err
+	}
+	if rec.rangePlan != nil {
+		if !slices.Equal(rec.rangePlan.snapshot, rangeSnapshot(records, rec)) {
+			return submitResult{}, errCumulativeChanged
+		}
+		rec.rangePlan = nil
 	}
 	var retire []QueueRequestRecord
 	if decision == nil {

@@ -84,7 +84,7 @@ env_file:
 미설정 시 통합 후 검사는 normal, 그 외 필수 검사는 high, 선택 검사는 low다. 프로필 지정이 우선한다.
 `standard`는 기존 [저장소 기본값](#장비별-저장소-기본값)을 따른다.
 
-1. 명시한 `--priority`가 최우선이다.
+1. 명시한 `--priority`가 최우선이다. 생략한 로컬 `user` 요청은 모든 모드에서 `high`로 접수한다.
 2. `required` 요청은 최소 `high`다. 통합 후 `integrate`는 기본 `normal`이다.
 3. 프로필이 선언한 `queue_priority`를 적용한다.
 4. `optional`인 `full`과 `audit`은 `low`다. 그 외에는 저장소 기본값을 사용한다.

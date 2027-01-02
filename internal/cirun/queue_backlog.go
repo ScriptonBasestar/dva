@@ -29,7 +29,7 @@ func requiredPolicy(in IntakeRequest, p config.CIProfile, local bool) string {
 	if !local || p.QueueRequiredPolicy == "all" {
 		return "all"
 	}
-	if p.QueueRequiredPolicy == "latest-pending" {
+	if p.QueueRequiredPolicy == "latest-pending" || p.QueueRequiredPolicy == "cumulative" {
 		return "latest-pending"
 	}
 	if p.QueuePolicy == "all" || (p.QueueSupersedePending != nil && !*p.QueueSupersedePending) {
