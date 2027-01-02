@@ -7,9 +7,9 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 
 | 시점 | 실행 | 보장 범위 |
 |---|---|---|
-| 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | `dev`가 선언한 정적 검사에는 저장소 전체 형식·vet 검사도 포함된다. |
+| 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | `dev`는 형식과 생성물, 문서, 의존 방향, lint 환경과 커밋 제목을 검사한다. |
 | 로컬 커밋 | `commit`, T1 커밋 무결성과 [메시지 훅](../.githooks/commit-msg) | 메시지 검사는 훅이 설정된 곳에서 실행한다. `dva ci commit`은 staged 정적 검사만 수행한다. |
-| 작업 브랜치 push | T2 정적 피드백, `dva ci push` (이 저장소에서는 `dev`) | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. 변경·역의존 테스트는 아래 `affected` 큐로 요청한다. |
+| 작업 브랜치 push | T2 정적 피드백, `dva ci push` (이 저장소에서는 `dev`) | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. PR은 GitHub의 결합 결과를 검사한다. |
 | 원격 push·PR·merge queue | [개발 브랜치 검사](../.github/workflows/develop.yml)와 [호스팅 CI](../.github/workflows/ci.yml) | 불변 후보의 native 검사 결과를 발급한다. 필수 상태 검사 적용 여부는 원격 보호 규칙에서 확인한다. |
 | 작업 브랜치에서 `develop`로 통합 | `integrate`, CE `run-finish` → [대상 readiness](../.ce/readiness/check) | 대상 커밋이 선언한 게이트와 후보에 유효한 통합 증거를 사용한다. 전체 검사는 별도 실행 경로다. |
 | 릴리스 브랜치로 승격 | `promote`, CE 승격 경로 | 대상이 요구한 검사·승인 증거를 후보에 연결한다. |
@@ -17,7 +17,7 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 
 `make ci`는 `dva ci commit`으로 위임하는 호환 별칭이다. 전체 core 범위는
 `dva ci core`, 전체 검증은 `dva ci full`, 같은 전체 범위의 fresh 실행은 `dva ci audit`을 사용한다.
-개발 장비에서 빠른 도구 테스트는 `dev`로 실행한다. [공용 큐](ci-queue.md)를 참고한다. 테스트 실행 결과가 없으면
+CI 도우미 테스트는 GitHub의 전체 단위 검사에 포함한다. [공용 큐](ci-queue.md)를 참고한다. 테스트 실행 결과가 없으면
 해당 검사는 미검증으로 기록한다.
 
 ## 표준 진입점과 통합 대상
@@ -66,11 +66,11 @@ dva ci affected --queue --head "$candidate" --base "$target" --queue-purpose opt
 [프로필 선언](../dva.yml)이 시간 제한과 단계의 정본이다. 목적별로 대기 시간을 정하고,
 기술별 비용 차이는 검사 선택과 실행 위치로 조정한다. 자원 확보 대기 한도는 프로필 실행 시간과 별개다.
 
-- `commit`은 준비된 환경에서 3~5초를 목표로 한다. 자원 대기 3초, 실행 경고 10초, 종료 30초다.
+- `commit`은 준비된 환경에서 3~5초를 목표로 한다. 자원 대기 15초, 실행 경고 10초, 종료 15초다.
   `tools/commitverify`는 staged 입력 조건, `git diff --cached --check`, 변경 Go 파일의
   `gofmt -s -l`만 검사한다. 성공은 컴파일·테스트·통합 검증 증거가 아니다.
-- `dev`는 경고 30초, 종료 1분이다. 문서와 생성물, 전체 형식·vet, 빌드,
-  commit 및 영향 선택 도구의 빠른 단위 테스트를 실행한다.
+- `dev`는 자원 대기 10초, 실행 경고 15초, 종료 20초다. 시간 초과는 실패로 남긴다.
+  빌드와 vet은 GitHub의 `integration`에서 실행한다.
 - `affected`는 경고 4분, 종료 6분이다. 기준 커밋과 비교해 변경 패키지와 역의존 패키지의
   테스트 코드를 컴파일하고 실행한다. 개발 브랜치 push 검사도 불변 후보에 대해 별도로 선택한다.
   공유 설정·삭제 등 영향 범위를 좁힐 수 없는 변경은 넓은 검사가 필요하다.

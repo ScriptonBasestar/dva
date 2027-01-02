@@ -115,12 +115,10 @@ ci:
     purpose: feedback
     queue_expire_after: 24h
     queue_supersede_pending: true
-    # Admission has its own budget. Keep the execution limit and class fixed
-    # while allowing a short interactive run ahead of us to release its slot.
-    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 30s}
-    description: Static checks, build and fast CI helper tests; affected covers changed packages
-    warn_after: 30s
-    timeout: 1m
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 10s}
+    description: Local static feedback before hosted PR verification
+    warn_after: 15s
+    timeout: 20s
     max_parallel: 1
     tool_jobs: 1
     steps:
@@ -132,7 +130,7 @@ ci:
       # declared (DVA resolves it as a shim and asks `mise which mise`, which fails); .mise.toml
       # stands in for its selection. Check a key change with `dva ci <profile> --lookup`.
       - name: format
-        # Keep a single Go build-cache identity across validators, vet, build and helper tests.
+        # Keep a single Go build-cache identity across static validators.
         # -trimpath also removes the temporary checkout path from package build IDs.
         environment: &dev-static-env {GOMAXPROCS: "1", GOFLAGS: "-p=1 -trimpath", MAKEFLAGS: "-j1"}
         # fmtcheck owns the 12h per-file verdicts, including ignored files.
@@ -148,56 +146,35 @@ ci:
         environment: *dev-static-env
         run: make doc-check
         depends_on: [check-generate]
-      - name: vet
+      - name: archcheck
         environment: *dev-static-env
-        # Only dev pins GOFLAGS. Avoid implicit parent workspaces when sharing its verdict.
-        run: 'GOWORK="${GOWORK:-off}" go vet ./...'
+        run: go run ./tools/archcheck
         depends_on: [docs]
-        reuse:
+        reuse: &reuse-archcheck
           <<: &reuse-vet
             inputs: [cmd, internal, skills, tools, "*.go", go.mod, go.sum, go.work, go.work.sum, vendor, .mise.toml]
             tools: [go]
             environment: &go-env [GOFLAGS, GOTOOLCHAIN, GOROOT, GOOS, GOARCH, CGO_ENABLED, GOEXPERIMENT, GOWORK, GOPROXY, GOSUMDB]
             max_age: 12h
-          scope: repository
-          include_ignored: true
-          unless_environment: &external-go [GOWORK, GOENV, GOAMD64, GOARM, GOARM64, GO386, GOMIPS, GOMIPS64, GOPPC64, GORISCV64, GOWASM, GOFIPS140]
-      - name: archcheck
-        environment: *dev-static-env
-        run: go run ./tools/archcheck
-        depends_on: [vet]
-        # The import graph and the allowlist are covered by vet's Go inputs.
-        # Keep checkout isolation and rerun for explicit external Go settings.
-        reuse: &reuse-archcheck
-          <<: *reuse-vet
-          unless_environment: *external-go
+          unless_environment: [GOWORK, GOENV, GOAMD64, GOARM, GOARM64, GO386, GOMIPS, GOMIPS64, GOPPC64, GORISCV64, GOWASM, GOFIPS140]
       - name: lint-preflight
         environment: *dev-static-env
         run: sh scripts/ci-lint.sh preflight
-        depends_on: [vet, archcheck]
+        depends_on: [archcheck]
       - name: commit-subjects
         environment: *dev-static-env
         run: go run ./tools/commitcheck
         depends_on: [lint-preflight]
-      - name: build
-        environment: *dev-static-env
-        run: go build -o bin/dva ./cmd/dva
-        depends_on: [commit-subjects]
-      - name: ci-helper-tests
-        environment: *dev-static-env
-        run: go run ./tools/cimetrics run --check dev-test -- go test -json -timeout 10s ./tools/commitverify ./tools/affectedtests ./tools/fmtcheck
-        depends_on: [build]
-        timeout: 15s
   commit:
-    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 3s}
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 15s}
     description: Staged integrity and formatting only; use affected or hosted CI for tests
     warn_after: 10s
-    timeout: 30s
+    timeout: 15s
     max_parallel: 1
     steps:
       - name: integrity
         run: go run ./tools/commitverify --phase integrity
-        timeout: 30s
+        timeout: 15s
   integrate:
     queue_required_policy: all
     purpose: integration

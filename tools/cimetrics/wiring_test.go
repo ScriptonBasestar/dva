@@ -137,15 +137,10 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 	}
 	for _, name := range []string{"dev", "core", "full", "audit"} {
 		profile := resolve(name)
-		var found, foundVet, foundBuild bool
+		var found, foundVet bool
 		for _, step := range profile.Steps {
-			if name == "dev" && (step.Name == "vet" || step.Name == "build") {
-				if step.Environment["GOFLAGS"] != "-p=1 -trimpath" {
-					t.Errorf("dev/%s: expected the shared single-worker, path-independent Go flags", step.Name)
-				}
-				if step.Name == "build" {
-					foundBuild = true
-				}
+			if name == "dev" && (step.Name == "vet" || step.Name == "build" || step.Name == "ci-helper-tests") {
+				t.Errorf("dev: %s belongs to hosted CI", step.Name)
 			}
 			if step.Name == "vet" {
 				foundVet = true
@@ -153,13 +148,7 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 				if r == nil || !slices.Contains(r.Tools, "go") || duration(r.MaxAge) != 12*time.Hour {
 					t.Fatalf("%s: invalid vet reuse contract: %+v", name, r)
 				}
-				if name == "dev" {
-					if r.Scope != "repository" || !r.IncludeIgnored ||
-						!slices.Contains(r.UnlessEnvironment, "GOWORK") || !slices.Contains(r.UnlessEnvironment, "GOENV") ||
-						step.Run != `GOWORK="${GOWORK:-off}" go vet ./...` {
-						t.Fatalf("unsafe dev vet sharing: %+v", step)
-					}
-				} else if r.Scope != "" || r.IncludeIgnored || step.Run != "go vet ./..." {
+				if r.Scope != "" || r.IncludeIgnored || step.Run != "go vet ./..." {
 					t.Fatalf("%s: changed isolated vet contract: %+v", name, step)
 				}
 			}
@@ -179,11 +168,14 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 				}
 			}
 		}
-		if name == "dev" && !foundBuild {
-			t.Error("dev missing CLI build")
-		}
-		if !found || !foundVet || (name == "audit" && !profile.Fresh) {
+		if !found || (name != "dev" && !foundVet) || (name == "audit" && !profile.Fresh) {
 			t.Errorf("%s: missing vet/archcheck or lost audit freshness", name)
+		}
+	}
+	for _, name := range []string{"dev", "commit"} {
+		p := resolve(name)
+		if p.Admission == nil || duration(p.Timeout)+duration(p.Admission.WaitTimeout) > 30*time.Second {
+			t.Errorf("%s exceeds the local interactive budget", name)
 		}
 	}
 	// Count even parallel steps serially. A slow analyzer must not consume the

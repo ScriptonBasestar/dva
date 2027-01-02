@@ -17,7 +17,7 @@ PR merge ref와 queue SHA 의미는 GitHub의
 | `dev/**` push | 작업 head SHA | 커밋 제목과 lint를 병렬 검사 |
 | master·develop push | 통합된 head SHA | 전체 검사, 실패한 SHA는 배포 승인 근거에서 제외 |
 | `ci/full/**` push | 명시적으로 전체 검사를 요청한 SHA | 통합 전 전체 CI 증거가 필요할 때 사용 |
-| master 대상 PR | GitHub가 준비한 merge ref와 SHA | 기존 기본 checkout 유지; PR head로 치환하지 않음 |
+| develop·master 대상 PR | GitHub가 준비한 merge ref와 SHA | 기존 기본 checkout 유지; PR head로 치환하지 않음 |
 | merge_group checks_requested | merge queue가 준비한 결합 SHA | 별도 이벤트를 연결해 required job 실행 가능하게 함 |
 | workflow_dispatch | 선택 ref의 GitHub SHA | 명시적 수동 실행 유지 |
 
@@ -30,6 +30,11 @@ job별 실행 상한과 runner 확보 실패의 관찰·재시도 기록은
 [Hosted CI 실행 예산](ci-hosted-budgets.md)을 따른다.
 
 ## develop 통합
+
+시범 운영에서 `develop` 대상 PR은 GitHub Actions의 `ci-ok`가 성공한 결합 결과만
+통합 대상으로 삼는다. 대기열을 쓰면 `merge_group` 결과를 새로 확인한다.
+자동 병합은 대상 브랜치에 필수 검사가 적용되고 해당 PR에 병합 권한을 부여한 경우에만 사용한다.
+실패·취소·검사 누락은 통합을 보류한다. 정상 경로에는 AI 호출이 없다.
 
 작업 브랜치의 `develop-subjects`는 전체 이력의 커밋 제목을, `develop-lint`는 포맷과
 golangci-lint를 검사한다. fast-forward로 `develop`에 반영되면 기존 전체 CI가 비동기로

@@ -51,7 +51,7 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(workflow.On) != 4 || !reflect.DeepEqual(workflow.On["push"].Branches, []string{"master", "develop", "ci/full/**"}) ||
-		!reflect.DeepEqual(workflow.On["pull_request"].Branches, []string{"master"}) ||
+		!reflect.DeepEqual(workflow.On["pull_request"].Branches, []string{"master", "develop"}) ||
 		!reflect.DeepEqual(workflow.On["merge_group"].Types, []string{"checks_requested"}) {
 		t.Fatalf("unexpected event triggers: %+v", workflow.On)
 	}
