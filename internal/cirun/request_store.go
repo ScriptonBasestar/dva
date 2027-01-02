@@ -468,10 +468,6 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 	if err != nil {
 		return submitResult{}, err
 	}
-	rec.CancelSession = ""
-	if rec.Executor == "" && rec.FederationScope == "" {
-		rec.CancelSession = localCancelSession(rec.Key)
-	}
 	var retire []QueueRequestRecord
 	if decision == nil {
 		decision, retire = capacityDecision(records, rec, source, proof)
@@ -506,6 +502,11 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 // submitLocked selects the exact request under the store lock. A durable caller
 // can bind its replay key before the selected record becomes observable.
 func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult, bind func(string) error) (submitResult, error) {
+	// Both regular intake and a newly admitted local route arrive here.
+	rec.CancelSession = ""
+	if rec.Executor == "" && rec.FederationScope == "" {
+		rec.CancelSession = localCancelSession(rec.Key)
+	}
 	var same []QueueRequestRecord
 	ids := make(map[string]bool, len(records))
 	for _, r := range records {
