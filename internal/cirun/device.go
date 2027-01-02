@@ -207,6 +207,9 @@ func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, err
 		external := opts.directWait.external
 		if (ctx.Err() == nil || external != nil && context.Cause(ctx) == external) &&
 			report.Queue != nil && report.Queue.Role == "leader" && opts.ProfileName == "dev" {
+			if ctx.Err() != nil {
+				opts.directWait.execution = nil
+			}
 			runErr = opts.directWait.certify(runErr)
 		}
 	}

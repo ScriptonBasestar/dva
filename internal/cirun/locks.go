@@ -116,10 +116,14 @@ func readLockID(f *os.File) (string, error) {
 }
 
 func (h heldLocks) release() {
+	_ = h.releaseChecked()
+}
+
+func (h heldLocks) releaseChecked() (err error) {
 	for _, f := range slices.Backward(h.files) {
-		_ = unlock(f)
-		_ = f.Close()
+		err = errors.Join(err, releaseLock(f))
 	}
+	return err
 }
 
 // lockOwner probes the actual OS lock; metadata alone never establishes liveness.

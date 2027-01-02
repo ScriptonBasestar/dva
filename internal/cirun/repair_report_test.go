@@ -68,3 +68,48 @@ func TestDirectWaitProofRejectsOtherDeadlinesAndMixedErrors(t *testing.T) {
 		t.Fatal("certified cancellation after observing a deadline")
 	}
 }
+
+func TestDirectExecutionProofRequiresCompleteEvidence(t *testing.T) {
+	now := time.Now()
+	clean := false
+	duration := "1s"
+	for _, tc := range []struct {
+		name   string
+		change func(*Report)
+	}{
+		{"no started step", func(r *Report) { r.Steps = nil }},
+		{"dispatch only", func(r *Report) { r.Steps[0].OSWaitResources = nil }},
+		{"failed launch", func(r *Report) { r.Steps[0].LaunchFailed = true }},
+		{"failed step", func(r *Report) { r.Steps = append(r.Steps, StepReport{Status: "failed"}) }},
+		{"canceled step", func(r *Report) { r.Steps[0].Status = "canceled" }},
+		{"changed head", func(r *Report) { r.RequestedHead = "other" }},
+		{"dirty", func(r *Report) { r.Attestation.Dirty = nil }},
+		{"changed input", func(r *Report) { r.Attestation.After = "other" }},
+		{"external", func(r *Report) { r.ExternalDeadline = &ExternalDeadline{Binding: true} }},
+		{"uncertain", func(r *Report) { r.CleanupUncertain = true }},
+		{"unreleased", func(r *Report) { r.Admission.Outcome = "quarantined" }},
+		{"joined", func(r *Report) { r.Queue.Role = "joined" }},
+		{"scheduled", func(r *Report) { r.Provenance.Trigger = "scheduled" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Report{ID: "id", Profile: "dev", Status: "timed_out", FinishedAt: now, RequestedHead: "head",
+				Queue: &QueueObservation{Role: "leader"}, Provenance: &ReceiptProvenance{Trigger: "direct"},
+				Admission:   &AdmissionObservation{Outcome: "completed", ClaimID: "claim", ExecutionDuration: &duration},
+				Attestation: Attestation{Available: true, Before: "same", After: "same", Commit: "head", Dirty: &clean},
+				Steps:       []StepReport{{Status: "timed_out", StartedAt: now, FinishedAt: now, OSWaitResources: &OSWaitResources{}}},
+			}
+			var out strings.Builder
+			proof := &executionExpiry{context.DeadlineExceeded}
+			ReportCheckFailure(&out, r, proof)
+			if out.String() != "dev-execution-timeout-v1\n" {
+				t.Fatalf("baseline signal %q", out.String())
+			}
+			out.Reset()
+			tc.change(&r)
+			ReportCheckFailure(&out, r, proof)
+			if out.Len() != 0 {
+				t.Fatalf("unexpected signal %q", out.String())
+			}
+		})
+	}
+}

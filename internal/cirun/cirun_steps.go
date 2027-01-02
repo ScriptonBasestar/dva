@@ -106,6 +106,7 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 	failed := false
 	fatal := false
 	var stepErr error
+	onlyExecutionExpiry := true
 	dependencyState := func(i int) (ready, blocked bool) {
 		ready = true
 		for _, dependency := range deps[i] {
@@ -179,6 +180,7 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 		if turn != nil && !failed && !fatal && running == 0 && complete > 0 && ctx.Err() == nil {
 			if err := turn(ctx); err != nil {
 				stepErr = errors.Join(stepErr, err)
+				onlyExecutionExpiry = false
 				fatal = true
 				cancel()
 			}
@@ -202,6 +204,7 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 				}
 				if err := markSkipped(i); err != nil {
 					stepErr = errors.Join(stepErr, err)
+					onlyExecutionExpiry = false
 					fatal = true
 					cancel()
 					break
@@ -226,6 +229,7 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 			}
 			if err := start(next); err != nil {
 				stepErr = errors.Join(stepErr, err)
+				onlyExecutionExpiry = false
 				fatal = true
 				cancel()
 				break
@@ -270,11 +274,15 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 		_, _ = fmt.Fprintf(out, "ci completed step=%s status=%s elapsed=%s completed=%d/%d\n", r.r.Name, r.r.Status, r.r.Duration.Round(time.Millisecond), complete, n)
 		if err := checkpoint(reports); err != nil {
 			stepErr = errors.Join(stepErr, fmt.Errorf("checkpoint completed step %q: %w", p.Steps[r.i].Name, err))
+			onlyExecutionExpiry = false
 			fatal = true
 			cancel()
 		}
 		if r.err != nil {
 			stepErr = errors.Join(stepErr, fmt.Errorf("CI step %q: %w", p.Steps[r.i].Name, r.err))
+			if _, ok := r.err.(*executionExpiry); !ok {
+				onlyExecutionExpiry = false
+			}
 		}
 		if r.err != nil {
 			failed = true
@@ -292,6 +300,9 @@ func execute(ctx context.Context, root string, p config.CIProfile, inherited []s
 			}
 		}
 		if ctx.Err() != nil {
+			if stepErr != nil && onlyExecutionExpiry && context.Cause(ctx) == errDirectExecution {
+				return reports, &executionExpiry{errors.Join(stepErr, ctx.Err())}
+			}
 			return reports, errors.Join(stepErr, ctx.Err())
 		}
 		return reports, errors.Join(stepErr, errCIStepFailed)
@@ -381,7 +392,11 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 	r.WorkerBudget = budget
 	probe := nodeProbe(budget)
 	if probe.Directory != "" {
-		defer func() { ret = errors.Join(ret, os.RemoveAll(probe.Directory)) }()
+		defer func() {
+			if err := os.RemoveAll(probe.Directory); err != nil {
+				ret = errors.Join(ret, err)
+			}
+		}()
 	}
 	cmd.Env = setCIEnvironment(cmd.Env, "DVA_NODE_WORKER_DIR", probe.Directory)
 	var childScope *compositionScope
@@ -483,6 +498,22 @@ func runStep(ctx context.Context, root string, step config.CIStep, inherited []s
 		if childScope != nil {
 			cleanupErr = childScope.drain(stepCtx, lockState, true, signalWork)
 			finishCompositionGroup(pid, waited, signaledAt)
+		} else if context.Cause(stepCtx) == errDirectExecution {
+			// A completed command can race the timer. Keep its real result
+			// rather than certifying an interruption after it already exited.
+			select {
+			case err := <-waited:
+				cleanupGroup(pid)
+				r.OSWaitResources = observeOSWaitResources(cmd.ProcessState)
+				return r, errors.Join(context.Cause(stepCtx), err)
+			default:
+			}
+			interrupted := interruptExecution(cmd, waited)
+			r.OSWaitResources = observeOSWaitResources(cmd.ProcessState)
+			if interrupted {
+				return r, &executionExpiry{context.DeadlineExceeded}
+			}
+			return r, context.DeadlineExceeded
 		} else {
 			terminateProcessGroup(pid, waited)
 		}

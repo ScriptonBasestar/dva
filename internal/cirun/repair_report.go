@@ -56,8 +56,21 @@ func ReportCheckFailure(w io.Writer, r Report, err error) {
 		return
 	}
 	a := r.Attestation
-	if r.Profile != "dev" || r.Status != "failed" || r.ID == "" || r.FinishedAt.IsZero() || r.CleanupUncertain || r.Queue == nil || r.Queue.Role != "leader" ||
+	if r.Profile != "dev" || r.ID == "" || r.FinishedAt.IsZero() || r.CleanupUncertain || r.Queue == nil || r.Queue.Role != "leader" ||
 		!a.Available || a.Commit == "" || a.Dirty == nil || *a.Dirty || a.Before == "" || a.Before != a.After {
+		return
+	}
+	if _, ok := err.(*executionExpiry); ok {
+		if r.Status == "timed_out" && r.Provenance != nil && r.Provenance.Trigger == "direct" &&
+			r.Request == nil && r.SharedRun == "" && r.Parent == nil && r.RequestedHead == a.Commit &&
+			r.Admission != nil && r.Admission.Outcome == "completed" && r.Admission.ClaimID != "" &&
+			r.Admission.ExecutionDuration != nil && (r.ExternalDeadline == nil || !r.ExternalDeadline.Binding) &&
+			interruptedSteps(r.Steps) {
+			_, _ = io.WriteString(w, "dev-execution-timeout-v1\n")
+		}
+		return
+	}
+	if r.Status != "failed" {
 		return
 	}
 	n, ok := checkExits(err)
@@ -79,4 +92,21 @@ func ReportCheckFailure(w io.Writer, r Report, err error) {
 	if n == 0 {
 		_, _ = io.WriteString(w, "dev-check-failed-v1\n")
 	}
+}
+
+func interruptedSteps(steps []StepReport) bool {
+	interrupted := false
+	for _, s := range steps {
+		switch s.Status {
+		case "timed_out":
+			if s.LaunchFailed || s.StartedAt.IsZero() || s.FinishedAt.IsZero() || s.OSWaitResources == nil {
+				return false
+			}
+			interrupted = true
+		case "succeeded", "skipped":
+		default:
+			return false
+		}
+	}
+	return interrupted
 }

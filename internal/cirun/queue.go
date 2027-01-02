@@ -285,7 +285,11 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 	if err != nil {
 		return report, waitErr(err, "")
 	}
-	defer releaseLock(flight)
+	defer func() {
+		if err := releaseLock(flight); err != nil && opts.directWait != nil {
+			opts.directWait.cleanupUncertain = true
+		}
+	}()
 	if contended && opts.shared == nil {
 		joined, ok, err := joinFlight(keyCtx, flight, root, opts, profileDigest, started, rekey, digest)
 		if opts.directWait != nil && waitCtx.Err() != nil {
@@ -341,7 +345,9 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 		}
 		waited = time.Since(started)
 		report, retErr = opts.shared.run(ctx, opts, func() (Report, error) { return Run(ctx, opts) })
-		releaseLock(queue)
+		if err := releaseLock(queue); err != nil && opts.directWait != nil {
+			opts.directWait.cleanupUncertain = true
+		}
 		busy, isBusy := errors.AsType[*BusyError](retErr)
 		if !isBusy || (busy.Conflict.Kind != "root" && busy.Conflict.Kind != "resource") {
 			break
@@ -476,12 +482,11 @@ func waitLock(ctx context.Context, state, kind, key string) (f *os.File, contend
 	}
 }
 
-func releaseLock(f *os.File) {
+func releaseLock(f *os.File) error {
 	if f == nil {
-		return
+		return nil
 	}
-	_ = unlock(f)
-	_ = f.Close()
+	return errors.Join(unlock(f), f.Close())
 }
 
 func writeFlight(f *os.File, record flightRecord) error {

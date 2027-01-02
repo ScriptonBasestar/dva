@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -149,6 +150,74 @@ func TestDirectExecutionSurvivesWaitDeadline(t *testing.T) {
 	}
 }
 
+func TestDirectExecutionTimeoutSignal(t *testing.T) {
+	const signal = "dev-execution-timeout-v1\n"
+	for _, tc := range []struct {
+		name, command, want string
+	}{
+		{"profile", "exec sleep 30", signal},
+		{"node observation", "exec sleep 30", signal},
+		{"leader already terminated", "sleep 5 & sleep 0.4; kill -TERM $$", ""},
+		{"step", "exec sleep 30", ""},
+		{"changed input", "echo changed > input; exec sleep 30", ""},
+		{"mixed step failure", "exec sleep 30", ""},
+		{"uncertain cleanup", "exec sleep 30", ""},
+		{"other profile", "exec sleep 30", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newQueueFixture(t)
+			t.Setenv("DVA_RESOURCE_POLICY", f.policy)
+			opts := f.options(tc.command)
+			opts.ProfileName = "dev"
+			opts.Profile.Timeout = "1s"
+			opts.Profile.Steps[0].Run = tc.command
+			ctx := t.Context()
+			switch tc.name {
+			case "node observation":
+				opts.Profile.Steps[0].Environment = map[string]string{"DVA_NODE_RUNNER": "node"}
+			case "step":
+				opts.Profile.Timeout = "10s"
+				opts.Profile.Steps[0].Timeout = "1s"
+			case "mixed step failure":
+				failFast := false
+				opts.Profile.FailFast = &failFast
+				opts.Profile.MaxParallel = 2
+				opts.Profile.Steps = append(opts.Profile.Steps, config.CIStep{Name: "failure", Run: "exit 1"})
+			case "uncertain cleanup":
+				ctx = context.WithValue(ctx, resourceCleanupProbeKey{}, func(int) bool { return false })
+			case "other profile":
+				opts.ProfileName = "commit"
+			}
+			r, err := RunDirect(ctx, opts, f.request(f.root, time.Second).Key)
+			var out strings.Builder
+			ReportCheckFailure(&out, r, err)
+			if !errors.Is(err, context.DeadlineExceeded) || out.String() != tc.want {
+				t.Fatalf("signal %q, status %s, admission %+v, error %v", out.String(), r.Status, r.Admission, err)
+			}
+			if tc.want == "" {
+				return
+			}
+			if r.Status != "timed_out" || r.Admission.Outcome != "completed" ||
+				r.Attestation.Before == "" || r.Attestation.Before != r.Attestation.After {
+				t.Fatalf("incomplete timeout evidence: %+v", r)
+			}
+			receipts, readErr := Status(f.state)
+			if readErr != nil || len(receipts) != 1 || receipts[0].ID != r.ID || receipts[0].Status != "timed_out" {
+				t.Fatalf("missing terminal receipt: %+v %v", receipts, readErr)
+			}
+			out.Reset()
+			for _, mixed := range []error{errors.New(err.Error()), errors.Join(err, context.Canceled), errors.Join(err, errors.New("cleanup"))} {
+				ReportCheckFailure(&out, r, mixed)
+			}
+			r.Queue.Role = "joined"
+			ReportCheckFailure(&out, r, err)
+			if out.Len() != 0 {
+				t.Fatalf("reconstructed, mixed or joined evidence: %q", out.String())
+			}
+		})
+	}
+}
+
 func TestDirectWaitHonorsEarlierParent(t *testing.T) {
 	parent, cancel := context.WithTimeoutCause(t.Context(), time.Millisecond, errDirectTotal)
 	defer cancel()
@@ -158,5 +227,25 @@ func TestDirectWaitHonorsEarlierParent(t *testing.T) {
 	<-w.ctx.Done()
 	if context.Cause(w.ctx) != errDirectTotal {
 		t.Fatal(context.Cause(w.ctx))
+	}
+}
+
+// Deliberately withhold Wait until the leader has exited. A successful
+// signal syscall alone cannot distinguish this state from live work.
+func TestLeaderBeforeReap(t *testing.T) {
+	if !liveLeader(os.Getpid()) {
+		t.Fatal("cannot observe live process")
+	}
+	cmd := exec.Command("/bin/sh", "-c", "kill -TERM $$")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Wait() }()
+	deadline := time.Now().Add(2 * time.Second)
+	for liveLeader(cmd.Process.Pid) && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if liveLeader(cmd.Process.Pid) {
+		t.Fatal("exited leader counted as live before Wait")
 	}
 }

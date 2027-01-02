@@ -17,6 +17,9 @@ import (
 var (
 	ErrDirectWait  = fmt.Errorf("wait_timeout: %w", context.DeadlineExceeded)
 	errDirectTotal = fmt.Errorf("total_timeout: %w", context.DeadlineExceeded)
+	// A step's own timer and an ordinary caller deadline also return
+	// DeadlineExceeded. Only the direct profile timer owns this cause.
+	errDirectExecution = fmt.Errorf("%w", context.DeadlineExceeded)
 )
 
 func directTotal(wait, execution string) string {
@@ -35,18 +38,20 @@ func directTotal(wait, execution string) string {
 // The flight owns one clock across lock retries, pressure and admission.
 // Its context is never the parent of an executing step.
 type directWait struct {
-	attempts    int
-	expired     error
-	external    *deadline.ExceededError
-	root, head  string
-	moved       error
-	cancelMoved context.CancelCauseFunc
-	ctx         context.Context
-	cancel      context.CancelFunc
-	started     time.Time
-	elapsed     time.Duration
-	done        chan struct{}
-	reason      atomic.Value
+	attempts         int
+	execution        error // exact terminal error after rechecking the keyed inputs
+	cleanupUncertain bool
+	expired          error
+	external         *deadline.ExceededError
+	root, head       string
+	moved            error
+	cancelMoved      context.CancelCauseFunc
+	ctx              context.Context
+	cancel           context.CancelFunc
+	started          time.Time
+	elapsed          time.Duration
+	done             chan struct{}
+	reason           atomic.Value
 }
 
 // Only the first admission can prove an uninterrupted wait. A later attempt
@@ -75,8 +80,18 @@ type admissionExpiry struct {
 
 func (e *admissionExpiry) Unwrap() error { return e.error }
 
+type executionExpiry struct{ error }
+
+func (e *executionExpiry) Unwrap() error { return e.error }
+
 func (w *directWait) certify(err error) error {
-	if w.expired == nil || w.attempts != 1 {
+	if w.attempts != 1 || w.cleanupUncertain {
+		return err
+	}
+	if w.execution != nil && err == w.execution {
+		return &executionExpiry{err}
+	}
+	if w.expired == nil {
 		return err
 	}
 	// classify either retained the original error or added the direct wait

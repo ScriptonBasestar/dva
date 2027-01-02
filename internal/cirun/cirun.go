@@ -85,10 +85,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		if waitingLock != nil {
 			path := waitingLock.Name()
 			if errors.Join(unlock(waitingLock), waitingLock.Close()) != nil && opts.directWait != nil {
+				opts.directWait.cleanupUncertain = true
 				opts.directWait.expired = nil
 			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				if opts.directWait != nil {
+					opts.directWait.cleanupUncertain = true
 					opts.directWait.expired = nil
 				}
 				_, _ = fmt.Fprintf(queueWarnings(opts), "ci warning: remove waiting receipt lock: %v\n", err)
@@ -521,9 +523,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				}
 			}
 		}
-		locks.release()
+		if err := locks.releaseChecked(); err != nil && opts.directWait != nil {
+			opts.directWait.cleanupUncertain = true
+		}
 	}
 	defer finishComposition()
+	executionParent := ctx
 	if w := opts.directWait; w != nil {
 		w.stop()
 		if cause := context.Cause(w.ctx); cause != context.Canceled {
@@ -534,7 +539,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			return report, err
 		}
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, d)
+		ctx, cancel = context.WithTimeoutCause(ctx, d, errDirectExecution)
 		defer cancel()
 	}
 	log, err := os.OpenFile(report.LogPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -632,8 +637,11 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	if report.Observability != nil {
 		report.NativeStages = collectNativeStages(report.Observability.EventsDir, report.ID, ciProfileStepNames(opts.Profile))
 	}
+	_, expired := retErr.(*executionExpiry)
 	if finishAdmission != nil {
-		retErr = errors.Join(retErr, finishAdmission())
+		releaseErr := finishAdmission()
+		expired = expired && releaseErr == nil
+		retErr = errors.Join(retErr, releaseErr)
 		finishAdmission = nil
 	}
 	if heldObservation != nil && cleanupTracker.isUncertain() {
@@ -642,7 +650,13 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		heldObservation.Outcome = "quarantined"
 	}
 	attestCtx := ctx
-	if ctx.Err() != nil && opts.Request != nil && opts.Request.RetryKey != "" && !report.CleanupUncertain {
+	if expired && opts.deviceCheck != nil && opts.ProfileName == "dev" && executionParent.Err() == nil {
+		// The profile clock stopped the command. Measure the same inputs
+		// under the still-live caller, pressure and total limits.
+		var stop context.CancelFunc
+		attestCtx, stop = context.WithTimeout(executionParent, 10*time.Second)
+		defer stop()
+	} else if ctx.Err() != nil && opts.Request != nil && opts.Request.RetryKey != "" && !report.CleanupUncertain {
 		// Cancellation ends execution, but a bounded read still has to confirm
 		// that the completed checks used unchanged Git inputs.
 		var stop context.CancelFunc
@@ -651,17 +665,22 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	}
 	after, _, attestErr := fingerprintInputs(attestCtx, root)
 	retErr = errors.Join(retErr, attestErr)
-	if opts.deviceCheck != nil && retErr == nil {
+	confirmed := false
+	if opts.deviceCheck != nil && attestErr == nil && (retErr == nil || expired) {
 		// An index-only change or a moved comparison ref can leave file bytes intact.
 		current := report.Attestation
 		current.Before = after
-		current.Commit, current.Dirty, retErr = sourceCommit(ctx, root)
-		if retErr == nil {
-			retErr = opts.deviceCheck(ctx, current)
+		current.Commit, current.Dirty, attestErr = sourceCommit(attestCtx, root)
+		if attestErr == nil {
+			attestErr = opts.deviceCheck(attestCtx, current)
 		}
-		if err := retErr; err != nil {
+		if attestErr != nil && retErr == nil {
 			report.Status = "stale"
-			retErr = fmt.Errorf("CI identity changed during execution: %v", err)
+			retErr = fmt.Errorf("CI identity changed during execution: %v", attestErr)
+		} else if expired {
+			confirmed = attestErr == nil && attestCtx.Err() == nil && current.Dirty != nil && !*current.Dirty &&
+				current.Commit == report.Attestation.Commit && after == report.Attestation.Before
+			retErr = errors.Join(retErr, attestErr)
 		}
 	}
 	if report.Attestation.Available {
@@ -708,7 +727,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	}
 	closed = true
 	if opts.directWait != nil && report.Status == "timed_out" && retErr != nil {
-		if cause := context.Cause(ctx); cause == context.DeadlineExceeded {
+		if cause := context.Cause(ctx); cause == errDirectExecution {
 			retErr = fmt.Errorf("execution_timeout: %w", retErr)
 		} else if cause != nil && !errors.Is(retErr, cause) {
 			retErr = errors.Join(cause, retErr)
@@ -732,6 +751,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		retErr = errors.Join(retErr, fmt.Errorf("record ci report: %w", e))
 	} else {
 		receiptWritten = true
+		if confirmed && writer.err == nil && executionParent.Err() == nil && report.Status == "timed_out" {
+			opts.directWait.execution = retErr
+		}
 	}
 	return report, retErr
 }
