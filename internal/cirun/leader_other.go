@@ -1,4 +1,4 @@
-//go:build !darwin && !linux
+//go:build freebsd || netbsd || openbsd
 
 package cirun
 
