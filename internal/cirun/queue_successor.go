@@ -157,6 +157,19 @@ func (s RequestStore) ResolveSuccessor(ctx context.Context, id string) *QueueRes
 			return out
 		}
 	}
+	for _, prior := range predecessors {
+		if prior.Coverage == nil || !prior.Coverage.TimeoutRetry {
+			continue
+		}
+		// Recheck the original timeout receipt, never treat it as a pass.
+		// Restore only the pending fields changed by publishing this edge.
+		prior.State, prior.Reason = RequestPending, prior.RetryReason
+		prior.SupersededBy, prior.CancelDetail = "", ""
+		prior.FinishedAt, prior.Coverage = time.Time{}, nil
+		if !s.cumulativePending(prior) {
+			return out
+		}
+	}
 	var evidence *QueueResult
 	if !r.Live() {
 		if !eligibleResult(r) {
