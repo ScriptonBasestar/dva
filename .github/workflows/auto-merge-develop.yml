@@ -12,8 +12,7 @@ jobs:
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.type == 'User' &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -29,18 +28,39 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Association varies with the viewer's visibility into the organization.
+          jq -c '.pull_request | {event_association: .author_association, author_type: .user.type}' "$GITHUB_EVENT_PATH"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          if ! jq -e --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and .draft == false and .base.ref == "develop" and
+            .head.sha == $sha and .head.repo.full_name == $repo and .auto_merge == null and
+            .user.type == "User" and (.user.id | type == "number")
+          ' <<<"$current" >/dev/null; then
+            echo "Already enrolled or no longer eligible"
+            exit 0
+          fi
+
+          author=$(jq -er '.user.login | @uri' <<<"$current")
+          author_id=$(jq -er '.user.id' <<<"$current")
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$author/permission" |
+            jq -er --argjson id "$author_id" 'select(.user.id == $id) | .permission')
+          case "$permission" in
+            admin|write) echo "Author has repository write access ($permission)" ;;
+            read|none) echo "Author lacks repository write access"; exit 0 ;;
+            *) echo "Unexpected permission response" >&2; exit 1 ;;
+          esac
+
           gh api "repos/$GITHUB_REPOSITORY/rules/branches/develop" |
             jq -e 'any(.[]; .type == "pull_request") and
               any(.[]; .type == "required_status_checks" and
                 .parameters.strict_required_status_checks_policy == true and
                 any(.parameters.required_status_checks[]; .context == "ci-ok" and .integration_id == 15368))' >/dev/null
-          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
-          if ! jq -e --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
-            .state == "open" and .draft == false and .base.ref == "develop" and
-            .head.sha == $sha and .head.repo.full_name == $repo and .auto_merge == null and
-            .user.type == "User" and (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))
-          ' <<<"$current" >/dev/null; then
-            echo "Already enrolled or no longer eligible"
-            exit 0
-          fi
-          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --merge --match-head-commit "$HEAD_SHA"
+
+          # Only request auto-merge. Never fall back to an immediate or admin merge.
+          node=$(jq -er '.node_id' <<<"$current")
+          gh api graphql -f id="$node" -f head="$HEAD_SHA" -f query='
+            mutation($id: ID!, $head: GitObjectID!) {
+              enablePullRequestAutoMerge(input: {pullRequestId: $id, expectedHeadOid: $head, mergeMethod: MERGE}) {
+                pullRequest { autoMergeRequest { enabledAt mergeMethod } }
+              }
+            }' | jq -e '.data.enablePullRequestAutoMerge.pullRequest.autoMergeRequest | select(.mergeMethod == "MERGE")'
