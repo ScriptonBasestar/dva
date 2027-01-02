@@ -613,7 +613,7 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			return writeReport(state, report)
 		}
 		executionCtx := context.WithValue(ctx, ociScopeKey{}, ociScope{state: state, runID: id})
-		executionCtx = context.WithValue(executionCtx, reuseRuntimeKey{}, reuseRuntime{runID: id, fresh: fresh})
+		executionCtx = context.WithValue(executionCtx, reuseRuntimeKey{}, reuseRuntime{runID: id, fresh: fresh, location: &reuseLocation{}})
 		runtime := compositionRuntime{id: id, root: root, state: lockState, profile: opts.ProfileName, workers: boundedWorkers, fresh: fresh}
 		if grant != nil {
 			runtime.ancestry = append([]compositionFrame(nil), grant.Ancestry...)

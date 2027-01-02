@@ -408,3 +408,44 @@ func TestReuseIgnoredInputsAcrossWorktrees(t *testing.T) {
 		t.Fatal("deleting ignored input should restore original key")
 	}
 }
+
+func TestReuseLocationRechecksWorktreeBinding(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(root, "init"); err != nil {
+		t.Skip(err)
+	}
+	var loc reuseLocation
+	common, err := loc.resolve(t.Context(), root)
+	if err != nil || !standardReuseLayout(root, common) {
+		t.Fatalf("ordinary checkout: %s %v", common, err)
+	}
+	linked := t.TempDir()
+	dir := filepath.Join(common, "worktrees", "example")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "commondir")
+	for path, value := range map[string]string{filepath.Join(linked, ".git"): "gitdir: " + dir + "\n", marker: "../..\n"} {
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !standardReuseLayout(linked, common) {
+		t.Fatal("linked checkout missed")
+	}
+	if err := os.WriteFile(marker, []byte("../xx\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if standardReuseLayout(linked, common) {
+		t.Fatal("accepted changed commondir")
+	}
+	if err := os.Rename(common, common+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loc.resolve(t.Context(), root); err == nil && got == common {
+		t.Fatal("reused removed repository")
+	}
+}

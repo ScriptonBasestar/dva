@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -32,8 +33,81 @@ const reuseSchema = 1
 type reuseRuntimeKey struct{}
 
 type reuseRuntime struct {
-	runID string
-	fresh bool
+	runID    string
+	fresh    bool
+	location *reuseLocation
+}
+
+// One Git-confirmed cache location per execution. Never memoize ls-files:
+// probes and prior steps can change tracked, ignored and untracked inputs.
+type reuseLocation struct {
+	mu           sync.Mutex
+	root, common string
+}
+
+func (l *reuseLocation) resolve(ctx context.Context, root string) (string, error) {
+	if _, override := os.LookupEnv("GIT_COMMON_DIR"); l == nil || override {
+		return gitCommonDirectory(ctx, root)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if l.root == root && l.common != "" && standardReuseLayout(root, l.common) {
+		return l.common, nil
+	}
+	dir, err := gitCommonDirectory(ctx, root)
+	if err == nil {
+		l.root, l.common = root, dir
+	}
+	return dir, err
+}
+
+// Recognize only ordinary checkouts and Git's absolute linked-worktree
+// layout. After relocation or for custom layouts let Git resolve it again.
+func standardReuseLayout(root, common string) bool {
+	dot := filepath.Join(root, ".git")
+	info, err := os.Lstat(dot)
+	if err != nil {
+		return false
+	}
+	// If Git could have fallen back to an enclosing repository, ask it.
+	for _, name := range []string{"objects", "refs"} {
+		if st, err := os.Stat(filepath.Join(common, name)); err != nil || !st.IsDir() {
+			return false
+		}
+	}
+	if info.IsDir() {
+		if st, err := os.Stat(filepath.Join(dot, "HEAD")); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			return false
+		}
+		_, err = os.Lstat(filepath.Join(dot, "commondir"))
+		return dot == common && os.IsNotExist(err)
+	}
+	if !info.Mode().IsRegular() || info.Size() > 4096 {
+		return false
+	}
+	data, err := os.ReadFile(dot)
+	if err != nil {
+		return false
+	}
+	dir, ok := strings.CutPrefix(strings.TrimSuffix(string(data), "\n"), "gitdir: ")
+	parent := filepath.Join(common, "worktrees")
+	if !ok || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || filepath.Dir(dir) != parent {
+		return false
+	}
+	for _, p := range []string{parent, dir} {
+		if st, err := os.Lstat(p); err != nil || !st.IsDir() {
+			return false
+		}
+	}
+	marker := filepath.Join(dir, "commondir")
+	if st, err := os.Lstat(marker); err != nil || !st.Mode().IsRegular() || st.Size() != 6 {
+		return false
+	}
+	b, err := os.ReadFile(marker)
+	return err == nil && string(b) == "../..\n"
 }
 
 type reuseRecord struct {
@@ -264,7 +338,8 @@ func reuseFor(ctx context.Context, root string, step config.CIStep, env []string
 			write("outputs", "output", output)
 		}
 	}
-	commonDir, err := gitCommonDirectory(ctx, root)
+	runtimeState, _ := ctx.Value(reuseRuntimeKey{}).(reuseRuntime)
+	commonDir, err := runtimeState.location.resolve(ctx, root)
 	if err != nil {
 		return reusePlan{}, err
 	}
