@@ -38,6 +38,20 @@ func TestLoadComparison(t *testing.T) {
 	}
 }
 
+func TestShortLightProjectionKeepsCapacityChecks(t *testing.T) {
+	s := mustSchedule(t, adrSchedule).ForAsyncDrain()
+	now := kst(t, "17:00")
+	host := HostSample{CPUs: 8, Load5: 10, pressureReason: func() string { return "" }}
+	est := RequestEstimate{Class: "light", Timeout: "10s", WaitTimeout: "1m"}
+	p := QueueProjection{CoreShare: 4, ReservedCores: new(int), Pressure: "clear"}
+	if got := p.compare(s, now, host, est, 1); got != "current_only" {
+		t.Fatalf("current policy: %s", got)
+	}
+	if got := p.capacity(s, now, host, est, 1); got != "load" {
+		t.Fatalf("capacity: %s", got)
+	}
+}
+
 func TestLightCapacityUsesProjectedLimit(t *testing.T) {
 	s := mustSchedule(t, adrSchedule)
 	light := 0.6

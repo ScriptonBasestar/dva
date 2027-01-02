@@ -109,7 +109,7 @@ func (p *QueueProjection) compare(s *Schedule, now time.Time, host HostSample, e
 	if err != nil {
 		return "unknown"
 	}
-	if !current.Start && QueueReasonGroup(current.Reason) != "load" {
+	if !current.Start && QueueReasonGroup(current.Reason) != "load" && !limits.shortLight {
 		return QueueReasonGroup(current.Reason)
 	}
 	if p.Pressure != "clear" || host.SwapUsed >= s.Load.MaxSwapUsedBytes {
@@ -120,6 +120,7 @@ func (p *QueueProjection) compare(s *Schedule, now time.Time, host HostSample, e
 	shadow := *s
 	shadow.Load.MaxLoad5PerCPU = float64(p.CoreShare-cores) / float64(host.CPUs)
 	shadow.Load.MaxLightLoad5PerCPU = nil
+	limits.shortLight = false // The comparison always measures spare CPU capacity.
 	candidate, err := drainPick(&shadow, now, heavy, limits, host)
 	if err != nil {
 		return "unknown"
@@ -159,6 +160,7 @@ func (p *QueueProjection) capacity(s *Schedule, now time.Time, host HostSample, 
 	shadow := *s
 	shadow.Load.MaxLoad5PerCPU = float64(host.CPUs-cores) / float64(host.CPUs)
 	shadow.Load.MaxLightLoad5PerCPU = nil
+	limits.shortLight = false
 	candidate, err := drainPick(&shadow, now, heavy, limits, host)
 	if err != nil {
 		return "unknown"

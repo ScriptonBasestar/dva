@@ -15,7 +15,7 @@ import (
 )
 
 func (r *recoverySamples) observe(s *Schedule, now time.Time, h HostSample) bool {
-	return r.observeClass(s, now, h, true)
+	return r.observeClass(s, now, h, true, false)
 }
 
 func TestHeavyRecoveryRequiresStableLiveSamples(t *testing.T) {
@@ -351,6 +351,38 @@ func TestHeavyRecoveryNoticesLightEligibility(t *testing.T) {
 	}
 }
 
+func TestShortLightRecoveryUnderHighLoad(t *testing.T) {
+	for _, kind := range []string{"debounce", "backoff", "excluded", "already-ready"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start, window := time.Now(), kst(t, "16:30")
+				oldNow, oldHost := queueNow, sampleHost
+				defer func() { queueNow, sampleHost = oldNow, oldHost }()
+				queueNow = func() time.Time { return window.Add(time.Since(start)) }
+				sampleHost = func() HostSample {
+					return HostSample{CPUs: 4, Load5: 4, pressureReason: func() string { return "" }}
+				}
+				d := drainer{sched: mustSchedule(t, adrSchedule).ForAsyncDrain(), excluded: map[string]bool{"excluded": true}}
+				light := QueueRequestRecord{ID: kind, State: RequestPending, RequestedAt: window,
+					Estimate: RequestEstimate{Class: "light", Timeout: "10s", WaitTimeout: "1m"}, QueueDebounce: 20 * time.Second}
+				want := 30 * time.Second
+				switch kind {
+				case "backoff":
+					light.Reason, light.Attempts, light.RetryQueuedAt = "timed_out", 1, window
+					want = 20 * time.Second
+				case "already-ready":
+					light.QueueDebounce = 0
+				}
+				ordinary := QueueRequestRecord{ID: "ordinary", State: RequestPending, Estimate: RequestEstimate{Class: "light", Timeout: "1m", WaitTimeout: "1m"}}
+				ok := d.recoverPressure(t.Context(), modeLoad, []QueueRequestRecord{ordinary, light}, false)
+				if ok != (kind == "debounce" || kind == "backoff") || ok && time.Since(start) != want {
+					t.Fatalf("restart=%t after %v", ok, time.Since(start))
+				}
+			})
+		})
+	}
+}
+
 func TestDrainLoadRecoveryStopsOnCancellation(t *testing.T) {
 	d := newDrainFixture(t)
 	d.stubRun(t, "succeeded", false)
@@ -598,13 +630,44 @@ func TestHeavyWarningObservationDoesNotAdmit(t *testing.T) {
 	}
 	var samples recoverySamples
 	h.Load5 = 0
-	if samples.observeClass(s, now, h, true) || samples.observeClass(s, now.Add(10*time.Second), h, true) {
+	if samples.observeClass(s, now, h, true, false) || samples.observeClass(s, now.Add(10*time.Second), h, true, false) {
 		t.Fatal("warning admitted")
 	}
 	h.pressureReason = func() string { return "" }
-	if samples.observeClass(s, now.Add(20*time.Second), h, true) || !samples.observeClass(s, now.Add(30*time.Second), h, true) {
+	if samples.observeClass(s, now.Add(20*time.Second), h, true, false) || !samples.observeClass(s, now.Add(30*time.Second), h, true, false) {
 		t.Fatal("two clear samples required")
 	}
+}
+
+func TestHeavyRecoveryNoticesNewShortLightRequest(t *testing.T) {
+	f := newDrainFixture(t)
+	if _, err := f.store.update(f.rec.ID, func(r *QueueRequestRecord) error {
+		r.Estimate = RequestEstimate{Class: "light", Timeout: "10s", WaitTimeout: "1m", Cores: 1}
+		r.QueueDebounce = 0
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		start, window := time.Now(), kst(t, "16:30")
+		oldNow, oldHost := queueNow, sampleHost
+		defer func() { queueNow, sampleHost = oldNow, oldHost }()
+		queueNow = func() time.Time { return window.Add(time.Since(start)) }
+		sampleHost = func() HostSample {
+			h := HostSample{CPUs: 4, Load5: 4, pressureReason: func() string { return "" }}
+			if time.Since(start) >= 20*time.Second {
+				h.SwapUsed = 1
+			}
+			return h
+		}
+		d := drainer{paths: f.paths, sched: mustSchedule(t, adrSchedule).ForAsyncDrain()}
+		records := []QueueRequestRecord{{ID: "old", State: RequestPending, Estimate: RequestEstimate{Class: "heavy"}}}
+		// The second sample has rising swap. Only the third can complete
+		// a stable pair, even though CPU load remains above both thresholds.
+		if ok := d.recoverPressure(t.Context(), modeLoad, records, true); !ok || time.Since(start) != 30*time.Second {
+			t.Fatalf("restart=%t after %v", ok, time.Since(start))
+		}
+	})
 }
 
 func TestHeavyRecoveryNoticesNewLightRequest(t *testing.T) {

@@ -23,11 +23,11 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 		d.backfill = backfillTurn{}
 	}
 	pending := d.remainingScan(orderPendingAt(records, cutoff, now))
-	// When only the heavy load threshold is exceeded, examine light jobs first.
+	// When CPU load holds heavy work, examine eligible light jobs first.
 	// Their own Gate and admission checks still run with a fresh sample.
 	mode := d.sched.ModeAt(now)
 	if (mode == modeLoad || d.sched.focusAdmission(mode)) &&
-		HostGate(d.sched, now, host).Start &&
+		QueueHostGate(d.sched, now, host, pending).Start &&
 		d.sched.Gate(now, true, 0, host).preclaimHold == holdCPULoad {
 		light := make([]QueueRequestRecord, 0, len(pending))
 		other := make([]QueueRequestRecord, 0, len(pending))
@@ -52,7 +52,7 @@ func (d *drainer) pendingTurn(ctx context.Context, records []QueueRequestRecord,
 		decision.Reason = "light_turn_used"
 	case pending[0].EffectiveEstimate().Class != "heavy" || d.excluded[pending[0].ID]:
 		decision.Reason = "ineligible_head"
-	case !HostGate(d.sched, now, host).Start || d.sched.ModeAt(now) == modeFocus:
+	case !QueueHostGate(d.sched, now, host, pending).Start || d.sched.ModeAt(now) == modeFocus:
 		decision.Reason = "host_gate"
 	}
 	if decision.Reason != "" {

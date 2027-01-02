@@ -68,6 +68,7 @@ func queueWindowRejected(reason string, err error) queueWindowDocument {
 
 // queueWindowRequest is the query's input after flag parsing.
 type queueWindowRequest struct {
+	cores                                    int
 	async                                    bool
 	class, wait, execution, schedule, policy string
 }
@@ -97,14 +98,13 @@ func decideQueueWindow(req queueWindowRequest) queueWindowDocument {
 	if req.async {
 		schedule = schedule.ForAsyncDrain()
 	}
-	limit, err := schedule.EffectiveLimit(cirun.ProfileLimits{Timeout: execution, WaitTimeout: wait})
+	now := queueWindowNow()
+	sample := queueWindowSample()
+	estimate := cirun.RequestEstimate{Class: req.class, WaitTimeout: req.wait, Timeout: req.execution, Cores: req.cores}
+	decision, limit, err := schedule.EstimateGate(now, estimate, sample)
 	if err != nil {
 		return queueWindowRejected(cirun.ReasonConfigError, err)
 	}
-
-	now := queueWindowNow()
-	sample := queueWindowSample()
-	decision := schedule.Gate(now, req.class == "heavy", limit, sample)
 	doc := queueWindowDocument{
 		Start: decision.Start, Mode: decision.Mode, Reason: decision.Reason,
 		EffectiveLimit: limit.String(), Host: &queueWindowHost{CPUs: sample.CPUs},

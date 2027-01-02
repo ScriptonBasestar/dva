@@ -59,10 +59,13 @@
 | 호스트 부하를 읽을 수 없음 | 보류 |
 | swap 사용량 ≥ `max_swap_used_bytes` (모든 창) | 보류. light 복구·[유휴 실행](ci-queue-aging.md) 예외 |
 | heavy의 현재 장치 압박(macOS·Linux) | 스왑 한도 미만이어도 메모리 경고, 디스크·프로세스 여유 부족, 급격한 스왑 증가, 압박 조회 오류면 보류 |
-| `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` | 보류. light는 선택 한도 `max_light_load5_per_cpu`(기본 한도 이상)를 우선 적용 |
+| `load` 창에서 5분 load / CPU 수 ≥ `max_load5_per_cpu` | heavy 보류. light는 선택 한도 `max_light_load5_per_cpu`(기본 한도 이상)를 우선 적용 |
 | 그 밖 | 시작 |
 
-새 키를 쓰기 전에 DVA를 갱신한다. heavy만 부하로 막히면 light를 먼저 확인한다.
+비동기 drain은 light의 프로필 `timeout`이 0초 초과 10초 이하이고 코어가 1개(기본값 포함)일 때
+CPU 한도를 건너뛸 수 있다. 유효한 표본, 한도 미만의 스왑, 정상 장치 압박 확인이 필요하다.
+커밋의 설정과 임대, 실행 직전 장비 상태를 다시 확인한다. 보조 작업, `--queue --wait`와
+`queue window`는 기존 한도를 적용한다.
 
 유효 한도는 admission `wait_timeout` + 프로필 `timeout` + `grace`다. `--queue --wait`의 heavy
 요청은 지금부터 max(`--wait`, 7일) 안의 어느 시작 시각에서도 다음 `focus` 창 전까지 유효 한도를
@@ -78,20 +81,13 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
   [--schedule <경로>] [--policy <경로>] [--json]
 ```
 
-호스트의 예약 실행기가 지금 이 class와 한도의 작업을 시작해도 되는지 묻는다. 기간 플래그의 이름과
-뜻은 `dva resource run`과 같아서, 실행기는 그 단계를 감쌀 `dva resource run`에 줄 값을 그대로 넘긴다.
-`--wait-timeout` 기본값도 같은 5m이고 `--execution-timeout`은 꼭 줘야 한다. 정책 경로는 `--policy`,
-없으면 `DVA_RESOURCE_POLICY`다.
+예약 실행기는 `dva resource run`과 같은 기간을 넘긴다. `--wait-timeout` 기본값은 5m이고
+`--execution-timeout`은 필수다. 정책 경로는 `--policy` 또는 `DVA_RESOURCE_POLICY`다.
 
-판정은 위 표와 같은 함수만 쓴다. schedule을 읽고, 정책의 `aging_interval`로 `try_wait`를 검사하고,
-유효 한도 L = `--wait-timeout` + `--execution-timeout` + `grace`를 구한 뒤 지금 시각과 호스트 표본으로
-판정한다. 그래서 `--wait`나 drain이 거절할 schedule에 «시작 가능»이라고 답하지 않는다.
-
-읽기 전용이다. schedule 파일, 정책 파일(`aging_interval`만 쓴다)과 호스트 표본만 읽는다. 프로젝트
-설정, 요청 기록, lease 상태는 읽지 않고 아무것도 바꾸지 않으며 기다리지 않는다. 대답은 그 순간의
-것이고 자리를 잡아 두지 않는다. 실제 입장은 그 뒤의 `dva resource run --queue-share`가 한다
-([로컬 자원 입장](ci-resource-admission.md#대기열-몫)). 7일 안 heavy 거부는 `--wait`에만 있고 창
-질의는 지금 시작 가능한지만 답한다.
+schedule과 정책의 `aging_interval`로 `try_wait`를 검사하고 유효 한도
+L = `--wait-timeout` + `--execution-timeout` + `grace`와 호스트 표본으로 지금의 시작 조건만 판정한다.
+읽기 전용이며 프로젝트 설정, 요청 기록과 임대 상태는 읽지 않는다. 실제 입장은
+[`dva resource run --queue-share`](ci-resource-admission.md#대기열-몫)가 담당한다.
 
 문서(`--json`이면 한 줄 JSON):
 
@@ -125,8 +121,10 @@ dva ci queue window --class <light|heavy> --wait-timeout <기간> --execution-ti
 
 [요청별 부하 비교](ci-queue-projection.md)는 실행에 영향을 주지 않는다.
 
-대기 건이 있으면 `dva ci queue summary`의 `current_host_gate`는 공통 조건(light 기준)을,
+대기 건이 있으면 `dva ci queue summary`의 `current_host_gate`는 공통 조건을,
 `classes.light`와 `classes.heavy`는 같은 표본의 등급별 판정과 보류 사유를 표시한다.
+준비된 짧은 light 요청이 CPU 예외를 충족하면 `classes.light`와 공통 조건이 열릴 수 있다.
+`queue explain`은 해당 요청의 실행 제한과 코어 수로 판정한다.
 `pending_last_drain_reasons`는 과거 기록이다. `open`이어도 요청별 시간과 자원 입장은
 별도로 확인한다. 설정·장비 표본 조회 실패 시 `unavailable`로 표시하고 집계는 유지한다.
 `pending_purposes`는 최초 요청의 목적(required, user, optional, unknown)별 건수다.

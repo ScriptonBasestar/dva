@@ -69,7 +69,7 @@ func observeQueueHost(ctx context.Context, records []cirun.QueueRequestRecord) *
 	}
 	schedule = schedule.ForAsyncDrain()
 	host := queueWindowSample()
-	gate := cirun.HostGate(schedule, view.ObservedAt, host)
+	gate := cirun.QueueHostGate(schedule, view.ObservedAt, host, records)
 	view.Mode = gate.Mode
 	if gate.Mode == "load" && host.Err == nil {
 		view.Projection = cirun.ProjectQueue(schedule, view.ObservedAt, host, records, queueReservedCores(ctx))
@@ -493,7 +493,7 @@ func explainCurrentWindow(r cirun.QueueRequestRecord) *queueExplainWindow {
 		observation.Reason = "estimate_unavailable"
 		return observation
 	}
-	doc := decideQueueWindow(queueWindowRequest{async: true, class: estimate.Class, wait: estimate.WaitTimeout, execution: estimate.Timeout})
+	doc := decideQueueWindow(queueWindowRequest{async: true, class: estimate.Class, wait: estimate.WaitTimeout, execution: estimate.Timeout, cores: estimate.Cores})
 	if doc.State == cirun.RequestRejected {
 		// Config diagnostics may contain private host paths. The window command
 		// can be used locally for the complete refusal.
