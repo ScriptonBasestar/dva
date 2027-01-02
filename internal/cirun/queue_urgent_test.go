@@ -5,6 +5,7 @@ package cirun
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,9 @@ func TestUrgentYield(t *testing.T) {
 func TestDefaultPriorityTiers(t *testing.T) {
 	t.Setenv(priorityPolicyEnv, "")
 	t.Setenv(queuePolicyEnv, "")
+	if err := os.Unsetenv(queuePolicyEnv); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ purpose, profile, want string }{
 		{"optional", "full", "low"}, {"required", "integrate", "normal"}, {"required", "dev", "high"},
 	} {

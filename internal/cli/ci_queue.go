@@ -207,7 +207,7 @@ func submitRequest(ctx context.Context, in cirun.IntakeRequest) (cirun.IntakeRes
 
 // runQueueIntake is `dva ci [profile] --queue` without --wait: it records the
 // request or returns the key's request or result, and starts no step.
-func runQueueIntake(cmd *cobra.Command, args []string) error {
+func runQueueIntake(cmd *cobra.Command, args []string) (retErr error) {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	profile := config.DefaultCIProfileName
@@ -225,7 +225,11 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		defer tty.Close()
+		defer func() {
+			if err := tty.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close urgent confirmation terminal: %w", err))
+			}
+		}()
 	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
 		ManualUrgent: tty != nil,

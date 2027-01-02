@@ -34,7 +34,7 @@ func (t weightedTurns) observe(r QueueRequestRecord, cutoff time.Time) {
 	if at.IsZero() || at.Before(cutoff) {
 		return
 	}
-	if rank := queuePriorityAt(r, at); rank < len(t) {
+	if rank := weightedRank(r, at); rank < len(t) {
 		t.record(rank, at)
 	}
 }
@@ -46,7 +46,7 @@ func (t weightedTurns) order(records []QueueRequestRecord, now time.Time) {
 	var positions []int
 	for i, r := range records {
 		if r.WeightedTurns {
-			if rank := queuePriorityAt(r, now); rank < len(t) {
+			if rank := weightedRank(r, now); rank < len(t) {
 				tiers[rank] = append(tiers[rank], i)
 				positions = append(positions, i)
 			}
