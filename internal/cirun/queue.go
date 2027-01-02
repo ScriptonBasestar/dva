@@ -286,7 +286,7 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 		return report, waitErr(err, "")
 	}
 	defer func() {
-		if err := releaseLock(flight); err != nil && opts.directWait != nil {
+		if err := releaseLockChecked(flight); err != nil && opts.directWait != nil {
 			opts.directWait.cleanupUncertain = true
 		}
 	}()
@@ -340,12 +340,14 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 		}
 		// Time passed on the queue lock: the gate decides again at start.
 		if req.Schedule != nil && !req.Schedule.Gate(queueNow(), heavy, limit, sampleHost()).Start {
-			releaseLock(queue)
+			if err := releaseLockChecked(queue); err != nil {
+				return report, err
+			}
 			continue
 		}
 		waited = time.Since(started)
 		report, retErr = opts.shared.run(ctx, opts, func() (Report, error) { return Run(ctx, opts) })
-		if err := releaseLock(queue); err != nil && opts.directWait != nil {
+		if err := releaseLockChecked(queue); err != nil && opts.directWait != nil {
 			opts.directWait.cleanupUncertain = true
 		}
 		busy, isBusy := errors.AsType[*BusyError](retErr)
@@ -482,7 +484,9 @@ func waitLock(ctx context.Context, state, kind, key string) (f *os.File, contend
 	}
 }
 
-func releaseLock(f *os.File) error {
+func releaseLock(f *os.File) { _ = releaseLockChecked(f) }
+
+func releaseLockChecked(f *os.File) error {
 	if f == nil {
 		return nil
 	}

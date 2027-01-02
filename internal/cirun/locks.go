@@ -121,7 +121,7 @@ func (h heldLocks) release() {
 
 func (h heldLocks) releaseChecked() (err error) {
 	for _, f := range slices.Backward(h.files) {
-		err = errors.Join(err, releaseLock(f))
+		err = errors.Join(err, releaseLockChecked(f))
 	}
 	return err
 }

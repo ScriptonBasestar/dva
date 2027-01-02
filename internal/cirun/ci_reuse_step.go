@@ -64,7 +64,11 @@ func runReusableStep(ctx context.Context, root string, step config.CIStep, inher
 		if err != nil {
 			return reusePreparationFailure(ctx, r, err)
 		}
-		defer releaseLock(flight)
+		defer func() {
+			if err := releaseLockChecked(flight); err != nil {
+				ret = errors.Join(ret, err)
+			}
+		}()
 		if waited {
 			_, _ = fmt.Fprintf(out, "ci step %s checked shared result after waiting for another worktree\n", step.Name)
 		}
