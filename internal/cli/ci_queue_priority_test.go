@@ -32,3 +32,10 @@ func TestUrgentConfirmation(t *testing.T) {
 		}
 	}
 }
+
+func TestUrgentRefusesAgent(t *testing.T) {
+	t.Setenv("CODEX_THREAD_ID", "agent")
+	if _, err := manualUrgentTTY(); err == nil {
+		t.Fatal("agent accepted")
+	}
+}

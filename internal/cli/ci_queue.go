@@ -218,8 +218,18 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 	if cmd.Flags().Changed("head") {
 		path = cirun.IntakePathExplicitHead
 	}
+	var tty *os.File
+	if ciQueuePriority == "urgent" {
+		var err error
+		tty, err = manualUrgentTTY()
+		if err != nil {
+			return err
+		}
+		defer tty.Close()
+	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
-		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
+		ManualUrgent: tty != nil,
+		Profile:      profile, Subproject: ciSubproject, Fresh: ciFresh,
 		IntakePath: path, Policy: ciQueuePolicy, Priority: ciQueuePriority, NoDebounce: ciNoDebounce,
 		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
 		Staged:      ciStaged, Executor: ciExecutor, Head: ciHead, Base: ciBase, CheckDirty: !ciStaged && !cmd.Flags().Changed("head"), Rerun: ciRerun,
@@ -228,7 +238,7 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if ciQueuePriority == "urgent" && result.Record != nil && result.Record.State == cirun.RequestPending {
-		if err := offerUrgentYield(ctx, result.Record.ID); err != nil {
+		if err := offerUrgentYield(ctx, tty, result.Record.ID); err != nil {
 			result.Detail += " urgent request queued; deferral unavailable: " + err.Error()
 		}
 	}
@@ -538,12 +548,22 @@ func confirmUrgentYield(tty io.ReadWriter, r cirun.QueueRequestRecord) bool {
 	return err == nil && strings.EqualFold(strings.TrimSpace(line), "yes")
 }
 
-func offerUrgentYield(ctx context.Context, id string) error {
-	tty, err := bridgeOpenTTY()
-	if err != nil {
-		return nil
+func manualUrgentTTY() (*os.File, error) {
+	if detectAgentEnvironment() || os.Getenv("CODEX_THREAD_ID") != "" || os.Getenv("CI") != "" ||
+		os.Getenv("GITLAB_CI") != "" || os.Getenv("PIPECHAIN_BUILD_ID") != "" {
+		return nil, errors.New("urgent is for manual terminal submissions only")
 	}
-	defer tty.Close()
+	for _, name := range []string{"DVA_CI_RUNTIME", "CE_TASK_ACTOR", "GIT_WORK_ACTOR"} {
+		switch strings.ToLower(os.Getenv(name)) {
+		case "", "terminal", "ide":
+		default:
+			return nil, errors.New("urgent is for manual terminal submissions only")
+		}
+	}
+	return bridgeOpenTTY()
+}
+
+func offerUrgentYield(ctx context.Context, tty io.ReadWriter, id string) error {
 	store, err := requestStore()
 	if err != nil {
 		return err

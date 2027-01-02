@@ -187,7 +187,7 @@ func (s RequestStore) markRunning(id, claim string, note drainNote, at time.Time
 // attempt count stays.
 func (s RequestStore) revertPending(id, reason string, note drainNote, at time.Time) error {
 	_, err := s.update(id, func(r *QueueRequestRecord) error {
-		r.State, r.LeaseClaim, r.YieldTo = RequestPending, "", ""
+		r.State, r.LeaseClaim, r.YieldTo, r.Yielding = RequestPending, "", "", false
 		note.apply(r, at, reason)
 		return nil
 	})
@@ -240,7 +240,7 @@ func (s RequestStore) recordResult(id string, res drainResult, maxAttempts int, 
 }
 
 func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at time.Time) {
-	r.YieldTo = ""
+	r.YieldTo, r.Yielding = "", false
 	drift := repeatedDrift(r, res)
 	repeated := false
 	if res.Counted {

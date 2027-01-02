@@ -91,11 +91,8 @@ func watchQueueInterrupt(ctx context.Context, store RequestStore, id, claim stri
 					cancel(fmt.Errorf("%w: queue claim changed", errInterruptCheck))
 					return
 				}
-				if r.YieldTo != "" && canYield(r) {
-					if next, err := store.Get(r.YieldTo); err == nil && urgentPending(next) {
-						cancel(errUrgentYield)
-						return
-					}
+				if r.YieldTo != "" && store.beginYield(id, claim, cancel) {
+					return
 				}
 				if r.InterruptBy != "" {
 					cancel(errSupersededRunning)
@@ -118,7 +115,7 @@ func canYield(r QueueRequestRecord) bool {
 	return r.UID == os.Getuid() && r.State == RequestRunning && r.LeaseClaim != "" &&
 		r.QueuePurpose == "optional" && r.QueuePriority != "urgent" && !r.Fresh && !r.StagedInput &&
 		!r.CoverageBaseBound && r.Executor == "" && r.FederationScope == "" && r.QueuePolicy != "all" &&
-		r.InterruptBy == "" && r.replacementEnabled() && r.LiveJoins != nil && *r.LiveJoins == 0
+		len(r.Submissions) == 1 && r.SubmissionsDropped == 0 && r.InterruptBy == "" && r.replacementEnabled() && r.LiveJoins != nil && *r.LiveJoins == 0
 }
 
 // OfferUrgentYield asks outside the lock, then checks both records under the
@@ -152,4 +149,28 @@ func (s RequestStore) OfferUrgentYield(ctx context.Context, id string, confirm f
 		return err
 	}
 	return nil
+}
+
+// Serialize the last eligibility check and cancellation with joins. Before
+// this point a join wins. After it, joins wait for the running claim to end.
+func (s RequestStore) beginYield(id, claim string, cancel context.CancelCauseFunc) bool {
+	lock, err := s.lock(true)
+	if err != nil {
+		return false
+	}
+	defer releaseStoreLock(lock)
+	r, err := s.readRecord(id)
+	if err != nil || r.LeaseClaim != claim || !canYield(r) || r.Yielding || !ValidRequestID(r.YieldTo) {
+		return false
+	}
+	next, err := s.readRecord(r.YieldTo)
+	if err != nil || !urgentPending(next) {
+		return false
+	}
+	r.Yielding = true
+	if err := s.writeRecord(r); err != nil {
+		return false
+	}
+	cancel(errUrgentYield)
+	return true
 }
