@@ -2,7 +2,8 @@
 
 `dva ci route --head <SHA> --base <SHA> --json`은 깨끗한 저장소 루트에서
 현재 커밋과 그 조상 커밋을 비교한다. `ci.contract: standard`와
-`ci.integrate.queue_required_policy: all`, `admission` 선언이 필요하다.
+`integrate`의 `admission` 선언이 필요하다. 이 명령은 요청마다 `all`로 커밋 쌍을 고정한다.
+통합 후 비동기 요청에는 [일반 대기열 정책](ci-queue-backlog.md)을 적용한다.
 응답은 `dva-ci-route/1`이며 `head`, `base`, `decision`, `request_id`, `reason`을 포함한다.
 
 - `reuse`는 동일 요청의 성공 기록이다. 저장소, 환경 파일, 커밋 쌍, 실행 엔진,

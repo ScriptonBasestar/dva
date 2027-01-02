@@ -27,17 +27,25 @@ func (r *QueueRequestRecord) setPriority(request, profile string) error {
 		return errors.New(priorityPolicyEnv + " must be standard or purpose")
 	}
 	r.WeightedTurns = mode == "purpose"
+	// Only a caller can request urgent. Keep older profile declarations usable.
+	if profile == "urgent" {
+		profile = "high"
+	}
 	// Explicit requests win. Required work outranks background defaults,
 	// while an explicitly prioritized profile can opt out of the bulk tier.
 	switch {
 	case request != "":
 		r.QueuePriority, r.PrioritySource = request, "request"
-	case mode == "purpose" && r.QueuePurpose == "required" && profile != "urgent":
+	case mode == "purpose" && r.QueuePurpose == "required" && r.Profile != "integrate":
 		r.QueuePriority, r.PrioritySource = "high", "purpose"
 	case profile != "":
 		r.QueuePriority, r.PrioritySource = profile, "profile"
 	case mode == "purpose" && r.QueuePurpose == "optional" && (r.Profile == "full" || r.Profile == "audit"):
 		r.QueuePriority, r.PrioritySource = "low", "purpose"
+	case mode == "" && r.QueuePurpose == "optional":
+		r.QueuePriority, r.PrioritySource = "low", "purpose"
+	case mode == "" && r.QueuePurpose == "required" && r.Profile != "integrate":
+		r.QueuePriority, r.PrioritySource = "high", "purpose"
 	case host != "":
 		r.QueuePriority, r.PrioritySource = host, "repository"
 	default:

@@ -83,6 +83,7 @@ type QueueRequestRecord struct {
 	QueueDebounce      time.Duration       `json:"queue_debounce_ns,omitempty"`
 	QueueMaxWait       time.Duration       `json:"queue_max_wait_ns,omitempty"`
 	FirstQueuedAt      time.Time           `json:"first_queued_at,omitzero"`
+	YieldTo            string              `json:"yield_to,omitempty"`
 	InterruptBy        string              `json:"interrupt_by,omitempty"`
 	Submissions        []QueueSubmission   `json:"submissions,omitempty"`
 	SubmissionsDropped uint64              `json:"submissions_dropped,omitempty"`
@@ -516,6 +517,9 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 	}
 	for _, r := range same {
 		if r.Live() {
+			if r.State == RequestPending && rec.QueuePriority == "urgent" && rec.PrioritySource == "request" {
+				r.QueuePriority, r.PrioritySource = "urgent", "request"
+			}
 			if r.InterruptBy != "" {
 				return submitResult{}, fmt.Errorf("request %s is interrupting for %s; cannot join", r.ID, r.InterruptBy)
 			}

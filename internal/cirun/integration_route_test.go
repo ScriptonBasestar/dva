@@ -20,7 +20,6 @@ const routeConfig = `ci:
   full: {steps: [{name: all, run: "true"}]}
   integrate:
     fresh: true
-    queue_required_policy: all
     timeout: 1m
     admission: {class: heavy, priority: normal, wait_timeout: 10s}
     steps: [{name: unit, run: "true"}]

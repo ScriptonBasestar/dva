@@ -31,8 +31,8 @@ func TestQueuePriorityAgingAndFairness(t *testing.T) {
 		t.Fatalf("aged request should lead: %s", got[0].ID)
 	}
 	newer.QueuePriority = "urgent"
-	if got := orderPendingAt([]QueueRequestRecord{newer, older}, time.Time{}, now); got[0].ID != "older" {
-		t.Fatalf("equal rank must preserve fairness: %s", got[0].ID)
+	if got := orderPendingAt([]QueueRequestRecord{newer, older}, time.Time{}, now); got[0].ID != "newer" {
+		t.Fatalf("explicit urgent must lead: %s", got[0].ID)
 	}
 }
 

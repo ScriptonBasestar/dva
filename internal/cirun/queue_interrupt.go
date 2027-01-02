@@ -33,7 +33,7 @@ func (s RequestStore) SupersedeRunning(ctx context.Context, keepID string) (int,
 		if old.CoverageBaseBound {
 			continue
 		}
-		if old.State == RequestRunning && old.UID == next.UID && old.QueuePurpose == "optional" && old.LiveJoins != nil && *old.LiveJoins == 0 && old.LeaseClaim != "" && old.InterruptBy == "" && old.sameReplacementScope(next) && old.RequestedAt.Before(next.RequestedAt) && old.Head != next.Head && equalEnvStates(old.EnvFiles, next.EnvFiles) && queueAncestry(ctx, &old, next.Head) == "ancestor" {
+		if old.State == RequestRunning && old.UID == next.UID && old.QueuePurpose == "optional" && old.LiveJoins != nil && *old.LiveJoins == 0 && old.LeaseClaim != "" && old.InterruptBy == "" && old.YieldTo == "" && old.sameReplacementScope(next) && old.RequestedAt.Before(next.RequestedAt) && old.Head != next.Head && equalEnvStates(old.EnvFiles, next.EnvFiles) && queueAncestry(ctx, &old, next.Head) == "ancestor" {
 			proven = append(proven, old)
 		}
 	}
@@ -91,6 +91,12 @@ func watchQueueInterrupt(ctx context.Context, store RequestStore, id, claim stri
 					cancel(fmt.Errorf("%w: queue claim changed", errInterruptCheck))
 					return
 				}
+				if r.YieldTo != "" && canYield(r) {
+					if next, err := store.Get(r.YieldTo); err == nil && urgentPending(next) {
+						cancel(errUrgentYield)
+						return
+					}
+				}
 				if r.InterruptBy != "" {
 					cancel(errSupersededRunning)
 					return
@@ -99,4 +105,51 @@ func watchQueueInterrupt(ctx context.Context, store RequestStore, id, claim stri
 		}
 	}()
 	return runCtx, func() { cancel(nil); <-done }
+}
+
+var errUrgentYield = errors.New("deferred for urgent request")
+
+func urgentPending(r QueueRequestRecord) bool {
+	return r.UID == os.Getuid() && r.State == RequestPending && r.QueuePriority == "urgent" &&
+		r.PrioritySource == "request" && r.Executor == "" && r.FederationScope == ""
+}
+
+func canYield(r QueueRequestRecord) bool {
+	return r.UID == os.Getuid() && r.State == RequestRunning && r.LeaseClaim != "" &&
+		r.QueuePurpose == "optional" && r.QueuePriority != "urgent" && !r.Fresh && !r.StagedInput &&
+		!r.CoverageBaseBound && r.Executor == "" && r.FederationScope == "" && r.QueuePolicy != "all" &&
+		r.InterruptBy == "" && r.replacementEnabled() && r.LiveJoins != nil && *r.LiveJoins == 0
+}
+
+// OfferUrgentYield asks outside the lock, then checks both records under the
+// writer lock. Never transfer evidence or supersede the interrupted job.
+func (s RequestStore) OfferUrgentYield(ctx context.Context, id string, confirm func(QueueRequestRecord) bool) error {
+	next, err := s.Get(id)
+	if err != nil || !urgentPending(next) {
+		return err
+	}
+	rows, err := s.List(false)
+	if err != nil {
+		return err
+	}
+	for _, old := range rows {
+		if !canYield(old) || old.YieldTo != "" || !confirm(old) {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := s.update(old.ID, func(r *QueueRequestRecord) error {
+			current, err := s.readRecord(id)
+			if err != nil {
+				return err
+			}
+			if urgentPending(current) && reflect.DeepEqual(*r, old) {
+				r.YieldTo = id
+			}
+			return nil
+		})
+		return err
+	}
+	return nil
 }

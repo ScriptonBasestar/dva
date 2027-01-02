@@ -876,6 +876,8 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	}
 	var out candidateOutcome
 	switch {
+	case errors.Is(interruptCause, errUrgentYield) && !quarantined && !drainRunSettled(report) && !signaled && !fired:
+		return d.revert(rec, "deferred_for_urgent", note, DrainDeferred, nil)
 	case errors.Is(interruptCause, errSupersededRunning) && !quarantined && !drainRunSettled(report):
 		res := d.runResult(report, runErr, note)
 		res.State, res.Reason, res.Counted = RequestCancelled, "superseded", true

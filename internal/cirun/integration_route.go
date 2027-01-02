@@ -56,7 +56,7 @@ func (s RequestStore) RouteIntegration(ctx context.Context, r IntegrationRoute) 
 	if r.Head == "" || r.Base == "" || r.Head == r.Base {
 		return d, errors.New("route requires distinct full head and base commits")
 	}
-	in := IntakeRequest{Dir: r.Dir, Head: r.Head, Base: r.Base, CheckDirty: true, Profile: "integrate", IntakePath: IntakePathExplicitHead, QueueIntent: QueueIntent{QueuePurpose: "required"}}
+	in := IntakeRequest{Dir: r.Dir, Head: r.Head, Base: r.Base, CheckDirty: true, Profile: "integrate", Policy: "all", IntakePath: IntakePathExplicitHead, QueueIntent: QueueIntent{QueuePurpose: "required"}}
 	rec, refusal, err := prepareQueueRequest(ctx, in, nil)
 	if err != nil {
 		return d, err
@@ -74,8 +74,8 @@ func (s RequestStore) RouteIntegration(ctx context.Context, r IntegrationRoute) 
 	if skip != nil {
 		return d, skip
 	}
-	if dc.opts.Contract != config.StandardCIContract || dc.opts.Profile.QueueRequiredPolicy != "all" {
-		return d, errors.New("route requires ci.contract standard and integrate queue_required_policy all")
+	if dc.opts.Contract != config.StandardCIContract {
+		return d, errors.New("route requires ci.contract standard")
 	}
 	a, err := fingerprint(ctx, rec.Top)
 	if err != nil {

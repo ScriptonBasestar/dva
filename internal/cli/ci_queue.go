@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -225,6 +226,11 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if ciQueuePriority == "urgent" && result.Record != nil && result.Record.State == cirun.RequestPending {
+		if err := offerUrgentYield(ctx, result.Record.ID); err != nil {
+			result.Detail += " urgent request queued; deferral unavailable: " + err.Error()
+		}
 	}
 	fields := requestFieldsFor(result)
 	return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, result.ExitCode}, requestLine(fields), result.ExitCode)
@@ -522,4 +528,27 @@ func init() {
 	registerCommands(ciQueueCmd, outputJSONDoc, listCmd, showCmd, queueResultCommand())
 	registerCommands(ciCmd, outputGroup, ciQueueCmd)
 	setGroupParentBehavior(ciQueueCmd)
+}
+
+func confirmUrgentYield(tty io.ReadWriter, r cirun.QueueRequestRecord) bool {
+	if _, err := fmt.Fprintf(tty, "Interrupt optional %s (%s, %.12s) and requeue it from the start for urgent CI? [yes/no, default no] ", r.ID, r.Profile, r.Head); err != nil {
+		return false
+	}
+	line, err := bufio.NewReader(tty).ReadString('\n')
+	return err == nil && strings.EqualFold(strings.TrimSpace(line), "yes")
+}
+
+func offerUrgentYield(ctx context.Context, id string) error {
+	tty, err := bridgeOpenTTY()
+	if err != nil {
+		return nil
+	}
+	defer tty.Close()
+	store, err := requestStore()
+	if err != nil {
+		return err
+	}
+	return store.OfferUrgentYield(ctx, id, func(r cirun.QueueRequestRecord) bool {
+		return confirmUrgentYield(tty, r)
+	})
 }

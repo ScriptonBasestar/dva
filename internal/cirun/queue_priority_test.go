@@ -23,7 +23,7 @@ func TestHostQueuePriority(t *testing.T) {
 	if joined.Record == nil || joined.Record.ID != r.ID || joined.Record.QueuePriority != "high" {
 		t.Fatalf("join changed original priority: %+v", joined)
 	}
-	if p := r.PriorityAt(r.RequestedAt.Add(15 * time.Minute)); p.Effective != "urgent" || p.Base != "high" {
+	if p := r.PriorityAt(r.RequestedAt.Add(15 * time.Minute)); p.Effective != "high" || p.Base != "high" {
 		t.Fatalf("aging = %+v", p)
 	}
 	for _, tt := range []struct{ common, request, profile, base, source string }{
@@ -77,7 +77,7 @@ func TestPurposePriority(t *testing.T) {
 	writeIntakeFile(t, path, fmt.Sprintf(`{"version":1,"repositories":{%q:"high"}}`, f.root))
 	for _, tt := range []struct{ purpose, name, request, profile, base, source string }{
 		{"required", "full", "low", "", "low", "request"},
-		{"required", "full", "", "urgent", "urgent", "profile"},
+		{"required", "full", "", "urgent", "high", "purpose"},
 		{"required", "audit", "", "low", "high", "purpose"},
 		{"optional", "audit", "", "", "low", "purpose"},
 		{"optional", "full", "", "", "low", "purpose"},

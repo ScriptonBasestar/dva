@@ -101,7 +101,7 @@ func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []Queue
 	first, oldest := -1, -1
 	for i := range records {
 		r := &records[i]
-		if r.EffectiveEstimate().Class != "heavy" {
+		if r.EffectiveEstimate().Class != "heavy" || queuePriorityAt(*r, now) == 3 {
 			continue
 		}
 		if first < 0 {
@@ -148,7 +148,10 @@ func queuePriorityAt(r QueueRequestRecord, now time.Time) int {
 	case "high":
 		rank = 2
 	case "urgent":
-		rank = 3
+		if r.PrioritySource != "profile" {
+			return 3
+		}
+		rank = 2
 	}
 	since := r.FirstQueuedAt
 	if since.IsZero() {
@@ -157,7 +160,7 @@ func queuePriorityAt(r QueueRequestRecord, now time.Time) int {
 	if !since.IsZero() && now.After(since) {
 		rank += int(now.Sub(since) / (15 * time.Minute))
 	}
-	return min(rank, 3)
+	return min(rank, 2)
 }
 
 func queueDebounceUntil(r QueueRequestRecord) time.Time {
