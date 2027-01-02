@@ -25,6 +25,7 @@ type DispatchPlan struct {
 	Wait       string              `json:"wait_timeout,omitempty"`
 	Execution  string              `json:"execution_timeout,omitempty"`
 	Total      string              `json:"total_timeout,omitempty"`
+	Lane       string              `json:"lane,omitempty"`
 }
 
 // QueueOwner identifies the enclosing scheduler, independent of host admission.
@@ -74,6 +75,14 @@ func DirectPlan(name string, p config.CIProfile) DispatchPlan {
 		plan.Admission = &config.CIAdmission{Mode: "required", Class: "heavy", Priority: priority, WaitTimeout: p.Timeout}
 		if separateWait {
 			plan.Admission.WaitTimeout = "5m"
+		}
+	}
+	if shortCheck(p, purpose) {
+		plan.Lane = shortLane
+		if !separateWait {
+			admission := *plan.Admission // the declaration stays as written
+			admission.WaitTimeout = shortLaneWait
+			plan.Admission, separateWait = &admission, true
 		}
 	}
 	if separateWait {
@@ -198,6 +207,7 @@ func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, err
 	}
 	opts.Profile.Admission = plan.Admission
 	opts.deviceManaged = true
+	opts.shortLane = plan.Lane == shortLane
 	// The host policy is launcher-owned, not an env_file input.
 	if opts.Env == nil {
 		opts.Env = os.Environ()

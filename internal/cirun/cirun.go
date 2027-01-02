@@ -247,7 +247,15 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 				share.Origin.RepositoryID = admissionAttempt.Observability.RepositoryLocalID
 			}
 			opts.directWait.phase("admission")
-			lease, observation, err := admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
+			var lease *resourceadmission.Lease
+			var slot *resourceadmission.ShortSlot
+			var observation *AdmissionObservation
+			if opts.shortLane && !opts.QueueShare {
+				limitedLight = true
+				slot, observation, err = shortAdmission(waitCtx, dir, digest, admission.Class, admission.Priority, outputOrDiscard(opts.Output))
+			} else {
+				lease, observation, err = admissionWait(waitCtx, dir, p, digest, admission.Class, admission.Priority, share, "profile", outputOrDiscard(opts.Output))
+			}
 			if err != nil {
 				opts.directWait.observeExpiry(waitCtx, err)
 			}
@@ -264,6 +272,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			finishAdmission = func() error {
 				duration := time.Since(admissionExecutionStart).String()
 				observation.ExecutionDuration = &duration
+				if slot != nil {
+					return finishShort(slot, cleanupTracker, observation)
+				}
 				if cleanupTracker.isUncertain() {
 					observation.Outcome = "quarantined"
 					return errors.Join(fmt.Errorf("resource lease %s quarantined: process group cleanup unconfirmed", lease.ID()), lease.Quarantine())

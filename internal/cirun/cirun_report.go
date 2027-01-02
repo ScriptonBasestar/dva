@@ -45,6 +45,7 @@ type Options struct {
 	// Only the drain supplies this after recording the lease and workspace.
 	prepareSiblings             func(context.Context) error
 	deviceManaged               bool
+	shortLane                   bool // one worker, outside the ordinary claims
 	WaitReporter                *WaitReporter
 	directWait                  *directWait
 	deviceCheck                 func(context.Context, Attestation) error

@@ -57,7 +57,7 @@
 - [CI 트러블슈팅 기록](ci-troubleshooting.md), [실행 메트릭 수집](ci-metrics.md), [수집안 분석](ci-metrics-proposal.md)
 - [CI 실행 관측](ci-execution-observability.md), [Grafana로 CI 메트릭 보내기](ci-metrics-export.md)
 - [Native CI stage observations](ci-native-stages.md)
-- [로컬 자원 입장](ci-resource-admission.md)
+- [로컬 자원 입장](ci-resource-admission.md), [짧은 검사 자리](ci-short-checks.md)
 - [CI 대기열 (`dva ci --queue --wait`)](ci-queue.md), [비동기 CI 요청](ci-queue-requests.md),
   [실행 창과 창 질의](ci-queue-schedule.md), [비동기 CI 요청 drain](ci-queue-drain.md),
   [drain의 창 경계와 결과 대응](ci-queue-drain-outcomes.md),

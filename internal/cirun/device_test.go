@@ -148,6 +148,7 @@ func TestInteractiveLightWarningWithBackgroundQueue(t *testing.T) {
 			opts.Entrypoint, opts.Scope = tc.entrypoint, tc.scope
 			opts.Profile.Admission.Class, opts.Profile.Admission.Priority = "light", tc.priority
 			opts.Profile.Admission.WaitTimeout = "200ms"
+			opts.Profile.Timeout = "11s" // 10s would take the short lane instead
 			r, err := RunDirect(ctx, opts, f.request(f.root, time.Second).Key)
 			if tc.want {
 				if err != nil || r.Status != "succeeded" || f.executions(t) != 1 {
