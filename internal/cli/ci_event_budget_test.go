@@ -58,7 +58,7 @@ func TestEventBudgetQuery(t *testing.T) {
 		if err != nil || string(doc["supervised_admission_v2"]) != tc.want {
 			t.Fatalf("budget %s: %v %s %s", tc.event, err, stderr, doc)
 		}
-		if tc.want == "true" && (string(doc["wait_timeout"]) != `"5m0s"` || string(doc["wait_timeout_ms"]) != "300000") {
+		if tc.want == "true" && (string(doc["wait_timeout"]) != `"0s"` || string(doc["wait_timeout_ms"]) != "0" || string(doc["supervised_wait_ms"]) != "300000") {
 			t.Fatalf("managed push missing default admission wait: %s", doc)
 		}
 	}

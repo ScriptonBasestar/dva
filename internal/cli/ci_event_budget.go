@@ -14,6 +14,7 @@ import (
 )
 
 type ciEventBudget struct {
+	SupervisedWaitMS      int64             `json:"supervised_wait_ms,omitempty"`
 	SupervisedAdmissionV2 bool              `json:"supervised_admission_v2,omitempty"`
 	BudgetScope           string            `json:"budget_scope"`
 	Event                 string            `json:"event"`
@@ -84,15 +85,17 @@ func printEventBudget(cmd *cobra.Command, args []string) error {
 	// from execution so callers need not reconstruct the policy from YAML.
 	limit, _ := time.ParseDuration(profile.Timeout)
 	warn, _ := time.ParseDuration(profile.WarnAfter)
-	var wait time.Duration
+	var wait, supervisedWait time.Duration
 	if supervised {
-		wait, _ = time.ParseDuration(cirun.DirectPlan(name, profile).Wait)
-	} else if profile.Admission != nil {
+		supervisedWait, _ = time.ParseDuration(cirun.DirectPlan(name, profile).Wait)
+	}
+	// Keep the v1 declared wait unchanged for older supervisors.
+	if profile.Admission != nil {
 		wait, _ = time.ParseDuration(profile.Admission.WaitTimeout)
 	}
 	if limit < time.Millisecond {
 		return fmt.Errorf("CI budget timeout must be at least 1ms")
 	}
-	return output.PrintJSON(ciEventBudget{SupervisedAdmissionV2: supervised, BudgetScope: scope, Event: event, Profile: name, Timeout: profile.Timeout, WarnAfter: profile.WarnAfter,
+	return output.PrintJSON(ciEventBudget{SupervisedWaitMS: supervisedWait.Milliseconds(), SupervisedAdmissionV2: supervised, BudgetScope: scope, Event: event, Profile: name, Timeout: profile.Timeout, WarnAfter: profile.WarnAfter,
 		WaitTimeout: wait.String(), TimeoutMS: limit.Milliseconds(), WarnAfterMS: warn.Milliseconds(), WaitTimeoutMS: wait.Milliseconds(), Sources: profile.BudgetSources})
 }
