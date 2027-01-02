@@ -209,8 +209,12 @@ func TestIdleEligibility(t *testing.T) {
 }
 
 func TestIdleDrainRechecksLease(t *testing.T) {
-	for _, at := range []string{"11:00", "17:00"} {
-		for _, scenario := range []string{"stable", "swapouts", "busy", "pressure", "expired", "expired_twice", "flight_busy", "dip", "tree_dip", "persistent_dip", "admission_dip", "repeated_admission_dip"} {
+	t.Setenv("DVA_QUEUE_AGED_IDLE", "1")
+	for _, at := range []string{"11:00", "17:00", "03:00"} {
+		for _, scenario := range []string{"stable", "high_swap", "swap_growth", "swapouts", "busy", "pressure", "expired", "expired_twice", "flight_busy", "dip", "tree_dip", "persistent_dip", "admission_dip", "repeated_admission_dip"} {
+			if at == "03:00" && scenario != "high_swap" {
+				continue
+			}
 			t.Run(at+scenario, func(t *testing.T) {
 				d := newDrainFixture(t)
 				d.opts.SchedulePath = writeSchedule(t, strings.Replace(adrSchedule, `"version": 1`, `"version": 1, "focus_heavy_workers": 2`, 1))
@@ -235,8 +239,16 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				t.Cleanup(func() { beginIdle, idleReadCounters, idleReadCPU = start, read, probe })
 				admitted := false
 				observations := 0
+				swap, load := int64(20), 80.0
+				if scenario == "high_swap" || scenario == "swap_growth" || scenario == "swapouts" || scenario == "pressure" {
+					swap, load = 16<<30, 0.1
+				}
 				sampleHost = func() HostSample {
-					return HostSample{CPUs: 8, Load5: 80, SwapUsed: 20, pressureReason: func() string {
+					used := swap
+					if admitted && scenario == "swap_growth" {
+						used++
+					}
+					return HostSample{CPUs: 8, Load5: load, SwapUsed: used, pressureReason: func() string {
 						if admitted && scenario == "pressure" {
 							return memoryWarning
 						}
@@ -258,7 +270,7 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 						ch <- idlePoint{at: end.Add(-time.Duration(i) * 5 * time.Second), percent: idle}
 					}
 					close(ch)
-					return &idleProof{mode: mode, swap: 20, writes: 7}, ch
+					return &idleProof{mode: mode, swap: swap, writes: 7}, ch
 				}
 				idleReadCounters = func(context.Context, int64) (uint64, bool) {
 					if admitted && scenario == "swapouts" {
@@ -321,11 +333,11 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				if !admitted {
 					t.Fatalf("did not reach admission: %+v", doc)
 				}
-				if scenario == "stable" || scenario == "expired" || scenario == "dip" || scenario == "tree_dip" || scenario == "admission_dip" {
+				if scenario == "stable" || scenario == "high_swap" || scenario == "expired" || scenario == "dip" || scenario == "tree_dip" || scenario == "admission_dip" {
 					if d.runCalls != 1 || d.runs[0].HeldLease.WorkerCap != 2 || doc.IdleHeavyRequest != rec.ID || doc.IdleCandidate != rec.ID || doc.IdleCandidateResult != "ran" || rec.State != RequestPass {
 						t.Fatalf("missing bounded run: %+v", doc)
 					}
-					if scenario != "stable" && observations != 2 {
+					if scenario != "stable" && scenario != "high_swap" && observations != 2 {
 						t.Fatalf("observations = %d, want one fresh qualification", observations)
 					}
 				} else if d.runCalls != 0 || rec.Attempts != 0 || rec.State != RequestPending || rec.LeaseClaim != "" {
@@ -336,5 +348,68 @@ func TestIdleDrainRechecksLease(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAgedSwapObservationIsNotPermission(t *testing.T) {
+	t.Setenv("DVA_QUEUE_AGED_IDLE", "1")
+	s := mustSchedule(t, adrSchedule)
+	s.asyncDrain, s.FocusHeavyWorkers = true, 2
+	h := HostSample{CPUs: 8, Load5: 0.1, SwapUsed: s.Load.MaxSwapUsedBytes, pressureReason: func() string { return "" }}
+	d := drainer{sched: s, host: h, policy: resourceadmission.Policy{MaxHeavy: 1}}
+	for _, at := range []string{"03:00", "11:00", "17:00"} {
+		now := kst(t, at)
+		mode := s.ModeAt(now)
+		rows := []QueueRequestRecord{{State: RequestPending, QueueIntent: QueueIntent{QueuePurpose: "required"}, RequestedAt: now.Add(-30 * time.Minute), Estimate: RequestEstimate{Class: "heavy", Timeout: "1m", WaitTimeout: "1m"}}}
+		if !d.observeSwapIdle(mode, now, rows) || d.recoveryBudget(mode, now, rows) != 5*time.Minute || s.Gate(now, true, 0, h).Start {
+			t.Fatalf("%s: expected observation only", mode)
+		}
+		rows[0].RequestedAt = now.Add(-time.Minute)
+		if d.observeSwapIdle(mode, now, rows) {
+			t.Fatal("new job qualified")
+		}
+	}
+	d.policy.MaxHeavy = 2
+	if d.idleEnabled() {
+		t.Fatal("nonexclusive policy")
+	}
+	d.policy.MaxHeavy = 1
+	t.Setenv("DVA_QUEUE_AGED_IDLE", "0")
+	if d.idleEnabled() {
+		t.Fatal("disabled recovery")
+	}
+}
+
+// Exercise contention at the lease boundary without a timer, a synthetic idle
+// stream or an assumption about how many times selection can retry.
+func TestOpenWindowIdleAdmissionDeadline(t *testing.T) {
+	now := kst(t, "03:00")
+	s := mustSchedule(t, adrSchedule)
+	s.asyncDrain, s.FocusHeavyWorkers = true, 2
+	used := s.Load.MaxSwapUsedBytes + 1
+	oldNow, oldHost, oldCPU, oldCounters, oldAcquire := queueNow, sampleHost, idleReadCPU, idleReadCounters, drainAcquire
+	t.Cleanup(func() {
+		queueNow, sampleHost, idleReadCPU, idleReadCounters, drainAcquire = oldNow, oldHost, oldCPU, oldCounters, oldAcquire
+	})
+	queueNow = func() time.Time { return now }
+	sampleHost = func() HostSample {
+		return HostSample{CPUs: 8, Load5: 1, SwapUsed: used, pressureReason: func() string { return "" }}
+	}
+	probed, attempted := false, false
+	idleReadCPU = func(context.Context) (int, bool) { probed = true; return 70, true }
+	idleReadCounters = func(context.Context, int64) (uint64, bool) { return 7, true }
+	drainAcquire = func(ctx context.Context, _ string, _ resourceadmission.Policy, _, _, _ string, share resourceadmission.Share) (*resourceadmission.Lease, error) {
+		deadline, ok := ctx.Deadline()
+		if attempted || !probed || !share.RequireIdle || !ok || time.Until(deadline) > time.Second {
+			t.Fatal("expected one bounded idle acquisition after a fresh probe")
+		}
+		attempted = true
+		return nil, context.DeadlineExceeded
+	}
+	d := drainer{sched: s, activeIdle: &idleProof{mode: modeOpen, until: now.Add(30 * time.Second), swap: used, writes: 7}}
+	pick := drainDecision{Mode: modeOpen, Deadline: now.Add(5 * time.Hour), Remaining: time.Minute}
+	lease, state, err := d.admit(t.Context(), true, drainConfig{class: "heavy"}, pick, QueueRequestRecord{})
+	if !attempted || lease != nil || state != DrainContended || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("contention: attempted=%t lease=%v state=%s err=%v", attempted, lease, state, err)
 	}
 }

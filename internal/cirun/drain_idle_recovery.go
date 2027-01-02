@@ -185,10 +185,28 @@ func streamIdle(ctx context.Context, points chan<- idlePoint) {
 
 var beginIdle = (*drainer).startIdle
 
+// A high swap balance can persist long after pressure subsides. It warrants
+// observation even at low CPU load, never admission from a single sample.
+func (d *drainer) observeSwapIdle(mode string, now time.Time, records []QueueRequestRecord) bool {
+	return (mode == modeLoad || mode == modeOpen || d.sched.focusAdmission(mode)) &&
+		d.host.Err == nil && d.host.SwapUsed >= d.sched.Load.MaxSwapUsedBytes &&
+		d.idleTarget(records, now)
+}
+
+func (d *drainer) idleEnabled() bool {
+	return os.Getenv("DVA_QUEUE_AGED_IDLE") == "1" && d.sched.asyncDrain &&
+		d.policy.MaxHeavy == 1 && d.sched.FocusHeavyWorkers > 0 && d.sched.FocusHeavyWorkers <= 2
+}
+
 func (d *drainer) startIdle(ctx context.Context, mode string, now time.Time, records []QueueRequestRecord) (*idleProof, <-chan idlePoint) {
-	if runtime.GOOS != "darwin" || os.Getenv("DVA_QUEUE_AGED_IDLE") != "1" || !d.sched.asyncDrain ||
-		(mode != modeLoad && mode != modeFocus) || d.policy.MaxHeavy != 1 || d.sched.FocusHeavyWorkers < 1 || d.sched.FocusHeavyWorkers > 2 ||
-		!d.idleTarget(records, now) || !d.canRecheckLoad(now, d.host, records) {
+	if runtime.GOOS != "darwin" || !d.idleEnabled() {
+		return nil, nil
+	}
+	if !d.observeSwapIdle(mode, now, records) && (!d.idleTarget(records, now) || !d.canRecheckLoad(now, d.host, records)) {
+		return nil, nil
+	}
+	if d.host.pressureReason == nil || d.host.pressureReason() != "" || d.host.CPUs < 4 ||
+		d.host.Load5 < 0 || math.IsNaN(d.host.Load5) || math.IsInf(d.host.Load5, 0) {
 		return nil, nil
 	}
 	writes, ok := idleCounters(ctx, d.host.SwapUsed)
@@ -206,11 +224,11 @@ var errIdleBusy = errors.New("CPU idle outside 50-100%")
 var idleReadCounters = idleCounters
 var idleReadCPU = probeIdle
 
-func (p *idleProof) healthy(ctx context.Context, s *Schedule, h HostSample) bool {
-	return p.healthReason(ctx, s, h) == ""
+func (p *idleProof) healthy(ctx context.Context, h HostSample) bool {
+	return p.healthReason(ctx, h) == ""
 }
 
-func (p *idleProof) healthReason(ctx context.Context, s *Schedule, h HostSample) string {
+func (p *idleProof) healthReason(ctx context.Context, h HostSample) string {
 	switch {
 	case h.Err != nil:
 		return "host sample unavailable"
@@ -220,8 +238,6 @@ func (p *idleProof) healthReason(ctx context.Context, s *Schedule, h HostSample)
 		return "swap sample unavailable"
 	case h.SwapUsed > p.swap:
 		return "swap usage increased"
-	case h.SwapUsed >= s.Load.MaxSwapUsedBytes:
-		return "swap limit reached"
 	case h.pressureReason == nil:
 		return "pressure probe unavailable"
 	}
@@ -264,7 +280,7 @@ func (d *drainer) candidateHost(ctx context.Context) HostSample {
 	case idle < 50 || idle > 100:
 		reason = fmt.Sprintf("CPU idle outside 50-100%%: %d%%", idle)
 	default:
-		reason = p.healthReason(probe, d.sched, h)
+		reason = p.healthReason(probe, h)
 		if reason == "" && !queueNow().Before(p.until) {
 			reason = "idle proof expired"
 		} else if reason == "" && d.sched.ModeAt(queueNow()) != p.mode {

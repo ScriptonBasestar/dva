@@ -398,10 +398,8 @@ func (d *drainer) warnf(format string, args ...any) {
 	_, _ = fmt.Fprintf(w, "dva ci queue drain: "+format+"\n", args...)
 }
 
-// HostGate is the loop's stop condition: no candidate can start while
-// swap is at its limit, the sample failed, or a load window is over its load.
-// It is Gate for work that is not heavy, which checks exactly those: a focus
-// window holds only heavy work, so it does not stop the drain.
+// HostGate applies the light threshold before selection. A qualified idle
+// candidate can proceed to its own fresh checks on CPU or swap holds.
 func HostGate(s *Schedule, now time.Time, host HostSample) GateDecision {
 	return s.Gate(now, false, 0, host)
 }
@@ -510,7 +508,8 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		if !gate.Start {
 			d.observeLight("host_"+QueueReasonGroup(gate.Reason), "", "")
 		}
-		idleOnly := !gate.Start && gate.preclaimHold == holdCPULoad && d.idleReady != nil && sampledAt.Before(d.idleReady.until) && gate.Mode == d.idleReady.mode
+		idleOnly := !gate.Start && (gate.preclaimHold == holdCPULoad || gate.preclaimHold == holdSwap) &&
+			d.idleReady != nil && sampledAt.Before(d.idleReady.until) && gate.Mode == d.idleReady.mode
 		if !gate.Start && !idleOnly {
 			if heavy, observe := d.hostRecovery(sampledAt, d.host, records, gate.Mode); !rechecked && observe && queueNow().Before(turnEnd) {
 				rechecked = true
