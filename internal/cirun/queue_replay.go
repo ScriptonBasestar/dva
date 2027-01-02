@@ -56,7 +56,9 @@ func evidenceProfile(r QueueRequestRecord, c *config.Config) (config.CIProfile, 
 		return config.CIProfile{}, replayEvidence{}, false
 	}
 	p, err := c.ResolveCIProfile(r.Profile)
-	if err != nil || p.Purpose == "release" || p.Fresh || p.QueuePolicy == "all" || p.QueueSupersedePending != nil && !*p.QueueSupersedePending ||
+	cumulative := r.transferableRequired() && p.QueueRequiredPolicy == "cumulative"
+	if err != nil || p.Purpose == "release" || p.Fresh ||
+		!cumulative && (p.QueuePolicy == "all" || p.QueueSupersedePending != nil && !*p.QueueSupersedePending) ||
 		r.QueuePurpose == "required" && p.QueueRequiredPolicy == "all" || len(p.ExternalGitInputs) > 0 || p.QueueBaseRequired && r.Base == "" ||
 		r.Base != "" && bindComparisonBase(p) != nil {
 		return config.CIProfile{}, replayEvidence{}, false

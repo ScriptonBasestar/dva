@@ -814,8 +814,11 @@ func mergeCIProfile(base, other CIProfile) CIProfile {
 }
 
 func validateQueuePolicy(name string, p CIProfile) error {
+	if p.QueueRequiredPolicy == "cumulative" && (p.Fresh || p.Purpose == "release" || len(p.ExternalGitInputs) != 0) {
+		return fmt.Errorf("ci profile %q: cumulative requires non-fresh local checks without external Git inputs", name)
+	}
 	switch p.QueueRequiredPolicy {
-	case "", "all":
+	case "", "all", "cumulative":
 	case "latest-pending":
 		if p.Fresh {
 			return fmt.Errorf("ci profile %q: queue_required_policy latest-pending conflicts with fresh", name)

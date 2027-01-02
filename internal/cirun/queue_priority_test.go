@@ -83,7 +83,8 @@ func TestPurposePriority(t *testing.T) {
 		{"optional", "full", "", "", "low", "purpose"},
 		{"optional", "full", "", "high", "high", "profile"},
 		{"optional", "dev", "", "", "high", "repository"},
-		{"user", "full", "", "", "high", "repository"},
+		{"user", "full", "", "", "high", "purpose"},
+		{"user", "full", "low", "", "low", "request"},
 		{"", "full", "", "", "high", "repository"},
 	} {
 		rec := QueueRequestRecord{Profile: tt.name, CommonDir: r.CommonDir, QueueIntent: QueueIntent{QueuePurpose: tt.purpose}}

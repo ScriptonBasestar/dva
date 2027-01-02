@@ -115,7 +115,7 @@
           "type": "boolean",
           "description": "Hold asynchronous execution until docker info succeeds in the drain host environment"
         },
-        "queue_required_policy": {"type": "string", "enum": ["latest-pending", "all"]},
+        "queue_required_policy": {"type": "string", "enum": ["latest-pending", "all", "cumulative"]},
         "queue_policy": {"type": "string", "enum": ["latest-pending", "latest-only", "all"]},
         "queue_priority": {"type": "string", "enum": ["urgent", "high", "normal", "low"]},
         "queue_debounce": {"type": "string"},

@@ -36,6 +36,8 @@ func (r *QueueRequestRecord) setPriority(request, profile string) error {
 	switch {
 	case request != "":
 		r.QueuePriority, r.PrioritySource = request, "request"
+	case r.QueuePurpose == "user" && r.Executor == "" && r.FederationScope == "":
+		r.QueuePriority, r.PrioritySource = "high", "purpose"
 	case mode == "purpose" && r.QueuePurpose == "required" && r.Profile != "integrate":
 		r.QueuePriority, r.PrioritySource = "high", "purpose"
 	case profile != "":

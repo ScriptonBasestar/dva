@@ -163,7 +163,7 @@ type coverageEdge struct {
 
 func (edge coverageEdge) verify(ctx context.Context, prior, next QueueRequestRecord) (config.CIProfile, bool) {
 	if !next.targetGroup() || edge.Target != next.SupersedeBranch || !strings.HasPrefix(edge.Target, queueTargetRemote) ||
-		prior.ManualReplay || !integratedScope(prior, next) || !witnessCovers(ctx, prior, next, edge.Witness) {
+		prior.ManualReplay || (!integratedScope(prior, next) && !cumulativeScope(prior, next)) || !witnessCovers(ctx, prior, next, edge.Witness) {
 		return config.CIProfile{}, false
 	}
 	if ref := coverageTarget(prior); ref != "" && ref != edge.Target {
@@ -174,7 +174,13 @@ func (edge coverageEdge) verify(ctx context.Context, prior, next QueueRequestRec
 		return config.CIProfile{}, false
 	}
 	dst, q, ok := checkedProfile(next, queuedConfig(ctx, next))
-	return dst, ok && q == edge.To && p.Contract == q.Contract && coversChecks(src, dst)
+	if !ok || q != edge.To || p.Contract != q.Contract {
+		return config.CIProfile{}, false
+	}
+	if !integratedScope(prior, next) {
+		return dst, edge.Witness == prior.Head && cumulativeCovers(ctx, prior, next, src, dst)
+	}
+	return dst, coversChecks(src, dst)
 }
 
 type coveredRequest struct {
@@ -196,7 +202,7 @@ func (s RequestStore) coveragePlan(ctx context.Context, rows []QueueRequestRecor
 	}
 	var possible []QueueRequestRecord
 	for _, a := range rows {
-		if a.State != RequestPending || !integratedScope(a, next) || a.Key == next.Key || a.LiveJoins == nil || *a.LiveJoins != 0 {
+		if a.State != RequestPending || (!integratedScope(a, next) && !cumulativeScope(a, next)) || a.Key == next.Key || a.LiveJoins == nil || *a.LiveJoins != 0 {
 			continue
 		}
 		// A legacy required request without transfer metadata is only eligible
@@ -222,7 +228,16 @@ func (s RequestStore) coveragePlan(ctx context.Context, rows []QueueRequestRecor
 			break
 		}
 		src, p, ok := coverageSource(ctx, a, ref)
-		if !ok || p.Contract != b.Contract || !coversChecks(src, dst) || !s.replayPending(a, p) {
+		if !ok || p.Contract != b.Contract || !s.replayPending(a, p) {
+			continue
+		}
+		if !integratedScope(a, next) {
+			if a.ReplacementRetentionReason() == "requires_pair_verification" && cumulativeCovers(ctx, a, next, src, dst) {
+				plan[a.ID] = coveredRequest{a, coverageEdge{ref, a.Head, p, b}}
+			}
+			continue
+		}
+		if !coversChecks(src, dst) {
 			continue
 		}
 		if w := integratedWitness(ctx, a, next); w != "" {

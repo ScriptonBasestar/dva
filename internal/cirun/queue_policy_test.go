@@ -72,7 +72,11 @@ func TestQueueConfiguredReplacement(t *testing.T) {
 						t.Fatalf("running: %+v", r)
 					}
 				} else if protected || i == 4 {
-					if r.State != RequestPending || r.QueuePriority != "low" {
+					wantPriority := "low"
+					if mode == "user" {
+						wantPriority = "high"
+					}
+					if r.State != RequestPending || r.QueuePriority != wantPriority {
 						t.Fatalf("pending: %+v", r)
 					}
 					if !protected && (!r.FirstQueuedAt.Equal(oldest) || r.QueueDebounce != 10*time.Minute || r.QueueMaxWait != time.Hour) {
