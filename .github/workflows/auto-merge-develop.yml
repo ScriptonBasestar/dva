@@ -1,0 +1,46 @@
+name: Enable develop auto-merge
+
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  enable-auto-merge:
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.type == 'User' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Never check out or run PR code with this token.
+      - name: Enroll the current head behind the develop ruleset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/rules/branches/develop" |
+            jq -e 'any(.[]; .type == "pull_request") and
+              any(.[]; .type == "required_status_checks" and
+                .parameters.strict_required_status_checks_policy == true and
+                any(.parameters.required_status_checks[]; .context == "ci-ok" and .integration_id == 15368))' >/dev/null
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          if ! jq -e --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and .draft == false and .base.ref == "develop" and
+            .head.sha == $sha and .head.repo.full_name == $repo and .auto_merge == null and
+            .user.type == "User" and (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))
+          ' <<<"$current" >/dev/null; then
+            echo "Already enrolled or no longer eligible"
+            exit 0
+          fi
+          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --merge --match-head-commit "$HEAD_SHA"

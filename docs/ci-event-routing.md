@@ -31,9 +31,10 @@ job별 실행 상한과 runner 확보 실패의 관찰·재시도 기록은
 
 ## develop 통합
 
-시범 운영에서 `develop` 대상 PR은 GitHub Actions의 `ci-ok`가 성공한 결합 결과만
-통합 대상으로 삼는다. 대기열을 쓰면 `merge_group` 결과를 새로 확인한다.
-자동 병합은 대상 브랜치에 필수 검사가 적용되고 해당 PR에 병합 권한을 부여한 경우에만 사용한다.
+`develop`은 PR을 통해서만 변경한다. 최신 기준 브랜치를 반영하고 GitHub Actions의 `ci-ok`가 성공해야 병합할 수 있다.
+같은 저장소의 소유자·멤버·협업자가 올린 일반 PR은 열기·다시 열기·새 커밋·초안 해제 시
+[자동 병합](../.github/workflows/auto-merge-develop.yml)을 등록한다. 병합 커밋으로 원래 커밋을 보존한다.
+포크와 외부 기여자는 수동 검토하며 Dependabot은 기존 업데이트 정책을 따른다.
 실패·취소·검사 누락은 통합을 보류한다. 정상 경로에는 AI 호출이 없다.
 
 이 저장소는 로컬 통합 큐 자동 접수와 [용량 기반 라우팅](ci-route.md)을 사용하지 않는다.
@@ -42,8 +43,7 @@ job별 실행 상한과 runner 확보 실패의 관찰·재시도 기록은
 `ci-ok`를 확인한다. 실행이 없거나 결론이 나지 않으면 미검증으로 남긴다.
 
 작업 브랜치의 `develop-subjects`는 전체 이력의 커밋 제목을, `develop-lint`는 포맷과
-golangci-lint를 검사한다. fast-forward로 `develop`에 반영되면 기존 전체 CI가 비동기로
-실행된다. `integration`은 push의 `before`가 `GITHUB_SHA`의 조상이고 `after`가 같은 SHA인지 확인한다.
+golangci-lint를 검사한다. `develop` push 이벤트에서도 전체 CI가 실행된다. `integration`은 push의 `before`가 `GITHUB_SHA`의 조상이고 `after`가 같은 SHA인지 확인한다.
 이후 다른 push가 와도 기준은 바뀌지 않는다. 입력 누락이나 잘못된 조상 관계는 실패다.
 
 `tools/affectedtests --develop`은 이 범위의 선택 사유와 패키지 수를
@@ -73,8 +73,8 @@ develop의 중간 SHA는 자체 전체 실행 없이 지나갈 수 있다. 최�
 
 ## CI 성공 판정
 
-develop 규칙은 `develop-lint`와 `develop-subjects`를 요구한다. master의 `require-ci`는 기존
-`lint`·`test`·`commit-subjects`를 유지한다. [실제 설정 기록](ci-required-checks.md)을 참고한다.
+develop은 작업 브랜치의 두 검사 대신 `ci-ok`를 요구한다. master의 `require-ci`는 기존
+`lint`·`test`·`commit-subjects`를 유지한다. [기존 설정 기록](ci-required-checks.md)을 참고한다.
 전체 검사에서 `ci-ok`는 모든 작업의 결과가 success일 때만 성공하며 skip과 취소도 거절한다.
 unit 테스트는 `unit-test`의 shard들이, 문서·build·통합 테스트·vet은 `integration`이 실행한다.
 `test`는 두 job이 모두 success일 때만 성공하므로 master의 필수 check `test`의 의미는 그대로다.
