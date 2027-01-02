@@ -551,6 +551,15 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 		ctx, cancel = context.WithTimeoutCause(ctx, d, errDirectExecution)
 		defer cancel()
 	}
+	deadline, err := opts.WaitReporter.admit(ctx)
+	if err != nil {
+		return report, err
+	}
+	if !deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+	}
 	log, err := os.OpenFile(report.LogPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return report, err

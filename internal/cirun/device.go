@@ -158,7 +158,7 @@ func RunDirect(ctx context.Context, opts Options, source KeySource) (Report, err
 	if opts.Env != nil {
 		env := make([]string, 0, len(opts.Env))
 		for _, entry := range opts.Env {
-			if !strings.HasPrefix(entry, "DVA_CI_WAIT_FD=") {
+			if !strings.HasPrefix(entry, "DVA_CI_WAIT_FD=") && !strings.HasPrefix(entry, "DVA_CI_ADMISSION_FD=") {
 				env = append(env, entry)
 			}
 		}

@@ -44,7 +44,46 @@ func TestEventBudgetQuery(t *testing.T) {
 	}
 	write("dva.yml", base+"    push: {timeout: 12s, steps: [{name: smoke, run: 'false'}]}\n")
 	check("push", "push", "12000")
+	for _, tc := range []struct {
+		event string
+		env   []string
+		want  string
+	}{
+		{"push", nil, ""},
+		{"push", []string{"DVA_RESOURCE_POLICY=policy.json"}, "true"},
+		{"push", []string{"DVA_RESOURCE_POLICY=policy.json", "DVA_RESOURCE_SUPERVISED=1"}, ""},
+		{"dev", []string{"DVA_RESOURCE_POLICY=policy.json"}, ""},
+	} {
+		doc, stderr, err := agentContractProcess(t, "TestAgentContractCIProcess", dir, append(env, tc.env...), "ci", "--budget", tc.event, "--json")
+		if err != nil || string(doc["supervised_admission_v2"]) != tc.want {
+			t.Fatalf("budget %s: %v %s %s", tc.event, err, stderr, doc)
+		}
+		if tc.want == "true" && (string(doc["wait_timeout"]) != `"0s"` || string(doc["wait_timeout_ms"]) != "0" || string(doc["supervised_wait_ms"]) != "300000") {
+			t.Fatalf("managed push missing default admission wait: %s", doc)
+		}
+	}
 	if _, _, err := agentContractProcess(t, "TestAgentContractCIProcess", dir, env, "ci", "--budget", "push", "--queue", "--json"); err == nil {
 		t.Fatal("accepted queue execution")
+	}
+}
+
+func TestSupervisedAdmissionRejectsAlternateDispatch(t *testing.T) {
+	dir := t.TempDir()
+	spec := "ci:\n  profiles:\n    dev: {timeout: 9s, steps: [{name: smoke, run: 'touch executed'}]}\n"
+	if err := os.WriteFile(filepath.Join(dir, "dva.yml"), []byte(spec), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"push"}, {"push", "--json"}, {"dev"}, {"run", "push"}, {"push", "--queue"},
+		{"push", "--plan"}, {"push", "--static-only"}, {"push", "--step", "smoke"},
+	} {
+		cmd := append([]string{"ci", "--supervised-admission-v2"}, args...)
+		_, stderr, err := agentContractStreams(t, "TestAgentContractCIProcess", dir, nil, cmd...)
+		if err == nil {
+			t.Fatalf("accepted %v without a supervisor: %s", cmd, stderr)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "executed")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected execution: %v", err)
 	}
 }
