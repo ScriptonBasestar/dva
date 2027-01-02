@@ -20,18 +20,47 @@ func sameRangeGroup(a, b QueueRequestRecord) bool {
 	return a.sameReplacementScope(b)
 }
 
+// A timeout can extend a landed range only with the original counted attempt
+// and its bound receipt. Do not relax ordinary replacement or pruning.
+func (s RequestStore) cumulativePending(r QueueRequestRecord) bool {
+	switch r.ReplacementRetentionReason() {
+	case "requires_pair_verification":
+		return true
+	case "execution_or_hold_history":
+		if !r.transferableRequired() || !r.targetGroup() || !replayIntent(r) ||
+			r.Attempts != 1 || r.Reason != "timed_out" || r.RetryReason != r.Reason ||
+			r.FirstClaimedAt.Before(r.RequestedAt) || r.Yielding || r.YieldTo != "" ||
+			r.UserRetryTo != "" || r.ContinuesFailure != "" || r.ManualReplay ||
+			r.Coverage != nil || r.CancelDetail != "" || r.StagedInput || r.PrioritySource == "request" {
+			return false
+		}
+		for _, a := range r.DrainAttempts {
+			if a.Reason == RequestRunning && (a.Worker == nil || a.Worker.Kind != "dva_drain") ||
+				a.Reason == "timed_out" && a.Worker != nil ||
+				(a.Reason == RequestRunning || a.Reason == "timed_out") && (a.Count > 1 || a.Mode != "" || a.PreclaimHold != "") {
+				return false
+			}
+		}
+		return s.replayPending(r, replayEvidence{r.RequiredProfile, r.RequiredContract})
+	default:
+		return false
+	}
+}
+
 // Only compare IDs and immutable execution keys of eligible pending rows.
 // The locked check must not run Git. A concurrent join, claim or new request
 // triggers a fresh plan outside the lock, including a new execution key.
-func rangeSnapshot(rows []QueueRequestRecord, next QueueRequestRecord) []string {
+func (s RequestStore) rangeSnapshot(rows []QueueRequestRecord, next QueueRequestRecord) ([]string, []QueueRequestRecord) {
 	keys := []string{}
+	var eligible []QueueRequestRecord
 	for _, r := range rows {
-		if r.ReplacementRetentionReason() == "requires_pair_verification" && sameRangeGroup(r, next) {
+		if sameRangeGroup(r, next) && s.cumulativePending(r) {
 			keys = append(keys, r.ID+"/"+r.Key)
+			eligible = append(eligible, r)
 		}
 	}
 	slices.Sort(keys)
-	return keys
+	return keys, eligible
 }
 
 func ancestor(ctx context.Context, r QueueRequestRecord, from, to string) bool {
@@ -42,7 +71,8 @@ func ancestor(ctx context.Context, r QueueRequestRecord, from, to string) bool {
 // Same-HEAD widening and out-of-order submissions need an explicit coverage
 // edge. Recheck both pinned declarations and interval containment at lookup.
 func cumulativeScope(a, b QueueRequestRecord) bool {
-	return a.Base != b.Base && a.RequestedAt.Before(b.RequestedAt) && replayIntent(a) && replayIntent(b) && sameRangeGroup(a, b)
+	return (a.Base != b.Base || a.Attempts != 0 && a.Head != b.Head) &&
+		a.RequestedAt.Before(b.RequestedAt) && replayIntent(a) && replayIntent(b) && sameRangeGroup(a, b)
 }
 
 func cumulativeCovers(ctx context.Context, a, b QueueRequestRecord, src, dst config.CIProfile) bool {
@@ -95,11 +125,11 @@ func (s RequestStore) prepareCumulative(ctx context.Context, in IntakeRequest) (
 	if !ancestor(proof, r, r.Base, r.Head) {
 		return r, nil, nil
 	}
-	plan := &landedRangePlan{r.Base, r.Head, rangeSnapshot(rows, r)}
+	snapshot, eligible := s.rangeSnapshot(rows, r)
+	plan := &landedRangePlan{r.Base, r.Head, snapshot}
 	base, head := r.Base, r.Head
-	for _, old := range rows {
-		if old.ReplacementRetentionReason() != "requires_pair_verification" || !sameRangeGroup(old, r) ||
-			!ancestor(proof, old, old.Base, old.Head) {
+	for _, old := range eligible {
+		if !ancestor(proof, old, old.Base, old.Head) {
 			continue
 		}
 		earlier := ancestor(proof, old, old.Base, base)

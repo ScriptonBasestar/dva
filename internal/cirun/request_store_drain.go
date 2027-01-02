@@ -266,7 +266,7 @@ func applyResult(r *QueueRequestRecord, res drainResult, maxAttempts int, at tim
 	if drift {
 		res.Note.Detail = "retry stopped: input drift after prior stale receipt; inspect source inputs before resubmission"
 	}
-	if r.State == RequestUnknown && r.Attempts < maxAttempts && !repeated && !drift && r.InterruptBy == "" {
+	if r.State == RequestUnknown && r.Attempts < maxAttempts-r.InheritedAttempts && !repeated && !drift && r.InterruptBy == "" {
 		r.State = RequestPending
 		if res.Counted {
 			r.RetryQueuedAt, r.RetryReason = at, res.Reason

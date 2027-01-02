@@ -155,10 +155,11 @@ func witnessCovers(ctx context.Context, a, b QueueRequestRecord, witness string)
 // verifies both pinned declarations and the Git witness without consulting
 // whichever branch the primary checkout happens to track later.
 type coverageEdge struct {
-	Target  string         `json:"target"`
-	Witness string         `json:"witness"`
-	From    replayEvidence `json:"from"`
-	To      replayEvidence `json:"to"`
+	Target       string         `json:"target"`
+	Witness      string         `json:"witness"`
+	From         replayEvidence `json:"from"`
+	To           replayEvidence `json:"to"`
+	TimeoutRetry bool           `json:"timeout_retry,omitempty"`
 }
 
 func (edge coverageEdge) verify(ctx context.Context, prior, next QueueRequestRecord) (config.CIProfile, bool) {
@@ -177,7 +178,10 @@ func (edge coverageEdge) verify(ctx context.Context, prior, next QueueRequestRec
 	if !ok || q != edge.To || p.Contract != q.Contract {
 		return config.CIProfile{}, false
 	}
-	if !integratedScope(prior, next) {
+	if edge.TimeoutRetry || !integratedScope(prior, next) {
+		if edge.TimeoutRetry && (prior.Attempts != 1 || prior.RetryReason != "timed_out" || next.InheritedAttempts < prior.InheritedAttempts+prior.Attempts) {
+			return config.CIProfile{}, false
+		}
 		return dst, edge.Witness == prior.Head && cumulativeCovers(ctx, prior, next, src, dst)
 	}
 	return dst, coversChecks(src, dst)
@@ -228,16 +232,16 @@ func (s RequestStore) coveragePlan(ctx context.Context, rows []QueueRequestRecor
 			break
 		}
 		src, p, ok := coverageSource(ctx, a, ref)
-		if !ok || p.Contract != b.Contract || !s.replayPending(a, p) {
+		if !ok || p.Contract != b.Contract {
 			continue
 		}
-		if !integratedScope(a, next) {
-			if a.ReplacementRetentionReason() == "requires_pair_verification" && cumulativeCovers(ctx, a, next, src, dst) {
-				plan[a.ID] = coveredRequest{a, coverageEdge{ref, a.Head, p, b}}
+		if !integratedScope(a, next) || a.Attempts != 0 && sameRangeGroup(a, next) && src.QueueRequiredPolicy == "cumulative" {
+			if s.cumulativePending(a) && cumulativeCovers(ctx, a, next, src, dst) {
+				plan[a.ID] = coveredRequest{a, coverageEdge{Target: ref, Witness: a.Head, From: p, To: b, TimeoutRetry: a.Attempts != 0}}
 			}
 			continue
 		}
-		if !coversChecks(src, dst) {
+		if !s.replayPending(a, p) || !coversChecks(src, dst) {
 			continue
 		}
 		if w := integratedWitness(ctx, a, next); w != "" {
@@ -248,7 +252,7 @@ func (s RequestStore) coveragePlan(ctx context.Context, rows []QueueRequestRecor
 				a.ReplacementRetentionReason() == "requires_pair_verification" && (a.sameReplacementScope(next) || a.pendingTargetScope(next)) {
 				continue
 			}
-			plan[a.ID] = coveredRequest{a, coverageEdge{ref, w, p, b}}
+			plan[a.ID] = coveredRequest{a, coverageEdge{Target: ref, Witness: w, From: p, To: b}}
 		}
 	}
 	return plan

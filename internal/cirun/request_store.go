@@ -137,6 +137,9 @@ type QueueRequestRecord struct {
 	UID         int    `json:"uid"`
 	State       string `json:"state"`
 	Attempts    int    `json:"attempts"`
+	// InheritedAttempts counts the most spent predecessor budget. Keep it
+	// separate from the attempt number bound to this request's receipts.
+	InheritedAttempts int `json:"inherited_attempts,omitempty"`
 	// Reason starts empty and markRunning clears it. A pre-step rollback
 	// records its reason only in DrainAttempts. A counted retry retains
 	// the last outcome (for example timed_out or drain_lost).
@@ -471,7 +474,8 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 		return submitResult{}, err
 	}
 	if rec.rangePlan != nil {
-		if !slices.Equal(rec.rangePlan.snapshot, rangeSnapshot(records, rec)) {
+		snapshot, _ := s.rangeSnapshot(records, rec)
+		if !slices.Equal(rec.rangePlan.snapshot, snapshot) {
 			return submitResult{}, errCumulativeChanged
 		}
 		rec.rangePlan = nil
