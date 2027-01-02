@@ -264,7 +264,7 @@ func (s RequestStore) cancelWithMigrationsLocked(next QueueRequestRecord, proven
 		// Every inherited obligation must stay within its own retry limit.
 		// Carry the tightest budget through subsequent pending replacements.
 		current.InheritedAttempts = max(current.InheritedAttempts, r.InheritedAttempts)
-		if c.edge.TimeoutRetry {
+		if c.edge.TimeoutRetry || r.InheritedAttempts > 0 {
 			current.InheritedAttempts = max(current.InheritedAttempts, r.InheritedAttempts+r.Attempts)
 		}
 		if inclusion && !current.targetGroup() {

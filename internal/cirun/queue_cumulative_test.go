@@ -65,16 +65,123 @@ func TestCumulativeIntegratedRange(t *testing.T) {
 func cumulativeTimeout(t *testing.T, f targetFixture, in IntakeRequest) QueueRequestRecord {
 	t.Helper()
 	old := f.recorded(t, in)
+	return requeueTimeout(t, f, old, 2, "a")
+}
+
+func requeueTimeout(t *testing.T, f targetFixture, old QueueRequestRecord, limit int, letter string) QueueRequestRecord {
+	t.Helper()
 	claimed := old.RequestedAt.Add(time.Nanosecond)
 	if _, err := f.store.markRunning(old.ID, "lease", drainNote{}, claimed); err != nil {
 		t.Fatal(err)
 	}
-	old, err := f.store.recordResult(old.ID, drainResult{State: RequestUnknown, Reason: "timed_out", Counted: true}, 2, claimed.Add(time.Nanosecond))
+	old, err := f.store.recordResult(old.ID, drainResult{State: RequestUnknown, Reason: "timed_out", Counted: true}, limit, claimed.Add(time.Nanosecond))
 	if err != nil || old.State != RequestPending {
 		t.Fatalf("timeout did not requeue: %+v %v", old, err)
 	}
-	replayReceipt(t, f, &old, "timed_out", old.RequiredProfile, "a")
+	replayReceipt(t, f, &old, "timed_out", old.RequiredProfile, letter)
+	writeTimeoutSteps(t, old, StepReport{Name: "unit", Status: "timed_out"})
 	return f.record(t, old.ID)
+}
+
+func writeTimeoutSteps(t *testing.T, old QueueRequestRecord, steps ...StepReport) {
+	t.Helper()
+	dir := filepath.Dir(old.Receipt)
+	report, err := readResultReceipt(dir, old.Receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report.Steps = steps
+	if err := writeReport(dir, report); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCumulativeTimeoutMixedReceipt(t *testing.T) {
+	f := cumulativeFixture(t)
+	path := filepath.Join(f.dev, "dva.yml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := strings.Replace(string(data), "    full:\n", "    full:\n      fail_fast: false\n", 1)
+	writeTreeFile(t, path, strings.Replace(spec, "    plain:\n", "        - name: extra\n          run: 'true'\n    plain:\n", 1))
+	a := f.commit(t, f.dev, "a")
+	b := f.commit(t, f.dev, "b")
+	f.integrate(t, b)
+	in := IntakeRequest{Dir: f.dev, Profile: "full", Head: b, Base: a, QueueIntent: QueueIntent{QueuePurpose: "required"}}
+	old := cumulativeTimeout(t, f, in)
+	c := f.commit(t, f.dev, "c")
+	f.integrate(t, c)
+	in.Base, in.Head = b, c
+	deadline := StepReport{Name: "extra", Status: "timed_out"}
+	for _, status := range []string{"failed", "running", "canceled", "unknown"} {
+		writeTimeoutSteps(t, old, StepReport{Name: "unit", Status: status}, deadline)
+		planned, refusal, err := f.store.prepareCumulative(t.Context(), in)
+		if err != nil || refusal != nil || planned.Base != b {
+			t.Fatalf("mixed %s receipt widened the range: %+v %v %v", status, planned, refusal, err)
+		}
+	}
+	writeTimeoutSteps(t, old, StepReport{Name: "unit", Status: "succeeded"}, deadline)
+	next := f.recorded(t, in)
+	f.wantReplaced(t, old.ID, next.ID)
+	writeTimeoutSteps(t, old, StepReport{Name: "unit", Status: "failed"}, deadline)
+	if got := f.store.ResolveSuccessor(t.Context(), old.ID); got == nil || got.EffectiveResult != "unresolved" || got.Satisfied {
+		t.Fatalf("mixed receipt accepted at lookup: %+v", got)
+	}
+}
+
+func TestCumulativeTimeoutInheritedAcrossProfiles(t *testing.T) {
+	f := coverageFixture(t)
+	path := filepath.Join(f.dev, "dva.yml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTreeFile(t, path, strings.Replace(string(data), "    narrow:\n", "    narrow:\n      queue_required_policy: cumulative\n", 1))
+	a := f.commit(t, f.dev, "a")
+	b := f.commit(t, f.dev, "b")
+	f.integrate(t, b)
+	in := IntakeRequest{Dir: f.dev, Profile: "narrow", Head: b, Base: a, QueueIntent: QueueIntent{QueuePurpose: "required"}}
+	old := cumulativeTimeout(t, f, in)
+	c := f.commit(t, f.dev, "c")
+	f.integrate(t, c)
+	in.Base, in.Head = b, c
+	next := f.recorded(t, in)
+	f.wantReplaced(t, old.ID, next.ID)
+	next = requeueTimeout(t, f, next, 3, "b")
+	in.Profile, in.Base = "full", a
+	broad := f.recorded(t, in)
+	f.wantReplaced(t, next.ID, broad.ID)
+	if broad.InheritedAttempts != 2 || broad.Attempts != 0 {
+		t.Fatalf("cross-profile budget reset: %+v", broad)
+	}
+	applyResult(&broad, drainResult{State: RequestUnknown, Reason: "timed_out", Counted: true}, 3, time.Now())
+	if broad.State != RequestUnknown {
+		t.Fatal("fourth attempt permitted")
+	}
+}
+
+func TestCumulativeTimeoutQueuePrepare(t *testing.T) {
+	f := cumulativeFixture(t)
+	path := filepath.Join(f.dev, "dva.yml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTreeFile(t, path, strings.Replace(string(data), "    full:\n", "    full:\n      queue_prepare: 'true'\n", 1))
+	a := f.commit(t, f.dev, "a")
+	b := f.commit(t, f.dev, "b")
+	f.integrate(t, b)
+	in := IntakeRequest{Dir: f.dev, Profile: "full", Head: b, Base: a, QueueIntent: QueueIntent{QueuePurpose: "required"}}
+	old := cumulativeTimeout(t, f, in)
+	writeTimeoutSteps(t, old, StepReport{Name: "queue-prepare", Status: "succeeded"}, StepReport{Name: "unit", Status: "timed_out"})
+	c := f.commit(t, f.dev, "c")
+	f.integrate(t, c)
+	in.Base, in.Head = b, c
+	next := f.recorded(t, in)
+	if next.Base != b || f.record(t, old.ID).State != RequestPending {
+		t.Fatal("queue_prepare retry was merged")
+	}
 }
 
 func TestCumulativeTimeoutSuccessor(t *testing.T) {

@@ -474,7 +474,7 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 		return submitResult{}, err
 	}
 	if rec.rangePlan != nil {
-		snapshot, _ := s.rangeSnapshot(records, rec)
+		snapshot, _ := s.rangeSnapshot(records, rec, rec.rangePlan.allowRetry)
 		if !slices.Equal(rec.rangePlan.snapshot, snapshot) {
 			return submitResult{}, errCumulativeChanged
 		}

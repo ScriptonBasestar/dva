@@ -179,7 +179,8 @@ func (edge coverageEdge) verify(ctx context.Context, prior, next QueueRequestRec
 		return config.CIProfile{}, false
 	}
 	if edge.TimeoutRetry || !integratedScope(prior, next) {
-		if edge.TimeoutRetry && (prior.Attempts != 1 || prior.RetryReason != "timed_out" || next.InheritedAttempts < prior.InheritedAttempts+prior.Attempts) {
+		if edge.TimeoutRetry && (src.QueuePrepare != nil || dst.QueuePrepare != nil || prior.Attempts != 1 ||
+			prior.RetryReason != "timed_out" || next.InheritedAttempts < prior.InheritedAttempts+prior.Attempts) {
 			return config.CIProfile{}, false
 		}
 		return dst, edge.Witness == prior.Head && cumulativeCovers(ctx, prior, next, src, dst)
@@ -236,6 +237,9 @@ func (s RequestStore) coveragePlan(ctx context.Context, rows []QueueRequestRecor
 			continue
 		}
 		if !integratedScope(a, next) || a.Attempts != 0 && sameRangeGroup(a, next) && src.QueueRequiredPolicy == "cumulative" {
+			if a.Attempts != 0 && (src.QueuePrepare != nil || dst.QueuePrepare != nil) {
+				continue
+			}
 			if s.cumulativePending(a) && cumulativeCovers(ctx, a, next, src, dst) {
 				plan[a.ID] = coveredRequest{a, coverageEdge{Target: ref, Witness: a.Head, From: p, To: b, TimeoutRetry: a.Attempts != 0}}
 			}
@@ -266,7 +270,7 @@ func (s RequestStore) coveredRows(rows []QueueRequestRecord, plan map[string]cov
 	}
 	var verified []QueueRequestRecord
 	for _, r := range rows {
-		if c, ok := plan[r.ID]; ok && reflect.DeepEqual(c.prior, r) && s.replayPending(r, c.edge.From) {
+		if c, ok := plan[r.ID]; ok && reflect.DeepEqual(c.prior, r) && s.replayPendingWith(r, c.edge.From, c.edge.TimeoutRetry) {
 			verified = append(verified, r)
 		}
 	}

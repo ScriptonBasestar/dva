@@ -41,7 +41,7 @@ func (s RequestStore) cumulativePending(r QueueRequestRecord) bool {
 				return false
 			}
 		}
-		return s.replayPending(r, replayEvidence{r.RequiredProfile, r.RequiredContract})
+		return s.replayPendingWith(r, replayEvidence{r.RequiredProfile, r.RequiredContract}, true)
 	default:
 		return false
 	}
@@ -50,11 +50,11 @@ func (s RequestStore) cumulativePending(r QueueRequestRecord) bool {
 // Only compare IDs and immutable execution keys of eligible pending rows.
 // The locked check must not run Git. A concurrent join, claim or new request
 // triggers a fresh plan outside the lock, including a new execution key.
-func (s RequestStore) rangeSnapshot(rows []QueueRequestRecord, next QueueRequestRecord) ([]string, []QueueRequestRecord) {
+func (s RequestStore) rangeSnapshot(rows []QueueRequestRecord, next QueueRequestRecord, allowRetry bool) ([]string, []QueueRequestRecord) {
 	keys := []string{}
 	var eligible []QueueRequestRecord
 	for _, r := range rows {
-		if sameRangeGroup(r, next) && s.cumulativePending(r) {
+		if (allowRetry || r.Attempts == 0) && sameRangeGroup(r, next) && s.cumulativePending(r) {
 			keys = append(keys, r.ID+"/"+r.Key)
 			eligible = append(eligible, r)
 		}
@@ -86,6 +86,7 @@ func cumulativeCovers(ctx context.Context, a, b QueueRequestRecord, src, dst con
 type landedRangePlan struct {
 	originalBase, originalHead string
 	snapshot                   []string
+	allowRetry                 bool
 }
 
 // Compute the union before live/receipt lookup. Never mutate an execution
@@ -125,8 +126,10 @@ func (s RequestStore) prepareCumulative(ctx context.Context, in IntakeRequest) (
 	if !ancestor(proof, r, r.Base, r.Head) {
 		return r, nil, nil
 	}
-	snapshot, eligible := s.rangeSnapshot(rows, r)
-	plan := &landedRangePlan{r.Base, r.Head, snapshot}
+	// queue_prepare adds a step outside the declared successor evidence.
+	allowRetry := p.QueuePrepare == nil
+	snapshot, eligible := s.rangeSnapshot(rows, r, allowRetry)
+	plan := &landedRangePlan{r.Base, r.Head, snapshot, allowRetry}
 	base, head := r.Base, r.Head
 	for _, old := range eligible {
 		if !ancestor(proof, old, old.Base, old.Head) {
