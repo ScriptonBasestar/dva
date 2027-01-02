@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -170,6 +171,97 @@ func TestHeavyRepositoryCapacity(t *testing.T) {
 	refusal, _ := capacityDecision(backlog, request(12), QueueSubmission{}, nil)
 	if refusal == nil || refusal.Capacity.Limit != 1 || refusal.Capacity.HostPending != 155 {
 		t.Fatalf("pressure %+v", refusal)
+	}
+}
+
+func TestRequiredCapacityPressureBoundary(t *testing.T) {
+	t.Parallel()
+	request := func(key, head, common string) QueueRequestRecord {
+		r := testRecord(key)
+		r.Head, r.CommonDir = strings.Repeat(head, 40), common
+		r.Estimate.Class = "heavy"
+		r.QueuePurpose, r.QueuePolicy = "required", "latest-pending"
+		r.RequiredProfile = strings.Repeat("f", 64)
+		return r
+	}
+	for _, tc := range []struct {
+		pending int // heavy requests waiting on the host before the second one
+		refused bool
+	}{{heavyBacklogThreshold - 1, false}, {heavyBacklogThreshold, true}} {
+		t.Run(fmt.Sprint(tc.pending), func(t *testing.T) {
+			t.Parallel()
+			store := newTestStore(t)
+			submit := func(r QueueRequestRecord) submitResult {
+				t.Helper()
+				got, err := store.submit(r, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			waiting := submit(request("first", "a", "/r/.git"))
+			if waiting.Outcome != submitRecorded {
+				t.Fatalf("first: %+v", waiting)
+			}
+			for i := range tc.pending - 1 {
+				key := fmt.Sprintf("other-%d", i)
+				if got := submit(request(key, "c", "/"+key+"/.git")); got.Outcome != submitRecorded {
+					t.Fatalf("%s: %+v", key, got)
+				}
+			}
+			got := submit(request("second", "b", "/r/.git"))
+			if !tc.refused {
+				if got.Outcome != submitRecorded {
+					t.Fatalf("below pressure: %+v", got)
+				}
+				return
+			}
+			if got.NotCreated == nil || got.NotCreated.Capacity == nil || got.NotCreated.Reason != "repository_pending_limit" || got.Record.ID != "" {
+				t.Fatalf("under pressure: %+v", got)
+			}
+			c := got.NotCreated.Capacity
+			if c.Limit != 1 || c.HostPending != tc.pending || len(c.Conflicts) != 1 || c.Conflicts[0].ID != waiting.Record.ID {
+				t.Fatalf("pressure capacity: %+v", c)
+			}
+			pinned := request("pinned", "b", "/r/.git")
+			pinned.QueuePolicy = "all"
+			user := request("user", "b", "/r/.git")
+			user.QueuePurpose = "user"
+			for _, r := range []QueueRequestRecord{pinned, user} {
+				if got := submit(r); got.Outcome != submitRecorded {
+					t.Errorf("%s request refused: %+v", r.Key, got.NotCreated)
+				}
+			}
+			if rec, err := store.Get(waiting.Record.ID); err != nil || rec.State != RequestPending {
+				t.Errorf("existing waiter = %+v %v, want pending", rec, err)
+			}
+		})
+	}
+}
+
+func TestCapacityConflictTaskDetails(t *testing.T) {
+	t.Parallel()
+	row := testRecord("waiting")
+	row.ID, row.State, row.QueuePurpose, row.Estimate.Class = "20261229T083353Z-00000001", RequestPending, "optional", "heavy"
+	next := row
+	next.ID, next.Head = "", strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		task, session, wantTask string
+		wantOther               bool
+	}{
+		{"TASK-662", "theirs", "TASK-662", true},
+		{"TASK-662", "mine", "TASK-662", false},
+		{"see /home/me/secret notes", "theirs", "", true},
+	} {
+		row.Submissions = []QueueSubmission{{TaskID: tc.task, SessionID: tc.session}}
+		refusal, _ := capacityDecision([]QueueRequestRecord{row}, next, QueueSubmission{SessionID: "mine"}, nil)
+		if refusal == nil || len(refusal.Capacity.Conflicts) != 1 {
+			t.Fatalf("%q: %+v", tc.task, refusal)
+		}
+		want := PendingConflict{ID: row.ID, Profile: row.Profile, Head: row.Head, Task: tc.wantTask, OtherSession: tc.wantOther}
+		if got := refusal.Capacity.Conflicts[0]; got != want {
+			t.Errorf("conflict = %+v, want %+v", got, want)
+		}
 	}
 }
 
