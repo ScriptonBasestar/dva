@@ -86,6 +86,11 @@ func TestCumulativeOutOfOrder(t *testing.T) {
 			}
 			narrow := in
 			narrow.Dir, narrow.Head, narrow.Base, narrow.CheckDirty = f.dev, c, b, false
+			broken := f
+			broken.store = RequestStore{Dir: path} // a regular file
+			if res := broken.submit(t, narrow); res.Reason != ReasonStoreError || res.State != RequestError || res.ExitCode != 5 || res.Record != nil {
+				t.Fatalf("broken cumulative store: %+v", res)
+			}
 			old := f.recorded(t, narrow)
 			if _, err := f.store.submit(stale, false); !errors.Is(err, errCumulativeChanged) {
 				t.Fatalf("stale snapshot: %v", err)
@@ -106,6 +111,24 @@ func TestCumulativeOutOfOrder(t *testing.T) {
 			got := f.store.ResolveSuccessor(t.Context(), old.ID)
 			if got == nil || got.ResolvedRequestID != next.ID || got.EffectiveResult != RequestPending || got.Satisfied {
 				t.Fatalf("missing range evidence: %+v", got)
+			}
+			for _, state := range []string{RequestPending, RequestRunning} {
+				current := f.record(t, next.ID)
+				current.State = state
+				if err := f.store.writeRecord(current); err != nil {
+					t.Fatal(err)
+				}
+				res := f.submit(t, narrow)
+				if res.Intake != IntakeFinished || res.State != RequestCancelled || res.ExitCode != 1 || res.Record == nil || res.Record.ID != old.ID {
+					t.Fatalf("repeat while successor %s: %+v", state, res)
+				}
+				if rows, err := f.store.List(false); err != nil || len(rows) != 1 || rows[0].ID != next.ID {
+					t.Fatalf("unexpected live requests: %v %v", rows, err)
+				}
+			}
+			narrow.Policy = "all"
+			if pin := f.recorded(t, narrow); pin.Base != b || pin.QueuePolicy != "all" {
+				t.Fatal("exact request was suppressed")
 			}
 		})
 	}

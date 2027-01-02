@@ -69,9 +69,26 @@ func (s RequestStore) prepareCumulative(ctx context.Context, in IntakeRequest) (
 	if !ok || p.QueueRequiredPolicy != "cumulative" {
 		return r, nil, nil
 	}
-	rows, err := s.List(false)
+	rows, err := s.List(true)
 	if err != nil {
-		return QueueRequestRecord{}, nil, err
+		failure := storeFailure(err)
+		return QueueRequestRecord{}, &failure, nil
+	}
+	// Honor the original key before widening. A durable, verified link
+	// to a live successor returns the original cancellation, never a join.
+	for _, prior := range slices.Backward(rows) {
+		if prior.Key != r.Key {
+			continue
+		}
+		if prior.ReplacementID() != "" && prior.Head == r.Head && prior.Base == r.Base && sameRangeGroup(prior, r) {
+			resolved := s.ResolveSuccessor(ctx, prior.ID)
+			if resolved != nil && resolved.ReconnectedFrom == "" &&
+				(resolved.EffectiveResult == RequestPending || resolved.EffectiveResult == RequestRunning) {
+				result := intakeResult(submitResult{Record: prior, Outcome: submitFinished})
+				return r, &result, nil
+			}
+		}
+		break // a newer direct request always wins
 	}
 	proof, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

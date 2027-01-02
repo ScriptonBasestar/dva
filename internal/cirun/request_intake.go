@@ -145,7 +145,7 @@ func submitQueueRequestOnce(ctx context.Context, store RequestStore, in IntakeRe
 		return rejected(ReasonInvalidRequest, errors.New("urgent requires an interactive terminal")), nil
 	}
 	rec, result, err := store.prepareCumulative(ctx, in)
-	if err != nil || result != nil {
+	if err != nil || result != nil && result.Intake != IntakeFinished {
 		return derefResult(result), err
 	}
 	if in.Staged {
@@ -156,6 +156,9 @@ func submitQueueRequestOnce(ctx context.Context, store RequestStore, in IntakeRe
 	source.IntakePath = validIntakePath(in.IntakePath)
 	if err := source.checkPurposeReference(os.Getenv("DVA_CI_PURPOSE_REF")); err != nil {
 		return rejected(ReasonInvalidRequest, err), nil
+	}
+	if result != nil {
+		return *result, nil
 	}
 	// Preserve what the caller supplied before the profile resolves a default.
 	// This is submission metadata, never a replacement or authorization signal.
