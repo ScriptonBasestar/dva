@@ -293,6 +293,26 @@ func TestQueueSummaryPurposesAndHostGate(t *testing.T) {
 	}
 }
 
+func TestQueueSummaryShortLightRequiresPressureSample(t *testing.T) {
+	isolateSummaryClaims(t)
+	at := windowKST(t, "17:00")
+	withWindowSeams(t, at, cirun.HostSample{CPUs: 8, Load5: 4})
+	t.Setenv(cirun.ScheduleEnv, writeWindowFile(t, "schedule.json", windowSchedule))
+	t.Setenv("DVA_RESOURCE_POLICY", writeWindowFile(t, "policy.json", windowPolicy))
+	r := cirun.QueueRequestRecord{State: cirun.RequestPending, Estimate: cirun.RequestEstimate{Class: "light", WaitTimeout: "1m", Timeout: "10s"}}
+	g := observeQueueHost(t.Context(), []cirun.QueueRequestRecord{r})
+	if g.Status != "held" || g.Classes["light"].Status != "held" || g.Classes["heavy"].Status != "held" {
+		t.Fatalf("missing pressure sample: %+v", g)
+	}
+	if got := explainCurrentWindow(r); got.Status != "held" || !strings.Contains(got.Reason, "pressure probe unavailable") {
+		t.Fatalf("explain: %+v", got)
+	}
+	r.Estimate.Cores = 2
+	if got := explainCurrentWindow(r); got.Status != "held" || got.ReasonGroup != "load" {
+		t.Fatalf("multiple cores: %+v", got)
+	}
+}
+
 func isolateSummaryClaims(t *testing.T) {
 	t.Helper()
 	old := resourceStateDirectory

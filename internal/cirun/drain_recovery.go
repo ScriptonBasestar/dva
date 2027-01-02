@@ -112,28 +112,32 @@ func (d *drainer) observeHeavyWarning(now time.Time, host HostSample, records []
 	return false
 }
 
-// A light request can leave debounce or retry backoff while we wait for
-// heavy capacity. Ready work from the initial snapshot already had its
-// turn. New arrivals can be eligible immediately. Selection revalidates.
-func (d *drainer) nextLightReady(now time.Time, records []QueueRequestRecord, initial map[string]bool) time.Time {
-	var next time.Time
+// Track ordinary and short light readiness separately. An earlier ordinary
+// request must not hide a later CPU-exempt request.
+func (d *drainer) nextLightReady(now time.Time, records []QueueRequestRecord, seen map[string]bool) (next, short time.Time) {
 	for i := range records {
 		r := &records[i]
-		if r.State != RequestPending || d.excluded[r.ID] || r.EffectiveEstimate().Class != "light" {
+		if r.State != RequestPending || d.excluded[r.ID] || seen[r.ID] || r.EffectiveEstimate().Class != "light" {
 			continue
 		}
 		at := queueDebounceUntil(*r)
 		if retry := r.timeoutRetryAt(now); retry.After(at) {
 			at = retry
 		}
-		if !at.After(now) && !initial[r.ID] {
-			return now
+		if !at.After(now) {
+			at = now
 		}
-		if at.After(now) && (next.IsZero() || at.Before(next)) {
+		if next.IsZero() || at.Before(next) {
 			next = at
 		}
+		limits, err := estimateLimits(r.EffectiveEstimate())
+		if err == nil && limits.shortLight && (short.IsZero() || at.Before(short)) {
+			if _, err := d.sched.EffectiveLimit(limits); err == nil {
+				short = at
+			}
+		}
 	}
-	return next
+	return next, short
 }
 
 // Recheck a transient hold once per drain. No request, worktree or admission
@@ -167,17 +171,21 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 	}
 	ticks, stopTicks := recoveryTicks(period)
 	defer stopTicks()
-	var lightAt time.Time
+	var lightAt, shortAt time.Time
 	var watch arrivalWatch
-	// In focus, ready light work has no CPU threshold.
-	watchLight := heavy && ((mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil) || d.sched.focusAdmission(mode))
+	// A short request can change the load decision even when the ordinary
+	// thresholds coincide or we already observe ordinary light work.
+	watchLight := mode == modeLoad && d.sched.asyncDrain ||
+		heavy && ((mode == modeLoad && d.sched.Load.MaxLightLoad5PerCPU != nil) || d.sched.focusAdmission(mode))
 	var seen map[string]bool
 	if watchLight {
 		seen = make(map[string]bool, len(records))
-		for i := range records {
-			seen[records[i].ID] = true
+		for _, r := range records {
+			// Only already-ready work had its turn. A deferred request can
+			// become eligible before a later refresh of the store.
+			seen[r.ID] = !queueDebounceUntil(r).After(now) && !r.timeoutRetryAt(now).After(now)
 		}
-		lightAt = d.nextLightReady(now, records, seen)
+		lightAt, shortAt = d.nextLightReady(now, records, seen)
 	}
 	idleCtx, stopIdle := context.WithDeadline(parent, started.Add(available))
 	defer stopIdle()
@@ -249,17 +257,18 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			// New requests were absent from the initial pressure sample. A
 			// ready light only changes the observation threshold. The outer
 			// loop re-reads the queue and applies normal eligibility checks.
-			if heavy && watchLight && (lightAt.IsZero() || now.Before(lightAt)) && d.paths.Store.Dir != "" && watch.due(d.paths.Store.Dir, time.Now()) {
+			if watchLight && d.paths.Store.Dir != "" && watch.due(d.paths.Store.Dir, time.Now()) {
 				live, err := d.paths.Store.List(false)
 				if err != nil {
 					d.warnf("refresh light arrivals: %v", err)
 					return false
 				}
-				lightAt = d.nextLightReady(now, live, seen)
+				lightAt, shortAt = d.nextLightReady(now, live, seen)
 			}
-			if heavy && !lightAt.IsZero() && !now.Before(lightAt) {
+			if !lightAt.IsZero() && !now.Before(lightAt) {
 				heavy = false
 			}
+			shortLight := !shortAt.IsZero() && !now.Before(shortAt)
 			host := sampleHost()
 			if observed != nil && !proof.healthy(ctx, host) {
 				stopStream()
@@ -287,7 +296,7 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 				d.warning = &warning
 				return true
 			}
-			if samples.observeClass(d.sched, now, host, heavy) {
+			if samples.observeClass(d.sched, now, host, heavy, shortLight) {
 				return ctx.Err() == nil
 			}
 		}
@@ -318,10 +327,10 @@ type recoverySamples struct {
 	swap     int64
 }
 
-func (r *recoverySamples) observeClass(s *Schedule, now time.Time, h HostSample, heavy bool) bool {
+func (r *recoverySamples) observeClass(s *Schedule, now time.Time, h HostSample, heavy, shortLight bool) bool {
 	if h.pressureReason == nil || h.SwapUsed < 0 ||
 		math.IsNaN(h.Load5) || math.IsInf(h.Load5, 0) || h.Load5 < 0 ||
-		!s.Gate(now, heavy, 0, h).Start || h.pressureReason() != "" {
+		!s.gate(now, heavy, 0, h, shortLight).Start || h.pressureReason() != "" {
 		*r = recoverySamples{}
 		return false
 	}

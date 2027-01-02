@@ -404,6 +404,31 @@ func HostGate(s *Schedule, now time.Time, host HostSample) GateDecision {
 	return s.Gate(now, false, 0, host)
 }
 
+// QueueHostGate lets the drain inspect ready short light requests when
+// the common CPU threshold holds. A grant here never authorizes a candidate:
+// the pinned profile, admission and the last host sample still decide.
+func QueueHostGate(s *Schedule, now time.Time, host HostSample, records []QueueRequestRecord) GateDecision {
+	gate := HostGate(s, now, host)
+	if !s.asyncDrain || gate.preclaimHold != holdCPULoad {
+		return gate
+	}
+	for _, rec := range records {
+		if rec.State != RequestPending || queueDebounceUntil(rec).After(now) || rec.timeoutRetryAt(now).After(now) {
+			continue
+		}
+		est := rec.EffectiveEstimate()
+		limits, err := estimateLimits(est)
+		if err != nil || !limits.shortLight {
+			continue
+		}
+		if _, err := s.EffectiveLimit(limits); err != nil {
+			continue
+		}
+		return s.gate(now, false, 0, host, true)
+	}
+	return gate
+}
+
 const reasonYieldFit = "yield_budget"
 
 // pick preserves normal schedule decisions. Only the extra wait available
@@ -503,7 +528,7 @@ func (d *drainer) run(ctx context.Context) DrainDocument {
 		}
 		d.setFilterHost(d.liveSample(ctx))
 		sampledAt := queueNow()
-		gate := HostGate(d.sched, sampledAt, d.host)
+		gate := QueueHostGate(d.sched, sampledAt, d.host, records)
 		d.observeWindow(sampledAt, gate)
 		if !gate.Start {
 			d.observeLight("host_"+QueueReasonGroup(gate.Reason), "", "")
@@ -686,6 +711,7 @@ func (d *drainer) dryRun(ctx context.Context, lost []QueueRequestRecord, started
 			records[i] = r
 		}
 	}
+	gate := QueueHostGate(d.sched, now, host, records)
 	for _, rec := range d.pendingTurn(ctx, records, started.Add(-d.sched.RetentionPeriod()), now, host) {
 		est := rec.EffectiveEstimate()
 		c := DrainCandidate{Estimated: est, RequestID: rec.ID, Profile: rec.Profile, Class: est.Class, RequestedAt: rec.RequestedAt, RetryQueuedAt: rec.RetryQueuedAt}
@@ -704,7 +730,7 @@ func (d *drainer) dryRun(ctx context.Context, lost []QueueRequestRecord, started
 			ready = true
 		}
 	}
-	switch gate := HostGate(d.sched, now, host); {
+	switch {
 	case !gate.Start:
 		return d.stop(DrainLoadHigh, errors.New(gate.Reason))
 	case len(d.doc.Candidates) == 0:
@@ -729,7 +755,7 @@ func (d *drainer) recordDecision(rec QueueRequestRecord, est RequestEstimate, no
 		return reasonTimeoutBackoff
 	}
 	limits, err := estimateLimits(est)
-	if err != nil || est.Class == "" || est.Timeout == "" || est.WaitTimeout == "" {
+	if err != nil || (est.Class != "light" && est.Class != "heavy") || est.Timeout == "" || est.WaitTimeout == "" {
 		return "limit_unknown"
 	}
 	heavy := est.Class == "heavy"

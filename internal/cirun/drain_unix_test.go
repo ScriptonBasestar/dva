@@ -539,6 +539,28 @@ func TestDrainSetupRefusalUnderASignalIsConfigError(t *testing.T) {
 	}
 }
 
+func TestShortLightDrainUnderLoad(t *testing.T) {
+	spec := strings.Replace(intakeConfig, "class: heavy", "class: light", 1)
+	spec = strings.Replace(spec, "timeout: 1m", "timeout: 10s", 1)
+	d := newDrainFixtureWith(t, map[string]string{"dva.yml": spec})
+	d.stubRun(t, "succeeded", false)
+	now := kst(t, "17:00")
+	queueNow = func() time.Time { return now }
+	sampleHost = func() HostSample {
+		return HostSample{CPUs: 8, Load5: 10, pressureReason: func() string { return "" }}
+	}
+	d.opts.DryRun = true
+	doc := d.drain(t, t.Context())
+	if doc.State != DrainReady || len(doc.Candidates) != 1 || doc.Candidates[0].Decision != "start" || d.runCalls != 0 {
+		t.Fatalf("dry run: %+v", doc)
+	}
+	d.opts.DryRun = false
+	doc = d.drain(t, t.Context())
+	if d.runCalls != 1 || d.record(t).State != RequestPass || doc.Processed.Ran != 1 {
+		t.Fatalf("drain: %+v, record: %+v", doc, d.record(t))
+	}
+}
+
 // An overloaded host stops the drain before it takes a request.
 func TestDrainLoadHigh(t *testing.T) {
 	d := newDrainFixture(t)

@@ -313,13 +313,29 @@ func (l ScheduleLoad) lightLimit() float64 {
 	return l.MaxLoad5PerCPU
 }
 
-// Gate is the one window decision both queue paths use (ADR-0013 §1–§3). A
-// heavy request never starts in a focus window, and starts elsewhere only when
-// now + limit does not reach the next focus window. Load windows require the
-// 5-minute load per CPU below the limit, for every class, at start only. Swap
-// use must be below the limit for heavy work. A live pressure warning also
-// holds heavy work below that ceiling on platforms with a pressure probe.
+// Gate applies the ordinary thresholds without a candidate's execution
+// timeout and core declaration. Only drain can use those for a CPU exemption.
 func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host HostSample) GateDecision {
+	return s.gate(now, heavy, limit, host, false)
+}
+
+// EstimateGate applies a candidate's declared bounds to a read-only window query.
+func (s *Schedule) EstimateGate(now time.Time, estimate RequestEstimate, host HostSample) (GateDecision, time.Duration, error) {
+	if estimate.Class != "light" && estimate.Class != "heavy" {
+		return GateDecision{}, 0, errors.New("unknown admission class")
+	}
+	limits, err := estimateLimits(estimate)
+	if err != nil {
+		return GateDecision{}, 0, err
+	}
+	limit, err := s.EffectiveLimit(limits)
+	if err != nil {
+		return GateDecision{}, 0, err
+	}
+	return s.gate(now, estimate.Class == "heavy", limit, host, limits.shortLight), limit, nil
+}
+
+func (s *Schedule) gate(now time.Time, heavy bool, limit time.Duration, host HostSample, shortLight bool) GateDecision {
 	mode := s.ModeAt(now)
 	d := GateDecision{Mode: mode}
 	if heavy && mode == modeFocus && (!s.asyncDrain || s.FocusHeavyWorkers == 0) {
@@ -337,6 +353,10 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 	}
 	if host.Err != nil {
 		d.Reason = "host load unreadable: " + host.Err.Error()
+		return d
+	}
+	if host.CPUs < 1 || host.SwapUsed < 0 || host.Load5 < 0 || math.IsNaN(host.Load5) || math.IsInf(host.Load5, 0) {
+		d.Reason = "host load unreadable: invalid sample"
 		return d
 	}
 	// Only candidateHost sets idleMode after fresh idle, pressure, swap
@@ -363,16 +383,25 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 		}
 	}
 	if mode == modeLoad || (heavy && s.focusAdmission(mode)) {
-		if host.CPUs < 1 {
-			d.Reason = "CPU count unreadable"
-			return d
-		}
 		perCPU := host.Load5 / float64(host.CPUs)
 		limit := s.Load.MaxLoad5PerCPU
 		if !heavy {
 			limit = s.Load.lightLimit()
 		}
 		if perCPU >= limit && !cappedIdle {
+			if s.asyncDrain && !heavy && shortLight && host.SwapUsed < s.Load.MaxSwapUsedBytes {
+				if host.pressureReason == nil {
+					d.Reason = "host load unreadable: pressure probe unavailable"
+					return d
+				}
+				if reason := host.pressureReason(); reason != "" {
+					d.preclaimHold = holdPressure
+					d.Reason = "light device pressure: " + reason
+					return d
+				}
+				d.Start = true
+				return d
+			}
 			d.preclaimHold = holdCPULoad
 			d.Reason = fmt.Sprintf("5-minute load per CPU %.3f is not below %.3f", perCPU, limit)
 			return d
@@ -516,6 +545,7 @@ func addDurations(terms ...time.Duration) (time.Duration, bool) {
 // ProfileLimits are the declared durations of a queued profile.
 type ProfileLimits struct {
 	Timeout, WaitTimeout time.Duration
+	shortLight           bool
 }
 
 // ForAsyncDrain returns a copy configured for the asynchronous queue's focus policy.

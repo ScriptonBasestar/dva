@@ -5,6 +5,7 @@ package cirun
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,6 +197,107 @@ func TestDrainPick(t *testing.T) {
 	}
 }
 
+func TestAsyncDrainLoadTiers(t *testing.T) {
+	s := mustSchedule(t, adrSchedule).ForAsyncDrain()
+	medium := 0.6
+	s.Load.MaxLightLoad5PerCPU = &medium
+	now := kst(t, "17:00")
+	host := HostSample{CPUs: 8, Load5: 5, pressureReason: func() string { return "" }}
+	for _, tc := range []struct {
+		name, class, timeout string
+		cores                int
+		start                bool
+	}{
+		{"default core", "light", "10s", 0, true},
+		{"explicit core", "light", "1s", 1, true},
+		{"over limit", "light", "10s1ns", 1, false},
+		{"multiple cores", "light", "1s", 2, false},
+		{"invalid cores", "light", "1s", -1, false},
+		{"heavy", "heavy", "1s", 1, false},
+		{"unknown", "", "1s", 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			est := RequestEstimate{Class: tc.class, Timeout: tc.timeout, WaitTimeout: "5m", Cores: tc.cores}
+			rows := []QueueRequestRecord{{State: RequestPending, Estimate: est}}
+			if got := QueueHostGate(s, now, host, rows); got.Start != tc.start {
+				t.Fatalf("host gate: %+v", got)
+			}
+			limits, err := estimateLimits(est)
+			if err != nil {
+				t.Fatal(err)
+			}
+			heavy := tc.class == "heavy"
+			pick, err := drainPick(s, now, heavy, limits, host)
+			if err != nil || pick.Start != tc.start {
+				t.Fatalf("pick: %+v, %v", pick, err)
+			}
+			for _, remaining := range []time.Duration{pick.Remaining, pick.Remaining + time.Minute} {
+				state, reason := drainRefusal(s, now, heavy, remaining, host, pick.shortLight)
+				if (state == "") != tc.start {
+					t.Fatalf("recheck with %s: %s %s", remaining, state, reason)
+				}
+			}
+			if s.permitsCompanion(now, host) {
+				t.Fatal("a concurrent worker must still satisfy the light threshold")
+			}
+		})
+	}
+	host.Load5 = 4
+	est := RequestEstimate{Class: "light", Timeout: "1m", WaitTimeout: "1m"}
+	limits, err := estimateLimits(est)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pick, err := drainPick(s, now, false, limits, host); err != nil || !pick.Start || s.Gate(now, true, 0, host).Start {
+		t.Fatalf("medium should start between the thresholds: %+v, %v", pick, err)
+	}
+}
+
+func TestShortLightRequiresHealthyHostAndReadyEstimate(t *testing.T) {
+	s := mustSchedule(t, adrSchedule).ForAsyncDrain()
+	now := kst(t, "17:00")
+	est := RequestEstimate{Class: "light", Timeout: "10s", WaitTimeout: "1m"}
+	row := QueueRequestRecord{State: RequestPending, Estimate: est, RequestedAt: now}
+	host := HostSample{CPUs: 8, Load5: 10, pressureReason: func() string { return "" }}
+	for name, bad := range map[string]HostSample{
+		"probe error":      {Err: errors.New("unavailable"), CPUs: 8, Load5: 10, pressureReason: host.pressureReason},
+		"no pressure":      {CPUs: 8, Load5: 10},
+		"pressure warning": {CPUs: 8, Load5: 10, pressureReason: func() string { return memoryWarning }},
+		"swap":             {CPUs: 8, Load5: 10, SwapUsed: s.Load.MaxSwapUsedBytes, pressureReason: host.pressureReason},
+		"negative swap":    {CPUs: 8, Load5: 10, SwapUsed: -1, pressureReason: host.pressureReason},
+		"negative load":    {CPUs: 8, Load5: -1, pressureReason: host.pressureReason},
+		"invalid load":     {CPUs: 8, Load5: math.NaN(), pressureReason: host.pressureReason},
+		"infinite load":    {CPUs: 8, Load5: math.Inf(1), pressureReason: host.pressureReason},
+		"missing CPUs":     {Load5: 10, pressureReason: host.pressureReason},
+	} {
+		if QueueHostGate(s, now, bad, []QueueRequestRecord{row}).Start {
+			t.Errorf("%s opened the shared gate", name)
+		}
+		if state, _ := drainRefusal(s, now, false, time.Minute, bad, true); state != DrainLoadHigh {
+			t.Errorf("%s recheck: %s", name, state)
+		}
+	}
+	for _, invalid := range []string{"", "0s", "-1s", "invalid"} {
+		row.Estimate.Timeout = invalid
+		if QueueHostGate(s, now, host, []QueueRequestRecord{row}).Start {
+			t.Errorf("timeout %q opened the gate", invalid)
+		}
+	}
+	row.Estimate = est
+	row.QueueDebounce = time.Minute
+	if QueueHostGate(s, now, host, []QueueRequestRecord{row}).Start {
+		t.Fatal("debounced request opened the gate")
+	}
+	row.QueueDebounce = 0
+	row.DrainEstimate = &RequestEstimate{Class: "heavy", Timeout: "1s", WaitTimeout: "1m"}
+	if QueueHostGate(s, now, host, []QueueRequestRecord{row}).Start {
+		t.Fatal("stale light estimate overrode the pinned heavy profile")
+	}
+	if QueueHostGate(mustSchedule(t, adrSchedule), now, host, []QueueRequestRecord{{State: RequestPending, Estimate: est}}).Start {
+		t.Fatal("synchronous queue received the drain exemption")
+	}
+}
+
 // A refusal between attempts and at the re-check is contended for the window
 // and load_high for the host; when both refuse, Gate's window check decides.
 func TestDrainRecheck(t *testing.T) {
@@ -226,7 +328,7 @@ func TestDrainRecheck(t *testing.T) {
 		{"load window over", at("16:30:00"), false, busy, DrainLoadHigh},
 		{"light in focus", at("10:00:00"), false, idleHost, ""},
 	} {
-		state, reason := drainRecheck(s, tc.now, tc.heavy, r, tc.host)
+		state, reason := drainRefusal(s, tc.now, tc.heavy, r, tc.host, false)
 		if state != tc.want || (state != "") != (reason != "") {
 			t.Errorf("%s: re-check = %q (%s), want %q", tc.name, state, reason, tc.want)
 		}

@@ -242,6 +242,9 @@ func estimateLimits(e RequestEstimate) (ProfileLimits, error) {
 			return ProfileLimits{}, fmt.Errorf("ci profile admission wait_timeout: %w", err)
 		}
 	}
+	// Admission waits and stop grace belong to the window budget, not the CPU exemption.
+	limits.shortLight = e.Class == "light" && e.Cores >= 0 && e.Cores <= 1 &&
+		limits.Timeout > 0 && limits.Timeout <= 10*time.Second && limits.WaitTimeout > 0
 	return limits, nil
 }
 
