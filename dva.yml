@@ -176,7 +176,8 @@ ci:
         run: go run ./tools/commitverify --phase integrity
         timeout: 15s
   integrate:
-    queue_required_policy: all
+    # GitHub verifies landed develop commits. Pin explicit local requests only.
+    queue_policy: all
     purpose: integration
     description: Test changed packages and reverse dependencies against DVA_BASE after publication
     admission: {mode: when-policy-configured, class: heavy, priority: interactive, wait_timeout: 5m}

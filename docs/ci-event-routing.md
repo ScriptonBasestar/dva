@@ -36,6 +36,11 @@ job별 실행 상한과 runner 확보 실패의 관찰·재시도 기록은
 자동 병합은 대상 브랜치에 필수 검사가 적용되고 해당 PR에 병합 권한을 부여한 경우에만 사용한다.
 실패·취소·검사 누락은 통합을 보류한다. 정상 경로에는 AI 호출이 없다.
 
+이 저장소는 로컬 통합 큐 자동 접수와 [용량 기반 라우팅](ci-route.md)을 사용하지 않는다.
+명시적으로 요청한 로컬 검사는 `queue_policy: all`로 보존한다. CE 직접 전달에서
+로컬 integrate 미검증 경고가 나오면 해당 SHA의 GitHub Actions `CI` 실행과
+`ci-ok`를 확인한다. 실행이 없거나 결론이 나지 않으면 미검증으로 남긴다.
+
 작업 브랜치의 `develop-subjects`는 전체 이력의 커밋 제목을, `develop-lint`는 포맷과
 golangci-lint를 검사한다. fast-forward로 `develop`에 반영되면 기존 전체 CI가 비동기로
 실행된다. `integration`은 push의 `before`가 `GITHUB_SHA`의 조상이고 `after`가 같은 SHA인지 확인한다.
