@@ -113,6 +113,7 @@ env_file:
 해당 경로의 `.git`인 연결 작업 트리도 같은 값을 쓴다. 다른 복제본은 별도 지정한다.
 값은 `high`, `normal`, `low` 중 하나다. 변수를 설정하면 요청별 우선순위가 있어도
 파일 전체를 검증한다. 읽기 오류, 잘못된 버전이나 값, 중복 키, 미지원 필드는 접수를 거절한다.
+같은 폴더에 [필수 검사 누적 기본값](ci-queue-backlog.md#장비-기본값)을 따로 둘 수 있다.
 
 `queue list`, `show`, `explain`의 JSON에서 `priority.base`는 시작 등급,
 `source`는 request, purpose, profile, repository, default 중 하나다. 출처가 없는 기존 기록은

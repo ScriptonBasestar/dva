@@ -775,6 +775,11 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		rec.QueuePolicy, rec.ReplacementOff = "all", replacementOffProtected
 		rec.SupersedeBranch, rec.PendingTarget, rec.RequiredProfile, rec.RequiredContract = "", "", "", ""
 	}
+	if transfer && in.Policy == "" {
+		if err := rec.bindHostPolicy(profile); err != nil {
+			return fail(rejected(ReasonInvalidRequest, err))
+		}
+	}
 	if latest && rec.replacementEnabled() && !in.NoDebounce {
 		rec.QueueDebounce, _ = time.ParseDuration(profile.QueueDebounce)
 		rec.QueueMaxWait, _ = time.ParseDuration(profile.QueueMaxWait)

@@ -56,7 +56,8 @@ func evidenceProfile(r QueueRequestRecord, c *config.Config) (config.CIProfile, 
 		return config.CIProfile{}, replayEvidence{}, false
 	}
 	p, err := c.ResolveCIProfile(r.Profile)
-	cumulative := r.transferableRequired() && p.QueueRequiredPolicy == "cumulative"
+	policy := r.requiredPolicyOf(p)
+	cumulative := r.transferableRequired() && policy == "cumulative"
 	if err != nil || p.Purpose == "release" || p.Fresh ||
 		!cumulative && (p.QueuePolicy == "all" || p.QueueSupersedePending != nil && !*p.QueueSupersedePending) ||
 		r.QueuePurpose == "required" && p.QueueRequiredPolicy == "all" || len(p.ExternalGitInputs) > 0 || p.QueueBaseRequired && r.Base == "" ||
@@ -67,6 +68,8 @@ func evidenceProfile(r QueueRequestRecord, c *config.Config) (config.CIProfile, 
 	if err != nil || r.RequiredProfile != "" && (r.RequiredProfile != digest || r.RequiredContract != c.CI.Contract) {
 		return config.CIProfile{}, replayEvidence{}, false
 	}
+	// The digest covers the declaration alone. Callers see the effective policy.
+	p.QueueRequiredPolicy = policy
 	return p, replayEvidence{digest, c.CI.Contract}, true
 }
 

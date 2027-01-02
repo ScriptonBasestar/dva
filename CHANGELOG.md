@@ -6,6 +6,8 @@ All notable changes to DVA are documented here.
 ## [Unreleased]
 
 ### Added
+- 장비 설정 파일 `dva-queue-merge.json`을 두면 저장소 선언이 없는 통합 후 필수 검사도 대기 중인 범위를 하나로 합칩니다.
+  저장소가 선언한 정책이 우선합니다. [사용법](docs/ci-queue-backlog.md#장비-기본값)
 - 장비 설정 파일을 두면 끝난 CI 실행과 단계의 시간을 Grafana가 읽는 VictoriaMetrics로 보냅니다. `dva ci metrics-export`로 직접
   보내거나 `--dry-run`으로 미리 봅니다. 전송 실패는 판정과 종료 코드를 바꾸지 않습니다. [사용법](docs/ci-metrics-export.md)
 - `dva ci <profile> --report`가 실패한 단계를 설정한 이슈 트래커에 중복 없이 보고합니다. `--report=preview`는 전송하지 않고,

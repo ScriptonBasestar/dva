@@ -13,7 +13,7 @@ var errCumulativeChanged = errors.New("pending cumulative ranges changed during 
 
 func sameRangeGroup(a, b QueueRequestRecord) bool {
 	if !a.transferableRequired() || !b.transferableRequired() || !a.targetGroup() || !b.targetGroup() ||
-		a.Base == "" || b.Base == "" || !equalEnvStates(a.EnvFiles, b.EnvFiles) {
+		a.Base == "" || b.Base == "" || a.HostRequiredPolicy != b.HostRequiredPolicy || !equalEnvStates(a.EnvFiles, b.EnvFiles) {
 		return false
 	}
 	b.Base = a.Base

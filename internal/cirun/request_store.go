@@ -76,7 +76,9 @@ type QueueRequestRecord struct {
 	RequiredProfile  string `json:"required_profile_sha256,omitempty"`
 	RequiredContract string `json:"required_contract,omitempty"`
 	// MigratedProfile identifies the same profile with only the independence declaration added.
-	MigratedProfile    string              `json:"migrated_profile,omitempty"`
+	MigratedProfile string `json:"migrated_profile,omitempty"`
+	// HostRequiredPolicy is the device default bound at submission, only when the profile declares none.
+	HostRequiredPolicy string              `json:"host_required_policy,omitempty"`
 	BaseIndependent    bool                `json:"queue_base_independent,omitempty"`
 	QueuePolicy        string              `json:"queue_policy,omitempty"`
 	PrioritySource     string              `json:"queue_priority_source,omitempty"`

@@ -27,6 +27,24 @@
 자동 재대기를 멈춘다. [후속 결과 조회](ci-queue-successor.md)는 원래 시간 초과 영수증과
 후속 검사의 증거를 각각 확인한다.
 
+### 장비 기본값
+
+저장소 선언 없이도 누적하려면 `DVA_CI_QUEUE_POLICY`가 가리키는 파일 옆에
+`dva-queue-merge.json`을 둔다. 등록한 사람이나 세션을 구분하지 않는다.
+
+```json
+{"version":1,"queue_required_policy":"cumulative"}
+```
+
+통합 브랜치에 포함되고 기준이 있는 로컬 필수 요청 중 프로필이 `queue_required_policy`를
+선언하지 않은 것에 적용한다. 프로필이 `all`이나 `latest-pending`을 선언하면 그 값을 쓴다.
+`--policy`를 지정한 요청, 통합 전 커밋, `user` 요청, `purpose: release`, 강제 재실행,
+`queue_base_independent`, 외부 Git 입력이 있는 프로필에는 적용하지 않는다.
+
+접수할 때 정한 값은 요청의 `host_required_policy`에 남아 대기열 실행과 조회에서도 같다.
+파일을 두기 전에 접수한 요청은 소급하지 않고 기존 규칙을 유지한다. 파일이 없으면
+동작이 바뀌지 않으며, 형식이 잘못되면 이 값을 읽는 접수를 거절한다.
+
 ## 무엇을 대체하는가
 
 로컬 비동기 요청은 `--queue-purpose required`와 `--queue-purpose optional` 모두
