@@ -417,9 +417,17 @@ func TestReuseLocationRechecksWorktreeBinding(t *testing.T) {
 	if err := runGit(root, "init"); err != nil {
 		t.Skip(err)
 	}
+	outer := root
+	root = filepath.Join(outer, "inner")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(root, "init"); err != nil {
+		t.Fatal(err)
+	}
 	var loc reuseLocation
 	common, err := loc.resolve(t.Context(), root)
-	if err != nil || !standardReuseLayout(root, common) {
+	if err != nil || loc.head == "" || common != filepath.Join(root, ".git") {
 		t.Fatalf("ordinary checkout: %s %v", common, err)
 	}
 	linked := t.TempDir()
@@ -428,19 +436,25 @@ func TestReuseLocationRechecksWorktreeBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(dir, "commondir")
-	for path, value := range map[string]string{filepath.Join(linked, ".git"): "gitdir: " + dir + "\n", marker: "../..\n"} {
+	for path, value := range map[string]string{filepath.Join(linked, ".git"): "gitdir: " + dir + "\n", filepath.Join(dir, "HEAD"): "ref: refs/heads/example\n", marker: "../..\n"} {
 		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !standardReuseLayout(linked, common) {
+	if reuseHead(linked, common) == "" {
 		t.Fatal("linked checkout missed")
 	}
 	if err := os.WriteFile(marker, []byte("../xx\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if standardReuseLayout(linked, common) {
+	if reuseHead(linked, common) != "" {
 		t.Fatal("accepted changed commondir")
+	}
+	if err := os.WriteFile(filepath.Join(common, "HEAD"), []byte("invalid\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loc.resolve(t.Context(), root); err != nil || got != filepath.Join(outer, ".git") {
+		t.Fatalf("damaged nested HEAD: %q %v", got, err)
 	}
 	if err := os.Rename(common, common+".moved"); err != nil {
 		t.Fatal(err)

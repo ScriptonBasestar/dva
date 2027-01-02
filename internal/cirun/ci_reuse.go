@@ -41,8 +41,8 @@ type reuseRuntime struct {
 // One Git-confirmed cache location per execution. Never memoize ls-files:
 // probes and prior steps can change tracked, ignored and untracked inputs.
 type reuseLocation struct {
-	mu           sync.Mutex
-	root, common string
+	mu                 sync.Mutex
+	root, common, head string
 }
 
 func (l *reuseLocation) resolve(ctx context.Context, root string) (string, error) {
@@ -54,60 +54,76 @@ func (l *reuseLocation) resolve(ctx context.Context, root string) (string, error
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if l.root == root && l.common != "" && standardReuseLayout(root, l.common) {
+	if l.root == root && l.head != "" && l.head == reuseHead(root, l.common) {
 		return l.common, nil
 	}
 	dir, err := gitCommonDirectory(ctx, root)
 	if err == nil {
-		l.root, l.common = root, dir
+		l.root, l.common, l.head = root, dir, reuseHead(root, dir)
 	}
 	return dir, err
 }
 
 // Recognize only ordinary checkouts and Git's absolute linked-worktree
 // layout. After relocation or for custom layouts let Git resolve it again.
-func standardReuseLayout(root, common string) bool {
+func reuseHead(root, common string) string {
 	dot := filepath.Join(root, ".git")
 	info, err := os.Lstat(dot)
 	if err != nil {
-		return false
+		return ""
 	}
 	// If Git could have fallen back to an enclosing repository, ask it.
 	for _, name := range []string{"objects", "refs"} {
 		if st, err := os.Stat(filepath.Join(common, name)); err != nil || !st.IsDir() {
-			return false
+			return ""
 		}
 	}
 	if info.IsDir() {
-		if st, err := os.Stat(filepath.Join(dot, "HEAD")); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
-			return false
+		if _, err = os.Lstat(filepath.Join(dot, "commondir")); dot != common || !os.IsNotExist(err) {
+			return ""
 		}
-		_, err = os.Lstat(filepath.Join(dot, "commondir"))
-		return dot == common && os.IsNotExist(err)
+		return reuseHeadContents(dot)
 	}
 	if !info.Mode().IsRegular() || info.Size() > 4096 {
-		return false
+		return ""
 	}
 	data, err := os.ReadFile(dot)
 	if err != nil {
-		return false
+		return ""
 	}
 	dir, ok := strings.CutPrefix(strings.TrimSuffix(string(data), "\n"), "gitdir: ")
 	parent := filepath.Join(common, "worktrees")
 	if !ok || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || filepath.Dir(dir) != parent {
-		return false
+		return ""
 	}
 	for _, p := range []string{parent, dir} {
 		if st, err := os.Lstat(p); err != nil || !st.IsDir() {
-			return false
+			return ""
 		}
 	}
 	marker := filepath.Join(dir, "commondir")
 	if st, err := os.Lstat(marker); err != nil || !st.Mode().IsRegular() || st.Size() != 6 {
-		return false
+		return ""
 	}
 	b, err := os.ReadFile(marker)
-	return err == nil && string(b) == "../..\n"
+	if err != nil || string(b) != "../..\n" {
+		return ""
+	}
+	return reuseHeadContents(dir)
+}
+
+// Git can skip a damaged nested checkout and discover its parent. Require
+// exactly the HEAD bytes observed when Git identified this cache directory.
+func reuseHeadContents(dir string) string {
+	path := filepath.Join(dir, "HEAD")
+	if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() || st.Size() > 4096 {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 type reuseRecord struct {
