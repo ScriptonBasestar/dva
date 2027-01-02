@@ -96,3 +96,15 @@ func TestQueueClearReply(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueClearPromptShowsMixedDeletion(t *testing.T) {
+	doc := clearDocument{Scope: "all", Repository: "all"}
+	doc.Candidates = []string{"a", "b", "c"}
+	doc.States = map[string]int{"pending": 1, "pass": 2}
+	prompt := queueClearPrompt(doc)
+	for _, want := range []string{"Permanently delete pending requests", "cannot be undone", "Requests=3", "pass=2", "pending=1", "[y/N]"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("missing %q in %q", want, prompt)
+		}
+	}
+}

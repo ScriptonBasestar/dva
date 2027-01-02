@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -121,11 +122,7 @@ func confirmQueueClear(doc clearDocument) (err error) {
 		return fmt.Errorf("open controlling terminal: %w", err)
 	}
 	defer func() { err = errors.Join(err, tty.Close()) }()
-	action := "Permanently delete the selected records and their JUnit files. This cannot be undone."
-	if doc.Scope == "pending" {
-		action = "Cancel pending requests and keep their history."
-	}
-	if _, err = fmt.Fprintf(tty, "%s\nScope=%s  Repository=%s  Requests=%d\nIncludes required and user requests. Running and claimed requests are protected.\nProceed? [y/N] (yes/no, 예/아니요) ", action, doc.Scope, doc.Repository, len(doc.Candidates)); err != nil {
+	if _, err = tty.WriteString(queueClearPrompt(doc)); err != nil {
 		return err
 	}
 	line, err := bufio.NewReader(tty).ReadString('\n')
@@ -146,4 +143,20 @@ func queueClearReply(line string) error {
 	default:
 		return errors.New("expected y/yes or n/no, no requests changed")
 	}
+}
+
+func queueClearPrompt(doc clearDocument) string {
+	action := "Permanently delete finished records and their JUnit files. This cannot be undone."
+	switch doc.Scope {
+	case "pending":
+		action = "Cancel pending requests and keep their history."
+	case "all":
+		action = "Permanently delete pending requests, finished records and their JUnit files. This cannot be undone."
+	}
+	counts := make([]string, 0, len(doc.States))
+	for state, count := range doc.States {
+		counts = append(counts, fmt.Sprintf("%s=%d", state, count))
+	}
+	sort.Strings(counts)
+	return fmt.Sprintf("%s\nRepository=%s  Requests=%d (%s)\nIncludes required and user requests. Running and claimed requests are protected.\nProceed? [y/N] (yes/no, 예/아니요) ", action, doc.Repository, len(doc.Candidates), strings.Join(counts, ", "))
 }
