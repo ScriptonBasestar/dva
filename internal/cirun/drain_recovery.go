@@ -24,12 +24,15 @@ func beginIdleStream(d *drainer, ctx context.Context, mode string, now time.Time
 
 // A backlog in the summary's one-hour bucket warrants observing a full
 // load5 interval. Do not lengthen a deliberately shorter retry period.
-// This changes neither the sample thresholds nor the order of candidates.
+// A stable-swap observation also needs more than one minute for its baseline.
 func (d *drainer) recoveryBudget(mode string, now time.Time, records []QueueRequestRecord) time.Duration {
 	short := min(time.Minute, d.sched.RetryPeriod())
 	// A transient warning can mask the CPU hold in an async focus window.
 	// Give a ready, aged heavy queue the same observation budget.
 	focusCPU := d.sched.focusAdmission(mode) && d.canRecheckLoad(now, d.host, records)
+	if short >= time.Minute && d.idleEnabled() && d.observeSwapIdle(mode, now, records) {
+		return 5 * time.Minute
+	}
 	if mode == modeFocus && !focusCPU && short >= time.Minute && d.observeHeavyWarning(now, d.host, records) {
 		return 5 * time.Minute
 	}
@@ -215,7 +218,7 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 			if ctx.Err() != nil || d.yieldDue() || d.sched.ModeAt(queueNow()) != mode {
 				return false
 			}
-			if !proof.healthy(ctx, d.sched, sampleHost()) || time.Since(point.at) > 5*time.Second || time.Now().UnixMilli()-point.at.UnixMilli() > 5000 {
+			if !proof.healthy(ctx, sampleHost()) || time.Since(point.at) > 5*time.Second || time.Now().UnixMilli()-point.at.UnixMilli() > 5000 {
 				d.doc.IdleObservation = "stale_or_pressure"
 				observed = nil
 				stopStream()
@@ -258,7 +261,7 @@ func (d *drainer) recoverPressure(ctx context.Context, mode string, records []Qu
 				heavy = false
 			}
 			host := sampleHost()
-			if observed != nil && !proof.healthy(ctx, d.sched, host) {
+			if observed != nil && !proof.healthy(ctx, host) {
 				stopStream()
 				d.doc.IdleObservation = "pressure"
 				observed = nil

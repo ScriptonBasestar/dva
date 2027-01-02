@@ -1062,7 +1062,8 @@ func (d *drainer) runResult(report Report, runErr error, note drainNote) drainRe
 // admit takes the queue-pool lease («입장») within W of the pick, in the
 // window the pick read: W, its deadline and the mode come from the 4.3
 // decision, so time spent on the flight lock does not move them. In an open
-// window it is one Acquire until the deadline. Elsewhere each attempt first
+// window ordinary work waits once until the deadline. Idle proofs in every
+// window use the bounded loop below. Each attempt first
 // passes Gate (a host refusal stops load_high, a window refusal contended),
 // waits at most try_wait and pauses retry_interval before the next, until
 // the deadline. A heavy deadline is never past B − R, so Gate's boundary
@@ -1086,7 +1087,7 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 	expired := func(err error) error {
 		return fmt.Errorf("no admission within %s: %w", pick.Wait, err)
 	}
-	if pick.Mode == modeOpen {
+	if pick.Mode == modeOpen && d.activeIdle == nil {
 		lease, err := acquire(max(pick.Deadline.Sub(queueNow()), 0))
 		if err != nil {
 			state, _ := admissionFailure(ctx, err)

@@ -84,8 +84,8 @@ type ScheduleWindow struct {
 }
 
 // ScheduleLoad holds the start conditions. MaxLoad5PerCPU applies in load
-// windows only. The swap ceiling applies in every window unless a light
-// request qualifies for explicitly enabled pressure recovery.
+// windows only. The swap ceiling applies in every window except for
+// verified idle heavy work and explicitly enabled light pressure recovery.
 type ScheduleLoad struct {
 	MaxWarningLightSwapBytes   *int64   `json:"max_warning_light_swap_bytes,omitempty"`
 	MaxLoad5PerCPU             float64  `json:"max_load5_per_cpu"`
@@ -339,7 +339,11 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 		d.Reason = "host load unreadable: " + host.Err.Error()
 		return d
 	}
-	if host.SwapUsed >= s.Load.MaxSwapUsedBytes {
+	// Only candidateHost sets idleMode after fresh idle, pressure, swap
+	// and swapout checks. Ordinary queue queries never carry that proof.
+	cappedIdle := heavy && s.asyncDrain && host.idleMode == mode && s.FocusHeavyWorkers > 0 && s.FocusHeavyWorkers <= 2 &&
+		host.pressureReason != nil
+	if host.SwapUsed >= s.Load.MaxSwapUsedBytes && !cappedIdle {
 		if heavy || !s.Load.AllowLightPressureRecovery || host.pressureReason == nil {
 			d.preclaimHold = holdSwap
 			d.Reason = fmt.Sprintf("swap used %d bytes is not below %d", host.SwapUsed, s.Load.MaxSwapUsedBytes)
@@ -368,7 +372,6 @@ func (s *Schedule) Gate(now time.Time, heavy bool, limit time.Duration, host Hos
 		if !heavy {
 			limit = s.Load.lightLimit()
 		}
-		cappedIdle := heavy && s.asyncDrain && host.idleMode == mode && s.FocusHeavyWorkers > 0 && s.FocusHeavyWorkers <= 2
 		if perCPU >= limit && !cappedIdle {
 			d.preclaimHold = holdCPULoad
 			d.Reason = fmt.Sprintf("5-minute load per CPU %.3f is not below %.3f", perCPU, limit)
