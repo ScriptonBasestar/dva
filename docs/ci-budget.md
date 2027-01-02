@@ -23,8 +23,11 @@ full, lint, compile, and build. A custom kind is supported when policy or the pr
 Use `dva ci --budget push --json` to read the event, resolved profile, timeout,
 warning and admission wait in milliseconds (`timeout_ms`, `warn_after_ms`,
 `wait_timeout_ms`) without running checks. The wait is separate from execution.
-Supported events are `dev`, `commit`, `push`, `merge`, `integrate`, `full` and
-`release`. Executable profiles must exist after resolving the push alias.
+Use `quick`, `static`, `affected` or `full` to query a declared verification profile.
+The compatibility keys `dev`, `commit`, `push`, `merge`, `integrate` and `release`
+remain available. `budget_scope` is `profile` for executable plans and `publication`
+for the `merge` time limit. Executable profiles must exist after resolving the push alias.
+The [GitHub PR workflow](ci-workflow.md) does not invoke `dva ci push`.
 
 For every local branch and worktree, `dva ci push` uses the dev plan, execution
 and queue identity unless the project declares a separate profile as below.

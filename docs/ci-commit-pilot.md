@@ -2,16 +2,16 @@
 
 ## 이벤트와 실행 경계
 
-공통 단계와 증거 기준은 ce-agent-kit의 `quality.verification-workflow`가 소유한다.
+검사 이름과 GitHub 전달 순서는 [공통 절차](ci-workflow.md)를 따른다.
 DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 각 이벤트의 실행 범위를 정한다.
 
 | 시점 | 실행 | 보장 범위 |
 |---|---|---|
 | 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | `dev`는 형식과 생성물, 문서, 의존 방향, lint 환경과 커밋 제목을 검사한다. |
-| 로컬 커밋 | `commit`, T1 커밋 무결성과 [메시지 훅](../.githooks/commit-msg) | 메시지 검사는 훅이 설정된 곳에서 실행한다. `dva ci commit`은 staged 정적 검사만 수행한다. |
-| 작업 브랜치 push | T2 정적 피드백, `dva ci push` (이 저장소에서는 `dev`) | 저장소 전용 pre-push는 미선언이고 호스트가 T2 적용을 맡는다. PR은 GitHub의 결합 결과를 검사한다. |
+| GitHub PR용 커밋 | `quick` 한 번과 [메시지 훅](../.githooks/commit-msg) | 스테이징한 입력을 검사한다. `commit`은 호환 이름이다. |
+| PR 작업 브랜치 push | 검증한 부모와 트리 확인 | 같은 입력에 추가 CI를 실행하지 않는다. |
 | 원격 push·PR·merge queue | [개발 브랜치 검사](../.github/workflows/develop.yml)와 [호스팅 CI](../.github/workflows/ci.yml) | 불변 후보의 native 검사 결과를 발급한다. 필수 상태 검사 적용 여부는 원격 보호 규칙에서 확인한다. |
-| 작업 브랜치에서 `develop`로 통합 | `integrate`, CE `run-finish` → [대상 readiness](../.ce/readiness/check) | 대상 커밋이 선언한 게이트와 후보에 유효한 통합 증거를 사용한다. 전체 검사는 별도 실행 경로다. |
+| `develop` 통합 | GitHub PR | 현재 결합 후보의 `ci-ok`와 보호 규칙이 병합 조건이다. |
 | 릴리스 브랜치로 승격 | `promote`, CE 승격 경로 | 대상이 요구한 검사·승인 증거를 후보에 연결한다. |
 | 공개 릴리스 대상 확인 | `deploy`, [수동 공개 릴리스 런북](52-manual-release-runbook.md) | 승인된 커밋의 산출물과 macOS 실행 근거를 확인한다. 게시 권한은 런북의 별도 승인으로 관리한다. |
 
@@ -42,7 +42,7 @@ dva ci affected --queue --head "$candidate" --base "$target" --queue-purpose opt
 
 ## staged 입력 계약
 
-직접 실행한 `dva ci commit`은 Git index와 같은 작업 트리에서 실행하는 저장소 소유 검사다.
+직접 실행한 `dva ci quick`과 `dva ci commit`은 Git index와 같은 작업 트리에서 실행하는 저장소 소유 검사다.
 자동 snapshot·stash를 만들거나 파일을 stage하지 않는다. 다음 조건이 필요하다.
 
 - staged 변경이 존재하고 merge conflict가 없다.
@@ -66,7 +66,7 @@ dva ci affected --queue --head "$candidate" --base "$target" --queue-purpose opt
 [프로필 선언](../dva.yml)이 시간 제한과 단계의 정본이다. 목적별로 대기 시간을 정하고,
 기술별 비용 차이는 검사 선택과 실행 위치로 조정한다. 자원 확보 대기 한도는 프로필 실행 시간과 별개다.
 
-- `commit`은 준비된 환경에서 3~5초를 목표로 한다. 자원 대기 10초, 실행 경고 10초, 종료 15초다.
+- `quick`과 `commit`은 준비된 환경에서 3~5초를 목표로 한다. 자원 대기 10초, 실행 경고 10초, 종료 15초다.
   `tools/commitverify`는 staged 입력 조건, `git diff --cached --check`, 변경 Go 파일의
   `gofmt -s -l`만 검사한다. 성공은 컴파일·테스트·통합 검증 증거가 아니다.
 - `dev`는 자원 대기 10초, 실행 경고 15초, 종료 20초다. 시간 초과는 실패로 남긴다.

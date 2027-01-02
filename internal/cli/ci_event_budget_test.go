@@ -14,7 +14,11 @@ func TestEventBudgetQuery(t *testing.T) {
 	check := func(event, profile, limit string) {
 		t.Helper()
 		doc, stderr, err := agentContractProcess(t, "TestAgentContractCIProcess", dir, env, "ci", "--budget", event, "--json")
-		if err != nil || string(doc["event"]) != `"`+event+`"` || string(doc["profile"]) != `"`+profile+`"` || string(doc["timeout_ms"]) != limit {
+		scope := `"profile"`
+		if event == "merge" {
+			scope = `"publication"`
+		}
+		if err != nil || string(doc["budget_scope"]) != scope || string(doc["event"]) != `"`+event+`"` || string(doc["profile"]) != `"`+profile+`"` || string(doc["timeout_ms"]) != limit {
 			t.Fatalf("%s: %v %s %s", event, err, stderr, doc)
 		}
 	}
@@ -34,6 +38,10 @@ func TestEventBudgetQuery(t *testing.T) {
 	base := "ci:\n  profiles:\n    dev: {timeout: 9s, steps: [{name: smoke, run: 'false'}]}\n"
 	write("dva.yml", base)
 	check("push", "dev", "9000")
+	for _, name := range []string{"quick", "static", "affected", "full"} {
+		write("dva.yml", base+"    "+name+": {timeout: 8s, steps: [{name: syntax, run: 'false'}]}\n")
+		check(name, name, "8000")
+	}
 	write("dva.yml", base+"    push: {timeout: 12s, steps: [{name: smoke, run: 'false'}]}\n")
 	check("push", "push", "12000")
 	if _, _, err := agentContractProcess(t, "TestAgentContractCIProcess", dir, env, "ci", "--budget", "push", "--queue", "--json"); err == nil {
