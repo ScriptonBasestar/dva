@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -206,7 +207,7 @@ func submitRequest(ctx context.Context, in cirun.IntakeRequest) (cirun.IntakeRes
 
 // runQueueIntake is `dva ci [profile] --queue` without --wait: it records the
 // request or returns the key's request or result, and starts no step.
-func runQueueIntake(cmd *cobra.Command, args []string) error {
+func runQueueIntake(cmd *cobra.Command, args []string) (retErr error) {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	profile := config.DefaultCIProfileName
@@ -217,14 +218,33 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 	if cmd.Flags().Changed("head") {
 		path = cirun.IntakePathExplicitHead
 	}
+	var tty *os.File
+	if ciQueuePriority == "urgent" {
+		var err error
+		tty, err = manualUrgentTTY()
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := tty.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close urgent confirmation terminal: %w", err))
+			}
+		}()
+	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
-		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
+		ManualUrgent: tty != nil,
+		Profile:      profile, Subproject: ciSubproject, Fresh: ciFresh,
 		IntakePath: path, Policy: ciQueuePolicy, Priority: ciQueuePriority, NoDebounce: ciNoDebounce,
 		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
 		Staged:      ciStaged, Executor: ciExecutor, Head: ciHead, Base: ciBase, CheckDirty: !ciStaged && !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})
 	if err != nil {
 		return err
+	}
+	if ciQueuePriority == "urgent" && result.Record != nil && result.Record.State == cirun.RequestPending {
+		if err := offerUrgentYield(ctx, tty, result.Record.ID); err != nil {
+			result.Detail += " urgent request queued; deferral unavailable: " + err.Error()
+		}
 	}
 	fields := requestFieldsFor(result)
 	return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, result.ExitCode}, requestLine(fields), result.ExitCode)
@@ -522,4 +542,37 @@ func init() {
 	registerCommands(ciQueueCmd, outputJSONDoc, listCmd, showCmd, queueResultCommand())
 	registerCommands(ciCmd, outputGroup, ciQueueCmd)
 	setGroupParentBehavior(ciQueueCmd)
+}
+
+func confirmUrgentYield(tty io.ReadWriter, r cirun.QueueRequestRecord) bool {
+	if _, err := fmt.Fprintf(tty, "Interrupt optional %s (%s, %.12s) and requeue it from the start for urgent CI? [yes/no, default no] ", r.ID, r.Profile, r.Head); err != nil {
+		return false
+	}
+	line, err := bufio.NewReader(tty).ReadString('\n')
+	return err == nil && strings.EqualFold(strings.TrimSpace(line), "yes")
+}
+
+func manualUrgentTTY() (*os.File, error) {
+	if detectAgentEnvironment() || os.Getenv("CODEX_THREAD_ID") != "" || os.Getenv("CI") != "" ||
+		os.Getenv("GITLAB_CI") != "" || os.Getenv("PIPECHAIN_BUILD_ID") != "" {
+		return nil, errors.New("urgent is for manual terminal submissions only")
+	}
+	for _, name := range []string{"DVA_CI_RUNTIME", "CE_TASK_ACTOR", "GIT_WORK_ACTOR"} {
+		switch strings.ToLower(os.Getenv(name)) {
+		case "", "terminal", "ide":
+		default:
+			return nil, errors.New("urgent is for manual terminal submissions only")
+		}
+	}
+	return bridgeOpenTTY()
+}
+
+func offerUrgentYield(ctx context.Context, tty io.ReadWriter, id string) error {
+	store, err := requestStore()
+	if err != nil {
+		return err
+	}
+	return store.OfferUrgentYield(ctx, id, func(r cirun.QueueRequestRecord) bool {
+		return confirmUrgentYield(tty, r)
+	})
 }

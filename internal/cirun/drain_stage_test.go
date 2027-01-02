@@ -99,6 +99,9 @@ func TestRequiredLightSurvivesHeavySupersession(t *testing.T) {
 			_, err := d.store.update(d.rec.ID, func(r *QueueRequestRecord) error {
 				r.QueuePurpose = "optional"
 				r.QueueSeries = "topic"
+				// Exercise supersession after the heavy parent starts, independently
+				// of the default priority of required light work.
+				r.QueuePriority, r.PrioritySource = "high", "request"
 				return nil
 			})
 			if err != nil {
@@ -106,7 +109,7 @@ func TestRequiredLightSurvivesHeavySupersession(t *testing.T) {
 			}
 			light := newIntakeFixture(t, map[string]string{"dva.yml": strings.Replace(intakeConfig, "class: heavy", "class: light", 1)})
 			light.store = d.store
-			child := light.recorded(t, IntakeRequest{QueueIntent: QueueIntent{QueuePurpose: "required"}})
+			child := light.recorded(t, IntakeRequest{Priority: "normal", QueueIntent: QueueIntent{QueuePurpose: "required"}})
 			parent := make(chan context.Context, 1)
 			original := drainRun
 			drainRun = func(ctx context.Context, opts Options) (Report, error) {

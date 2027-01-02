@@ -58,6 +58,7 @@ type IntakeRequest struct {
 	ExpectedGeneration    int64
 	Executor, ExpectedKey string
 	Policy, Priority      string
+	ManualUrgent          bool // verified by the interactive CLI, never set by automation
 	NoDebounce            bool
 	QueueIntent
 	// IntakePath is advisory provenance, never part of the request key.
@@ -131,6 +132,9 @@ func RequestStateExit(state string) int {
 // result with the same key. It starts no step. A refusal is a result with its
 // reason and exit code; the error is only for an internal failure.
 func SubmitQueueRequest(ctx context.Context, store RequestStore, in IntakeRequest) (IntakeResult, error) {
+	if in.Priority == "urgent" && !in.ManualUrgent {
+		return rejected(ReasonInvalidRequest, errors.New("urgent requires an interactive terminal")), nil
+	}
 	rec, result, err := prepareQueueRequest(ctx, in, nil)
 	if err != nil || result != nil {
 		return derefResult(result), err
@@ -705,7 +709,7 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		return fail(rejected(ReasonInvalidRequest, errors.New("invalid queue policy")))
 	}
 	rec.QueuePolicy = policy
-	rec.BaseIndependent = in.QueuePurpose == "optional" && policy == "latest-pending" && rec.Executor == "" && rec.FederationScope == "" && profile.QueueBaseIndependent != nil && *profile.QueueBaseIndependent
+	rec.BaseIndependent = (transfer || in.QueuePurpose == "optional") && policy == "latest-pending" && rec.Executor == "" && rec.FederationScope == "" && profile.QueueBaseIndependent != nil && *profile.QueueBaseIndependent
 	latest := policy == "latest-pending" || policy == "latest-only"
 	allowSeries := policy != "all" && (latest || (profile.QueueAllowSeries != nil && *profile.QueueAllowSeries) ||
 		(wantsSupersede && profile.Purpose == "feedback"))

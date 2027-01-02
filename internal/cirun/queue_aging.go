@@ -42,7 +42,7 @@ func overdueIdle(r QueueRequestRecord, now time.Time) bool {
 // Neither a profile name nor absence of a shell variable in a command proves
 // that nested tools ignore the base. Require consent in both pinned profiles.
 func independentBases(a, b QueueRequestRecord) bool {
-	return a.QueuePurpose == "optional" && b.QueuePurpose == "optional" && a.BaseIndependent && b.BaseIndependent && !a.CoverageBaseBound &&
+	return a.replaceablePurpose() && b.replaceablePurpose() && (a.QueuePurpose != "required" || b.QueuePurpose == "required") && a.BaseIndependent && b.BaseIndependent && !a.CoverageBaseBound &&
 		a.QueuePolicy == "latest-pending" && b.QueuePolicy == "latest-pending" && !a.Fresh && !b.Fresh &&
 		a.Executor == "" && b.Executor == "" && a.FederationScope == "" && b.FederationScope == ""
 }

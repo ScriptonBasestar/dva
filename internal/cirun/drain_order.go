@@ -101,7 +101,7 @@ func orderPendingAt(records []QueueRequestRecord, cutoff, now time.Time) []Queue
 	first, oldest := -1, -1
 	for i := range records {
 		r := &records[i]
-		if r.EffectiveEstimate().Class != "heavy" {
+		if r.EffectiveEstimate().Class != "heavy" || queuePriorityAt(*r, now) == 3 {
 			continue
 		}
 		if first < 0 {
@@ -141,6 +141,15 @@ func obligationTurn(turn time.Time, r QueueRequestRecord, now time.Time) time.Ti
 
 // queuePriorityAt ages waiting requests while retaining repository fairness within a rank.
 func queuePriorityAt(r QueueRequestRecord, now time.Time) int {
+	if r.QueuePriority == "urgent" && r.PrioritySource != "profile" {
+		return 3
+	}
+	return min(weightedRank(r, now), 2)
+}
+
+// A request aged beyond the high tier keeps its place outside the weighted
+// rotation, but never acquires the privileges of a manual urgent request.
+func weightedRank(r QueueRequestRecord, now time.Time) int {
 	rank := 1
 	switch r.QueuePriority {
 	case "low":
@@ -148,7 +157,10 @@ func queuePriorityAt(r QueueRequestRecord, now time.Time) int {
 	case "high":
 		rank = 2
 	case "urgent":
-		rank = 3
+		if r.PrioritySource != "profile" {
+			return 3
+		}
+		rank = 2
 	}
 	since := r.FirstQueuedAt
 	if since.IsZero() {
@@ -157,7 +169,7 @@ func queuePriorityAt(r QueueRequestRecord, now time.Time) int {
 	if !since.IsZero() && now.After(since) {
 		rank += int(now.Sub(since) / (15 * time.Minute))
 	}
-	return min(rank, 3)
+	return rank
 }
 
 func queueDebounceUntil(r QueueRequestRecord) time.Time {
