@@ -220,6 +220,9 @@ func TestRequiredCapacity(t *testing.T) {
 	if denied.Reason != "repository_pending_limit" || denied.Capacity == nil || len(denied.Capacity.Conflicts) != 2 || denied.Capacity.AutomaticRetry {
 		t.Fatalf("limit: %+v", denied)
 	}
+	if denied.Capacity.Limit != 2 || denied.Capacity.Action != "integrate_then_submit" || !strings.Contains(denied.Detail, "Do not retry automatically") {
+		t.Fatalf("refusal guidance: %+v %+v", denied, denied.Capacity)
+	}
 	d := f.commit(t, f.dev, "d")
 	next := f.recorded(t, requiredCandidate(f.dev, d))
 	f.wantReplaced(t, first.ID, next.ID)
