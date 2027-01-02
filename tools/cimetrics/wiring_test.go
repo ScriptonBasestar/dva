@@ -175,8 +175,8 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 	// Managed feedback waits for capacity before starting its execution clock.
 	for name, execution := range map[string]time.Duration{"dev": 20 * time.Second, "commit": 15 * time.Second} {
 		p := resolve(name)
-		if p.Admission == nil || duration(p.Admission.WaitTimeout) != 5*time.Minute {
-			t.Errorf("%s needs a separate five-minute admission window", name)
+		if p.Admission == nil || duration(p.Admission.WaitTimeout) != 10*time.Second {
+			t.Errorf("%s needs a separate ten-second admission window", name)
 		}
 		if duration(p.Timeout) != execution {
 			t.Errorf("%s execution budget = %s, want %s", name, p.Timeout, execution)
