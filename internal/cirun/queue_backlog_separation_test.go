@@ -16,7 +16,8 @@ func TestRecheckLeavesOneOfTenAncestors(t *testing.T) {
 	t.Parallel()
 	f := newTargetFixture(t)
 	rows := make([]QueueRequestRecord, 10)
-	for i := range rows {
+	rows[0] = f.recorded(t, optionalCandidate(f.dev, f.commit(t, f.dev, "step-0")))
+	for i := 1; i < len(rows); i++ {
 		rows[i] = f.seedPending(t, optionalCandidate(f.dev, f.commit(t, f.dev, fmt.Sprintf("step-%d", i))))
 	}
 	last := rows[len(rows)-1]
@@ -49,22 +50,22 @@ func TestOptionalBacklogSeparation(t *testing.T) {
 		setup    func(*testing.T, targetFixture) (first, second QueueRequestRecord)
 	}{
 		"compatible": {"", true, func(t *testing.T, f targetFixture) (first, second QueueRequestRecord) {
-			first = f.seedPending(t, optionalCandidate(f.dev, f.commit(t, f.dev, "a")))
+			first = f.recorded(t, optionalCandidate(f.dev, f.commit(t, f.dev, "a")))
 			return first, f.seedPending(t, optionalCandidate(f.dev, f.commit(t, f.dev, "b")))
 		}},
 		"divergent heads": {"not_ancestor", false, func(t *testing.T, f targetFixture) (first, second QueueRequestRecord) {
 			left, right := f.worktree(t, "left", "develop"), f.worktree(t, "right", "develop")
-			first = f.seedPending(t, optionalCandidate(left, f.commit(t, left, "a")))
+			first = f.recorded(t, optionalCandidate(left, f.commit(t, left, "a")))
 			return first, f.seedPending(t, optionalCandidate(right, f.commit(t, right, "b")))
 		}},
 		"different base": {"base_mismatch", false, func(t *testing.T, f targetFixture) (first, second QueueRequestRecord) {
 			in := optionalCandidate(f.dev, f.commit(t, f.dev, "a"))
 			in.Base = headOf(t, f.root)
-			first = f.seedPending(t, in)
+			first = f.recorded(t, in)
 			return first, f.seedPending(t, optionalCandidate(f.dev, f.commit(t, f.dev, "b")))
 		}},
 		"different executor": {"external", false, func(t *testing.T, f targetFixture) (first, second QueueRequestRecord) {
-			first = f.seedPending(t, optionalCandidate(f.dev, f.commit(t, f.dev, "a")))
+			first = f.recorded(t, optionalCandidate(f.dev, f.commit(t, f.dev, "a")))
 			first.Executor = "worker-a"
 			if err := f.store.writeRecord(first); err != nil {
 				t.Fatal(err)
@@ -72,7 +73,7 @@ func TestOptionalBacklogSeparation(t *testing.T) {
 			return first, f.seedPending(t, optionalCandidate(f.dev, f.commit(t, f.dev, "b")))
 		}},
 		"different environment": {"environment_mismatch", false, func(t *testing.T, f targetFixture) (first, second QueueRequestRecord) {
-			first = f.seedPending(t, optionalCandidate(f.dev, f.commit(t, f.dev, "a")))
+			first = f.recorded(t, optionalCandidate(f.dev, f.commit(t, f.dev, "a")))
 			writeIntakeFile(t, filepath.Join(f.dev, ".env"), "TOKEN=two\n")
 			return first, f.seedPending(t, optionalCandidate(f.dev, f.commit(t, f.dev, "b")))
 		}},
