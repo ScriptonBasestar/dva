@@ -39,6 +39,7 @@ func directTotal(wait, execution string) string {
 // Its context is never the parent of an executing step.
 type directWait struct {
 	attempts         int
+	pressureHold     error // identity of a local pre-step refusal, never restored from receipts
 	execution        error // exact terminal error after rechecking the keyed inputs
 	cleanupUncertain bool
 	expired          error

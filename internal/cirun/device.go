@@ -256,7 +256,7 @@ func (opts Options) canShareLightWarning() bool {
 // Scheduled jobs retain their existing window and pressure restrictions.
 func waitDevice(ctx context.Context, opts Options) (bool, error) {
 	last := ""
-	blocked := false
+	blocked := opts.directWait != nil && opts.directWait.pressureHold != nil
 	clear := false
 	for {
 		if err := context.Cause(ctx); err != nil {

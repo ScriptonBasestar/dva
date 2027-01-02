@@ -87,11 +87,13 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			if errors.Join(unlock(waitingLock), waitingLock.Close()) != nil && opts.directWait != nil {
 				opts.directWait.cleanupUncertain = true
 				opts.directWait.expired = nil
+				opts.directWait.pressureHold = nil
 			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				if opts.directWait != nil {
 					opts.directWait.cleanupUncertain = true
 					opts.directWait.expired = nil
+					opts.directWait.pressureHold = nil
 				}
 				_, _ = fmt.Fprintf(queueWarnings(opts), "ci warning: remove waiting receipt lock: %v\n", err)
 			}
@@ -278,7 +280,9 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 			}
 			defer func() {
 				if finishAdmission != nil {
-					retErr = errors.Join(retErr, finishAdmission())
+					if releaseErr := finishAdmission(); releaseErr != nil {
+						retErr = errors.Join(retErr, releaseErr)
+					}
 				}
 			}()
 			if err := writeReport(admissionState, report); err != nil {
@@ -295,7 +299,12 @@ func Run(parent context.Context, opts Options) (report Report, retErr error) {
 	ctx := parent
 	if opts.deviceManaged || opts.QueueShare || opts.HeldLease != nil {
 		if reason, critical := pressureProbe(ctx); reason != "" && (critical || !limitedLight || reason != memoryWarning) {
-			return report, fmt.Errorf("%w: %s", errDeviceHeld, reason)
+			hold := fmt.Errorf("%w: %s", errDeviceHeld, reason)
+			if w := opts.directWait; w != nil && w.attempts == 1 && opts.deviceCheck != nil &&
+				opts.ProfileName == "dev" && opts.deviceManaged && !opts.QueueShare && finishAdmission != nil {
+				w.pressureHold = hold
+			}
+			return report, hold
 		}
 		var stop context.CancelCauseFunc
 		ctx, stop = context.WithCancelCause(ctx)

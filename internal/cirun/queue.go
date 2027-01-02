@@ -349,6 +349,16 @@ func runFlight(ctx context.Context, opts Options, req QueueRequest, heavy bool, 
 		report, retErr = opts.shared.run(ctx, opts, func() (Report, error) { return Run(ctx, opts) })
 		if err := releaseLockChecked(queue); err != nil && opts.directWait != nil {
 			opts.directWait.cleanupUncertain = true
+			break
+		}
+		// Only the original local error survives a clean release and receipt write.
+		// Re-enter this flight once, retaining the wait deadline and input check.
+		if w := opts.directWait; w != nil && w.attempts == 1 && w.pressureHold != nil &&
+			retErr == w.pressureHold && waitCtx.Err() == nil && !report.CleanupUncertain &&
+			len(report.Steps) == 0 && report.Admission != nil && report.Admission.Outcome == "completed" {
+			_, _ = fmt.Fprintf(queueWarnings(opts), "ci released admission before first step: %v; waiting once more (receipt %s)\n", retErr, report.ID)
+			report, retErr = Report{}, nil
+			continue
 		}
 		busy, isBusy := errors.AsType[*BusyError](retErr)
 		if !isBusy || (busy.Conflict.Kind != "root" && busy.Conflict.Kind != "resource") {
