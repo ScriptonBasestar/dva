@@ -182,13 +182,20 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 		}
 	}
 	// Managed feedback waits for capacity before starting its execution clock.
-	for name, execution := range map[string]time.Duration{"dev": 20 * time.Second, "commit": 15 * time.Second} {
+	for name, execution := range map[string]time.Duration{"dev": 20 * time.Second, "commit": 10 * time.Second} {
 		p := resolve(name)
 		if p.Admission == nil || duration(p.Admission.WaitTimeout) != 10*time.Second {
 			t.Errorf("%s needs a separate ten-second admission window", name)
 		}
 		if duration(p.Timeout) != execution {
 			t.Errorf("%s execution budget = %s, want %s", name, p.Timeout, execution)
+		}
+	}
+	for _, name := range []string{"quick", "commit"} {
+		p := resolve(name)
+		if duration(p.Timeout) != 10*time.Second || duration(p.WarnAfter) != 7*time.Second ||
+			len(p.Steps) != 1 || duration(p.Steps[0].Timeout) != 10*time.Second {
+			t.Errorf("%s must warn at 7s and bound the integrity step and profile to 10s", name)
 		}
 	}
 	// Count even parallel steps serially. A slow analyzer must not consume the
