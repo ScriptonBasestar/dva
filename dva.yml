@@ -115,7 +115,7 @@ ci:
     purpose: feedback
     queue_expire_after: 24h
     queue_supersede_pending: true
-    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 10s}
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 5m}
     description: Local static feedback before hosted PR verification
     warn_after: 15s
     timeout: 20s
@@ -166,7 +166,7 @@ ci:
         run: go run ./tools/commitcheck
         depends_on: [lint-preflight]
   commit:
-    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 15s}
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 5m}
     description: Staged integrity and formatting only; use affected or hosted CI for tests
     warn_after: 10s
     timeout: 15s
