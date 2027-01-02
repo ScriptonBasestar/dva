@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/ScriptonBasestar/dva/internal/cirun"
 	"github.com/ScriptonBasestar/dva/internal/config"
@@ -79,6 +80,26 @@ var ciCmd = &cobra.Command{
 	Long:  ciHelpLong(),
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		supervised := cmd.Flags().Changed("supervised-admission-v2")
+		if supervised {
+			enabled, _ := cmd.Flags().GetBool("supervised-admission-v2")
+			if !enabled || cmd.Name() != "ci" || len(args) != 1 || args[0] != "push" {
+				return errors.New("--supervised-admission-v2 requires ci push")
+			}
+			for _, flags := range []*pflag.FlagSet{cmd.Flags(), cmd.InheritedFlags()} {
+				flags.Visit(func(f *pflag.Flag) {
+					if f.Name != "json" && f.Name != "supervised-admission-v2" {
+						enabled = false
+					}
+				})
+			}
+			if !enabled || ciQueue || ciList || ciPlan || ciLookup || ciStaticOnly || dryRun {
+				return errors.New("--supervised-admission-v2 accepts only --json")
+			}
+			if _, configured := os.LookupEnv(ciSupervisorEnv); configured {
+				return errors.New("--supervised-admission-v2 requires a direct supervisor child")
+			}
+		}
 		if err := checkCIReportFlags(cmd); err != nil {
 			return err
 		}
@@ -204,6 +225,11 @@ var ciCmd = &cobra.Command{
 		}
 		waitReporter := cirun.PrepareWaitReporter()
 		defer waitReporter.Close()
+		if supervised {
+			if err := waitReporter.RequireAdmission(); err != nil {
+				return err
+			}
+		}
 		if intake {
 			return runQueueIntake(cmd, args)
 		}
@@ -266,6 +292,9 @@ var ciCmd = &cobra.Command{
 			scope = "partial"
 		}
 		opts := cirun.Options{ConfigPath: filepath.Base(c.FilePath()), Root: c.FileDir(), ProfileName: runName, Subproject: ciSubproject, Profile: profile, Env: owned.env.EnvSlice(), Fresh: ciFresh || profile.Fresh, Contract: c.CI.Contract, Entrypoint: name, Scope: scope}
+		if supervised && !supportsSupervisedAdmission(opts) {
+			return errors.New("--supervised-admission-v2 requires managed direct push")
+		}
 		if selection != nil {
 			filtered := opts.Env[:0]
 			for _, entry := range opts.Env {
@@ -469,6 +498,8 @@ func ciOwner(c *config.Config, project string) (*config.Config, error) {
 
 func init() {
 	ciCmd.GroupID = "core"
+	ciCmd.Flags().Bool("supervised-admission-v2", false, "Require a supervisor-confirmed deadline before starting a managed push")
+	_ = ciCmd.Flags().MarkHidden("supervised-admission-v2")
 	ciCmd.Flags().String("budget", "", "Inspect quick, static, affected, full or legacy dev, commit, push, integrate, release budgets. merge limits publication only")
 	ciCmd.Flags().BoolVar(&ciList, "list", false, "List available CI entrypoints, profiles, and reusable checks as JSON (use --json for full details)")
 	ciCmd.Flags().BoolVar(&ciLookup, "lookup", false, "Inspect current step reuse eligibility without executing checks or writing CI state")
