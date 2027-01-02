@@ -4,7 +4,6 @@ package cli
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,7 +64,7 @@ func TestQueueClearManualOnly(t *testing.T) {
 		t.Fatalf("%+v %v", plan, err)
 	}
 	for _, tc := range []struct{ reply, want string }{
-		{"yes\n", ""}, {fmt.Sprintf("CLEAR pending 1 %.12s\n", plan.Digest), "changed=1"},
+		{"no\n", ""}, {"ㅜ\n", ""}, {"\n", ""}, {"yes please\n", ""}, {"YeS\r\n", "changed=1"},
 	} {
 		side, peer := ttyPipe(t)
 		bridgeOpenTTY = func() (*os.File, error) { return side, nil }
@@ -77,5 +76,23 @@ func TestQueueClearManualOnly(t *testing.T) {
 	rec, err := s.Get(testRequestID)
 	if err != nil || rec.State != cirun.RequestCancelled {
 		t.Fatalf("%+v %v", rec, err)
+	}
+}
+
+func TestQueueClearReply(t *testing.T) {
+	for _, answer := range []string{"Y", "y", "YES", "  yEs \r\n", "ㅛ", "ㅛㄷㄴ", "ㅛㄸㄴ", "예", "네"} {
+		if err := queueClearReply(answer); err != nil {
+			t.Errorf("expected confirmation for %q: %v", answer, err)
+		}
+	}
+	for _, answer := range []string{"N", "n", "NO", " nO ", "ㅜ", "ㅜㅐ", "ㅜㅒ", "아니오", "아니요", "", "  "} {
+		if err := queueClearReply(answer); err == nil || !strings.Contains(err.Error(), "declined") {
+			t.Errorf("expected decline for %q: %v", answer, err)
+		}
+	}
+	for _, answer := range []string{"yeah", "yes no", "y!", "1", "CLEAR pending 1 abcd"} {
+		if err := queueClearReply(answer); err == nil {
+			t.Errorf("accepted ambiguous reply %q", answer)
+		}
 	}
 }
