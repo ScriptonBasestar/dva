@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,6 +15,38 @@ import (
 
 func requiredCandidate(dir, head string) IntakeRequest {
 	return IntakeRequest{Dir: dir, Head: head, Policy: "latest-pending", QueueIntent: QueueIntent{QueuePurpose: "required"}}
+}
+
+// An accepted submission names the same differences as a refusal. The ignored
+// .env holds secrets, so only locations may leave the comparison.
+func TestRecordedRequestNamesDifferingEnvFiles(t *testing.T) {
+	t.Parallel()
+	f := newTargetFixture(t)
+	f.declareExample(t)
+	writeTreeFile(t, filepath.Join(f.dev, ".env"), "TOKEN=private-before\n")
+	first := f.submit(t, requiredCandidate(f.dev, f.commit(t, f.dev, "a")))
+	if first.Intake != IntakeRecorded || len(first.EnvDifferences) != 0 {
+		t.Fatalf("first = %+v", first)
+	}
+	writeTreeFile(t, filepath.Join(f.dev, ".env"), "TOKEN=private-after\n")
+	writeTreeFile(t, filepath.Join(f.dev, ".env.example"), "DVA_TEST_PIN=private-pin\n")
+	second := f.submit(t, requiredCandidate(f.dev, f.commit(t, f.dev, "b")))
+	want := map[string][]string{first.Record.ID: {".env", ".env.example"}}
+	if second.Intake != IntakeRecorded || !reflect.DeepEqual(second.EnvDifferences, want) {
+		t.Fatalf("second = %+v, want recorded naming %v", second, want)
+	}
+	if got := f.record(t, first.Record.ID); got.State != RequestPending {
+		t.Fatalf("first after second = %+v, want pending", got)
+	}
+	data, err := json.Marshal(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"private-before", "private-after", "private-pin"} {
+		if strings.Contains(string(data), secret) {
+			t.Errorf("result exposes %q: %s", secret, data)
+		}
+	}
 }
 
 func TestRequiredTransfer(t *testing.T) {
@@ -219,6 +252,9 @@ func TestRequiredCapacity(t *testing.T) {
 	denied := f.submit(t, requiredCandidate(cdir, c))
 	if denied.Reason != "repository_pending_limit" || denied.Capacity == nil || len(denied.Capacity.Conflicts) != 2 || denied.Capacity.AutomaticRetry {
 		t.Fatalf("limit: %+v", denied)
+	}
+	if denied.Capacity.Limit != 2 || denied.Capacity.Action != "integrate_then_submit" || !strings.Contains(denied.Detail, "Do not retry automatically") {
+		t.Fatalf("refusal guidance: %+v %+v", denied, denied.Capacity)
 	}
 	d := f.commit(t, f.dev, "d")
 	next := f.recorded(t, requiredCandidate(f.dev, d))

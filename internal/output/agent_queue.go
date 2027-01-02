@@ -46,7 +46,7 @@ func agentSummary(doc map[string]any) map[string]any {
 		"pending_age_samples", "pending_age_unknown", "pending_age_p50_seconds",
 		"pending_age_p95_seconds", "oldest_pending_age_seconds", "retained_requested_24h",
 		"retained_flow", "retained_finished_24h", "retained_24h_activity", "retained_superseded_by_final_state",
-		"warnings", "exit_code")
+		"superseded_effective_results", "warnings", "exit_code")
 	out["omitted_fields"] = []string{"pending_profiles", "pending_24h_profiles", "pending_repositories"}
 	out["detail_command"] = "dva ci queue summary --json"
 	return out
