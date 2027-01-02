@@ -20,6 +20,7 @@ A부터 순서대로 나열한다. `resolved_request_id`와 `resolved_head`는 �
 
 `show`와 `explain`의 `resolution`도 같은 판정을 사용한다. `summary`의
 `superseded_effective_results`는 이 판정의 집계다. 조회 예산을 넘긴 건은 `not_evaluated`로 분리한다.
+텍스트 출력은 원래 상태, 전체 대체 순서와 증거의 요청 ID를 함께 표시한다.
 보존 기한은 마지막 요청까지 고려한다. 저장된 연결이 없거나 영수증을 잃으면 성공을 추정하지 않는다.
 같은 선택 검사를 다시 제출하면 검증된 후속 결과를 반환한다. 직접 재검사는 기존 재실행 규칙을 따른다.
 
