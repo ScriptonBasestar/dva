@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -103,6 +104,14 @@ func TestNativeLintDependencyChainPreservesBothAnalyzers(t *testing.T) {
 			t.Fatal(err)
 		}
 		return parsed
+	}
+	// These are alternatives for the same scope, never sequential PR gates.
+	for scope, legacy := range map[string]string{"quick": "commit", "static": "dev"} {
+		current, compat := resolve(scope), resolve(legacy)
+		if !reflect.DeepEqual(current.Steps, compat.Steps) || current.Timeout != compat.Timeout ||
+			!reflect.DeepEqual(current.Admission, compat.Admission) {
+			t.Errorf("%s no longer matches %s", scope, legacy)
+		}
 	}
 	integrate, affected := resolve("integrate"), resolve("affected")
 	fullProfile := resolve("full")

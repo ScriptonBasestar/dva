@@ -37,6 +37,7 @@
 
 ## CI와 증거
 
+- [CI 검사 프로필과 PR 전달 절차](ci-workflow.md)
 - [CI 프로필](53-ci-profiles.md)
 - [표준 CI 계약의 DVA 구현](ci-standard.md)
 - [native 단계의 조건부 선택](ci-step-conditions.md)

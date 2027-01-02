@@ -12,13 +12,14 @@ jobs:
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
+      github.event.pull_request.user.id == 1732826
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
       contents: write
       pull-requests: write
     steps:
+      # Only archmagece (GitHub user ID 1732826) can enroll a personal PR.
       # Never check out or run PR code with this token.
       - name: Enroll the current head behind the develop ruleset
         env:
@@ -34,7 +35,7 @@ jobs:
           if ! jq -e --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
             .state == "open" and .draft == false and .base.ref == "develop" and
             .head.sha == $sha and .head.repo.full_name == $repo and .auto_merge == null and
-            .user.type == "User" and (.user.id | type == "number")
+            .user.type == "User" and .user.id == 1732826
           ' <<<"$current" >/dev/null; then
             echo "Already enrolled or no longer eligible"
             exit 0

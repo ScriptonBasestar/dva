@@ -12,6 +12,7 @@ import (
 )
 
 type ciEventBudget struct {
+	BudgetScope   string            `json:"budget_scope"`
 	Event         string            `json:"event"`
 	Profile       string            `json:"profile"`
 	Timeout       string            `json:"timeout"`
@@ -25,7 +26,7 @@ type ciEventBudget struct {
 
 func budgetEvent(name string) bool {
 	switch name {
-	case "dev", "commit", "push", "merge", "integrate", "full", "release":
+	case "quick", "static", "affected", "dev", "commit", "push", "merge", "integrate", "full", "release":
 		return true
 	}
 	return false
@@ -49,7 +50,9 @@ func printEventBudget(cmd *cobra.Command, args []string) error {
 	}
 	var profile config.CIProfile
 	name := event
+	scope := "profile"
 	if event == "merge" {
+		scope = "publication"
 		profile, err = config.MergeBudget()
 	} else {
 		c, loadErr := loadConfig(config.ForCI())
@@ -73,6 +76,6 @@ func printEventBudget(cmd *cobra.Command, args []string) error {
 	if limit < time.Millisecond {
 		return fmt.Errorf("CI budget timeout must be at least 1ms")
 	}
-	return output.PrintJSON(ciEventBudget{Event: event, Profile: name, Timeout: profile.Timeout, WarnAfter: profile.WarnAfter,
+	return output.PrintJSON(ciEventBudget{BudgetScope: scope, Event: event, Profile: name, Timeout: profile.Timeout, WarnAfter: profile.WarnAfter,
 		WaitTimeout: wait.String(), TimeoutMS: limit.Milliseconds(), WarnAfterMS: warn.Milliseconds(), WaitTimeoutMS: wait.Milliseconds(), Sources: profile.BudgetSources})
 }
