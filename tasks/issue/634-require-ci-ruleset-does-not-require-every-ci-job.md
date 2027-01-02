@@ -85,7 +85,7 @@ skip 을 성공 증거로 쓰지 않는다는 문서 계약 때문에 건너뛰�
 - [x] `ci-ok` 집계 job 이 있다 | verify: `/usr/bin/grep -q '^  ci-ok:' .github/workflows/ci.yml`
 - [x] develop·master push 는 돌던 실행을 취소하지 않는다 | verify: human — ci.yml 의 concurrency 식과 cilabels 회귀 검사
 - [x] ISSUE-633 이 해결되었다 | verify: human — 633 카드의 결과 절(`tasks/_archive/issue/633-…`)
-- [ ] ruleset 이 `ci-ok` 를 요구한다 | verify: human — 사용자 적용 뒤 `GET /repos/ScriptonBasestar/dva/rulesets/25476604` 관찰을 docs/ci-required-checks.md 에 기록
+- [ ] master ruleset(`require-ci`)이 `ci-ok` 를 요구한다 | verify: human — 사용자 적용 뒤 `GET /repos/ScriptonBasestar/dva/rulesets/25476604` 관찰을 docs/ci-required-checks.md 에 기록
 
 ## 진행 (2026-12-08)
 
@@ -94,3 +94,8 @@ skip 을 성공 증거로 쓰지 않는다는 문서 계약 때문에 건너뛰�
   브랜치에서 바꿨다. 첫 branch CI(`611f7691`)에서 `ci-ok` 가 다른 job 과 함께 성공했다. ruleset 관찰 기록은
   크기 상한 때문에 [필수 검사 ruleset 관찰](../../docs/ci-required-checks.md)로 옮겼다.
 - 4 가 남는다: develop 에서 `ci-ok` 가 성공한 뒤 사용자가 ruleset 을 바꾸고, 그 관찰을 기록하면 닫는다.
+
+## 진행 (2027-01-03)
+
+- 4 를 master 로 한정한다. develop 은 PR 없이 직접 통합하며 작업 브랜치 push 는 `ci-ok` 를 만들지 않으므로
+  develop 에 `ci-ok` 를 요구하면 통합이 막힌다([develop 통합](../../docs/ci-event-routing.md#develop-통합)).

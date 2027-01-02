@@ -39,7 +39,7 @@ func TestDevelopChecks(t *testing.T) {
 		t.Fatal("develop checks must follow the latest task push per ref")
 	}
 	required := map[string][]string{
-		"develop-subjects": {"make commit-check"},
+		"develop-subjects": {"make commit-check", "make doc-check", "go run ./cmd/dva validate"},
 		"develop-lint":     {"make fmt-check", "golangci/golangci-lint-action@"},
 	}
 	if len(workflow.Jobs) != len(required) {
@@ -67,7 +67,7 @@ func TestDevelopChecks(t *testing.T) {
 			body.WriteString(step.Uses)
 			body.WriteByte('\n')
 		}
-		for _, forbidden := range []string{"go test", "make test", "make doc-check", "affectedtests"} {
+		for _, forbidden := range []string{"go test", "make test", "affectedtests"} {
 			if strings.Contains(body.String(), forbidden) {
 				t.Fatalf("%s repeats the post-publication test path: %q", name, forbidden)
 			}

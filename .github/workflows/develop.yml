@@ -14,7 +14,7 @@ concurrency:
 jobs:
   develop-subjects:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
@@ -24,6 +24,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make commit-check
+      # The only checks a docs or settings change gets: ci.yml skips those pushes.
+      - run: make doc-check
+      - run: go run ./cmd/dva validate
 
   develop-lint:
     runs-on: ubuntu-latest

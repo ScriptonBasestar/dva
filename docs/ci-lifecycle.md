@@ -1,6 +1,6 @@
 # 개발 수명주기별 CI 검사 계약
 
-GitHub `develop` PR은 [공통 전달 절차](ci-workflow.md)를 따른다. 아래 표는 다른 경로의 설계 기준이다.
+GitHub `develop` 직접 통합은 [공통 전달 절차](ci-workflow.md)를 따른다. 아래 표는 다른 경로의 설계 기준이다.
 실제 런타임은 [CI 프로필](53-ci-profiles.md), 재사용 범위는
 [결과 재사용](75-ci-result-reuse.md), 적용 순서는 [채택 계획](ci-lifecycle-adoption.md)을 따른다.
 프로젝트의 기존 필수 게이트는 해당 소유자가 수용 계약과 실행 경로를 함께 바꾸기 전까지 유지한다.

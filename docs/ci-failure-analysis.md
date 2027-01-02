@@ -25,8 +25,9 @@ Git 작업과 검증은 이 저장소의 `AGENTS.md` 및 [CI 프로필](53-ci-pr
 
 ## CI 증거 보존
 
-CI는 `master`·`develop`·`ci/full/**` push, `master` 대상 PR, 수동 실행을 지원한다.
-같은 ref의 새 실행은 이전 실행을 취소한다. 일반 테스트에는 GitHub의 step/job
+CI는 `master`·`develop`·`ci/full/**` push, 두 브랜치 대상 PR, merge queue, 수동 실행을 지원한다.
+[문서와 설정만 바뀐 push](ci-docs-settings-push.md)는 실행하지 않는다.
+새 실행이 이전 실행을 취소하는 조건은 [중복과 취소](ci-event-routing.md#중복과-취소)를 따른다. 일반 테스트에는 GitHub의 step/job
 deadline과 별도로 GNU `timeout`의 10분 제한과 30초 강제 종료 유예를 적용한다.
 테스트 자체의 package별 5분 제한이 끝나도 하위 프로세스나 출력 pipe 때문에
 `go test`가 종료되지 않는 경우에 대비해, runner가 살아 있을 때 실패 기록을 보존한다.

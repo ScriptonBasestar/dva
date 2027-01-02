@@ -8,10 +8,10 @@ DVA의 [이벤트 계약](ci-lifecycle.md)과 [프로필 선언](../dva.yml)은 
 | 시점 | 실행 | 보장 범위 |
 |---|---|---|
 | 편집 중 | 개발 피드백, 좁은 native 정적 검사 또는 `dva ci dev` | `dev`는 형식과 생성물, 문서, 의존 방향, lint 환경과 커밋 제목을 검사한다. |
-| GitHub PR용 커밋 | `quick` 한 번과 [메시지 훅](../.githooks/commit-msg) | 스테이징한 입력을 검사한다. `commit`은 호환 이름이다. |
-| PR 작업 브랜치 push | 검증한 부모와 트리 확인 | 같은 입력에 추가 CI를 실행하지 않는다. |
+| 작업 브랜치 커밋 | `quick` 한 번과 [메시지 훅](../.githooks/commit-msg) | 스테이징한 입력을 검사한다. `commit`은 호환 이름이다. |
+| 작업 브랜치 push | 검증한 부모와 트리 확인 | 같은 입력에 추가 CI를 실행하지 않는다. |
 | 원격 push·PR·merge queue | [개발 브랜치 검사](../.github/workflows/develop.yml)와 [호스팅 CI](../.github/workflows/ci.yml) | 불변 후보의 native 검사 결과를 발급한다. 필수 상태 검사 적용 여부는 원격 보호 규칙에서 확인한다. |
-| `develop` 통합 | GitHub PR | 현재 결합 후보의 `ci-ok`와 보호 규칙이 병합 조건이다. |
+| `develop` 통합 | PR 없는 fast-forward | 같은 SHA의 `develop-lint`·`develop-subjects`와 보호 규칙이 통합 조건이다. 규칙의 적용 여부는 [설정 기록](ci-required-checks.md)에서 확인한다. |
 | 릴리스 브랜치로 승격 | `promote`, CE 승격 경로 | 대상이 요구한 검사·승인 증거를 후보에 연결한다. |
 | 공개 릴리스 대상 확인 | `deploy`, [수동 공개 릴리스 런북](52-manual-release-runbook.md) | 승인된 커밋의 산출물과 macOS 실행 근거를 확인한다. 게시 권한은 런북의 별도 승인으로 관리한다. |
 

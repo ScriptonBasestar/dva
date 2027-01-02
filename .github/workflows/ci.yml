@@ -4,6 +4,9 @@ name: CI
 on:
   push:
     branches: [master, develop, 'ci/full/**']
+    # Docs and settings alone skip this run; unlisted paths keep it (docs/ci-docs-settings-push.md).
+    paths: ['**', '!*.md', '!docs/**', '!decisions/**', '!tasks/**', '!monitors/**', '!reports/**', '!dva.yml', '!ce-tasks.yaml', '!.ce/*.yaml', '!.claude/**', '!.agents/**', '!.agent-access.yaml', '!.gz-git.yaml', '!.editorconfig', '!.gitignore', '!.golangci.yml', '!engineering.json',
+      CHANGELOG.md, USAGE.md, docs/42-migration-and-compatibility.md, docs/64-plan-scoped-interaction-hooks.md]
   pull_request:
     branches: [master, develop]
   merge_group:

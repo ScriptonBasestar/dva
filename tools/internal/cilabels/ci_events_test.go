@@ -19,6 +19,8 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 	var workflow struct {
 		On map[string]struct {
 			Branches []string `yaml:"branches"`
+			Paths    []string `yaml:"paths"`
+			Ignored  []string `yaml:"paths-ignore"`
 			Types    []string `yaml:"types"`
 		} `yaml:"on"`
 		Concurrency struct {
@@ -57,6 +59,22 @@ func TestCIEventRoutingAndCheckoutIdentity(t *testing.T) {
 	}
 	if _, ok := workflow.On["workflow_dispatch"]; !ok {
 		t.Fatal("manual trigger missing")
+	}
+	// Only docs and settings skip the push run. The list starts from every path, so
+	// a new path keeps the run, and files that Go tests read come back at the end.
+	wantPaths := []string{
+		"**", "!*.md", "!docs/**", "!decisions/**", "!tasks/**", "!monitors/**", "!reports/**",
+		"!dva.yml", "!ce-tasks.yaml", "!.ce/*.yaml", "!.claude/**", "!.agents/**", "!.agent-access.yaml",
+		"!.gz-git.yaml", "!.editorconfig", "!.gitignore", "!.golangci.yml", "!engineering.json",
+		"CHANGELOG.md", "USAGE.md", "docs/42-migration-and-compatibility.md", "docs/64-plan-scoped-interaction-hooks.md",
+	}
+	if !reflect.DeepEqual(workflow.On["push"].Paths, wantPaths) {
+		t.Fatalf("unexpected push paths: %q", workflow.On["push"].Paths)
+	}
+	for event, on := range workflow.On {
+		if len(on.Ignored) != 0 || (event != "push" && len(on.Paths) != 0) {
+			t.Fatalf("%s filters paths; a required check would stay pending", event)
+		}
 	}
 	// push and manual runs share one group per ref; develop/master pushes keep
 	// the running check and coalesce, every other run cancels (ISSUE-634).

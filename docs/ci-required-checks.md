@@ -79,3 +79,24 @@ API 관찰 원문을 보존한다.
 `rules/branches/master`는 기존 `lint`, `test`, `commit-subjects`를 요구한다.
 두 브랜치 모두 GitHub Actions(15368), strict false, non_fast_forward 및 deletion
 보호를 유지한다. 전체 검사는 [develop 통합](ci-event-routing.md#develop-통합)을 따른다.
+
+## 2027-01-02
+
+`GET /repos/ScriptonBasestar/dva/rules/branches/develop`에서 develop 규칙이
+2027-01-02T13:06:06+09:00에 바뀐 것을 확인했다. 변경한 주체는 확인하지 못했다.
+
+| 항목 | 관찰한 값 |
+|---|---|
+| 필수 검사 | `ci-ok` 하나, GitHub Actions(15368) |
+| strict | true |
+| PR | 필요, 승인 0건 |
+| 그 밖의 보호 | non_fast_forward, deletion |
+
+PR 요구 규칙 때문에 직접 통합은 거절된다. 그 규칙만 해제해도 `dev/**` push는 `ci-ok`를
+만들지 않으므로 작업 브랜치의 두 검사만으로는 통합할 수 없다.
+PR 없이 직접 통합하려면 다음 설정이 필요하다. 이 문서를 쓴 시점에는 적용 전이며,
+적용한 뒤 조회 결과를 새 날짜로 더한다.
+
+- PR 요구 규칙을 해제한다.
+- 필수 검사를 `develop-lint`와 `develop-subjects`로 바꾸고 strict를 false로 둔다.
+- non_fast_forward와 deletion 보호는 유지한다.

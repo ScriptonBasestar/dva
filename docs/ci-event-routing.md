@@ -17,8 +17,8 @@ PR merge ref와 queue SHA 의미는 GitHub의
 
 | 이벤트 | 실제로 검사할 입력 | 정책 |
 |---|---|---|
-| `dev/**` push | 작업 head SHA | 커밋 제목과 lint를 병렬 검사 |
-| master·develop push | 통합된 head SHA | 전체 검사, 실패한 SHA는 배포 승인 근거에서 제외 |
+| `dev/**` push | 작업 head SHA | 커밋 제목·문서·`dva.yml` 검사와 lint를 병렬 실행 |
+| master·develop push | 통합된 head SHA | 전체 검사, 실패한 SHA는 배포 승인 근거에서 제외. [문서와 설정만 바뀐 push](ci-docs-settings-push.md)는 실행하지 않음 |
 | `ci/full/**` push | 명시적으로 전체 검사를 요청한 SHA | 통합 전 전체 CI 증거가 필요할 때 사용 |
 | develop·master 대상 PR | GitHub가 준비한 merge ref와 SHA | 기존 기본 checkout 유지; PR head로 치환하지 않음 |
 | merge_group checks_requested | merge queue가 준비한 결합 SHA | 별도 이벤트를 연결해 required job 실행 가능하게 함 |
@@ -34,19 +34,24 @@ job별 실행 상한과 runner 확보 실패의 관찰·재시도 기록은
 
 ## develop 통합
 
-`develop`은 PR을 통해서만 변경한다. 최신 기준 브랜치를 반영하고 GitHub Actions의 `ci-ok`가 성공해야 병합할 수 있다.
-`archmagece`(GitHub 사용자 ID 1732826)가 쓰기 권한을 유지하고 같은 저장소에서 올린 일반 PR만 열기·다시 열기·새 커밋·초안 해제 시
-[자동 병합](../.github/workflows/auto-merge-develop.yml)을 등록한다. 병합 커밋으로 원래 커밋을 보존한다.
-포크와 다른 작성자의 PR은 `ci-ok` 통과 후 관리자가 최신 변경을 직접 검토하고 수동 병합한다. 새 커밋은 다시 검토한다. Dependabot은 기존 업데이트 정책을 따른다.
-실패·취소·검사 누락은 통합을 보류한다. 정상 경로에는 AI 호출이 없다.
+목표 계약에서 `develop`은 PR 없이 작업 브랜치를 fast-forward로 직접 통합한다. push하는 SHA에
+`develop-lint`와 `develop-subjects`가 성공해 있어야 한다. 통합 SHA가 작업 브랜치 head와 같으므로
+`dev/**` push의 결과가 그 근거다. 통합 자체는 `ce task run-finish`가 수행한다.
+실패·취소·검사 누락은 통합을 보류한다. `dev/**` push는 `ci-ok`를
+만들지 않으므로 통합 전 필수 검사로 지정하지 않는다. 지정하면 `ci/full/**`에 먼저 push해
+전체 CI가 성공한 커밋만 통합할 수 있고, 문서와 설정만 바뀐 커밋은 그 실행도 없어 거절된다.
+Dependabot은 기존 업데이트 정책을 따른다. 원격 규칙이 이 계약과 다르면 push가
+거절되므로 [설정 기록](ci-required-checks.md)에서 적용 여부를 먼저 확인한다.
 
 이 저장소는 로컬 통합 큐 자동 접수와 [용량 기반 라우팅](ci-route.md)을 사용하지 않는다.
 명시적으로 요청한 로컬 검사는 `queue_policy: all`로 보존한다. CE 직접 전달에서
 로컬 integrate 미검증 경고가 나오면 해당 SHA의 GitHub Actions `CI` 실행과
 `ci-ok`를 확인한다. 실행이 없거나 결론이 나지 않으면 미검증으로 남긴다.
+문서와 설정만 바뀐 SHA에는 실행이 없으므로 실행이 있는 가장 가까운 조상을 함께 확인한다.
 
-작업 브랜치의 `develop-subjects`는 전체 이력의 커밋 제목을, `develop-lint`는 포맷과
-golangci-lint를 검사한다. `develop` push 이벤트에서도 전체 CI가 실행된다. `integration`은 push의 `before`가 `GITHUB_SHA`의 조상이고 `after`가 같은 SHA인지 확인한다.
+작업 브랜치의 `develop-subjects`는 전체 이력의 커밋 제목, 문서 구조(`make doc-check`)와
+`dva.yml` 문법(`dva validate`)을, `develop-lint`는 포맷과 golangci-lint를 검사한다.
+코드가 바뀐 `develop` push에서는 전체 CI가 실행된다. `integration`은 push의 `before`가 `GITHUB_SHA`의 조상이고 `after`가 같은 SHA인지 확인한다.
 이후 다른 push가 와도 기준은 바뀌지 않는다. 입력 누락이나 잘못된 조상 관계는 실패다.
 
 `tools/affectedtests --develop`은 이 범위의 선택 사유와 패키지 수를
@@ -76,8 +81,9 @@ develop의 중간 SHA는 자체 전체 실행 없이 지나갈 수 있다. 최�
 
 ## CI 성공 판정
 
-develop은 작업 브랜치의 두 검사 대신 `ci-ok`를 요구한다. master의 `require-ci`는 기존
-`lint`·`test`·`commit-subjects`를 유지한다. [기존 설정 기록](ci-required-checks.md)을 참고한다.
+develop의 목표 계약은 작업 브랜치의 `develop-lint`와 `develop-subjects`다. 2027-01-02 조회에서
+ruleset은 아직 `ci-ok`와 PR을 요구했다([실제 설정 기록](ci-required-checks.md)). master의
+`require-ci`는 기존 `lint`·`test`·`commit-subjects`를 유지한다.
 전체 검사에서 `ci-ok`는 모든 작업의 결과가 success일 때만 성공하며 skip과 취소도 거절한다.
 unit 테스트는 `unit-test`의 shard들이, 문서·build·통합 테스트·vet은 `integration`이 실행한다.
 `test`는 두 job이 모두 success일 때만 성공하므로 master의 필수 check `test`의 의미는 그대로다.
@@ -86,7 +92,8 @@ unit 테스트는 `unit-test`의 shard들이, 문서·build·통합 테스트·v
 ## CE 통합 CI 증거
 
 `ci.yml`의 push 실행이 모두 성공한 SHA는 CE 통합 증거로 쓸 수 있다. `dev/**` push는 이
-workflow를 시작하지 않으므로 같은 커밋을 `ci/full/**` 브랜치에도 push해야 한다. 일부 job만
+workflow를 시작하지 않으므로 같은 커밋을 `ci/full/**` 브랜치에도 push해야 한다. 문서와 설정만
+바뀐 커밋은 그래도 실행이 없을 수 있으며 리뷰로 통합한다. 일부 job만
 재실행한 run은 거절한다. 생성·검증·거절 조건과 한계는
 [CE 통합 CI 증거](ci-integration-evidence.md)가 정한다.
 
