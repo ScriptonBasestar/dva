@@ -168,13 +168,13 @@ ci:
   commit: &quick
     admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 10s}
     description: Staged integrity and formatting only; use affected or hosted CI for tests
-    warn_after: 10s
-    timeout: 15s
+    warn_after: 7s
+    timeout: 10s
     max_parallel: 1
     steps:
       - name: integrity
         run: go run ./tools/commitverify --phase integrity
-        timeout: 15s
+        timeout: 10s
   integrate:
     # GitHub verifies landed develop commits. Pin explicit local requests only.
     queue_policy: all

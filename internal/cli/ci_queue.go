@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -34,6 +35,7 @@ var (
 	ciQueueAll                     bool
 	ciQueueReview                  bool
 	ciQueueCancelOwn               bool
+	ciQueueCancelConfirmed         bool
 	ciQueueCancelReason            string
 )
 
@@ -206,7 +208,7 @@ func submitRequest(ctx context.Context, in cirun.IntakeRequest) (cirun.IntakeRes
 
 // runQueueIntake is `dva ci [profile] --queue` without --wait: it records the
 // request or returns the key's request or result, and starts no step.
-func runQueueIntake(cmd *cobra.Command, args []string) error {
+func runQueueIntake(cmd *cobra.Command, args []string) (retErr error) {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	profile := config.DefaultCIProfileName
@@ -217,14 +219,33 @@ func runQueueIntake(cmd *cobra.Command, args []string) error {
 	if cmd.Flags().Changed("head") {
 		path = cirun.IntakePathExplicitHead
 	}
+	var tty *os.File
+	if ciQueuePriority == "urgent" {
+		var err error
+		tty, err = manualUrgentTTY()
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := tty.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close urgent confirmation terminal: %w", err))
+			}
+		}()
+	}
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
-		Profile: profile, Subproject: ciSubproject, Fresh: ciFresh,
+		ManualUrgent: tty != nil,
+		Profile:      profile, Subproject: ciSubproject, Fresh: ciFresh,
 		IntakePath: path, Policy: ciQueuePolicy, Priority: ciQueuePriority, NoDebounce: ciNoDebounce,
 		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
 		Staged:      ciStaged, Executor: ciExecutor, Head: ciHead, Base: ciBase, CheckDirty: !ciStaged && !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})
 	if err != nil {
 		return err
+	}
+	if ciQueuePriority == "urgent" && result.Record != nil && result.Record.State == cirun.RequestPending {
+		if err := offerUrgentYield(ctx, tty, result.Record.ID); err != nil {
+			result.Detail += " urgent request queued; deferral unavailable: " + err.Error()
+		}
 	}
 	fields := requestFieldsFor(result)
 	return printRequestDocument(cmd.OutOrStdout(), requestDocument{fields, result.ExitCode}, requestLine(fields), result.ExitCode)
@@ -412,11 +433,18 @@ func runQueueCancel(cmd *cobra.Command, id string) error {
 	store, err := requestStore()
 	var rec cirun.QueueRequestRecord
 	if err == nil {
-		cancel := store.Cancel
-		if ciQueueCancelOwn {
-			cancel = store.CancelOwnSession
+		switch {
+		case ciQueueCancelOwn && ciQueueCancelConfirmed:
+			err = fmt.Errorf("%w: choose one cancellation mode", cirun.ErrRequestNotCancellable)
+		case ciQueueCancelOwn:
+			rec, err = store.CancelOwnSession(id, ciQueueCancelReason)
+		case ciQueueCancelConfirmed:
+			rec, err = store.Cancel(id, "user-confirmed single request")
+		case detectAgentEnvironment() || os.Getenv("CODEX_THREAD_ID") != "" || os.Getenv("CLAUDE_SESSION_ID") != "":
+			err = fmt.Errorf("%w: agent cancellation requires --own-session or a separate user confirmation for this ID", cirun.ErrRequestNotCancellable)
+		default:
+			rec, err = store.Cancel(id, ciQueueCancelReason)
 		}
-		rec, err = cancel(id, ciQueueCancelReason)
 	}
 	if err == nil {
 		fields := requestFields{RequestID: rec.ID, State: rec.State, Reason: rec.Reason}
@@ -507,11 +535,14 @@ func init() {
 	listCmd.Flags().BoolVar(&ciQueueReview, "review", false, "Show estimated classes and compare unattempted pending heads with the latest in scope using local Git; never cancel")
 	cancelCmd := &cobra.Command{
 		Use: "cancel <request-id>", Short: "Cancel one pending request owned by this user", Args: cobra.ExactArgs(1),
-		Long: "Cancel an exact pending request ID under the store lock. Running and completed requests are refused. By default an already cancelled request succeeds unchanged. With --own-session only a pending local optional request exclusively submitted by this agent session before first claim can be cancelled. Shared, legacy, fresh and retry requests are refused. Exit 0 on cancellation, 2 on refusal, or 5 on store error.",
+		Long: "Cancel one exact pending request under the store lock. Agents use --own-session for exclusive local work of any purpose. For other requests, first ask the user about this ID and use --user-confirmed only after an explicit yes. This flag reports consent, it does not authenticate it. No bulk agent cancellation. Running and claimed requests are refused. Exit 0 on cancellation, 2 on refusal, or 5 on store error.",
 		RunE: func(cmd *cobra.Command, args []string) error { return runQueueCancel(cmd, args[0]) },
 	}
-	cancelCmd.Flags().BoolVar(&ciQueueCancelOwn, "own-session", false, "Only cancel exclusive optional work submitted by this agent session before first claim")
+	cancelCmd.Flags().BoolVar(&ciQueueCancelOwn, "own-session", false, "Only cancel exclusive pending work submitted by this agent session")
+	cancelCmd.Flags().BoolVar(&ciQueueCancelConfirmed, "user-confirmed", false, "Report explicit user confirmation for this single pending request ID")
 	cancelCmd.Flags().StringVar(&ciQueueCancelReason, "reason", "", "Optional single-line cancellation reason, at most 512 bytes")
+	cancelCmd.MarkFlagsMutuallyExclusive("own-session", "user-confirmed")
+	cancelCmd.MarkFlagsMutuallyExclusive("reason", "user-confirmed")
 	registerCommands(ciQueueCmd, outputJSONDoc, cancelCmd)
 	showCmd := &cobra.Command{
 		Use: "show <request-id>", Short: "Show one queued CI request by ID", Args: cobra.ExactArgs(1),
@@ -522,4 +553,37 @@ func init() {
 	registerCommands(ciQueueCmd, outputJSONDoc, listCmd, showCmd, queueResultCommand())
 	registerCommands(ciCmd, outputGroup, ciQueueCmd)
 	setGroupParentBehavior(ciQueueCmd)
+}
+
+func confirmUrgentYield(tty io.ReadWriter, r cirun.QueueRequestRecord) bool {
+	if _, err := fmt.Fprintf(tty, "Interrupt optional %s (%s, %.12s) and requeue it from the start for urgent CI? [yes/no, default no] ", r.ID, r.Profile, r.Head); err != nil {
+		return false
+	}
+	line, err := bufio.NewReader(tty).ReadString('\n')
+	return err == nil && strings.EqualFold(strings.TrimSpace(line), "yes")
+}
+
+func manualUrgentTTY() (*os.File, error) {
+	if detectAgentEnvironment() || os.Getenv("CODEX_THREAD_ID") != "" || os.Getenv("CI") != "" ||
+		os.Getenv("GITLAB_CI") != "" || os.Getenv("PIPECHAIN_BUILD_ID") != "" {
+		return nil, errors.New("urgent is for manual terminal submissions only")
+	}
+	for _, name := range []string{"DVA_CI_RUNTIME", "CE_TASK_ACTOR", "GIT_WORK_ACTOR"} {
+		switch strings.ToLower(os.Getenv(name)) {
+		case "", "terminal", "ide":
+		default:
+			return nil, errors.New("urgent is for manual terminal submissions only")
+		}
+	}
+	return bridgeOpenTTY()
+}
+
+func offerUrgentYield(ctx context.Context, tty io.ReadWriter, id string) error {
+	store, err := requestStore()
+	if err != nil {
+		return err
+	}
+	return store.OfferUrgentYield(ctx, id, func(r cirun.QueueRequestRecord) bool {
+		return confirmUrgentYield(tty, r)
+	})
 }

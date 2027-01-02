@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,15 +62,16 @@ func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 // read it to report. Root and Top are the first requester's. Submissions are
 // bounded diagnostic observations and do not determine rescheduling rights.
 type QueueRequestRecord struct {
-	expandedCapacity   bool   // Local admission snapshot only. Never serialized or part of the execution key.
-	StagedInput        bool   `json:"staged_input,omitempty"` // absent on legacy checkout-only requests
-	StagedTree         string `json:"staged_tree,omitempty"`
-	StagedParent       string `json:"staged_parent,omitempty"`
-	CancelSession      string `json:"cancel_session,omitempty"`
-	ExpectedGeneration int64  `json:"expected_generation,omitempty"`
-	Executor           string `json:"executor,omitempty"`
-	ExpectedKey        string `json:"expected_verification_key,omitempty"`
-	FederationScope    string `json:"federation_scope,omitempty"`
+	rangePlan          *landedRangePlan // Intake only, never stored.
+	expandedCapacity   bool             // Local admission snapshot only. Never serialized or part of the execution key.
+	StagedInput        bool             `json:"staged_input,omitempty"` // absent on legacy checkout-only requests
+	StagedTree         string           `json:"staged_tree,omitempty"`
+	StagedParent       string           `json:"staged_parent,omitempty"`
+	CancelSession      string           `json:"cancel_session,omitempty"`
+	ExpectedGeneration int64            `json:"expected_generation,omitempty"`
+	Executor           string           `json:"executor,omitempty"`
+	ExpectedKey        string           `json:"expected_verification_key,omitempty"`
+	FederationScope    string           `json:"federation_scope,omitempty"`
 	// Evidence required for successor success, including optional latest-pending.
 	RequiredProfile  string `json:"required_profile_sha256,omitempty"`
 	RequiredContract string `json:"required_contract,omitempty"`
@@ -83,6 +85,8 @@ type QueueRequestRecord struct {
 	QueueDebounce      time.Duration       `json:"queue_debounce_ns,omitempty"`
 	QueueMaxWait       time.Duration       `json:"queue_max_wait_ns,omitempty"`
 	FirstQueuedAt      time.Time           `json:"first_queued_at,omitzero"`
+	Yielding           bool                `json:"yielding,omitempty"`
+	YieldTo            string              `json:"yield_to,omitempty"`
 	InterruptBy        string              `json:"interrupt_by,omitempty"`
 	Submissions        []QueueSubmission   `json:"submissions,omitempty"`
 	SubmissionsDropped uint64              `json:"submissions_dropped,omitempty"`
@@ -133,6 +137,9 @@ type QueueRequestRecord struct {
 	UID         int    `json:"uid"`
 	State       string `json:"state"`
 	Attempts    int    `json:"attempts"`
+	// InheritedAttempts counts the most spent predecessor budget. Keep it
+	// separate from the attempt number bound to this request's receipts.
+	InheritedAttempts int `json:"inherited_attempts,omitempty"`
 	// Reason starts empty and markRunning clears it. A pre-step rollback
 	// records its reason only in DrainAttempts. A counted retry retains
 	// the last outcome (for example timed_out or drain_lost).
@@ -335,7 +342,7 @@ func (s RequestStore) Cancel(id, detail string) (QueueRequestRecord, error) {
 	return s.cancel(id, detail, false)
 }
 
-// CancelOwnSession narrows local owner cancellation to exclusive optional work.
+// CancelOwnSession narrows local owner cancellation to exclusive session work.
 func (s RequestStore) CancelOwnSession(id, detail string) (QueueRequestRecord, error) {
 	return s.cancel(id, detail, true)
 }
@@ -363,7 +370,7 @@ func (s RequestStore) cancel(id, detail string, own bool) (QueueRequestRecord, e
 		return QueueRequestRecord{}, fmt.Errorf("%w: request owner differs", ErrRequestNotCancellable)
 	}
 	if own && !rec.ownedPending() {
-		return QueueRequestRecord{}, fmt.Errorf("%w: expected exclusive pending optional work from this session", ErrRequestNotCancellable)
+		return QueueRequestRecord{}, fmt.Errorf("%w: expected exclusive pending work from this session", ErrRequestNotCancellable)
 	}
 	if rec.State == RequestCancelled {
 		return rec, nil
@@ -466,9 +473,12 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 	if err != nil {
 		return submitResult{}, err
 	}
-	rec.CancelSession = ""
-	if !rerun && !rec.Fresh && rec.QueuePurpose == "optional" && rec.Executor == "" && rec.FederationScope == "" {
-		rec.CancelSession = localCancelSession(rec.Key)
+	if rec.rangePlan != nil {
+		snapshot, _ := s.rangeSnapshot(records, rec, rec.rangePlan.allowRetry)
+		if !slices.Equal(rec.rangePlan.snapshot, snapshot) {
+			return submitResult{}, errCumulativeChanged
+		}
+		rec.rangePlan = nil
 	}
 	var retire []QueueRequestRecord
 	if decision == nil {
@@ -504,6 +514,11 @@ func (s RequestStore) submitWithDecision(rec QueueRequestRecord, rerun bool, sou
 // submitLocked selects the exact request under the store lock. A durable caller
 // can bind its replay key before the selected record becomes observable.
 func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueRequestRecord, rerun bool, source QueueSubmission, decision *IntakeResult, bind func(string) error) (submitResult, error) {
+	// Both regular intake and a newly admitted local route arrive here.
+	rec.CancelSession = ""
+	if rec.Executor == "" && rec.FederationScope == "" {
+		rec.CancelSession = localCancelSession(rec.Key)
+	}
 	var same []QueueRequestRecord
 	ids := make(map[string]bool, len(records))
 	for _, r := range records {
@@ -516,6 +531,12 @@ func (s RequestStore) submitLocked(records []QueueRequestRecord, rec QueueReques
 	}
 	for _, r := range same {
 		if r.Live() {
+			if r.State == RequestPending && rec.QueuePriority == "urgent" && rec.PrioritySource == "request" {
+				r.QueuePriority, r.PrioritySource = "urgent", "request"
+			}
+			if r.State == RequestRunning && r.Yielding {
+				return submitResult{}, fmt.Errorf("request %s is yielding for urgent work; cannot join", r.ID)
+			}
 			if r.InterruptBy != "" {
 				return submitResult{}, fmt.Errorf("request %s is interrupting for %s; cannot join", r.ID, r.InterruptBy)
 			}

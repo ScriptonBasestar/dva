@@ -155,15 +155,16 @@ func witnessCovers(ctx context.Context, a, b QueueRequestRecord, witness string)
 // verifies both pinned declarations and the Git witness without consulting
 // whichever branch the primary checkout happens to track later.
 type coverageEdge struct {
-	Target  string         `json:"target"`
-	Witness string         `json:"witness"`
-	From    replayEvidence `json:"from"`
-	To      replayEvidence `json:"to"`
+	Target       string         `json:"target"`
+	Witness      string         `json:"witness"`
+	From         replayEvidence `json:"from"`
+	To           replayEvidence `json:"to"`
+	TimeoutRetry bool           `json:"timeout_retry,omitempty"`
 }
 
 func (edge coverageEdge) verify(ctx context.Context, prior, next QueueRequestRecord) (config.CIProfile, bool) {
 	if !next.targetGroup() || edge.Target != next.SupersedeBranch || !strings.HasPrefix(edge.Target, queueTargetRemote) ||
-		prior.ManualReplay || !integratedScope(prior, next) || !witnessCovers(ctx, prior, next, edge.Witness) {
+		prior.ManualReplay || (!integratedScope(prior, next) && !cumulativeScope(prior, next)) || !witnessCovers(ctx, prior, next, edge.Witness) {
 		return config.CIProfile{}, false
 	}
 	if ref := coverageTarget(prior); ref != "" && ref != edge.Target {
@@ -174,7 +175,17 @@ func (edge coverageEdge) verify(ctx context.Context, prior, next QueueRequestRec
 		return config.CIProfile{}, false
 	}
 	dst, q, ok := checkedProfile(next, queuedConfig(ctx, next))
-	return dst, ok && q == edge.To && p.Contract == q.Contract && coversChecks(src, dst)
+	if !ok || q != edge.To || p.Contract != q.Contract {
+		return config.CIProfile{}, false
+	}
+	if edge.TimeoutRetry || !integratedScope(prior, next) {
+		if edge.TimeoutRetry && (src.QueuePrepare != nil || dst.QueuePrepare != nil || prior.Attempts != 1 ||
+			prior.RetryReason != "timed_out" || next.InheritedAttempts < prior.InheritedAttempts+prior.Attempts) {
+			return config.CIProfile{}, false
+		}
+		return dst, edge.Witness == prior.Head && cumulativeCovers(ctx, prior, next, src, dst)
+	}
+	return dst, coversChecks(src, dst)
 }
 
 type coveredRequest struct {
@@ -196,7 +207,7 @@ func (s RequestStore) coveragePlan(ctx context.Context, rows []QueueRequestRecor
 	}
 	var possible []QueueRequestRecord
 	for _, a := range rows {
-		if a.State != RequestPending || !integratedScope(a, next) || a.Key == next.Key || a.LiveJoins == nil || *a.LiveJoins != 0 {
+		if a.State != RequestPending || (!integratedScope(a, next) && !cumulativeScope(a, next)) || a.Key == next.Key || a.LiveJoins == nil || *a.LiveJoins != 0 {
 			continue
 		}
 		// A legacy required request without transfer metadata is only eligible
@@ -222,7 +233,19 @@ func (s RequestStore) coveragePlan(ctx context.Context, rows []QueueRequestRecor
 			break
 		}
 		src, p, ok := coverageSource(ctx, a, ref)
-		if !ok || p.Contract != b.Contract || !coversChecks(src, dst) || !s.replayPending(a, p) {
+		if !ok || p.Contract != b.Contract {
+			continue
+		}
+		if !integratedScope(a, next) || a.Attempts != 0 && sameRangeGroup(a, next) && src.QueueRequiredPolicy == "cumulative" {
+			if a.Attempts != 0 && (src.QueuePrepare != nil || dst.QueuePrepare != nil) {
+				continue
+			}
+			if s.cumulativePending(a) && cumulativeCovers(ctx, a, next, src, dst) {
+				plan[a.ID] = coveredRequest{a, coverageEdge{Target: ref, Witness: a.Head, From: p, To: b, TimeoutRetry: a.Attempts != 0}}
+			}
+			continue
+		}
+		if !s.replayPending(a, p) || !coversChecks(src, dst) {
 			continue
 		}
 		if w := integratedWitness(ctx, a, next); w != "" {
@@ -233,7 +256,7 @@ func (s RequestStore) coveragePlan(ctx context.Context, rows []QueueRequestRecor
 				a.ReplacementRetentionReason() == "requires_pair_verification" && (a.sameReplacementScope(next) || a.pendingTargetScope(next)) {
 				continue
 			}
-			plan[a.ID] = coveredRequest{a, coverageEdge{ref, w, p, b}}
+			plan[a.ID] = coveredRequest{a, coverageEdge{Target: ref, Witness: w, From: p, To: b}}
 		}
 	}
 	return plan
@@ -247,7 +270,7 @@ func (s RequestStore) coveredRows(rows []QueueRequestRecord, plan map[string]cov
 	}
 	var verified []QueueRequestRecord
 	for _, r := range rows {
-		if c, ok := plan[r.ID]; ok && reflect.DeepEqual(c.prior, r) && s.replayPending(r, c.edge.From) {
+		if c, ok := plan[r.ID]; ok && reflect.DeepEqual(c.prior, r) && s.replayPendingWith(r, c.edge.From, c.edge.TimeoutRetry) {
 			verified = append(verified, r)
 		}
 	}

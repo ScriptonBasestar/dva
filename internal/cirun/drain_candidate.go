@@ -598,7 +598,7 @@ func (d *drainer) flight(ctx context.Context, h string, rec QueueRequestRecord, 
 		return d.revert(rec, admissionReason(DrainLoadHigh), note, DrainLoadHigh, host.Err)
 	}
 	host.stableWarning = host.stableWarning && dc.class == "light" && dc.limitedLight
-	if state, reason := drainRecheck(d.sched, queueNow(), heavy, pick.Remaining, host); state != "" {
+	if state, reason := drainRefusal(d.sched, queueNow(), heavy, pick.Remaining, host, pick.shortLight); state != "" {
 		d.completeLease(ctx, lease)
 		d.removeTree(ctx, h)
 		note.Detail = reason
@@ -876,6 +876,8 @@ func (d *drainer) execute(ctx context.Context, h string, rec, running QueueReque
 	}
 	var out candidateOutcome
 	switch {
+	case errors.Is(interruptCause, errUrgentYield) && !quarantined && !drainRunSettled(report) && !signaled && !fired:
+		return d.revert(rec, "deferred_for_urgent", note, DrainDeferred, nil)
 	case errors.Is(interruptCause, errSupersededRunning) && !quarantined && !drainRunSettled(report):
 		res := d.runResult(report, runErr, note)
 		res.State, res.Reason, res.Counted = RequestCancelled, "superseded", true
@@ -1108,7 +1110,7 @@ func (d *drainer) admit(ctx context.Context, heavy bool, dc drainConfig, pick dr
 		if left <= 0 {
 			return nil, DrainContended, expired(context.DeadlineExceeded)
 		}
-		if state, reason := drainRefusal(d.sched, now, heavy, left+pick.Remaining, host); state != "" {
+		if state, reason := drainRefusal(d.sched, now, heavy, left+pick.Remaining, host, pick.shortLight); state != "" {
 			return nil, state, fmt.Errorf("while waiting for admission: %s", reason)
 		}
 		if d.activeIdle != nil {
@@ -1171,7 +1173,7 @@ func QueueReasonGroup(reason string) string {
 	switch {
 	case strings.HasPrefix(reason, "swap used "):
 		return "swap_limit"
-	case strings.HasPrefix(reason, "swap at or above limit:"), strings.HasPrefix(reason, "heavy device pressure:"), strings.HasPrefix(reason, "queue disk "):
+	case strings.HasPrefix(reason, "swap at or above limit:"), strings.HasPrefix(reason, "heavy device pressure:"), strings.HasPrefix(reason, "light device pressure:"), strings.HasPrefix(reason, "queue disk "):
 		return "device_pressure"
 	case strings.HasPrefix(reason, "now + effective limit "):
 		return ReasonWindowBoundary

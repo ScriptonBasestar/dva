@@ -56,7 +56,9 @@ func evidenceProfile(r QueueRequestRecord, c *config.Config) (config.CIProfile, 
 		return config.CIProfile{}, replayEvidence{}, false
 	}
 	p, err := c.ResolveCIProfile(r.Profile)
-	if err != nil || p.Purpose == "release" || p.Fresh || p.QueuePolicy == "all" || p.QueueSupersedePending != nil && !*p.QueueSupersedePending ||
+	cumulative := r.transferableRequired() && p.QueueRequiredPolicy == "cumulative"
+	if err != nil || p.Purpose == "release" || p.Fresh ||
+		!cumulative && (p.QueuePolicy == "all" || p.QueueSupersedePending != nil && !*p.QueueSupersedePending) ||
 		r.QueuePurpose == "required" && p.QueueRequiredPolicy == "all" || len(p.ExternalGitInputs) > 0 || p.QueueBaseRequired && r.Base == "" ||
 		r.Base != "" && bindComparisonBase(p) != nil {
 		return config.CIProfile{}, replayEvidence{}, false
@@ -87,6 +89,34 @@ func replayScope(a, b QueueRequestRecord) bool {
 }
 
 func (s RequestStore) replayPending(r QueueRequestRecord, proof replayEvidence) bool {
+	return s.replayPendingWith(r, proof, false)
+}
+
+// A profile deadline can mask a failed step when fail_fast is disabled.
+// Only a fully accounted timeout with no competing verdict may move ranges.
+func timeoutOnly(steps []StepReport) bool {
+	names := make(map[string]bool, len(steps))
+	timedOut := false
+	for _, step := range steps {
+		if step.Name == "" || names[step.Name] || step.LaunchFailed || step.UnverifiedExitCode != 0 || step.SkipReason != "" {
+			return false
+		}
+		names[step.Name] = true
+		switch step.Status {
+		case "timed_out":
+			timedOut = true
+		case "succeeded":
+			if step.Error != "" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return timedOut
+}
+
+func (s RequestStore) replayPendingWith(r QueueRequestRecord, proof replayEvidence, requireTimeoutOnly bool) bool {
 	if r.State != RequestPending || r.LeaseClaim != "" || r.LiveJoins == nil || *r.LiveJoins != 0 || !r.FinishedAt.IsZero() || r.SupersededBy != "" {
 		return false
 	}
@@ -101,6 +131,9 @@ func (s RequestStore) replayPending(r QueueRequestRecord, proof replayEvidence) 
 		if err != nil || report.Status != r.Reason || report.Profile != r.Profile || report.Subproject != r.Subproject || req == nil ||
 			req.ID != r.ID || req.Root != r.Root || req.Head != r.Head || req.Base != r.Base || req.Attempt != r.Attempts ||
 			report.Provenance == nil || report.Provenance.ProfileSHA256 != proof.Profile || report.Contract != proof.Contract {
+			return false
+		}
+		if requireTimeoutOnly && !timeoutOnly(report.Steps) {
 			return false
 		}
 		var start, end bool

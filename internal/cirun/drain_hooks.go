@@ -56,6 +56,7 @@ func drainExceedsWindow(s *Schedule, now time.Time, heavy bool, limits ProfileLi
 // drainDecision is the pick of «drain 한 번» 4.3 at one instant, and what
 // admission needs from it.
 type drainDecision struct {
+	shortLight   bool
 	preclaimHold string
 	Start        bool
 	// Mode is the window at At, from Gate.
@@ -80,8 +81,8 @@ func drainPick(s *Schedule, now time.Time, heavy bool, limits ProfileLimits, hos
 	if err != nil {
 		return drainDecision{}, err
 	}
-	g := s.Gate(now, heavy, l, host)
-	d := drainDecision{Start: g.Start, Mode: g.Mode, Reason: g.Reason, At: now, Remaining: r, preclaimHold: g.preclaimHold}
+	g := s.gate(now, heavy, l, host, limits.shortLight)
+	d := drainDecision{Start: g.Start, Mode: g.Mode, Reason: g.Reason, At: now, Remaining: r, preclaimHold: g.preclaimHold, shortLight: limits.shortLight}
 	if !g.Start {
 		return d, nil
 	}
@@ -118,8 +119,8 @@ func drainWaitLimit(s *Schedule, now time.Time, mode string, heavy bool, limits 
 // whose limit reaches B) and load_high for a host refusal (swap, load in a
 // load window, an unreadable sample), with Gate's reason. Gate checks the
 // window before the host, so the window decides when both refuse.
-func drainRefusal(s *Schedule, now time.Time, heavy bool, limit time.Duration, host HostSample) (state, reason string) {
-	g := s.Gate(now, heavy, limit, host)
+func drainRefusal(s *Schedule, now time.Time, heavy bool, limit time.Duration, host HostSample, shortLight bool) (state, reason string) {
+	g := s.gate(now, heavy, limit, host, shortLight)
 	if g.Start {
 		return "", ""
 	}
@@ -133,14 +134,6 @@ func drainRefusal(s *Schedule, now time.Time, heavy bool, limit time.Duration, h
 
 // drainCalmHost is a host sample every host check of Gate accepts.
 var drainCalmHost = HostSample{CPUs: 1}
-
-// drainRecheck is the re-check right after the lease is held and the claim
-// recorded («입장»): Gate with R, since admission is over and the run starts
-// now. A refusal returns the request to pending and stops the drain with the
-// state drainRefusal names.
-func drainRecheck(s *Schedule, now time.Time, heavy bool, r time.Duration, host HostSample) (state, reason string) {
-	return drainRefusal(s, now, heavy, r, host)
-}
 
 // drainWatch is one run's watchdog. stop ends it before the result is read;
 // fired then says whether it cut the run at B and the window it read then.

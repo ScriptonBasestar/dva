@@ -260,7 +260,13 @@ func (s RequestStore) cancelWithMigrationsLocked(next QueueRequestRecord, proven
 		}
 		// Bind the successor before publishing the edge. Later branch-only
 		// submissions and base changes must not take over inherited checks.
-		_, inclusion := covered[r.ID]
+		c, inclusion := covered[r.ID]
+		// Every inherited obligation must stay within its own retry limit.
+		// Carry the tightest budget through subsequent pending replacements.
+		current.InheritedAttempts = max(current.InheritedAttempts, r.InheritedAttempts)
+		if c.edge.TimeoutRetry || r.InheritedAttempts > 0 {
+			current.InheritedAttempts = max(current.InheritedAttempts, r.InheritedAttempts+r.Attempts)
+		}
 		if inclusion && !current.targetGroup() {
 			current.promoteGroup(current.PendingTarget)
 		}
@@ -281,7 +287,7 @@ func (s RequestStore) cancelWithMigrationsLocked(next QueueRequestRecord, proven
 		next = current
 		// Preserve target replay without ever publishing an intermediate
 		// pending record in a different group.
-		if c, ok := covered[r.ID]; ok {
+		if inclusion {
 			// Preserve the original group for incoming same-profile and manual links.
 			r.Coverage = &c.edge
 		} else if r.SupersedeBranch != next.SupersedeBranch {
