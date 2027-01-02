@@ -89,7 +89,7 @@ var ciCmd = &cobra.Command{
 			if len(args) != 0 {
 				return errors.New("--list cannot be combined with a profile name")
 			}
-			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "staged", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "max-rows"} {
+			for _, name := range []string{"lookup", "plan", "step", "target", "static-only", "fresh", "queue", "staged", "wait", "schedule", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "require-cumulative", "executor", "head", "base", "rerun", "project", "subproject", "dry-run", "debug", "max-rows"} {
 				if cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) {
 					return fmt.Errorf("--list cannot be combined with --%s", name)
 				}
@@ -483,6 +483,7 @@ func init() {
 	ciCmd.Flags().StringVar(&ciSchedule, "schedule", "", "With --queue --wait, the absolute path of the CI schedule file (default $"+cirun.ScheduleEnv+")")
 	ciCmd.Flags().StringVar(&ciQueuePolicy, "policy", "", "Queue policy: latest-pending (default for eligible required and optional checks), latest-only (optional), all (pin exact SHA)")
 	ciCmd.Flags().BoolVar(&ciNoDebounce, "no-debounce", false, "Skip the configured quiet period for a new asynchronous request")
+	ciCmd.Flags().BoolVar(&ciRequireCumulative, "require-cumulative", false, "Queue a landed required check only if its range can merge with adjacent ones")
 	ciCmd.Flags().StringVar(&ciExecutor, "executor", "", "Direct an asynchronous shared queue request to a named worker")
 	ciCmd.Flags().StringVar(&ciProject, "project", "", "Run a declared subproject's own CI profile")
 	ciCmd.Flags().StringVar(&ciSubproject, "subproject", "", "Run this root's CI profile with a declared subproject's name exported as "+config.CISubprojectEnv)
@@ -603,8 +604,8 @@ func bindQueueIntakeFlags(cmd *cobra.Command, queue *bool, head, base, purpose, 
 func checkQueueFlags(cmd *cobra.Command) error {
 	changed := func(name string) bool { return cmd.Flags().Changed(name) || cmd.InheritedFlags().Changed(name) }
 	if changed("staged") {
-		if !ciStaged || !ciQueue || changed("wait") || changed("head") || changed("executor") || changed("queue-series") || (changed("policy") && ciQueuePolicy != "all") {
-			return errors.New("--staged requires asynchronous --queue without --head, --wait, --executor or --queue-series; only --policy all is supported")
+		if !ciStaged || !ciQueue || changed("wait") || changed("head") || changed("executor") || changed("queue-series") || changed("require-cumulative") || (changed("policy") && ciQueuePolicy != "all") {
+			return errors.New("--staged requires asynchronous --queue without --head, --wait, --executor, --queue-series or --require-cumulative; only --policy all is supported")
 		}
 		if ciQueuePurpose != "required" && ciQueuePurpose != "user" {
 			return errors.New("--staged requires --queue-purpose required or user")
@@ -614,7 +615,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		return errors.New("--queue=false is not supported")
 	}
 	if !ciQueue {
-		for _, name := range []string{"wait", "schedule", "executor", "head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce"} {
+		for _, name := range []string{"wait", "schedule", "executor", "head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "require-cumulative"} {
 			if changed(name) {
 				return fmt.Errorf("--%s applies only with --queue", name)
 			}
@@ -647,7 +648,7 @@ func checkQueueFlags(cmd *cobra.Command) error {
 		}
 		return nil
 	}
-	for _, name := range []string{"executor", "head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce"} {
+	for _, name := range []string{"executor", "head", "base", "rerun", "queue-purpose", "queue-series", "policy", "priority", "no-debounce", "require-cumulative"} {
 		if changed(name) {
 			return fmt.Errorf("--wait cannot be combined with --%s: --queue --wait runs the working copy", name)
 		}

@@ -18,10 +18,12 @@ import (
 func queueFlags(t *testing.T, args ...string) *cobra.Command {
 	t.Helper()
 	oldPurpose, oldSeries := ciQueuePurpose, ciQueueSeries
+	oldCumulative := ciRequireCumulative
 	oldQueue, oldWait, oldSchedule, oldHead, oldBase, oldRerun := ciQueue, ciWait, ciSchedule, ciHead, ciBase, ciRerun
 	oldLookup, oldDry, oldPlan, oldStatic, oldProject := ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject
 	t.Cleanup(func() {
 		ciQueuePurpose, ciQueueSeries = oldPurpose, oldSeries
+		ciRequireCumulative = oldCumulative
 		ciQueue, ciWait, ciSchedule, ciHead, ciBase, ciRerun = oldQueue, oldWait, oldSchedule, oldHead, oldBase, oldRerun
 		ciLookup, dryRun, ciPlan, ciStaticOnly, ciProject = oldLookup, oldDry, oldPlan, oldStatic, oldProject
 	})
@@ -36,6 +38,7 @@ func queueFlags(t *testing.T, args ...string) *cobra.Command {
 	cmd.Flags().StringVar(&ciHead, "head", "", "")
 	cmd.Flags().StringVar(&ciBase, "base", "", "")
 	cmd.Flags().BoolVar(&ciRerun, "rerun", false, "")
+	cmd.Flags().BoolVar(&ciRequireCumulative, "require-cumulative", false, "")
 	cmd.Flags().BoolVar(&ciLookup, "lookup", false, "")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "")
 	cmd.Flags().BoolVar(&ciPlan, "plan", false, "")
@@ -84,6 +87,9 @@ func TestCheckQueueFlags(t *testing.T) {
 		{[]string{"--schedule", "/etc/s.json"}, "--schedule applies only with --queue"},
 		{[]string{"--head", strings.Repeat("a", 40)}, "--head applies only with --queue"},
 		{[]string{"--rerun"}, "--rerun applies only with --queue"},
+		{[]string{"--queue", "--require-cumulative"}, ""},
+		{[]string{"--require-cumulative"}, "--require-cumulative applies only with --queue"},
+		{[]string{"--queue", "--wait", "30m", "--require-cumulative"}, "--wait cannot be combined with --require-cumulative"},
 		{[]string{"--queue", "--wait", "0s"}, "positive duration"},
 		{[]string{"--queue", "--wait", "-1m"}, "positive duration"},
 		{[]string{"--queue", "--wait", "1m", "--schedule", ""}, "requires a path"},

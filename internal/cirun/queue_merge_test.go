@@ -162,3 +162,42 @@ func TestHostPolicyInvalidFileRejects(t *testing.T) {
 		t.Fatalf("invalid file accepted: %+v", res)
 	}
 }
+
+// A caller that only wants mergeable work asks for it, so nothing is queued
+// when the device or the profile would keep the range alone.
+func TestRequireCumulative(t *testing.T) {
+	const declared = "queue_policy: latest-pending"
+	for name, tc := range map[string]struct {
+		host, next string
+		unlanded   bool
+		noBase     bool
+		want       bool
+	}{
+		"device default":      {host: hostCumulative, want: true},
+		"declared cumulative": {next: "queue_required_policy: cumulative", want: true},
+		"no default":          {},
+		"declared all":        {host: hostCumulative, next: "queue_required_policy: all"},
+		"not landed":          {host: hostCumulative, unlanded: true},
+		"no base":             {host: hostCumulative, noBase: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hostMerge(t, tc.host)
+			f := newTargetFixture(t)
+			if tc.next != "" {
+				f.declare(t, declared, tc.next)
+			}
+			in := IntakeRequest{Dir: f.dev, Base: f.commit(t, f.dev, "a"), Head: f.commit(t, f.dev, "b"),
+				QueueIntent: QueueIntent{QueuePurpose: "required"}, RequireCumulative: true}
+			if !tc.unlanded {
+				f.integrate(t, in.Head)
+			}
+			if tc.noBase {
+				in.Base = ""
+			}
+			res := f.submit(t, in)
+			if (res.Intake == IntakeRecorded) != tc.want || !tc.want && !strings.Contains(res.Detail, "--require-cumulative") {
+				t.Fatalf("intake %+v, want recorded %v", res, tc.want)
+			}
+		})
+	}
+}

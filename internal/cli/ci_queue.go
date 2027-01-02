@@ -27,6 +27,7 @@ var (
 	ciQueuePurpose, ciQueueSeries  string
 	ciQueuePolicy, ciQueuePriority string
 	ciNoDebounce                   bool
+	ciRequireCumulative            bool
 	ciExecutor                     string
 	ciStaged                       bool
 	ciHead                         string
@@ -235,7 +236,7 @@ func runQueueIntake(cmd *cobra.Command, args []string) (retErr error) {
 	result, err := submitRequest(ctx, cirun.IntakeRequest{
 		ManualUrgent: tty != nil,
 		Profile:      profile, Subproject: ciSubproject, Fresh: ciFresh,
-		IntakePath: path, Policy: ciQueuePolicy, Priority: ciQueuePriority, NoDebounce: ciNoDebounce,
+		IntakePath: path, Policy: ciQueuePolicy, Priority: ciQueuePriority, NoDebounce: ciNoDebounce, RequireCumulative: ciRequireCumulative,
 		QueueIntent: cirun.QueueIntent{QueuePurpose: ciQueuePurpose, QueueSeries: ciQueueSeries},
 		Staged:      ciStaged, Executor: ciExecutor, Head: ciHead, Base: ciBase, CheckDirty: !ciStaged && !cmd.Flags().Changed("head"), Rerun: ciRerun,
 	})

@@ -60,6 +60,8 @@ type IntakeRequest struct {
 	Policy, Priority      string
 	ManualUrgent          bool // verified by the interactive CLI, never set by automation
 	NoDebounce            bool
+	// RequireCumulative rejects a request that would not merge with adjacent landed ranges.
+	RequireCumulative bool
 	QueueIntent
 	// IntakePath is advisory provenance, never part of the request key.
 	IntakePath string
@@ -779,6 +781,9 @@ func inspectRequestInputs(ctx context.Context, loc requestLocation, configFile s
 		if err := rec.bindHostPolicy(profile); err != nil {
 			return fail(rejected(ReasonInvalidRequest, err))
 		}
+	}
+	if in.RequireCumulative && (!transfer || in.Policy != "" || !rec.targetGroup() || rec.Base == "" || rec.requiredPolicyOf(profile) != "cumulative") {
+		return fail(rejected(ReasonInvalidRequest, errors.New("--require-cumulative: this request would not merge with adjacent landed ranges")))
 	}
 	if latest && rec.replacementEnabled() && !in.NoDebounce {
 		rec.QueueDebounce, _ = time.ParseDuration(profile.QueueDebounce)
