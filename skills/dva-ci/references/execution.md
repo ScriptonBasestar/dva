@@ -73,10 +73,13 @@ or equivalent commit does not reset the count.
 
 
 - Inspect `dva ci queue show <id>` before cancelling. Use
-  `dva ci queue cancel <id> --own-session` for an obsolete local optional
-  request submitted solely by this session, still pending before its first
-  claim. DVA rejects shared, fresh, retry and legacy requests. Repository
-  membership alone grants no cancellation authority.
+  `dva ci queue cancel <id> --own-session` for an exclusive local pending
+  request from this session, regardless of purpose. For another session,
+  shared, inherited or unknown ownership, show the repository, profile,
+  commit, exact ID and impact in chat. Ask yes/no for that one ID. Only
+  after an explicit yes use `dva ci queue cancel <id> --user-confirmed`.
+  Never infer consent, cancel in bulk or loop over requests. Cancellation
+  does not satisfy a required check.
 - For a newer pending optional request, use `dva ci queue supersede --keep <id>`
   to replace eligible older ancestors of the same scope. Where authorized,
   `--include-running` requests cooperative interruption of eligible runs.
