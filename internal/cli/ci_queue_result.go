@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -14,7 +15,15 @@ func resolutionText(r *cirun.QueueResolution) string {
 	if r == nil {
 		return ""
 	}
-	return fmt.Sprintf("request %s: %s via replacement %s (head %s, satisfied %t)", r.RequestID, r.EffectiveResult, r.ResolvedRequestID, r.ResolvedHead, r.Satisfied)
+	text := fmt.Sprintf("request %s: %s via replacement %s (head %s, satisfied %t)", r.RequestID, r.EffectiveResult, r.ResolvedRequestID, r.ResolvedHead, r.Satisfied)
+	text += fmt.Sprintf("\noriginal state %s\nreplacement chain %s", r.State, strings.Join(r.Chain, " -> "))
+	if r.ReconnectedFrom != "" {
+		text += "\nreconnected from " + r.ReconnectedFrom
+	}
+	if e := r.Evidence; e != nil {
+		text += fmt.Sprintf("\nevidence request %s: %s attempt %d (%s)", e.RequestID, e.Outcome, e.Attempt, e.AttemptID)
+	}
+	return text
 }
 
 func queueResultCommand() *cobra.Command {

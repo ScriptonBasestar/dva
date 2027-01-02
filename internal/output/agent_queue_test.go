@@ -46,11 +46,15 @@ func TestAgentQueueSummaryAndError(t *testing.T) {
 	doc["pending_purposes"] = map[string]any{"required": json.Number("2")}
 	doc["retained_flow"] = map[string]any{"last_hour": map[string]any{"passed": json.Number("1")}}
 	doc["pending_history"] = map[string]any{"focus_hold_requests": json.Number("1")}
+	doc["superseded_effective_results"] = map[string]any{"pass": json.Number("2")}
 	result, ok := agentQueue(doc, 2)
 	if !ok || result.(map[string]any)["warnings"].([]any)[0] != "unknown_age" {
 		t.Fatalf("warnings missing: %#v", result)
 	}
 	out := result.(map[string]any)
+	if effective, _ := out["superseded_effective_results"].(map[string]any); effective["pass"] != json.Number("2") {
+		t.Fatalf("effective results missing: %#v", out)
+	}
 	if out["retained_flow"] == nil {
 		t.Fatal("missing retained flow")
 	}
