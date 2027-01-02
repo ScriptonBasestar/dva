@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -80,7 +81,7 @@ func queueClearCommand() *cobra.Command {
 	cmd.Flags().StringVar(&scope, "scope", "pending", "pending cancels and retains history, finished deletes terminal records, all deletes both")
 	cmd.Flags().BoolVar(&allRepos, "all-repositories", false, "Include all local repositories of the current user")
 	cmd.Flags().BoolVar(&plan, "plan", false, "Preview only (default)")
-	cmd.Flags().BoolVar(&apply, "apply", false, "Confirm the current plan on the controlling terminal")
+	cmd.Flags().BoolVar(&apply, "apply", false, "Confirm on the controlling terminal with y/yes or n/no (default no)")
 	return cmd
 }
 
@@ -121,20 +122,41 @@ func confirmQueueClear(doc clearDocument) (err error) {
 		return fmt.Errorf("open controlling terminal: %w", err)
 	}
 	defer func() { err = errors.Join(err, tty.Close()) }()
-	action := "Permanently delete matching queue records and their JUnit files"
-	if doc.Scope == "pending" {
-		action = "Cancel pending requests and retain their records"
-	}
-	phrase := fmt.Sprintf("CLEAR %s %d %.12s", doc.Scope, len(doc.Candidates), doc.Digest)
-	if _, err = fmt.Fprintf(tty, "%s. All ages and purposes, including required and user.\nScope=%s repository=%s states=%v\nType %q to proceed: ", action, doc.Scope, doc.Repository, doc.States, phrase); err != nil {
+	if _, err = tty.WriteString(queueClearPrompt(doc)); err != nil {
 		return err
 	}
 	line, err := bufio.NewReader(tty).ReadString('\n')
 	if err != nil {
 		return fmt.Errorf("read confirmation: %w", err)
 	}
-	if strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") != phrase {
-		return errors.New("confirmation did not match")
+	return queueClearReply(line)
+}
+
+// On a Korean two-set keyboard y/n type ㅛ/ㅜ. Require a complete
+// affirmative answer, never a prefix, flag, or precomputed digest.
+func queueClearReply(line string) error {
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes", "ㅛ", "ㅛㄷㄴ", "ㅛㄸㄴ", "예", "네":
+		return nil
+	case "", "n", "no", "ㅜ", "ㅜㅐ", "ㅜㅒ", "아니오", "아니요":
+		return errors.New("declined, no requests changed")
+	default:
+		return errors.New("expected y/yes or n/no, no requests changed")
 	}
-	return nil
+}
+
+func queueClearPrompt(doc clearDocument) string {
+	action := "Permanently delete finished records and their JUnit files. This cannot be undone."
+	switch doc.Scope {
+	case "pending":
+		action = "Cancel pending requests and keep their history."
+	case "all":
+		action = "Permanently delete pending requests, finished records and their JUnit files. This cannot be undone."
+	}
+	counts := make([]string, 0, len(doc.States))
+	for state, count := range doc.States {
+		counts = append(counts, fmt.Sprintf("%s=%d", state, count))
+	}
+	sort.Strings(counts)
+	return fmt.Sprintf("%s\nRepository=%s  Requests=%d (%s)\nIncludes required and user requests. Running and claimed requests are protected.\nProceed? [y/N] (yes/no, 예/아니요) ", action, doc.Repository, len(doc.Candidates), strings.Join(counts, ", "))
 }
