@@ -63,17 +63,20 @@ func DirectPlan(name string, p config.CIProfile) DispatchPlan {
 	}
 	plan.Managed = true
 	plan.Total = p.Timeout
+	// A push hook can be queued longer than its entire execution budget.
+	// Keep the same flight and candidate through admission.
+	separateWait := name == "dev" || name == "commit" || name == "push"
 	if plan.Admission == nil {
 		priority := "interactive"
 		if purpose == "release" {
 			priority = "background"
 		}
 		plan.Admission = &config.CIAdmission{Mode: "required", Class: "heavy", Priority: priority, WaitTimeout: p.Timeout}
-		if name == "dev" || name == "commit" {
+		if separateWait {
 			plan.Admission.WaitTimeout = "5m"
 		}
 	}
-	if name == "dev" || name == "commit" {
+	if separateWait {
 		plan.Wait, plan.Execution = plan.Admission.WaitTimeout, p.Timeout
 		plan.Total = directTotal(plan.Wait, plan.Execution)
 	}
@@ -84,7 +87,7 @@ func DirectPlan(name string, p config.CIProfile) DispatchPlan {
 // carrying a distinct receipt and flight identity.
 func selectionBaseName(name string) string {
 	base, digest, ok := strings.Cut(name, ".selection.")
-	if !ok || (base != "dev" && base != "commit") || len(digest) != 32 {
+	if !ok || (base != "dev" && base != "commit" && base != "push") || len(digest) != 32 {
 		return name
 	}
 	if _, err := hex.DecodeString(digest); err != nil || strings.ToLower(digest) != digest {
